@@ -63,12 +63,14 @@ BorshDeserialize	rfcs/accepted/economics/0959-v28-settlement-cost-dqa-migration.
 BorshDeserialize	rfcs/accepted/economics/0960-v36-burn-event-dqa-migration.md
 BorshDeserialize	rfcs/accepted/economics/0965-v21-payment-caveat-asset-binding.md
 BorshDeserialize	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
+BorshDeserialize	rfcs/accepted/networking/0870-distributed-quota-router-network.md
 BorshDeserialize	rfcs/accepted/process/0009-identity-evolution-v12.md
 BorshDeserialize	rfcs/accepted/process/0010-canonical-did-codec.md
 BorshSerialize	rfcs/accepted/economics/0959-v28-settlement-cost-dqa-migration.md
 BorshSerialize	rfcs/accepted/economics/0960-v36-burn-event-dqa-migration.md
 BorshSerialize	rfcs/accepted/economics/0965-v21-payment-caveat-asset-binding.md
 BorshSerialize	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
+BorshSerialize	rfcs/accepted/networking/0870-distributed-quota-router-network.md
 BorshSerialize	rfcs/accepted/process/0009-identity-evolution-v12.md
 BorshSerialize	rfcs/accepted/process/0010-canonical-did-codec.md
 BoundedBytes	rfcs/accepted/networking/0855p-d1-subgroup-creation-and-state.md

@@ -137,7 +137,6 @@ chain persistence + rfc-0959 §settlement chain	rfcs/accepted/economics/0959-a1-
 chain-id derivation	rfcs/accepted/process/0011-e-vault-operations.md:924
 chain-id derivation	rfcs/accepted/process/0015-wallet-agent-operations.md:156
 chainid 32-byte	rfcs/accepted/economics/0959-ask-settlement-chain.md:367
-channel binding	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:323
 channel compromise analysis	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:961
 compatibility "additive	rfcs/accepted/process/0011-f-mesh-operations.md:825
 compatibility "backward	rfcs/accepted/process/0011-f-mesh-operations.md:1074
@@ -185,7 +184,7 @@ dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-s
 dependencies rfc-0009-b1	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:91
 design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
 design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:297
-destination ranking	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1685
+destination ranking	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 deterministic canonical serialization (dcs	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:188
 deterministic constant	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:109
 deterministic constant	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:305
@@ -202,7 +201,6 @@ dual-stake; rfc-0909 §economic analysis	rfcs/accepted/economics/0959-ask-settle
 dynamic registration	rfcs/accepted/economics/0904-real-time-cost-tracking.md:198
 election algorithm) landed	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:164
 encryption keys	rfcs/accepted/economics/0959-a1-market-delivery.md:891
-envelope codec	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:310
 error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
 error handling); cli	rfcs/accepted/process/0011-f-mesh-operations.md:826
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
@@ -264,7 +262,7 @@ gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:955
 gossip heartbeat	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:415
 gossip heartbeat + partition recovery	rfcs/accepted/economics/0957-a1-holder-registry.md:1066
 gossip heartbeat + retry	rfcs/accepted/economics/0959-a1-market-delivery.md:985
-gossip payload	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1363
+gossip payload	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1418
 hex32 +	rfcs/accepted/process/0011-a-audit-subcommands.md:834
 holder sign; ed25519	rfcs/accepted/economics/0959-ask-settlement-chain.md:312
 holderkind and	rfcs/accepted/process/0011-f-mesh-operations.md:134
@@ -286,7 +284,7 @@ implementation reference → §implementation phases	rfcs/accepted/process/0009-
 implicit assumptions audit; rfc-0855p-b §"implicit assumptions audit" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:800
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:54
 implicit assumptions); §4 cross-references: "rfc-0957 §capability" → "rfc-0957 §capabilitytoken state machine"; "rfc-0964 §0	rfcs/accepted/economics/0967-a1-policy-registry.md:17
-inbound path	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1685
+inbound path	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 inference pipeline	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:939
 invalidstatetransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:122
 json schema validation	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1186
@@ -314,19 +312,18 @@ multi-mission decomposition	rfcs/accepted/process/0011-d-role-provisioning.md:15
 multi-mission decomposition	rfcs/accepted/process/0011-d-role-provisioning.md:1579
 multi-mission decomposition	rfcs/accepted/process/0011-e-vault-operations.md:1276
 namespace byte	rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md:134
-network bootstrap phase 1	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1365
+network bootstrap phase 1	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1420
 network cli surface	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:922
 network cli surface	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:935
-node destination selection	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1492
-node destination selection algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1672
+node destination selection	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1547
+node destination selection algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1727
 node taxonomy	rfcs/accepted/process/0011-q-oct-cli-network-phase-9.md:87
-nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1250
-nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1687
-nodeenvelope adoption	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:556
+nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1305
+nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1742
 nodeenvelope adoption	rfcs/accepted/process/0009-identity-evolution-v12.md:1650
 nodeenvelope adoption	rfcs/accepted/process/0009-identity-evolution-v12.md:216
 nodeenvelope adoption (atomicity	rfcs/accepted/process/0009-identity-evolution-v12.md:1801
-nodeenvelope adoption uuid	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1237
+nodeenvelope adoption uuid	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1292
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:168
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:519
 nodetype gating matrix	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1375
@@ -358,7 +355,7 @@ phantom types:identitykey	rfcs/accepted/economics/0957-a1-holder-registry.md:80
 phantom types:identitykey + rfc-0959-a1 §algorithms:phantomcallsite (r60-n4	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:113
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2086
-platformadapter receiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1685
+platformadapter receiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:55
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:90
 principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1086
@@ -387,9 +384,8 @@ receipt status	rfcs/accepted/process/0011-a-audit-subcommands.md:246
 receipt status	rfcs/accepted/process/0011-a-audit-subcommands.md:862
 redaction layer) must	rfcs/accepted/process/0011-octo-cli-substrate.md:871
 redaction layer; json	rfcs/accepted/process/0011-g-governance-subcommands.md:863
-replay defense	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:828
-request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1064
-request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1357
+request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1117
+request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1412
 revocation oracles	rfcs/accepted/economics/0957-capability-token-format.md:689
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:118
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:24
@@ -474,8 +470,8 @@ signature coverage	rfcs/accepted/networking/0855p-d2-sub-dc-delegation-lifecycle
 snapshot ttl	rfcs/accepted/process/0011-g-governance-subcommands.md:440
 sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:119
 sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2091
-specification + rfc-0901	rfcs/accepted/networking/0870-distributed-quota-router-network.md:318
-specification + rfc-0970 §phase 4	rfcs/accepted/networking/0870-distributed-quota-router-network.md:317
+specification + rfc-0901	rfcs/accepted/networking/0870-distributed-quota-router-network.md:350
+specification + rfc-0970 §phase 4	rfcs/accepted/networking/0870-distributed-quota-router-network.md:349
 specification / §data structure / §security / §test vectors	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:13
 specification > mpc	rfcs/accepted/process/0009-identity-evolution-v12.md:1386
 specification envelope type added cgsb + §data structure (cgsb	rfcs/accepted/networking/0855p-d1-subgroup-creation-and-state.md:5
@@ -605,13 +601,13 @@ vault substrate (chain-aware pk	rfcs/accepted/economics/0963-resource-shard-rout
 vault/§vault substrate	rfcs/accepted/economics/0967-a1-policy-registry.md:357
 verification); dkg-based pk-set	rfcs/accepted/process/0009-identity-evolution-v12.md:1353
 vm canonicalization rule	rfcs/draft/numeric/0132-dqa-to-bigint.md:162
-wallet node lifecycle; rfc-0870 §version history	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1233
+wallet node lifecycle; rfc-0870 §version history	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1288
 web search options	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1181
 why phase 1/2	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 wire contract"	rfcs/accepted/process/0011-b-reputation-subcommands.md:95
 wire format)"	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
 wiredid + §canonicalcodec (rfc-0010	rfcs/accepted/process/0015-wallet-agent-operations.md:369
-wiring diagram	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1678
+wiring diagram	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1733
 witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:239
 witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:54
 witness set aggregation	rfcs/accepted/networking/0855p-d3-routing-aggregation-teardown.md:606

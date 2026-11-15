@@ -5363,3 +5363,146 @@ fn no_path_dependency_is_declared_and_never_referenced() {
          {findings:?}"
     );
 }
+
+/// A package directory that cargo cannot load at all.
+///
+/// RULE: every tracked package manifest other than the workspace root's own
+/// must be reachable by cargo. A package is reachable when it is a workspace
+/// member, when the root manifest lists its directory in `exclude`, or when
+/// the package declares its own `[workspace]` table and is therefore its own
+/// workspace root.
+///
+/// The third case is what makes a package standalone; the second is what
+/// tells cargo to leave it alone. A package that satisfies none of the three
+/// is invisible to cargo: `cargo metadata --manifest-path <its dir>` fails
+/// with "current package believes it's in a workspace when it's not", and
+/// nothing in the tree says so. The suite that lived in such a package
+/// (`quota-router-e2e-tests`) was therefore never run by anyone, for three
+/// months, while the workspace it duplicated was maintained six days earlier.
+///
+/// The membership question is answered by cargo rather than by a second
+/// implementation of cargo's rules: `cargo metadata` already resolves
+/// path-dependency auto-inclusion, which is not something a glob can
+/// reproduce. Re-deriving membership here would make this guard wrong in
+/// the same way the defect was invisible — confidently.
+///
+/// A package that cargo can load is not thereby *maintained*, and this guard
+/// does not claim it is. It claims only that the package is loadable and
+/// therefore runnable by whoever finds it.
+#[test]
+fn every_tracked_package_is_loadable_by_cargo() {
+    let root = workspace_root();
+    // `workspace_root()` is built by joining `..` segments, so it is not a
+    // prefix of the absolute paths cargo prints. Canonicalize before
+    // comparing, or every member looks like a non-member.
+    let root = std::fs::canonicalize(&root).expect("workspace root must exist");
+
+    // The workspace's own members, as cargo resolves them.
+    let metadata = Command::new("cargo")
+        .current_dir(&root)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .output()
+        .expect("cargo metadata must run from the test");
+    assert!(
+        metadata.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&metadata.stderr)
+    );
+    let json = String::from_utf8_lossy(&metadata.stdout);
+    let members: Vec<String> = json
+        .match_indices("\"manifest_path\":\"")
+        .map(|(i, _)| {
+            let rest = &json[i + "\"manifest_path\":\"".len()..];
+            let end = rest.find('"').expect("manifest_path is a string");
+            rest[..end].to_owned()
+        })
+        .map(|p| {
+            let p = p.replace('\\', "/");
+            p.strip_prefix(&format!("{}/", root.display()))
+                .unwrap_or(&p)
+                .to_owned()
+        })
+        .collect();
+    assert!(
+        members.len() > 50,
+        "only {} workspace members were resolved — this guard is not looking at \
+         enough of the tree to mean anything",
+        members.len()
+    );
+
+    // The root manifest's `exclude` list: the directories cargo was told to
+    // leave out of the workspace.
+    let root_manifest = std::fs::read_to_string(root.join("Cargo.toml")).expect("root manifest");
+    let exclude: Vec<String> = root_manifest
+        .lines()
+        .skip_while(|l| !l.starts_with("exclude = ["))
+        .skip(1)
+        .take_while(|l| !l.trim_start().starts_with(']'))
+        .filter_map(|l| {
+            let t = l.trim().trim_end_matches(',');
+            let t = t.strip_prefix('"')?;
+            let t = t.strip_suffix('"')?;
+            Some(t.to_owned())
+        })
+        .collect();
+
+    let manifests = tracked_paths(&root, "*Cargo.toml");
+    assert!(
+        manifests.len() > 50,
+        "only {} manifests were found — this guard is not looking at enough of \
+         the tree to mean anything",
+        manifests.len()
+    );
+
+    let mut findings: Vec<String> = Vec::new();
+    let mut examined = 0usize;
+    let mut member_count = 0usize;
+    let mut excluded_count = 0usize;
+    let mut standalone_count = 0usize;
+
+    for manifest in &manifests {
+        let dir = match manifest.rfind('/') {
+            Some(i) => manifest[..i].to_owned(),
+            None => continue, // the workspace root's own manifest
+        };
+        examined += 1;
+
+        if members.iter().any(|m| m == manifest) {
+            member_count += 1;
+            continue;
+        }
+        if exclude.iter().any(|e| {
+            // Cargo's `exclude` entries cover their whole subtree: a
+            // package nested inside an excluded directory is excluded with
+            // it. `determin/cli` is excluded by the `determin` entry, and
+            // cargo loads it standalone.
+            dir == *e || dir.starts_with(&format!("{e}/"))
+        }) {
+            excluded_count += 1;
+            continue;
+        }
+        // A package that declares its own `[workspace]` table is its own
+        // workspace root and needs no further exemption.
+        if read(manifest).contains("[workspace]") {
+            standalone_count += 1;
+            continue;
+        }
+        findings.push(format!(
+            "{manifest} — cargo cannot load this package: it is not a workspace \
+             member, the root manifest does not exclude it, and it declares no \
+             `[workspace]` table of its own"
+        ));
+    }
+
+    assert!(
+        findings.is_empty(),
+        "a package cargo cannot load is a package nobody can run. Add its \
+         directory to the root manifest's `exclude` list, or give it its own \
+         `[workspace]` table: {findings:?}"
+    );
+    assert_eq!(
+        examined,
+        member_count + excluded_count + standalone_count + findings.len(),
+        "every tracked manifest must be accounted for exactly once"
+    );
+}

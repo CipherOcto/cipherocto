@@ -78,6 +78,20 @@ CRATE_DECL = re.compile(
     r"([A-Za-z_]\w*)",
     re.MULTILINE,
 )
+# A re-export alias (`pub use path::Name as Alias;`) is a public declaration
+# of `Alias` in that crate's surface: downstream code can name the type, and
+# an RFC that cites the alias is citing something that exists.
+#
+# Without this, moving a type down into a substrate crate and re-exporting it
+# under its established name makes every RFC that cites the old name look
+# like it cites a type that does not exist — a false positive produced by the
+# *shape* of the fix, not by the fix being wrong. The `as` must be a whole
+# word, so a path segment such as `format` is not mistaken for the alias
+# marker.
+REEXPORT_ALIAS = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+[^;]*?\bas\s+([A-Za-z_]\w*)\s*;",
+    re.MULTILINE,
+)
 # Cairo declarations.
 CAIRO_DECL = re.compile(r"^\s*(?:pub\s+)?(?:struct|enum|trait)\s+([A-Za-z_]\w*)", re.MULTILINE)
 
@@ -215,6 +229,7 @@ def crate_symbols() -> set[str]:
             continue
         text = strip_code_comments(text)
         symbols |= set(CRATE_DECL.findall(text))
+        symbols |= set(REEXPORT_ALIAS.findall(text))
         symbols |= set(CAIRO_DECL.findall(text))
         # Variants are declarations too. They are generic enough that this
         # over-resolves — `Denied` existing in any crate satisfies a reference

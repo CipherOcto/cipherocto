@@ -219,7 +219,20 @@ Accepted)
 
 ## Pull Request
 
-pending — the branch carries the implementation; no remote write has been made.
+pending — the implementation is committed on the `next` branch as
+`5878aba5 feat(protocol): identity forms and the response envelope (mission
+0872a)`. No remote write has been made: the branch is ahead of `origin/next`
+and no pull request has been opened.
+
+Verified on that commit:
+
+- `cargo clippy --all-targets -- -D warnings` clean on the six touched
+  crates (`octo-protocol`, `quota-router-core`, `octo-wallet-node`,
+  `octo-capability-issuer-node`, `octo-reputation-anchor-node`,
+  `octo-identity-resolver-node`).
+- `cargo test --workspace --lib` green.
+- `cargo test` green on the touched crates and on both standalone
+  workspaces (`quota-router`, `quota-router-e2e-tests`).
 
 ## Notes
 

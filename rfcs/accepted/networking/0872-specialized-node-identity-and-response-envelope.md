@@ -1054,39 +1054,53 @@ specification does not require breaking every envelope on the wire to do it.
       §Future Work, so the accepted RFC carries no open pointer to a settled
       question. **Landed in RFC-0871 version 1.7.** (The `nonce` field's two
       derivations landed in RFC-0871 version 1.5.)
-- [ ] Correct the `from_did` and `signer_did` doc comments in
+- [x] Correct the `from_did` and `signer_did` doc comments in
       `crates/octo-protocol` to state the form each field carries.
-- [ ] Correct the `RecipientRef::Domain` doc comment to state the canonical form.
-- [ ] Keep the detectable misform diagnostic (`InvalidDid` for a bad prefix
+      **Landed by mission `0872a`.**
+- [x] Correct the `RecipientRef::Domain` doc comment to state the canonical form.
+      **Landed by mission `0872a`.**
+- [x] Keep the detectable misform diagnostic (`InvalidDid` for a bad prefix
       or a payload that is not 32 bytes). Do **not** attempt a form-mismatch
       diagnostic: the two DID forms are syntactically identical, so no such
       check can exist without a wire-format change (Future Work F1).
+      **Already met by the substrate; mission `0872a` kept it.**
 
 ### Phase 2: Rules as code
 
-- [ ] Add the identity-form helpers (A1–A4) to `crates/octo-protocol/src/node.rs`,
+- [x] Add the identity-form helpers (A1–A4) to `crates/octo-protocol/src/node.rs`,
       and the response-envelope construction (A5) beside them, in the two-phase
-      form A5 specifies.
-- [ ] Add the `DOMAIN_RESPONSE_NONCE` constant next to `DOMAIN_SIGNATURE` and
+      form A5 specifies. **Landed by mission `0872a`.**
+- [x] Add the `DOMAIN_RESPONSE_NONCE` constant next to `DOMAIN_SIGNATURE` and
       `DOMAIN_ENVELOPE_ID` in `crates/octo-protocol/src/signing.rs`.
-- [ ] Allocate the response payload kinds (A6) and add them to the payload-kind
-      registry.
-- [ ] Extend the registry's per-namespace served-kind lists with the matching
+      **Landed by mission `0872a`.**
+- [x] Allocate the response payload kinds (A6) and add them to the payload-kind
+      registry. **Landed by mission `0872a`.**
+- [x] Extend the registry's per-namespace served-kind lists with the matching
       response kinds (Rule G5.6), and add the request/response role check
-      where a handler needs one.
-- [ ] Add the recipient check to the dispatcher, with the
+      where a handler needs one. **Landed by mission `0872a`**, through
+      `served_kinds_with_responses` at each node's dispatcher config rather
+      than in the announce's role list — a response kind is not a role.
+- [x] Add the recipient check to the dispatcher, with the
       `ProtocolError::InvalidRecipient` variant it raises.
-- [ ] Make the dispatcher reject an envelope with an empty `authorization`
-      vector (Rule G5.4).
-- [ ] Make the `SpecializedNode` trait implementable: implement it for the
+      **Landed by mission `0872a`.**
+- [x] Make the dispatcher reject an envelope with an empty `authorization`
+      vector (Rule G5.4). **Landed by mission `0872a`**, scoped to response
+      kinds: Rule G5.4 is about responses, and a request's authorization is
+      the sender's business.
+- [x] Make the `SpecializedNode` trait implementable: implement it for the
       wallet node, the capability issuer, the reputation anchor, and the
-      identity resolver.
+      identity resolver. **Landed by mission `0872a`**, with the trait's
+      identity accessors reshaped to bind each form explicitly (Rule G1.3).
 
 ### Phase 3: Mesh integration
 
-- [ ] Key the quota router's peer cache on node id (already the case) and add
+- [x] Key the quota router's peer cache on node id (already the case) and add
       the A4 join helper so a cached peer can be addressed by domain.
-- [ ] Add the domain-form check to the router's forward path.
+      **Landed by mission `0872a`**: `PeerCache::node_id_for_domain` and
+      `PeerCache::canonical_did_for`.
+- [ ] Add the domain-form check to the router's forward path. **Still open:**
+      the router has no domain-addressed forward path today, so there is
+      nothing to check yet. The join helper is what such a path would use.
 
 ## Key Files to Modify
 
@@ -1147,6 +1161,7 @@ envelope and its own identity to produce a verifiable answer.
 | 1.2     | 2026-11-14 | **Round-2 and round-3 adversarial review fixes.** The replay argument in §Security Considerations is corrected: the envelope-id dedup set is the replay defence, not the nonce check, and a misdelivery is stopped by the recipient check, which the dispatcher does not perform today. RFC-0871's `nonce` field now records its two derivations (a request uses the per-sender counter, a response uses A5's content-derived nonce) — RFC-0871 version 1.5. §Lifecycle Requirements now covers the dispatcher's two stateful caches (the nonce cache, which expires with the envelope, and the envelope-id set, which never expires) instead of claiming the peer cache is the only stateful object in scope. The RFC's own motivating contradiction is dated: §Motivation quotes RFC-0871 version 1.3 and records that version 1.4 amended the three sites. A6 is rewritten against the payload-kind registry: all sixteen request kinds across the six namespaces, the three response kinds the registry already allocates, the rejection case (`QUOTA_FORWARD_REJECT`'s precedent — a refusal is a distinct kind, not an empty body), the registry's actual allocation rule (same namespace and sub-namespace, next free slot), and Rule G5.6 (the requester must serve the response kind) with the served-kind lists it applies to. Rule G5.7 states the request/response correlation rule: the pair is correlated by the request's envelope id, which is what `octo-transport`'s pending-handler map is keyed by.                 |
 | 1.3     | 2026-11-14 | **Round-4 and round-5 adversarial review fixes, and the multi-round review summary.** RFC-0870's retired announce sketch is corrected: the `handle_router_announce` sketch decoded the body with serde, gated admission on a model-overlap test, and read `supported_models` / `capacities` fields that no longer exist on the shared payload (RFC-0870 version 2.3). RFC-0872's execution-class rationale for the response nonce is brought up to date; the error table stops promising an `UnknownPayloadKind` the substrate cannot raise for a response that carries a request's kind, and the adversary table's domain defence is restated as resolution (a domain DID is a hash and yields no key, so the domain is resolved to a node id and the envelope is verified against that node's key). The implementation phases list the served-kind extension and the role check, and the Rationale and Key Files tables name the current state of RFC-0871.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.4     | 2026-11-14 | **Accepted.** Promoted from Draft after 7-round adversarial review per BLUEPRINT §RFC Process (R7 = DRY), 51 findings across rounds 1–6 all closed and the round-7 re-read clean. Cross-RFC Consistency Checklist verified (shared types, execution class mapping, dependency graph, prerequisite alignment, section references, roles and authorities, implicit assumptions, adversary analysis, lifecycle requirements; token economics not applicable — this RFC grants no authority and consumes no stake). Implementation mission `0872a` moved from `missions/deferred/` to `missions/open/`. On promotion, RFC-0871's identity-form Future Work row was closed (RFC-0871 version 1.7).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1.5     | 2026-11-14 | **Implementation landed.** Mission `0872a` (claimed 2026-11-14) implemented the rules as code: the identity-form helpers (A1–A4) and the two-phase response-envelope construction (A5) in `crates/octo-protocol/src/node.rs`, `DOMAIN_RESPONSE_NONCE` and the response-nonce derivation in `crates/octo-protocol/src/signing.rs`, the response payload kinds and their pairing (`response_kind_for`, `RESPONSE_PAYLOAD_KINDS`) in the payload-kind registry, the `InvalidRecipient` variant and the dispatcher's recipient check, the empty-authorization rule for response kinds (Rule G5.4), `SpecializedNode` implemented by the wallet node, the capability issuer, the reputation anchor and the identity resolver, and the quota router's peer-cache join helper. §Implementation Phases is updated: Phase 1 and Phase 2 are landed, and Phase 3's domain-form check in the router's forward path stays open because the router has no domain-addressed forward path yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Multi-round review summary.** This RFC went through six adversarial review rounds and a seventh dry round (21 + 7 + 8 + 6 + 6 + 3 = 51 findings, all closed; round files recorded under `docs/reviews/rfc-0872-adversarial-review-r1.md` … `r7.md`). The findings fell into four classes: (1) rules that demanded what the substrate cannot do — a wrong-DID-form diagnostic, a one-pass envelope id, a nonce that two distinct answers could share (rounds 1–2); (2) statements about the substrate that the substrate does not honour — the error table, the replay argument, the correlation key, the served-kind lists (rounds 2–4); (3) documents describing a world that no longer exists — RFC-0871's `from_did` doc comment, its `nonce` derivation, and RFC-0870's announce sketch (rounds 1–5); (4) the RFC's own sections drifting from its own rules as the fixes landed — the Motivation, the Goals, the Rationale, the phase list, the adversary table (rounds 2–6). No finding required a wire-format change; the one that would have — making the two DID forms distinguishable from the bytes — is Future Work F1, with the reason recorded. |
 

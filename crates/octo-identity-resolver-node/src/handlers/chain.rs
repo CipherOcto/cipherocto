@@ -406,7 +406,7 @@ impl ResolveChainHandler {
             borsh::to_vec(&resp).map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
         Ok(HandlerOutput::response(
             payload,
-            octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN,
+            octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN_RESPONSE,
         ))
     }
 }

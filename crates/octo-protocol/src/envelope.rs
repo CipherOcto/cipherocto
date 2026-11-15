@@ -49,7 +49,16 @@ pub struct NodeEnvelope {
     /// post-cutover envelopes. Receivers MUST reject V1 deterministically
     /// via [`NodeEnvelope::verify_version`].
     pub version_tag: u8,
-    /// Sender canonical DID. Validated via `octo_ident::CanonicalCodec::parse()`.
+    /// Sender identity DID.
+    ///
+    /// **Form (RFC-0872):** the signature-form DID —
+    /// `did:octo:z<base58btc(public_key)>` — because
+    /// `verify_authorization_signature` recovers the Ed25519 verifying key
+    /// from this field's 32-byte payload. The RFC-0010 canonical DID is a
+    /// hash of the key and does not verify here.
+    ///
+    /// Validated via `octo_ident::CanonicalCodec::parse()`, which accepts
+    /// both DID forms and therefore cannot distinguish them.
     pub from_did: WireDid,
     /// Recipient reference.
     pub to_node_id: RecipientRef,

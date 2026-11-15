@@ -204,7 +204,7 @@ impl<'a> IssueHandler<'a> {
 
         Ok(HandlerOutput::response(
             v2_envelope_bytes,
-            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            octo_protocol::payload_kind::CAPABILITY_ISSUE_RESPONSE,
         )
         .with_note(format!("issued and registered for {}", req.holder_did)))
     }
@@ -322,7 +322,7 @@ mod tests {
         );
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::CAPABILITY_ISSUE)
+            Some(octo_protocol::payload_kind::CAPABILITY_ISSUE_RESPONSE)
         );
     }
 

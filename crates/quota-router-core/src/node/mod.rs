@@ -263,6 +263,43 @@ impl PeerCache {
         entry.last_seen = monotonic_now();
     }
 
+    /// The node id whose canonical DID is `domain` (RFC-0872 §Algorithms A4).
+    ///
+    /// The join runs in the forward direction: the cache holds node ids, and
+    /// the canonical DID of a node id is derived locally. The reverse is
+    /// not computable — the canonical DID is a hash — which is exactly why
+    /// the cache is keyed on the node id and this helper exists.
+    ///
+    /// A domain that names no cached peer resolves to `None`: the router
+    /// then has no addressable peer for it, and a request addressed to an
+    /// unknown domain is not forwarded to anyone.
+    #[must_use]
+    pub fn node_id_for_domain(&self, domain: &octo_protocol::WireDid) -> Option<RouterNodeId> {
+        self.direct
+            .keys()
+            .chain(self.discovered.keys())
+            .find(|node_id| {
+                octo_protocol::node::canonical_did_from_key(node_id.as_bytes()) == *domain
+            })
+            .copied()
+    }
+
+    /// The canonical DID of a cached peer (RFC-0872 §Algorithms A2).
+    ///
+    /// The operator-facing name of a peer, derived from its node id. It is
+    /// the form a `RecipientRef::Domain` slot carries.
+    #[must_use]
+    pub fn canonical_did_for(&self, node_id: &RouterNodeId) -> Option<octo_protocol::WireDid> {
+        self.direct
+            .contains_key(node_id)
+            .then(|| octo_protocol::node::canonical_did_from_key(node_id.as_bytes()))
+            .or_else(|| {
+                self.discovered
+                    .contains_key(node_id)
+                    .then(|| octo_protocol::node::canonical_did_from_key(node_id.as_bytes()))
+            })
+    }
+
     /// The payload kinds a cached peer announced it serves.
     #[must_use]
     pub fn served_payload_kinds(
@@ -1145,6 +1182,23 @@ mod tests {
             cache.try_add(RouterNodeId([i; 32]));
         }
         assert_eq!(cache.total(), 3);
+    }
+
+    #[test]
+    fn peer_cache_resolves_a_domain_to_a_cached_node_id() {
+        // RFC-0872 A4: the join runs forward. The cache is keyed on node
+        // id, and the canonical DID of a cached peer is derived locally.
+        let mut cache = PeerCache::new();
+        let node_id = RouterNodeId([0x42; 32]);
+        cache.add_announced(node_id, &[], 1_700_000_000_000);
+
+        let domain = octo_protocol::node::canonical_did_from_key(node_id.as_bytes());
+        assert_eq!(cache.node_id_for_domain(&domain), Some(node_id));
+        assert_eq!(cache.canonical_did_for(&node_id), Some(domain));
+
+        // A domain that names no cached peer resolves to nothing.
+        let unknown = octo_protocol::node::canonical_did_from_key(&[0x43; 32]);
+        assert_eq!(cache.node_id_for_domain(&unknown), None);
     }
 
     #[test]

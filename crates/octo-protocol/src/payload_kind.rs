@@ -592,6 +592,208 @@ pub const QUOTA_FORWARD_REJECT: PayloadKindId = PayloadKindId([
 /// Companion `def_line` for `QUOTA_FORWARD_REJECT` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_QUOTA_FORWARD_REJECT: u32 = line!();
 
+// ── RFC-0872 response payload kinds ─────────────────────────────────────
+//
+// RFC-0872 §Algorithms A6: a response carries a payload kind distinct from
+// the request's kind, in the same RFC namespace and sub-namespace as the
+// request kind, in the next free slot of that sub-namespace.
+//
+// The response kind is what lets a receiver tell "here is your answer" from
+// "here is a request" — the kind alone carries the distinction, so the
+// request/response roles need no envelope field.
+//
+// `IDENTITY_RESOLVE_CHAIN_RESPONSE`, `QUOTA_FORWARD_RESPONSE` and
+// `QUOTA_FORWARD_REJECT` were allocated before RFC-0872 and are reused, not
+// re-allocated. A refusal is carried by a *distinct* kind too, following the
+// `QUOTA_FORWARD_REJECT` precedent.
+
+/// Identity resolve response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:0008`
+pub const IDENTITY_RESOLVE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08,
+]);
+
+/// Identity register response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:0009`
+pub const IDENTITY_REGISTER_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09,
+]);
+
+/// Identity revoke response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:000A`
+pub const IDENTITY_REVOKE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A,
+]);
+
+/// Identity resolve-with-chain response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:000B`
+pub const IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0B,
+]);
+
+/// Wallet sign response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0006`
+pub const WALLET_SIGN_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06,
+]);
+
+/// Wallet mint response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0007`
+pub const WALLET_MINT_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+]);
+
+/// Wallet attenuate response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0008`
+pub const WALLET_ATTENUATE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08,
+]);
+
+/// Wallet resolve-DID response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0009`
+pub const WALLET_RESOLVE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09,
+]);
+
+/// Quota capacity response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0003:0000:0000:0000:0000:0000:0013`
+pub const QUOTA_CAPACITY_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x13,
+]);
+
+/// Reputation anchor response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0004:0000:0000:0000:0000:0000:0003`
+pub const REPUTATION_ANCHOR_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,
+]);
+
+/// Capability issue response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0005:0000:0000:0000:0000:0000:0005`
+pub const CAPABILITY_ISSUE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+]);
+
+/// Capability revoke response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0005:0000:0000:0000:0000:0000:0006`
+pub const CAPABILITY_REVOKE_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06,
+]);
+
+/// Capability lookup response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0005:0000:0000:0000:0000:0000:0007`
+pub const CAPABILITY_LOOKUP_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+]);
+
+/// Paid-query verify response (RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0006:0000:0000:0000:0000:0000:0002`
+pub const PAID_QUERY_VERIFY_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
+]);
+
+/// Every response payload kind (RFC-0872 §Algorithms A6).
+///
+/// The request/response distinction lives here: a node serves the request
+/// kinds it answers and the matching response kinds it accepts (RFC-0872
+/// Rule G5.6). An envelope whose kind is in this list is a response, and a
+/// receiver applies the response rules to it — Rule G5.4 in particular,
+/// which requires a response to carry at least one authorization.
+pub const RESPONSE_PAYLOAD_KINDS: &[PayloadKindId] = &[
+    IDENTITY_RESOLVE_RESPONSE,
+    IDENTITY_REGISTER_RESPONSE,
+    IDENTITY_REVOKE_RESPONSE,
+    IDENTITY_RESOLVE_CHAIN_RESPONSE,
+    IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE,
+    WALLET_SIGN_RESPONSE,
+    WALLET_MINT_RESPONSE,
+    WALLET_ATTENUATE_RESPONSE,
+    WALLET_RESOLVE_RESPONSE,
+    QUOTA_CAPACITY_RESPONSE,
+    QUOTA_FORWARD_RESPONSE,
+    QUOTA_FORWARD_REJECT,
+    REPUTATION_ANCHOR_RESPONSE,
+    CAPABILITY_ISSUE_RESPONSE,
+    CAPABILITY_REVOKE_RESPONSE,
+    CAPABILITY_LOOKUP_RESPONSE,
+    PAID_QUERY_VERIFY_RESPONSE,
+];
+
+/// The response kind that answers a given request kind (RFC-0872 §Algorithms A6).
+///
+/// The pairing is normative: a responder picks the response kind from this
+/// table, and a requester declares that it serves the same kind (Rule
+/// G5.6). A request kind with no entry has no response — an announce is
+/// advertised, never answered.
+///
+/// `None` for an unknown kind, so a caller fails closed rather than
+/// answering under the request's own kind, which is what made "here is your
+/// answer" and "here is a request" indistinguishable on the wire.
+#[must_use]
+pub fn response_kind_for(request_kind: &PayloadKindId) -> Option<PayloadKindId> {
+    let kind = match request_kind {
+        k if k == &IDENTITY_RESOLVE => IDENTITY_RESOLVE_RESPONSE,
+        k if k == &IDENTITY_REGISTER => IDENTITY_REGISTER_RESPONSE,
+        k if k == &IDENTITY_REVOKE => IDENTITY_REVOKE_RESPONSE,
+        k if k == &IDENTITY_RESOLVE_CHAIN => IDENTITY_RESOLVE_CHAIN_RESPONSE,
+        k if k == &IDENTITY_RESOLVE_WITH_CHAIN => IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE,
+        k if k == &WALLET_SIGN_ED25519 => WALLET_SIGN_RESPONSE,
+        k if k == &WALLET_MINT_CAPABILITY => WALLET_MINT_RESPONSE,
+        k if k == &WALLET_ATTENUATE_CAPABILITY => WALLET_ATTENUATE_RESPONSE,
+        k if k == &WALLET_RESOLVE_DID => WALLET_RESOLVE_RESPONSE,
+        k if k == &CAPABILITY_ISSUE => CAPABILITY_ISSUE_RESPONSE,
+        k if k == &CAPABILITY_REVOKE => CAPABILITY_REVOKE_RESPONSE,
+        k if k == &CAPABILITY_LOOKUP => CAPABILITY_LOOKUP_RESPONSE,
+        k if k == &REPUTATION_ANCHOR_QUERY => REPUTATION_ANCHOR_RESPONSE,
+        k if k == &PAID_QUERY_VERIFY => PAID_QUERY_VERIFY_RESPONSE,
+        k if k == &QUOTA_CAPACITY_REQUEST => QUOTA_CAPACITY_RESPONSE,
+        k if k == &QUOTA_FORWARD_REQUEST => QUOTA_FORWARD_RESPONSE,
+        _ => return None,
+    };
+    Some(kind)
+}
+
+/// The payload kinds a node must serve to answer the given request kinds.
+///
+/// RFC-0872 Rule G5.6: a requester that sends a request kind MUST also
+/// serve the matching response kind, because the dispatcher's served-kinds
+/// check fails closed — a response kind the receiver does not serve is
+/// undeliverable however correct the response is.
+///
+/// The request kinds themselves are the node's *role* (what it answers) and
+/// are what its announce advertises; the response kinds are what it also
+/// accepts. Keeping the two apart is why this helper exists rather than one
+/// merged list.
+#[must_use]
+pub fn served_kinds_with_responses(request_kinds: &[PayloadKindId]) -> Vec<PayloadKindId> {
+    let mut kinds = request_kinds.to_vec();
+    for kind in request_kinds {
+        if let Some(response) = response_kind_for(kind) {
+            kinds.push(response);
+        }
+    }
+    kinds
+}
+
+/// True when `kind` is a response payload kind (RFC-0872 §Algorithms A6).
+#[must_use]
+pub fn is_response_kind(kind: &PayloadKindId) -> bool {
+    RESPONSE_PAYLOAD_KINDS.contains(kind)
+}
+
 /// All RFC-0870 quota-router payload kinds (mission 0870-b-envelope-adoption).
 ///
 /// Mission 0870-b uses this array to perform `on_receive` dispatch: a

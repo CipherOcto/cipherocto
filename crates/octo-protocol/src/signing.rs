@@ -49,6 +49,44 @@ pub fn compute_envelope_id(envelope: &NodeEnvelope) -> [u8; 32] {
     *blake3::hash(&bytes).as_bytes()
 }
 
+/// Domain-separated context for the response-nonce derivation.
+///
+/// Per RFC-0872 §Algorithms A5:
+/// `response_nonce = blake3::derive_key("OCTO_NODEENVELOPE_V1_RESPONSE_NONCE",
+/// responder_node_id || request_envelope_id || response_payload_kind ||
+/// response_payload)`.
+pub const DOMAIN_RESPONSE_NONCE: &str = "OCTO_NODEENVELOPE_V1_RESPONSE_NONCE";
+
+/// Compute the response nonce (RFC-0872 §Algorithms A5, Rule G5.2).
+///
+/// The nonce is content-bound on purpose. A nonce derived from the request
+/// alone would be identical for two *different* answers to the same request,
+/// and the receiver keys its nonce-reuse check on `(from_did, nonce)` — so
+/// the second answer would be rejected as a nonce reuse. Binding the nonce
+/// to the response body and payload kind makes it unique per distinct
+/// answer, which is what a nonce is for.
+///
+/// The inputs are concatenated without separators, in this order:
+/// responder node id (32 bytes), request envelope id (32 bytes), response
+/// payload kind (16 bytes), response payload (variable). The first three
+/// are fixed-width and the last is the final input, so the concatenation is
+/// unambiguous.
+#[must_use]
+pub fn response_nonce(
+    responder_node_id: &[u8; 32],
+    request_envelope_id: &[u8; 32],
+    response_payload_kind: &crate::payload_kind::PayloadKindId,
+    response_payload: &[u8],
+) -> [u8; 32] {
+    let mut input =
+        Vec::with_capacity(32 + 32 + 16 + response_payload.len());
+    input.extend_from_slice(responder_node_id);
+    input.extend_from_slice(request_envelope_id);
+    input.extend_from_slice(response_payload_kind.as_bytes());
+    input.extend_from_slice(response_payload);
+    blake3::derive_key(DOMAIN_RESPONSE_NONCE, &input)
+}
+
 /// Compute the signature preimage: 32-byte domain-separated digest over
 /// `envelope_id || from_did_wire || payload`.
 ///
@@ -148,6 +186,39 @@ mod tests {
         let a = signature_preimage(&[0xab; 32], "did:octo:zTest", b"abc");
         let b = signature_preimage(&[0xab; 32], "did:octo:zTest", b"abc");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn response_nonce_is_deterministic() {
+        let a = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"body");
+        let b = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"body");
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn response_nonce_is_bound_to_the_response_body() {
+        let a = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"body");
+        let b = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"other");
+        assert_ne!(a, b, "two different answers must not share a nonce");
+    }
+
+    #[test]
+    fn response_nonce_is_bound_to_the_request() {
+        let a = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"body");
+        let b = response_nonce(&[1u8; 32], &[3u8; 32], &IDENTITY_RESOLVE, b"body");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn response_nonce_is_bound_to_the_payload_kind() {
+        let a = response_nonce(&[1u8; 32], &[2u8; 32], &IDENTITY_RESOLVE, b"body");
+        let b = response_nonce(
+            &[1u8; 32],
+            &[2u8; 32],
+            &crate::payload_kind::WALLET_SIGN_ED25519,
+            b"body",
+        );
+        assert_ne!(a, b);
     }
 
     #[test]

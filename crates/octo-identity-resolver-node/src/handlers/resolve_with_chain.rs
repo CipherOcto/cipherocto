@@ -124,7 +124,7 @@ impl ResolveWithChainHandler {
         };
         Ok(HandlerOutput::response(
             borsh::to_vec(&resp).map_err(|e| IdentityResolveError::Serialization(e.to_string()))?,
-            octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN,
+            octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE,
         ))
     }
 }

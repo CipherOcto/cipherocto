@@ -224,7 +224,7 @@ impl PaidQueryVerifyHandler {
         let payload = response
             .to_borsh()
             .map_err(|e| ProtocolError::AuthorizationFailed(format!("{e}")))?;
-        Ok(HandlerOutput::response(payload, octo_paid_query::PAID_QUERY_VERIFY).with_note(note))
+        Ok(HandlerOutput::response(payload, octo_protocol::payload_kind::PAID_QUERY_VERIFY_RESPONSE).with_note(note))
     }
 }
 
@@ -421,7 +421,7 @@ mod tests {
             .expect("holder supplied");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_paid_query::PAID_QUERY_VERIFY)
+            Some(octo_protocol::payload_kind::PAID_QUERY_VERIFY_RESPONSE)
         );
     }
 

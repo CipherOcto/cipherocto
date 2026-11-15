@@ -58,13 +58,17 @@ pub use envelope::NodeEnvelope;
 pub use error::ProtocolError;
 pub use hop_signature::HopSignature;
 pub use node::{
-    build_announce_envelope, derive_network_key, NetworkId, NodeAnnounceBuilder,
-    NodeAnnounceExtension, NodeId, RouterAnnouncePayload, SignedPayload, SpecializedNode,
-    ANNOUNCE_PAYLOAD_VERSION,
+    build_announce_envelope, build_response_envelope, canonical_did_from_key, derive_network_key,
+    node_id_from_canonical_did, node_id_from_signature_did, signature_did_from_key,
+    IdentityForm, NetworkId, NodeAnnounceBuilder, NodeAnnounceExtension, NodeId,
+    RouterAnnouncePayload, SignedPayload, SpecializedNode, ANNOUNCE_PAYLOAD_VERSION,
 };
 pub use payload_kind::PayloadKindId;
 pub use recipient::RecipientRef;
-pub use signing::{compute_envelope_id, signature_preimage, DOMAIN_ENVELOPE_ID, DOMAIN_SIGNATURE};
+pub use signing::{
+    compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID, DOMAIN_RESPONSE_NONCE,
+    DOMAIN_SIGNATURE,
+};
 pub use time::{Clock, SystemClock};
 
 /// Re-export of `octo_ident::WireDid` for downstream crate convenience.

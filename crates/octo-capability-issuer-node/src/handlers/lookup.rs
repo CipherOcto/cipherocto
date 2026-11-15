@@ -140,7 +140,7 @@ impl<'a> CapabilityLookupHandler<'a> {
         let payload = borsh::to_vec(&response)
             .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))?;
         Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::CAPABILITY_LOOKUP)
+            HandlerOutput::response(payload, octo_protocol::payload_kind::CAPABILITY_LOOKUP_RESPONSE)
                 .with_note(format!(
                     "lookup for cap_root_hash {:02x?}",
                     req.cap_root_hash

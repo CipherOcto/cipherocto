@@ -161,7 +161,7 @@ impl<'a> AttenuateHandler<'a> {
 
         Ok(HandlerOutput::response(
             new_wire.into_bytes(),
-            octo_protocol::payload_kind::WALLET_ATTENUATE_CAPABILITY,
+            octo_protocol::payload_kind::WALLET_ATTENUATE_RESPONSE,
         )
         .with_note(format!(
             "attenuated and re-signed ({} caveats)",

@@ -116,7 +116,7 @@ impl<'a> ResolveDIDHandler<'a> {
         let payload = borsh::to_vec(&response)
             .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))?;
         Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::WALLET_RESOLVE_DID)
+            HandlerOutput::response(payload, octo_protocol::payload_kind::WALLET_RESOLVE_RESPONSE)
                 .with_note(format!("resolved own DID {}", response.canonical_did)),
         )
     }

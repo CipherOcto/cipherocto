@@ -251,7 +251,7 @@ impl<'a> MintHandler<'a> {
 
         Ok(HandlerOutput::response(
             v2_envelope_bytes,
-            octo_protocol::payload_kind::WALLET_MINT_CAPABILITY,
+            octo_protocol::payload_kind::WALLET_MINT_RESPONSE,
         )
         .with_note(note))
     }
@@ -390,7 +390,7 @@ mod tests {
         // Payload kind is unchanged.
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::WALLET_MINT_CAPABILITY)
+            Some(octo_protocol::payload_kind::WALLET_MINT_RESPONSE)
         );
         // Envelope prefix matches canonical.
         assert_eq!(&env.prefix, CIPHEROCTO_V2_BUNDLE_PREFIX.as_slice());

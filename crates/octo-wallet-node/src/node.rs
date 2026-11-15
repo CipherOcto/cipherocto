@@ -41,6 +41,13 @@ use crate::is_wallet_payload_kind;
 /// to survive one gossip round.
 pub const ANNOUNCE_TTL_SECS: u64 = 60;
 
+/// TTL of a response envelope (RFC-0872 Rule G5.3).
+///
+/// A response is short-lived by nature: it answers one request, and the
+/// requester is waiting. The value is bounded by the receiver's TTL
+/// ceiling, which the dispatcher enforces.
+pub const RESPONSE_TTL_SECS: u64 = 60;
+
 /// Wallet node configuration.
 #[derive(Clone)]
 pub struct WalletNodeConfig {
@@ -110,6 +117,28 @@ pub fn default_dispatcher() -> ReferenceDispatcher {
     )
 }
 
+/// The wallet's dispatcher: its own served kinds, its own node id.
+///
+/// RFC-0872 Rule G5.6: the wallet serves the wallet request kinds *and* the
+/// matching response kinds, because a response kind the receiver does not
+/// serve is undeliverable. RFC-0872 Rule G5.1: the dispatcher knows the
+/// wallet's node id, so an envelope addressed to another node is rejected
+/// instead of routed.
+fn dispatcher_for(config: &WalletNodeConfig) -> ReferenceDispatcher {
+    let mut dispatcher_config = octo_protocol::dispatch::DispatcherConfig::permissive()
+        .with_served_kinds(octo_protocol::payload_kind::served_kinds_with_responses(
+            crate::WALLET_PAYLOAD_KINDS,
+        ));
+    if let Some(pk) = config.identity.public_key_bytes_array() {
+        dispatcher_config = dispatcher_config.with_node_id(pk);
+    }
+    ReferenceDispatcher::new(
+        octo_protocol::dispatch::ValidationCache::new(),
+        Box::new(SystemClock),
+        dispatcher_config,
+    )
+}
+
 /// Wallet specialized-node adapter.
 pub struct WalletNode {
     config: WalletNodeConfig,
@@ -121,9 +150,10 @@ impl WalletNode {
     /// Construct a new `WalletNode`.
     #[must_use]
     pub fn new(config: WalletNodeConfig) -> Self {
+        let dispatcher = dispatcher_for(&config);
         Self {
             config,
-            dispatcher: default_dispatcher(),
+            dispatcher,
             started: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -253,7 +283,6 @@ impl WalletNode {
     /// replay defense and expiry checks vacuous on exactly the message
     /// the mesh trusts.
     pub async fn broadcast_announce(&self) -> Result<usize, TransportError> {
-        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
         use octo_protocol::payload_kind::WALLET_ANNOUNCE;
 
         // The node id encodes a fixed 32-byte slot on the wire. A key of
@@ -269,17 +298,14 @@ impl WalletNode {
                         .to_owned(),
                 )
             })?;
-        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)
+        let announce = <Self as octo_protocol::node::SpecializedNode>::announce(self)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let announce = NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
-            .served_payload_kinds(crate::WALLET_PAYLOAD_KINDS.to_vec())
-            .build(&network_key);
         // `from_did` carries the raw public key, not the RFC-0010 hash
         // form: `verify_authorization_signature` reconstructs the
         // verifying key from exactly these 32 bytes. The canonical DID
         // (hash form) is the *human-facing* identifier and is exposed
         // separately via [`WalletNode::canonical_did`].
-        let from_did = WireDid::new(format!("did:octo:z{}", bs58::encode(pk).into_string()));
+        let from_did = octo_protocol::node::signature_did_from_key(&pk);
         let bytes = octo_protocol::build_announce_envelope(
             &from_did,
             WALLET_ANNOUNCE,
@@ -366,6 +392,92 @@ fn self_clone_to_receiver(node: &WalletNode) -> Arc<dyn NetworkReceiver> {
         started: std::sync::atomic::AtomicBool::new(true),
     });
     Arc::new(WalletNodeReceiver { node: arc })
+}
+
+/// RFC-0872: the wallet node as a `SpecializedNode`.
+///
+/// The three identity forms are exposed separately, each bound to the field
+/// it travels in (RFC-0872 Rule G1.3): the node id is the key, the
+/// signature-form DID is what the envelope carries, and the canonical DID
+/// is the operator-facing name.
+#[async_trait]
+impl octo_protocol::node::SpecializedNode for WalletNode {
+    fn node_id(&self) -> Option<octo_protocol::node::NodeId> {
+        self.config
+            .identity
+            .public_key_bytes_array()
+            .map(octo_protocol::node::NodeId)
+    }
+
+    fn signature_did(&self) -> Option<WireDid> {
+        self.config
+            .identity
+            .public_key_bytes_array()
+            .map(|pk| octo_protocol::node::signature_did_from_key(&pk))
+    }
+
+    fn canonical_did(&self) -> Option<WireDid> {
+        self.config
+            .identity
+            .public_key_bytes_array()
+            .map(|pk| octo_protocol::node::canonical_did_from_key(&pk))
+    }
+
+    fn served_payload_kinds(&self) -> &[PayloadKindId] {
+        crate::WALLET_PAYLOAD_KINDS
+    }
+
+    fn announce(&self) -> Result<octo_protocol::node::RouterAnnouncePayload, ProtocolError> {
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        let pk = self
+            .config
+            .identity
+            .public_key_bytes_array()
+            .ok_or_else(|| {
+                ProtocolError::AuthorizationFailed(
+                    "this identity's key is not 32 bytes and cannot be announced as a node id"
+                        .to_owned(),
+                )
+            })?;
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)?;
+        Ok(NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::WALLET_PAYLOAD_KINDS.to_vec())
+            .build(&network_key))
+    }
+
+    async fn handle_payload(
+        &self,
+        envelope: &NodeEnvelope,
+        _payload: &[u8],
+    ) -> Result<NodeEnvelope, ProtocolError> {
+        use octo_protocol::node::build_response_envelope;
+
+        let output = self.handle_envelope(envelope)?;
+        let body = output.response_payload.ok_or_else(|| {
+            ProtocolError::AuthorizationFailed("handler produced no response body".to_owned())
+        })?;
+        // RFC-0872 A6: the response carries the pairing's response kind, not
+        // the request's kind.
+        let response_kind = octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
+            .ok_or(ProtocolError::UnknownPayloadKind(envelope.payload_kind.0))?;
+        let node_id = self
+            .node_id()
+            .ok_or_else(|| ProtocolError::AuthorizationFailed("node has no node id".to_owned()))?;
+        let identity = self.config.identity.clone();
+        build_response_envelope(
+            envelope,
+            &node_id,
+            response_kind,
+            body,
+            RESPONSE_TTL_SECS,
+            &octo_protocol::time::SystemClock,
+            move |preimage| {
+                identity
+                    .sign(preimage)
+                    .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
+            },
+        )
+    }
 }
 
 #[cfg(test)]
@@ -562,7 +674,7 @@ mod tests {
             .expect("mint through the envelope");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::WALLET_MINT_CAPABILITY)
+            Some(octo_protocol::payload_kind::WALLET_MINT_RESPONSE)
         );
         // The registry the node was configured with now holds a record.
         assert!(
@@ -622,7 +734,7 @@ mod tests {
         let out = node.handle_envelope(&envelope).expect("own DID resolves");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::WALLET_RESOLVE_DID)
+            Some(octo_protocol::payload_kind::WALLET_RESOLVE_RESPONSE)
         );
     }
 
@@ -645,7 +757,7 @@ mod tests {
             .expect("sign through the envelope");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::WALLET_SIGN_ED25519)
+            Some(octo_protocol::payload_kind::WALLET_SIGN_RESPONSE)
         );
     }
 
@@ -690,7 +802,7 @@ mod tests {
             .expect("attenuate through the envelope");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::WALLET_ATTENUATE_CAPABILITY)
+            Some(octo_protocol::payload_kind::WALLET_ATTENUATE_RESPONSE)
         );
     }
 

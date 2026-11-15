@@ -69,6 +69,17 @@ pub enum ProtocolError {
         ceiling_secs: u64,
     },
 
+    /// The envelope's recipient is not this node (RFC-0872 §Error Handling).
+    ///
+    /// RFC-0872 Rule G5.1 requires a response to be addressed to
+    /// `RecipientRef::Direct` of the requester's node id. An envelope
+    /// addressed to a domain, or to another node, is not for this receiver.
+    /// The variant did not exist before RFC-0872: the dispatcher performed
+    /// no recipient check at all, so a misdelivered response was accepted
+    /// and routed as if it were addressed here.
+    #[error("invalid recipient: {0}")]
+    InvalidRecipient(String),
+
     /// Borsh (de)serialization error.
     #[error("serialization error: {0}")]
     SerializationError(String),
@@ -112,6 +123,12 @@ mod tests {
             e.to_string(),
             format!("replay detected: envelope_id={:?}", id)
         );
+    }
+
+    #[test]
+    fn invalid_recipient_carries_the_reason() {
+        let e = ProtocolError::InvalidRecipient("domain-addressed".into());
+        assert!(e.to_string().contains("domain-addressed"));
     }
 
     #[test]

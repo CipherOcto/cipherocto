@@ -55,7 +55,12 @@ impl Ed25519SignatureBytes {
 pub enum Authorization {
     /// Ed25519 signature over `signature_preimage(envelope_id, from_did_wire, payload)`.
     Signature {
-        /// DID of the signer (must canonical-form per RFC-0010).
+        /// DID of the signer.
+        ///
+        /// **Form (RFC-0872):** the signature-form DID —
+        /// `did:octo:z<base58btc(public_key)>` — because the verifying key
+        /// is recovered from this field's 32-byte payload. The RFC-0010
+        /// canonical DID is a hash of the key and does not verify here.
         signer_did: WireDid,
         /// 64-byte Ed25519 signature bytes.
         sig: Ed25519SignatureBytes,

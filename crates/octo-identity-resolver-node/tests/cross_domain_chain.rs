@@ -94,7 +94,7 @@ async fn chain_single_hop_resolves() {
     assert_eq!(resp.hops_traversed, 1);
     assert_eq!(
         out.response_payload_kind,
-        Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN)
+        Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN_RESPONSE)
     );
 }
 

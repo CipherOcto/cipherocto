@@ -75,6 +75,7 @@ fn tv5_wallet_node_advertises_served_kinds() {
         DispatcherConfig {
             max_ttl_secs: 3600,
             served_kinds: vec![WALLET_SIGN_ED25519, WALLET_MINT_CAPABILITY],
+            node_id: None,
         },
     );
     // Identity-resolve is NOT in the wallet dispatcher's served_kinds; it

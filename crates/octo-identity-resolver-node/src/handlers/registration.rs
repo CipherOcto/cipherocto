@@ -222,7 +222,7 @@ impl RegisterHandler {
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
         Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REGISTER)
+            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE)
                 .with_note(format!("registered {}", wire.as_str())),
         )
     }
@@ -293,7 +293,7 @@ impl RevokeHandler {
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
         Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REVOKE)
+            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REVOKE_RESPONSE)
                 .with_note(format!("revoked {}", wire.as_str())),
         )
     }

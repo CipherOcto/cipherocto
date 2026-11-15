@@ -63,6 +63,13 @@ use crate::is_identity_resolver_payload_kind;
 /// (RFC-0871 §Test Vectors TV5), but the envelope carrying it only needs
 /// to survive one gossip round.
 pub const ANNOUNCE_TTL_SECS: u64 = 60;
+
+/// TTL of a response envelope (RFC-0872 Rule G5.3).
+///
+/// A response is short-lived by nature: it answers one request, and the
+/// requester is waiting. The value is bounded by the receiver's TTL
+/// ceiling, which the dispatcher enforces.
+pub const RESPONSE_TTL_SECS: u64 = 60;
 // Import the `ResolverBackend` trait from its canonical Layer-B site
 // (`octo_ident::resolver_backend`) rather than the Layer-C re-export,
 // so the layer boundary is auditable in source (no indirection through
@@ -174,6 +181,32 @@ pub enum IdentityResolverNodeError {
     UnknownPayloadKind(PayloadKindId),
 }
 
+/// The node's dispatcher: its own served kinds, its own node id.
+///
+/// RFC-0872 Rule G5.6: the node serves its request kinds *and* the matching
+/// response kinds, because a response kind the receiver does not serve is
+/// undeliverable. RFC-0872 Rule G5.1: when the node has an identity, the
+/// dispatcher knows its node id, so an envelope addressed to another node is
+/// rejected instead of routed.
+fn dispatcher_for(config: &IdentityResolverNodeConfig) -> ReferenceDispatcher {
+    let mut dispatcher_config = octo_protocol::dispatch::DispatcherConfig::permissive()
+        .with_served_kinds(octo_protocol::payload_kind::served_kinds_with_responses(
+            crate::IDENTITY_RESOLVER_PAYLOAD_KINDS,
+        ));
+    if let Some(pk) = config
+        .identity
+        .as_ref()
+        .and_then(|i| i.public_key_bytes_array())
+    {
+        dispatcher_config = dispatcher_config.with_node_id(pk);
+    }
+    ReferenceDispatcher::new(
+        octo_protocol::dispatch::ValidationCache::new(),
+        Box::new(SystemClock),
+        dispatcher_config,
+    )
+}
+
 /// Wall-clock + cache-backed dispatcher construction helper.
 pub fn default_dispatcher() -> ReferenceDispatcher {
     ReferenceDispatcher::new(
@@ -230,6 +263,7 @@ impl IdentityResolverNode {
     /// inject `Some(RemoteResolverBackend::arc(self.transport.clone()))`.
     #[must_use]
     pub fn new(config: IdentityResolverNodeConfig) -> Self {
+        let dispatcher = dispatcher_for(&config);
         let registry = Self::materialize_registry(&config);
         let resolver_backend = Self::materialize_resolver_backend(&config, &registry);
         let write_coordinator = config.write_coordinator.clone();
@@ -240,7 +274,7 @@ impl IdentityResolverNode {
             resolver_backend,
             write_coordinator,
             chain_id,
-            dispatcher: default_dispatcher(),
+            dispatcher,
             started: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -571,6 +605,116 @@ fn self_clone_to_receiver(node: &IdentityResolverNode) -> Arc<dyn NetworkReceive
     Arc::new(IdentityResolverNodeReceiver { node: arc })
 }
 
+/// RFC-0872: the identity resolver node as a `SpecializedNode`.
+///
+/// The three identity forms are exposed separately, each bound to the field
+/// it travels in (RFC-0872 Rule G1.3): the node id is the key, the
+/// signature-form DID is what the envelope carries, and the canonical DID
+/// is the operator-facing name. A node with no configured identity has no
+/// node id and no DIDs — it cannot announce and cannot answer, which is the
+/// fail-closed outcome.
+#[async_trait]
+impl octo_protocol::node::SpecializedNode for IdentityResolverNode {
+    fn node_id(&self) -> Option<octo_protocol::node::NodeId> {
+        self.config
+            .identity
+            .as_ref()
+            .and_then(|i| i.public_key_bytes_array())
+            .map(octo_protocol::node::NodeId)
+    }
+
+    fn signature_did(&self) -> Option<octo_protocol::WireDid> {
+        self.config
+            .identity
+            .as_ref()
+            .and_then(|i| i.public_key_bytes_array())
+            .map(|pk| octo_protocol::node::signature_did_from_key(&pk))
+    }
+
+    fn canonical_did(&self) -> Option<octo_protocol::WireDid> {
+        self.config
+            .identity
+            .as_ref()
+            .and_then(|i| i.public_key_bytes_array())
+            .map(|pk| octo_protocol::node::canonical_did_from_key(&pk))
+    }
+
+    fn served_payload_kinds(&self) -> &[octo_protocol::PayloadKindId] {
+        crate::IDENTITY_RESOLVER_PAYLOAD_KINDS
+    }
+
+    fn announce(
+        &self,
+    ) -> Result<octo_protocol::node::RouterAnnouncePayload, octo_protocol::ProtocolError> {
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        let pk = self
+            .config
+            .identity
+            .as_ref()
+            .and_then(|i| i.public_key_bytes_array())
+            .ok_or_else(|| {
+                octo_protocol::ProtocolError::AuthorizationFailed(
+                    "this identity's key is not 32 bytes and cannot be announced as a node id"
+                        .to_owned(),
+                )
+            })?;
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)?;
+        Ok(NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::IDENTITY_RESOLVER_PAYLOAD_KINDS.to_vec())
+            .build(&network_key))
+    }
+
+    async fn handle_payload(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        _payload: &[u8],
+    ) -> Result<octo_protocol::NodeEnvelope, octo_protocol::ProtocolError> {
+        use octo_protocol::node::build_response_envelope;
+
+        let output = self.handle_envelope(envelope).await?;
+        let body = output.response_payload.ok_or_else(|| {
+            octo_protocol::ProtocolError::AuthorizationFailed(
+                "handler produced no response body".to_owned(),
+            )
+        })?;
+        // RFC-0872 A6: the response carries the pairing's response kind, not
+        // the request's kind.
+        let response_kind =
+            octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
+                .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
+                    envelope.payload_kind.0,
+                ))?;
+        let node_id = self.node_id().ok_or_else(|| {
+            octo_protocol::ProtocolError::AuthorizationFailed(
+                "this node has no node id and cannot answer".to_owned(),
+            )
+        })?;
+        let identity = self
+            .config
+            .identity
+            .as_ref()
+            .ok_or_else(|| {
+                octo_protocol::ProtocolError::AuthorizationFailed(
+                    "this node has no identity and cannot sign a response".to_owned(),
+                )
+            })?
+            .clone();
+        build_response_envelope(
+            envelope,
+            &node_id,
+            response_kind,
+            body,
+            RESPONSE_TTL_SECS,
+            &octo_protocol::time::SystemClock,
+            move |preimage| {
+                identity
+                    .sign(preimage)
+                    .map_err(|e| octo_protocol::ProtocolError::AuthorizationFailed(e.to_string()))
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -724,7 +868,7 @@ mod tests {
             .expect("chain resolve through the envelope");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN)
+            Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN_RESPONSE)
         );
     }
 
@@ -746,7 +890,7 @@ mod tests {
             .expect("resolve-with-chain through the envelope");
         assert_eq!(
             out.response_payload_kind,
-            Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN)
+            Some(octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE)
         );
     }
 

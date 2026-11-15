@@ -92,16 +92,45 @@ pub struct DispatcherConfig {
     /// `payload_kind` outside this list fails closed
     /// (`ProtocolError::UnknownPayloadKind`).
     pub served_kinds: Vec<PayloadKindId>,
+    /// This node's own node id, when the dispatcher knows it.
+    ///
+    /// RFC-0872 Rule G5.1: a response is addressed to
+    /// `RecipientRef::Direct` of the requester's node id, so a receiver can
+    /// check that an envelope was addressed to *it*. When this field is set,
+    /// the dispatcher rejects any envelope whose recipient is not
+    /// `RecipientRef::Direct(this node's id)` — including a
+    /// domain-addressed envelope, which is a fan-out target, never a
+    /// response target.
+    ///
+    /// `None` means "no recipient check" (the pre-RFC-0872 behaviour).
+    pub node_id: Option<[u8; 32]>,
 }
 
 impl DispatcherConfig {
-    /// Permissive config: 1-hour TTL ceiling, all payload kinds served.
+    /// Permissive config: 1-hour TTL ceiling, all payload kinds served, no
+    /// recipient check.
     #[must_use]
     pub fn permissive() -> Self {
         Self {
             max_ttl_secs: 3600,
             served_kinds: Vec::new(),
+            node_id: None,
         }
+    }
+
+    /// Set this dispatcher's own node id, enabling the recipient check
+    /// (RFC-0872 Rule G5.1).
+    #[must_use]
+    pub fn with_node_id(mut self, node_id: [u8; 32]) -> Self {
+        self.node_id = Some(node_id);
+        self
+    }
+
+    /// Declare the payload kinds this dispatcher serves.
+    #[must_use]
+    pub fn with_served_kinds(mut self, kinds: Vec<PayloadKindId>) -> Self {
+        self.served_kinds = kinds;
+        self
     }
 
     /// True if `kind` is in the served-kinds list (or the list is empty =
@@ -344,6 +373,42 @@ impl EnvelopeDispatcher for ReferenceDispatcher {
             return Err(ProtocolError::UnknownPayloadKind(envelope.payload_kind.0));
         }
 
+        // Step 4b: recipient check (RFC-0872 Rule G5.1). An envelope that
+        // names another node — or a domain, which is a fan-out target and
+        // never a response target — is not for this receiver.
+        if let Some(local_node_id) = self.config.node_id {
+            match &envelope.to_node_id {
+                crate::recipient::RecipientRef::Direct(target) if *target == local_node_id => {}
+                crate::recipient::RecipientRef::Direct(target) => {
+                    return Err(ProtocolError::InvalidRecipient(format!(
+                        "envelope addressed to node {target:?}, not to this node"
+                    )));
+                }
+                crate::recipient::RecipientRef::Domain(did) => {
+                    return Err(ProtocolError::InvalidRecipient(format!(
+                        "envelope addressed to domain {did}, not to this node"
+                    )));
+                }
+                crate::recipient::RecipientRef::Broadcast => {
+                    return Err(ProtocolError::InvalidRecipient(
+                        "envelope addressed to the whole mesh, not to this node".to_owned(),
+                    ));
+                }
+            }
+        }
+
+        // Step 4c: a response must carry at least one authorization
+        // (RFC-0872 Rule G5.4). A response with no authorization is not a
+        // statement by the responder. The rule is scoped to response kinds:
+        // a request's authorization rules are the sender's business.
+        if envelope.authorization.is_empty()
+            && crate::payload_kind::is_response_kind(&envelope.payload_kind)
+        {
+            return Err(ProtocolError::AuthorizationFailed(
+                "response envelope carries no authorization".to_owned(),
+            ));
+        }
+
         // Step 5: replay defense (RFC-0871 §Adversary Analysis A1 + TV3).
         let mut cache = self.cache.lock();
         cache.evict_expired(now_unix_ms);
@@ -534,6 +599,7 @@ mod tests {
             ValidationCache::new(),
             Box::new(MockClock::new(1_735_689_500_000)),
             DispatcherConfig {
+                node_id: None,
                 max_ttl_secs: 3600,
                 served_kinds: vec![],
             },
@@ -549,6 +615,7 @@ mod tests {
             ValidationCache::new(),
             Box::new(MockClock::new(1_735_689_500_000)),
             DispatcherConfig {
+                node_id: None,
                 max_ttl_secs: 3600,
                 served_kinds: vec![IDENTITY_RESOLVE],
             },
@@ -610,4 +677,127 @@ mod tests {
     fn _force_bs58_use() {
         let _ = bs58_encode(&[0u8; 32]);
     }
+
+    // ── RFC-0872: the recipient check and the response-authorization rule ──
+
+    fn signed_envelope_for(
+        to: crate::recipient::RecipientRef,
+        kind: crate::payload_kind::PayloadKindId,
+        payload: Vec<u8>,
+        signer_seed: u8,
+    ) -> NodeEnvelope {
+        let mut pk = [0u8; 32];
+        for (i, byte) in pk.iter_mut().enumerate() {
+            *byte = signer_seed.wrapping_add(i as u8);
+        }
+        let sk = SigningKey::from_bytes(&pk);
+        let did = crate::node::signature_did_from_key(&sk.verifying_key().to_bytes());
+        let mut env = NodeEnvelope::build(
+            did.clone(),
+            to,
+            kind,
+            payload,
+            vec![],
+            [0x11; 32],
+            1_735_689_660_000,
+            crate::envelope::VERSION_TAG_V2,
+        )
+        .expect("envelope");
+        let preimage = signature_preimage(&env.envelope_id, did.as_str(), &env.payload);
+        env.authorization = vec![crate::authorization::Authorization::Signature {
+            signer_did: did,
+            sig: crate::authorization::Ed25519SignatureBytes::from_signature(&sk.sign(&preimage)),
+        }];
+        env
+    }
+
+    #[test]
+    fn an_envelope_addressed_to_another_node_is_rejected() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(MockClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive().with_node_id([0x77; 32]),
+        );
+        let env = signed_envelope_for(
+            crate::recipient::RecipientRef::Direct([0x01; 32]),
+            IDENTITY_RESOLVE,
+            vec![1, 2, 3],
+            5,
+        );
+        let err = dispatcher.dispatch(&env).expect_err("wrong recipient");
+        assert!(matches!(err, ProtocolError::InvalidRecipient(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn a_domain_addressed_envelope_is_rejected() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(MockClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive().with_node_id([0x77; 32]),
+        );
+        let env = signed_envelope_for(
+            crate::recipient::RecipientRef::Domain(sample_did(3)),
+            IDENTITY_RESOLVE,
+            vec![1, 2, 3],
+            5,
+        );
+        let err = dispatcher.dispatch(&env).expect_err("domain recipient");
+        assert!(matches!(err, ProtocolError::InvalidRecipient(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn an_envelope_addressed_to_this_node_is_accepted() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(MockClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive().with_node_id([0x77; 32]),
+        );
+        let env = signed_envelope_for(
+            crate::recipient::RecipientRef::Direct([0x77; 32]),
+            IDENTITY_RESOLVE,
+            vec![1, 2, 3],
+            5,
+        );
+        dispatcher.dispatch(&env).expect("addressed to this node");
+    }
+
+    #[test]
+    fn a_response_without_authorization_is_rejected() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(MockClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive(),
+        );
+        let mut env = signed_envelope_for(
+            crate::recipient::RecipientRef::Direct([0x77; 32]),
+            crate::payload_kind::IDENTITY_RESOLVE_RESPONSE,
+            vec![1, 2, 3],
+            5,
+        );
+        env.authorization.clear();
+        let err = dispatcher.dispatch(&env).expect_err("unsigned response");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_request_without_authorization_is_not_a_response_rule_failure() {
+        // Rule G5.4 is scoped to responses: a request's authorization rules
+        // are the sender's business.
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(MockClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive(),
+        );
+        let env = signed_envelope_for(
+            crate::recipient::RecipientRef::Direct([0x77; 32]),
+            IDENTITY_RESOLVE,
+            vec![1, 2, 3],
+            5,
+        );
+        dispatcher.dispatch(&env).expect("request without the response rule");
+    }
+
 }

@@ -17,6 +17,11 @@ pub enum RecipientRef {
     /// Specific 32-byte node id.
     Direct([u8; 32]),
     /// Any node serving the given DID's domain.
+    ///
+    /// **Form (RFC-0872):** the canonical DID —
+    /// `did:octo:z<base58btc(blake3(BINDING_DOMAIN || public_key))>` — the
+    /// RFC-0010 name form. A domain is a *name*, and the hash form is the
+    /// name; the signature form is a different value for the same key.
     Domain(WireDid),
     /// Mesh-wide broadcast.
     Broadcast,

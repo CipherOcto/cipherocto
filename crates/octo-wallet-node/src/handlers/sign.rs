@@ -103,7 +103,7 @@ impl<'a> SignHandler<'a> {
         // header as the start of the signature.
         Ok(HandlerOutput::response(
             sig,
-            octo_protocol::payload_kind::WALLET_SIGN_ED25519,
+            octo_protocol::payload_kind::WALLET_SIGN_RESPONSE,
         ))
     }
 }

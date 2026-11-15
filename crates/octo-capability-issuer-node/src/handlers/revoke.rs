@@ -164,7 +164,7 @@ impl<'a> RevokeHandler<'a> {
             )
         };
         Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::CAPABILITY_REVOKE)
+            HandlerOutput::response(payload, octo_protocol::payload_kind::CAPABILITY_REVOKE_RESPONSE)
                 .with_note(note),
         )
     }

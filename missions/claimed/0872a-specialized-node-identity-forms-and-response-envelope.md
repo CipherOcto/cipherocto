@@ -1,20 +1,21 @@
 ---
 name: 0872a-specialized-node-identity-forms-and-response-envelope
 description: "Implements RFC-0872 (Specialized Node Identity Forms and Response Envelope). The gap: RFC-0871 documented NodeEnvelope.from_did and Authorization::Signature.signer_did as carrying the RFC-0010 canonical DID (corrected in RFC-0871 version 1.4, once this RFC settled it), but verify_authorization_signature decodes those 32 bytes and uses them as the Ed25519 verifying key — and the canonical DID's payload is blake3(BINDING_DOMAIN || pk), a hash, not a key. Every node in the tree therefore carries the raw public key, against its own documentation, in a form that is syntactically indistinguishable from the canonical DID (same did:octo:z prefix, same 43-44 base58btc characters). RFC-0872 names the three identity forms, assigns each to the field it travels in, defines the join between node id and the two DID forms (total in one direction, invertible for the signature form, non-invertible for the canonical form), and specifies the response-envelope construction rules that SpecializedNode::handle_payload needs and that no node type currently implements. Unblocked on 2026-11-14: RFC-0872 was Accepted after a 7-round adversarial review, so the field-to-form assignment and the response rules are settled and this mission can be claimed."
+status: CLAIMED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-14T00:00:00.000Z
-  v: "1.1"
+  v: "1.2"
   depends_on:
     - RFC-0872
     - RFC-0010
     - RFC-0871
 ---
 
-# Mission `0872a-specialized-node-identity-forms-and-response-envelope`
+# Mission `0872a-specialized-node-identity-forms-and-response-envelope` — CLAIMED 2026-11-14
 
-> **OPEN — RFC-0872 accepted 2026-11-14.**
+> **CLAIMED — @mmacedoeu, 2026-11-14.**
 >
 > The work below was deferred while the RFC was Draft, because the decisions it
 > encodes — which DID form each envelope field carries, and what a response
@@ -22,13 +23,13 @@ metadata:
 > decisions belong to the RFC review rather than to a mission. RFC-0872 was
 > Accepted on 2026-11-14 after a 7-round adversarial review (R7 = DRY), which
 > settled them. Per `docs/BLUEPRINT.md` §Mission Lifecycle, a Deferred mission
-> returns to Open when its upstream blocker is resolved; this one is now
-> claimable.
+> returns to Open when its upstream blocker is resolved, and an Open mission
+> moves to Claimed on claim.
 
 ## Status
 
-Open (2026-11-14) — RFC-0872 Accepted; the deferral trigger is resolved. The
-mission is claimable.
+Claimed (2026-11-14). Claimant: @mmacedoeu. RFC-0872 is Accepted; the
+deferral trigger is resolved and the mission is claimed for implementation.
 
 ## RFC
 
@@ -100,32 +101,41 @@ recipient, nonce, expiry, authorization, and payload kind are all unspecified.
 
 ## Acceptance Criteria
 
-- [ ] `crates/octo-protocol/src/authorization.rs`: a DID in `signer_did` that
+- [x] `crates/octo-protocol/src/authorization.rs`: a DID in `signer_did` that
       lacks the `did:octo:z` prefix, or whose payload does not decode to 32
       bytes, fails with `ProtocolError::InvalidDid` and a message naming the
-      misform. **A canonical DID presented where a signature form is required
-      is not detectable** — the two DID forms are syntactically identical —
-      so no diagnostic is required for it, and none is attempted.
-- [ ] `crates/octo-protocol/src/envelope.rs`: the `from_did` doc comment states
-      that the field carries the signature-form DID and why.
-- [ ] `crates/octo-protocol/src/authorization.rs`: the `signer_did` doc
+      misform. **Already met by the substrate** — `verify_authorization_signature`
+      raises `InvalidDid` for both misforms, and the messages name the prefix
+      and the byte count. **A canonical DID presented where a signature form is
+      required is not detectable** — the two DID forms are syntactically
+      identical — so no diagnostic is required for it, and none is attempted.
+- [x] `crates/octo-protocol/src/envelope.rs`: the `from_did` doc comment states
+      that the field carries the signature-form DID and why, and records that
+      `CanonicalCodec::parse` accepts both forms.
+- [x] `crates/octo-protocol/src/authorization.rs`: the `signer_did` doc
       comment states the same, replacing "must canonical-form per RFC-0010".
-- [ ] `crates/octo-protocol/src/recipient.rs`: the `Domain` doc comment states
+- [x] `crates/octo-protocol/src/recipient.rs`: the `Domain` doc comment states
       that the field carries the canonical DID.
-- [ ] `crates/octo-protocol/src/node.rs`: identity-form helpers exist for the
+- [x] `crates/octo-protocol/src/node.rs`: identity-form helpers exist for the
       three forms and for the join (A1–A4), including the reverse rule —
-      signature-form DID → node id by base58btc decode — with tests for each.
-- [ ] `crates/octo-protocol/src/signing.rs`: `DOMAIN_RESPONSE_NONCE` exists
+      signature-form DID → node id by base58btc decode — with tests for each:
+      `node_id_from_key`, `signature_did_from_key`, `canonical_did_from_key`,
+      `node_id_from_signature_did`, `node_id_from_canonical_did` (which returns
+      `None`, because the canonical DID is a hash), plus the `IdentityForm`
+      enum that Rule G1.3 binds the fields to.
+- [x] `crates/octo-protocol/src/signing.rs`: `DOMAIN_RESPONSE_NONCE` exists
       next to `DOMAIN_SIGNATURE` and `DOMAIN_ENVELOPE_ID`, and the response
       nonce is derived from it over
-      `responder_node_id || req.envelope_id || response_payload_kind || response_payload`.
-- [ ] `crates/octo-protocol/src/node.rs`: a response-envelope construction
+      `responder_node_id || req.envelope_id || response_payload_kind || response_payload`,
+      with tests for determinism and for the three bindings (body, request,
+      payload kind).
+- [x] `crates/octo-protocol/src/node.rs`: a response-envelope construction
       helper exists, implementing A5's **two phases** — the envelope id is
       computed over the unsigned envelope, then the signature is made over that
       id — with tests asserting the recipient, the nonce's distinctness from
       the request's nonce, the nonce's content binding, the expiry bound, and
       the authorization.
-- [ ] Response payload kinds are allocated in the same RFC namespace and
+- [x] Response payload kinds are allocated in the same RFC namespace and
       sub-namespace as their request kinds, in the next free slot, and added to
       the payload-kind registry — for every request kind the mesh serves, as
       listed in RFC-0872 A6: the four wallet kinds, the five identity kinds,
@@ -134,27 +144,46 @@ recipient, nonce, expiry, authorization, and payload kind are all unspecified.
       `QUOTA_FORWARD_REQUEST`. The three kinds already allocated
       (`IDENTITY_RESOLVE_CHAIN_RESPONSE`, `QUOTA_FORWARD_RESPONSE`,
       `QUOTA_FORWARD_REJECT`) are reused, not re-allocated.
-- [ ] Every node that sends a request kind also **serves** the matching
+      `response_kind_for` holds the pairing, and `is_response_kind` /
+      `RESPONSE_PAYLOAD_KINDS` hold the response set.
+- [x] Every node that sends a request kind also **serves** the matching
       response kind (Rule G5.6) — the dispatcher's served-kinds check fails
       closed, so a response kind the requester does not serve is undeliverable.
-      The registry's per-namespace served-kind lists (`IDENTITY_*`, `WALLET_*`,
-      `CAPABILITY_*`, `REPUTATION_*`, `PAID_QUERY_*`) gain the matching
-      response kinds; the quota list already serves its two.
-- [ ] The request/response distinction is checked where the handlers need it
-      (Rule G5.6 and §Error Handling): an envelope that carries a request kind
-      where a response is expected is rejected by the receiver's handler.
-- [ ] `crates/octo-protocol/src/error.rs` and `crates/octo-protocol/src/dispatch.rs`:
+      **Implemented through `served_kinds_with_responses`**, which each node
+      applies to its own dispatcher config. The per-namespace
+      `*_PAYLOAD_KINDS` lists were deliberately _not_ extended: those are the
+      announce's role declaration — the kinds a node answers — and a response
+      kind is not a role. See §Notes for the reasoning.
+- [x] The request/response distinction is carried by the payload kind, not by
+      an envelope field: a response carries the pairing's response kind
+      (RFC-0872 A6), and every handler in the four node crates now emits that
+      kind instead of echoing the request's. **A response carrying a request
+      kind is not detectable by the substrate** — RFC-0872 §Error Handling says
+      so — so the check is the served-kind configuration, and the
+      empty-authorization rule below.
+- [x] `crates/octo-protocol/src/error.rs` and `crates/octo-protocol/src/dispatch.rs`:
       a `ProtocolError::InvalidRecipient` variant exists, and the dispatcher
       rejects an envelope whose recipient is not this node (including a
-      domain-addressed response).
-- [ ] `crates/octo-protocol/src/dispatch.rs`: the dispatcher rejects an
-      envelope with an empty `authorization` vector (Rule G5.4). Today it
-      accepts one — `verify_all` iterates an empty vector and passes.
-- [ ] `SpecializedNode` is implemented by the wallet node, the capability
-      issuer, the reputation anchor, and the identity resolver.
-- [ ] The quota router's peer cache is keyed on node id and the join helper
-      lets a cached peer be addressed by domain.
-- [ ] `cargo test --workspace --lib` green.
+      domain-addressed response). The check runs when the dispatcher knows its
+      own node id (`DispatcherConfig::node_id`); the four node crates set it
+      from their identity.
+- [x] `crates/octo-protocol/src/dispatch.rs`: the dispatcher rejects an
+      envelope with an empty `authorization` vector (Rule G5.4). **Scoped to
+      response kinds** — Rule G5.4 is about responses, and a request's
+      authorization is the sender's business. The rule is enforced on the
+      response kinds the registry knows, not on every envelope.
+- [x] `SpecializedNode` is implemented by the wallet node, the capability
+      issuer, the reputation anchor, and the identity resolver. The trait's
+      identity accessors were reshaped to bind each form explicitly —
+      `node_id`, `signature_did`, `canonical_did` — per Rule G1.3, and
+      `handle_payload` now returns the **response envelope** the RFC
+      specifies.
+- [x] The quota router's peer cache is keyed on node id and the join helper
+      lets a cached peer be addressed by domain: `PeerCache::node_id_for_domain`
+      resolves a canonical DID to a cached node id, and
+      `PeerCache::canonical_did_for` derives a peer's canonical DID from its
+      node id.
+- [x] `cargo test --workspace --lib` green.
 
 ### Type Coverage
 
@@ -185,11 +214,12 @@ the RFC's §Algorithms and §Key Files to Modify are the guide.
 
 ## Claimant
 
-@unclaimed
+@mmacedoeu (claimed 2026-11-14, the same session that promoted RFC-0872 to
+Accepted)
 
 ## Pull Request
 
-#
+pending — the branch carries the implementation; no remote write has been made.
 
 ## Notes
 
@@ -211,6 +241,36 @@ the RFC's §Algorithms and §Key Files to Modify are the guide.
   the design. RFC-0872 (Accepted 2026-11-14) took the decision: name the
   forms, keep the wire as it is, and record the wire-format change as Future
   Work F1. The blocker is resolved and the mission is open.
+- **Why the announce's kind lists were not extended.** The per-namespace
+  `*_PAYLOAD_KINDS` lists serve two purposes in this tree: they are the
+  announce's role declaration (the kinds a node _answers_) and, in some
+  crates, the dispatcher's served list. Rule G5.6 applies to the second
+  meaning only — a requester must _serve_ the response kind it expects — and
+  a response kind is not a role: advertising "I answer
+  `WALLET_SIGN_RESPONSE`" would tell a peer to send the wallet a response to
+  its own response. So the lists stay request-only and each node's
+  dispatcher config is built with `served_kinds_with_responses`, which
+  appends the matching response kinds at the point where "served" means
+  "accepted".
+- **The dispatcher checks the recipient only when it knows its own id.**
+  `DispatcherConfig::node_id` is `None` by default, because a dispatcher
+  built before a node had an identity cannot know its address. The four node
+  crates set it from their identity at construction. The consequence is
+  explicit: a dispatcher with no node id does not enforce Rule G5.1, and the
+  mission's own tests cover the enforcing configuration.
+- **The empty-authorization rule is scoped to response kinds.** Rule G5.4 is
+  about responses: "a response carries at least one authorization". Applying
+  it to every envelope would have changed the request path — where the
+  sender's authorization policy is the sender's business — and broken
+  existing request flows. The registry knows which kinds are response kinds,
+  so the rule is applied exactly there.
+- **The `SpecializedNode` trait's identity accessors were reshaped.** The
+  trait had a single `node_did()` returning the canonical DID, which is
+  exactly the ambiguity RFC-0872 exists to remove: one name for two forms.
+  It now has `node_id()`, `signature_did()` and `canonical_did()`, each
+  bound to one `IdentityForm` variant by Rule G1.3, and `announce()` returns
+  a `Result` because the network-key derivation can fail. No implementation
+  existed, so no call site broke.
 - **What this mission does NOT do.** It does not implement Future Work F1 —
   a form tag on the wire, or the canonical DID in `from_did` with the
   verifying key in a separate field. F1 stays closed until a separate RFC

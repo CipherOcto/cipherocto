@@ -284,6 +284,38 @@ Verified on that commit:
   bound to one `IdentityForm` variant by Rule G1.3, and `announce()` returns
   a `Result` because the network-key derivation can fail. No implementation
   existed, so no call site broke.
+- **Survey: is `CapabilitySigner::did()`'s default still wrong?** The
+  question was raised against this mission's subject matter, because a DID
+  that the canonical codec cannot parse is exactly the defect class RFC-0872
+  is about. The answer, after reading the consumers rather than the
+  signature of the function: **the default is still what it always was, it
+  is genuinely unparseable by the canonical codec, and it is not a live
+  bug.**
+  - _Still present:_ yes. `CapabilitySigner::did()` still defaults to
+    `did_from_pubkey`, i.e. `did:octo:0x<hex>`. The CLI's `DevSigner`
+    inherits it.
+  - _Unparseable:_ yes, verified by running the codec: `parse` rejects the
+    hex form both strictly and with the legacy-bare flag. So does the
+    wallet's own `IdentityKey::did()` form (`did:octo:<hex>`), which is a
+    third shape.
+  - _A live bug:_ no. The hex form is **load-bearing**: `pubkey_from_did`
+    is its only inverse, and the role-binding path (`octo-role`'s `select`)
+    and the committee admin-attestation path (`octo-network`'s
+    `dc::admin_attest`) both use it and reject anything else. The CLI's
+    operator-signer handle builds the same form, so `signer.did()` and the
+    operator DID compare equal. The governance attribution path — the one
+    where a DID is bound to a signature — uses a _different_ trait,
+    `EnvelopeSigner::did()`, which has **no default** and is implemented by
+    `WalletSignerAdapter`. Every failure mode is fail-closed.
+  - _The real defects:_ the naming and the promises. The default's doc
+    called the hex form "canonical" (it is not — the canonical form is
+    `did:octo:z<base58btc(blake3(...))>`) and promised that "production
+    swaps in the RFC-0010 codec", which — if anyone had executed it —
+    would have broken `pubkey_from_did`'s two consumers and every binding
+    already recorded. Those docs are corrected, and the router's
+    misnamed `node_canonical_did` is renamed `node_signature_did`.
+  - _What remains:_ the migration story is real work and is recorded as
+    RFC-0872 Future Work F4.
 - **What this mission does NOT do.** It does not implement Future Work F1 —
   a form tag on the wire, or the canonical DID in `from_did` with the
   verifying key in a separate field. F1 stays closed until a separate RFC

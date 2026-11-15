@@ -29,9 +29,11 @@
 //! ## Canonical DID derivation
 //!
 //! The router node's `from_did` is derived from its `identity_key` (32-byte
-//! Ed25519 seed) via `octo_ident::CanonicalCodec::mint` per RFC-0010 F4.
-//! This converts the seed into the canonical `did:octo:z<base58btc>` form
-//! that RFC-0871 requires for `NodeEnvelope.from_did`.
+//! Ed25519 seed) into the **signature form** `did:octo:z<base58btc(public_key)>`
+//! — the raw public key, not the RFC-0010 canonical hash form.
+//! RFC-0872 §Algorithms A3 names that form `IdentityForm::SignatureDid`,
+//! and RFC-0871 requires it in `NodeEnvelope.from_did`: the signature
+//! verifier recovers the verifying key from exactly those bytes.
 
 use borsh::BorshDeserialize;
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
@@ -44,12 +46,14 @@ use ed25519_dalek::SigningKey;
 
 use super::provider::{NetworkId, RouterNodeId};
 
-/// Build a `signer_did` for the router node from its 32-byte identity key.
+/// Build the router node's `from_did` from its 32-byte identity key.
 ///
 /// The wire form is `did:octo:z<base58btc(verifying_key)>` — the raw 32-byte
-/// Ed25519 public key, not the hash-derived canonical form. This is
-/// symmetric with `octo_protocol::authorization::verify_authorization_signature`,
-/// which base58-decodes the `did:octo:z<...>` payload and constructs the
+/// Ed25519 public key. This is **the signature form**
+/// (`IdentityForm::SignatureDid`, RFC-0872 §Algorithms A3), and it is
+/// symmetric with
+/// `octo_protocol::authorization::verify_authorization_signature`, which
+/// base58-decodes the `did:octo:z<...>` payload and constructs the
 /// `VerifyingKey` from the resulting 32 bytes. Without this alignment the
 /// signature verifier would reconstruct the wrong key (the hash payload
 /// rather than the raw PK) and every signed envelope would fail
@@ -58,15 +62,24 @@ use super::provider::{NetworkId, RouterNodeId};
 /// # Why NOT the RFC-0010 canonical form?
 ///
 /// RFC-0010 F4 defines the canonical DID as `did:octo:z<base58btc(blake3(BINDING_DOMAIN || pk))>` —
-/// the wire form encodes the BLAKE3 hash, NOT the PK. This is the
-/// HUMAN-facing identifier for cross-mission reputation and CLI use. For
-/// MACHINE signature verification, the verifier needs the PK itself, so
-/// the signer_did for `Authorization::Signature` carries the raw PK form.
-/// Mission 0871a (wallet-node) bridges the canonical-form identity to the
-/// signature-form identity via the wallet's `IdentityKey` (RFC-0009
-/// HSM routing) — that mission's scope.
+/// the wire form encodes the BLAKE3 hash, NOT the PK. That is the
+/// **canonical form** (`IdentityForm::CanonicalDid`, RFC-0872 §Algorithms
+/// A2): the HUMAN-facing identifier, and the form a `RecipientRef::Domain`
+/// slot carries. For MACHINE signature verification the verifier needs the
+/// PK itself, so `from_did` and `signer_did` carry the signature form. The
+/// two forms are syntactically identical — same prefix, same 43–44
+/// base58btc characters — so the FIELD, not the bytes, is what
+/// distinguishes them (RFC-0872 Rule G1.1).
+///
+/// # Why the name changed
+///
+/// This function used to be called `node_canonical_did`, and the name was
+/// wrong: it has always produced the signature form, never the canonical
+/// one. A reader who trusted the name would conclude that the router's
+/// envelopes carry the canonical DID, and would be wrong in exactly the way
+/// RFC-0872 exists to end.
 #[must_use]
-pub fn node_canonical_did(identity_key: &[u8; 32]) -> WireDid {
+pub fn node_signature_did(identity_key: &[u8; 32]) -> WireDid {
     let sk = SigningKey::from_bytes(identity_key);
     let pk_bytes = sk.verifying_key().to_bytes();
     let encoded = bs58::encode(&pk_bytes).into_string();
@@ -78,7 +91,9 @@ pub fn node_canonical_did(identity_key: &[u8; 32]) -> WireDid {
 /// `payload_body` is the borsh-encoded inner payload (typically the existing
 /// `envelope()` helper output, just the bincode-serialized payload without
 /// the discriminator byte). The wrapper adds:
-/// - `from_did` = canonical DID of the sender (RFC-0010 F4).
+/// - `from_did` = the sender's **signature-form** DID
+///   (`did:octo:z<base58btc(public_key)>`, RFC-0872 §Algorithms A3) — the
+///   form the signature verifier can recover a verifying key from.
 /// - `to_node_id` = broadcast (quota router gossip hit every peer).
 /// - `payload_kind` = the RFC-0870-namespaced UUID for the payload type
 ///   (see `octo_protocol::payload_kind::QUOTA_*`).
@@ -105,7 +120,7 @@ pub fn build_node_envelope(
     ttl_secs: u64,
     now_unix_ms: u64,
 ) -> Result<NodeEnvelope, ProtocolError> {
-    let from_did = node_canonical_did(identity_key);
+    let from_did = node_signature_did(identity_key);
 
     // RFC-0871 §TODO: derive nonce from CSPRNG. For the migration window
     // we use BLAKE3(payload_body)[:32] truncated + zero-padded. This is
@@ -345,15 +360,15 @@ mod tests {
     }
 
     #[test]
-    fn node_canonical_did_is_deterministic() {
+    fn node_signature_did_is_deterministic() {
         let k = sample_identity();
-        assert_eq!(node_canonical_did(&k), node_canonical_did(&k));
+        assert_eq!(node_signature_did(&k), node_signature_did(&k));
     }
 
     #[test]
-    fn node_canonical_did_format_matches_rfc_0010() {
+    fn node_signature_did_carries_the_raw_public_key() {
         let k = sample_identity();
-        let did = node_canonical_did(&k);
+        let did = node_signature_did(&k);
         assert!(
             did.as_str().starts_with("did:octo:z"),
             "expected wire form, got {did:?}"
@@ -363,6 +378,31 @@ mod tests {
         let suffix = did.as_str().strip_prefix("did:octo:z").unwrap();
         let decoded = bs58::decode(suffix).into_vec().unwrap();
         assert_eq!(decoded.len(), 32);
+    }
+
+    #[test]
+    fn node_signature_did_is_not_the_canonical_hash_form() {
+        // RFC-0872 §Algorithms A2 and A3: the two forms are
+        // syntactically identical and semantically different. This helper
+        // must produce the signature form — the raw public key — because
+        // the verifier recovers the verifying key from these bytes. It used
+        // to be named `node_canonical_did`, which was the opposite of true.
+        let k = sample_identity();
+        let signature_form = node_signature_did(&k);
+        let public_key = SigningKey::from_bytes(&k).verifying_key().to_bytes();
+        let canonical_form = octo_protocol::node::canonical_did_from_key(&public_key);
+        assert_ne!(
+            signature_form, canonical_form,
+            "the signature form must not be the canonical hash form"
+        );
+        // And the two are the same length *class*: both payloads are 43-44
+        // base58btc characters, so the bytes cannot tell them apart, only
+        // the field can (RFC-0872 Rule G1.1). Which of 43 or 44 a given key
+        // encodes to depends on its leading zeros, so the two lengths can
+        // differ by one.
+        let payload_len = |d: &WireDid| d.as_str().strip_prefix("did:octo:z").unwrap().len();
+        assert!((43..=44).contains(&payload_len(&signature_form)));
+        assert!((43..=44).contains(&payload_len(&canonical_form)));
     }
 
     #[test]
@@ -562,7 +602,7 @@ mod tests {
     fn envelope_id_is_unchanged_by_adding_a_signature() {
         let k = sample_identity();
         let unsigned = NodeEnvelope::build(
-            node_canonical_did(&k),
+            node_signature_did(&k),
             RecipientRef::Broadcast,
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             b"hello".to_vec(),
@@ -574,7 +614,7 @@ mod tests {
         .unwrap();
 
         let signed = NodeEnvelope::build(
-            node_canonical_did(&k),
+            node_signature_did(&k),
             RecipientRef::Broadcast,
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             b"hello".to_vec(),

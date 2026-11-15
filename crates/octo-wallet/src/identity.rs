@@ -705,12 +705,25 @@ impl IdentityKey {
     /// Return this identity's DID. Layer B `[ADD]` per RFC-0011 §Subcommand
     /// Taxonomy (entry #2: `identity show <DID>`).
     ///
-    /// Canonical form per RFC-0010: `did:octo:<encoded-pubkey>`. The current
-    /// encoding is hex (RFC-0010 wire-format prep — the canonical
-    /// `did:octo:z<base58btc>` form is assembled by the CLI layer that
-    /// consumes the public key; the wallet substrate returns the hex form
-    /// because hex is a stable, lossless representation and avoids
-    /// re-implementing base58btc in the substrate).
+    /// The form is `did:octo:<hex(public_key)>` — the **bare hex** form,
+    /// without the `0x` marker that
+    /// `octo_cap_macaroon::signer::did_from_pubkey` emits. Two facts about
+    /// it, both of which used to be mis-stated here:
+    ///
+    /// - It is **not** the RFC-0010 canonical DID. RFC-0010's canonical
+    ///   form is `did:octo:z<base58btc(blake3(BINDING_DOMAIN || pk))>` — a
+    ///   hash of the key, not the key. The canonical codec parses that
+    ///   form and **does not** parse this one.
+    /// - The canonical form is not "assembled by the CLI layer". It is
+    ///   assembled where the canonical codec lives: `octo_ident`'s
+    ///   `CanonicalCodec::raw_to_wire`, and the wallet node's
+    ///   `WalletNode::canonical_did()`.
+    ///
+    /// This bare-hex form is what the governance substrate records as an
+    /// attester's DID (`WalletSignerAdapter::did()` in the CLI, which
+    /// implements the `EnvelopeSigner` trait's no-default `did()`), so it
+    /// is load-bearing in its own right and must not be "fixed" to the
+    /// canonical form without a migration of the recorded ledger.
     #[must_use]
     pub fn did(&self) -> crate::identity_record::Did {
         crate::identity_record::Did(format!("did:octo:{}", hex::encode(&self.public_key)))

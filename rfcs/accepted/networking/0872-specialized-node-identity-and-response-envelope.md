@@ -1131,6 +1131,22 @@ specification does not require breaking every envelope on the wire to do it.
   domain's key is rotated. Out of scope here (§Roles and Authorities).
 - F3: Key rotation epochs in the announce, so a rotated node's old cache entry
   is dropped rather than aged out.
+- F4: The DID **string** forms outside the mesh envelope. This RFC names
+  three identity representations for the envelope (node id, signature-form
+  DID, canonical DID), and the envelope now uses them consistently. The
+  wider tree still carries two hex DID forms that the canonical codec does
+  not parse, and each was called "canonical" where it lived:
+  `octo_cap_macaroon::signer::did_from_pubkey` emits
+  `did:octo:0x<hex>` — the form `pubkey_from_did` inverts, and the form the
+  role-binding path (`octo-role`) and the committee admin-attestation path
+  (`octo-network`) require — while `octo_wallet::IdentityKey::did()` emits
+  `did:octo:<hex>` without the marker, and that is the form the governance
+  ledger records. **Neither is a live bug**: each is internally consistent,
+  each fails closed on a mismatch, and neither reaches an envelope field.
+  What they are is a trap: the word "canonical" meant three different
+  things, and the fix is a naming and migration story, not a one-line
+  change to a default. The misleading claims are corrected in the code
+  (mission `0872a`); the migration is not.
 
 ## Rationale
 

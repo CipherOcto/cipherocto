@@ -79,20 +79,47 @@ pub trait CapabilitySigner {
     /// `0009-e5` exists to remove.
     fn algorithm_id(&self) -> octo_ident::AlgorithmId;
 
-    /// Return the canonical DID form for this signer.
+    /// Return this signer's DID.
     ///
     /// Substrate-truth invariant (RFC-0011-d §7.4): the DID returned by
-    /// this method is the canonical, substrate-derived DID — it is the
-    /// same DID the slash ledger binds to, NOT a CLI-side derivation.
-    /// Consumers MUST compare `signer.did()` (not a derived form) to
-    /// the operator DID for F-16 substrate-truth checks.
+    /// this method is the substrate-derived DID — it is the same DID the
+    /// slash ledger binds to, NOT a CLI-side derivation. Consumers MUST
+    /// compare `signer.did()` (not a derived form) to the operator DID for
+    /// F-16 substrate-truth checks.
     ///
-    /// Default impl derives the DID from the public key bytes via the
-    /// canonical `did:octo:0x<hex>` form (Phase 1; production swaps in
-    /// the RFC-0010 §Canonical OctoID Codec). Signer backends that
-    /// carry a substrate-authored DID (e.g., HSM-backed) should
-    /// override this method to return the authoritative DID rather
-    /// than the derived form.
+    /// # Which form, and why it is not the RFC-0010 canonical DID
+    ///
+    /// The default impl derives the DID from the public key bytes via the
+    /// Phase-1 **hex form** `did:octo:0x<hex(public_key)>`
+    /// ([`did_from_pubkey`]). That form is **not** the RFC-0010 canonical
+    /// DID, and it is not parseable by `octo_ident::CanonicalCodec`:
+    /// `CanonicalCodec::parse` accepts `did:octo:z<base58btc>` (and the
+    /// legacy bare 52-character form), and the hex form is neither.
+    ///
+    /// The hex form is nevertheless **load-bearing**, and it is why the
+    /// default is not simply "the canonical form":
+    ///
+    /// - [`pubkey_from_did`] is the inverse of the hex form, and it is
+    ///   what the role-binding path (`octo-role`'s `select`) and the
+    ///   decentralised-committee admin-attestation path
+    ///   (`octo-network`'s `dc::admin_attest`) use to recover the
+    ///   operator's public key from the DID they were given. Both reject
+    ///   anything that is not `did:octo:0x<hex>`.
+    /// - The CLI's operator-signer handle (`active_signer_for_did`)
+    ///   constructs exactly this form, so `signer.did()` and the
+    ///   operator DID compare equal on that path.
+    ///
+    /// So replacing the default with the RFC-0010 canonical DID is **not a
+    /// drop-in fix**: it would make `pubkey_from_did` reject every
+    /// role-binding request and every admin attestation, and it would
+    /// invalidate every binding already recorded in that form. The
+    /// migration is a separate piece of work with a wire-format and
+    /// stored-state component, not a one-line change here.
+    ///
+    /// Signer backends that carry a substrate-authored DID (e.g. HSM-backed
+    /// devices) SHOULD override this method to return the authoritative DID
+    /// rather than the derived form — and MUST then return the same form
+    /// the consumers of that DID expect, or the comparison fails closed.
     fn did(&self) -> String {
         did_from_pubkey(&self.public_key_bytes())
     }
@@ -102,10 +129,14 @@ pub trait CapabilitySigner {
     fn public_key_bytes(&self) -> Vec<u8>;
 }
 
-/// Canonical Phase 1 DID form: `did:octo:0x<hex(public_key)>`.
+/// Phase-1 **hex** DID form: `did:octo:0x<hex(public_key)>`.
 ///
-/// Production swaps in the RFC-0010 §Canonical OctoID Codec once
-/// `octo-ident` lands the typed form.
+/// This is the form the role-binding and committee-admin-attestation
+/// paths expect — see [`pubkey_from_did`], which is its only inverse. It
+/// is **not** the RFC-0010 canonical DID
+/// (`did:octo:z<base58btc(blake3(...)))>`) and the canonical codec does
+/// not parse it. "Canonical" was the word this form used to be described
+/// with, and the ambiguity is why it is named "hex" here.
 pub fn did_from_pubkey(pk: &[u8]) -> String {
     let mut s = String::with_capacity(11 + 2 * pk.len());
     s.push_str("did:octo:0x");
@@ -115,17 +146,16 @@ pub fn did_from_pubkey(pk: &[u8]) -> String {
     s
 }
 
-/// Inverse of [`did_from_pubkey`]: parse a canonical
-/// `did:octo:0x<64-hex>` DID string back to its 32-byte Ed25519 public key.
+/// Inverse of [`did_from_pubkey`]: parse a `did:octo:0x<64-hex>` DID string
+/// back to its 32-byte Ed25519 public key.
 ///
-/// **Phase 1 form only:** matches `did_from_pubkey`. Production swaps
-/// in the RFC-0010 §Canonical OctoID Codec once `octo-ident` lands
-/// the typed form.
+/// **Phase-1 hex form only:** matches `did_from_pubkey`. The canonical
+/// codec parses a different form (`did:octo:z<base58btc>`), so a DID that
+/// the canonical codec accepts is **not** accepted here, and vice versa.
 ///
-/// **Returns `None`** if the input is not a canonical Phase 1 form
-/// (wrong prefix, wrong hex length, non-hex characters). This fail-closed
-/// behavior prevents ambiguous DIDs from being accepted as operator
-/// identities.
+/// **Returns `None`** if the input is not the hex form (wrong prefix, wrong
+/// hex length, non-hex characters). This fail-closed behavior prevents
+/// ambiguous DIDs from being accepted as operator identities.
 #[must_use]
 pub fn pubkey_from_did(did: &str) -> Option<[u8; 32]> {
     const PREFIX: &str = "did:octo:0x";

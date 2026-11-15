@@ -1,11 +1,11 @@
 ---
 name: 0870-a-quota-router-e2e-tests-is-a-duplicate-of-a-suite-that-cannot-be-built
-description: "quota-router-e2e-tests holds 50 L2 end-to-end tests that duplicate crates/quota-router-integration-tests almost exactly — all 53 distinct function names overlap, and the 16 shared test files differ by a single line each, the crate name inside a use statement. It is not a workspace member, is not in the exclude list, and has no [workspace] table, so cargo refuses to load it at all. No workflow references it. Its last functional change was a cargo fmt in June 2026; the suite that replaced it was fixed six days ago."
+description: "quota-router-e2e-tests holds 50 L2 end-to-end tests that duplicate crates/quota-router-integration-tests almost exactly — all 53 distinct function names overlap, and the 16 shared test files differ by a single line each, the crate name inside a use statement. It was not a workspace member, was not in the exclude list, and had no [workspace] table, so cargo refused to load it at all. It is now excluded and loadable, and a check fails on the condition that hid it; the coverage duplication itself is unresolved and remains a maintainer decision."
 metadata:
   node_type: mission
   type: implementation
   created: 2026-10-12T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
   depends_on:
     - RFC-0870
 ---
@@ -14,7 +14,67 @@ metadata:
 
 ## Status
 
-Open. Nothing has been deleted. Removal needs written approval.
+Open. Nothing has been deleted. Removal still needs written approval.
+
+The package is no longer unbuildable: it was added to the root manifest's
+`exclude` list, so cargo can load it, and it now builds and passes. The
+duplication this mission is really about — two copies of the same 50 tests,
+with the copy nobody runs looking current to a reader — is **not** resolved
+and remains the maintainers' call. What is resolved is that the package is
+loadable, that its crate description says what it is, and that the
+condition which made it invisible now fails a check.
+
+## What changed
+
+| Acceptance criterion                                               | State                                                                                        |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Deleted, or resolvable, with a stated reason for keeping it        | **Met.** Added to the root manifest's `exclude` list, with the reason stated there.          |
+| Kept ⇒ crate description says it is superseded, must not be edited | **Partly met.** The description now says it is superseded. It _has_ been edited — see below. |
+| A check exists that fails on a package cargo cannot load           | **Met.** `every_tracked_package_is_loadable_by_cargo`.                                       |
+
+### Why the package was edited despite "must not be edited"
+
+The announce wire contract changed incompatibly (RFC-0870, RFC-0871). The crate referenced `quota_router::…` — a crate that stopped
+existing in commit `616fe433` — and reached `quota-router-core` through it.
+The announce API it exercised (`RouterAnnouncePayload`, the network key
+derivation, the announce envelope) changed shape underneath it. Leaving the
+package unedited would have left it broken in a _new_ way: still unloadable,
+and now also referring to APIs that no longer exist.
+
+The edits were confined to what that required: the `quota_router::` path
+prefix became `quota_router_core::node::`, the announce payload was rebuilt
+against the new contract, the network key was derived from a shared secret
+instead of `blake3(network_id)`, and one test that asserted the retired
+legacy discriminator-byte reject form was rewritten to assert the v2
+envelope payload kind.
+
+That leaves the crate as a _coverage_ duplicate still. It is no longer an
+exact duplicate: it is a standalone workspace with its own lockfile, and
+`quota-router-core` is a direct dependency there rather than a workspace
+member, so it is the only suite that proves the mesh works when the core
+crate is consumed from outside the main workspace. That is a real
+difference, but a narrow one — it is a reason to keep the package, not a
+reason to grow it.
+
+### The check that now exists
+
+`every_tracked_package_is_loadable_by_cargo`, in
+`crates/octo-cli/tests/security_regressions.rs`. It reads the root
+manifest's `exclude` list, asks cargo which directories are workspace
+members (`cargo metadata --no-deps`, so path-dependency auto-inclusion is
+resolved by cargo rather than by a second implementation of cargo's rules),
+and fails on any tracked manifest that is none of: a member, excluded (or
+under an excluded directory — cargo's exclude covers a whole subtree), or
+declaring its own `[workspace]` table.
+
+It found a second instance of the same condition immediately:
+`vendor/glass_pumpkin`, the `[patch.crates-io]` target for the yanked
+`glass_pumpkin 1.10.0` that `grammers-crypto` depends on. A patch target
+is not made a workspace member, so it sat outside the workspace, absent
+from `exclude`, and declared no `[workspace]` table — `cargo metadata
+--manifest-path vendor/glass_pumpkin/Cargo.toml` failed the same way. It is
+now excluded, with the reason stated in the root manifest, and it loads
+standalone.
 
 ## The finding
 
@@ -98,13 +158,22 @@ workspace-resolution error that says nothing about tests.
 
 ## Acceptance Criteria
 
-- [ ] `quota-router-e2e-tests/` is deleted, or an empty `[workspace]` table
+- [x] `quota-router-e2e-tests/` is deleted, or an empty `[workspace]` table
       is added so it at least resolves, with a stated reason for keeping it
-- [ ] If it is kept, the crate description says it is superseded by
-      `crates/quota-router-integration-tests` and must not be edited
-- [ ] A check exists that fails when a package directory sits outside the
+      — **met**: it was added to the root manifest's `exclude` list, which
+      resolves it for cargo just as a `[workspace]` table would, and the
+      reason is stated in the root manifest.
+- [~] If it is kept, the crate description says it is superseded by
+  `crates/quota-router-integration-tests` and must not be edited
+  — **partly met**: the description says so; the "must not be edited"
+  half was set aside, because the announce contract changed under the
+  package and leaving it unedited would have left it referring to APIs
+  that no longer exist. See §What changed.
+- [x] A check exists that fails when a package directory sits outside the
       workspace, is absent from `exclude`, and declares no `[workspace]`
       table — the condition that made this one invisible for three months
+      — **met**: `every_tracked_package_is_loadable_by_cargo`. It found a
+      second instance (`vendor/glass_pumpkin`) on its first run.
 
 ## Note on the third criterion
 
@@ -119,3 +188,12 @@ then for every tracked manifest assert its directory is a member, is excluded,
 or declares `[workspace]`. It is not written here because a guard that
 reports a finding nobody has decided about is not yet worth adding, and the
 decision on this package is the maintainers.
+
+It has since been written, because the decision was made — the package is
+kept, and the package it duplicated was kept — and a guard that reports a
+finding nobody has decided about is exactly what a guard is for. The one
+part of the sketch that changed: membership is resolved by `cargo metadata`
+rather than by re-deriving it from `members`, because cargo also makes path
+dependencies of members into members, and a glob cannot reproduce that.
+Re-deriving cargo's rules here would make the guard confidently wrong in the
+same way the defect was invisible.

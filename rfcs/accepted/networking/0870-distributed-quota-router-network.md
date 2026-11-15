@@ -215,27 +215,58 @@ The `BootstrapOrchestrator::send_bootstrap_requests()` (in `octo-transport/src/b
 
 ### Phase 2: Mesh Expansion (RouterAnnounce)
 
-Once a node is Active (has ≥1 peer), it broadcasts `RouterAnnounce` to all peers. This announces the node's identity, supported models, and provider capacity. Peers respond with their own `RouterAnnounce`, expanding the mesh.
+Once a node is Active (has ≥1 peer), it broadcasts `RouterAnnounce` to all peers. This announces the node's identity and the payload kinds it serves. Peers respond with their own `RouterAnnounce`, expanding the mesh. The router's own supported models, provider capacity and pricing policy ride in the router-namespaced extension, not in the shared announce body.
 
 **RouterAnnounce payload:**
 
+The announce body is **borsh**-encoded and is owned by the Layer 1 stable
+substrate (`octo-protocol`), not by the router crate, so that a specialized
+node can announce itself without depending on the quota router (RFC-0871
+§Lifecycle Requirements). The body carries the node's role — the set of
+payload kinds it serves — and carries router-specific data (supported
+models, provider capacities, pricing policy) in a typed-discriminator
+extension so a new node type never requires editing the shared payload.
+
 ```rust
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+// crates/octo-protocol/src/node.rs (Layer 1 stable)
+
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct RouterAnnouncePayload {
-    /// This node's identity.
-    pub node_id: RouterNodeId,
-    /// Network this node belongs to.
+    /// Wire version of this payload.
+    pub version: u16,
+    /// This node's identity (32-byte slot).
+    pub node_id: NodeId,
+    /// Network this node belongs to (never all-zero).
     pub network_id: NetworkId,
-    /// Models this node can route (union of all local provider models).
-    pub supported_models: Vec<String>,
-    /// Current provider capacities (snapshot).
-    pub capacities: Vec<ProviderCapacity>,
-    /// Logical timestamp.
-    pub timestamp: u64,
-    /// HMAC-BLAKE3(network_key, node_id || timestamp || models_hash)
+    /// Payload kinds this node serves — RFC-0871 §Node Role.
+    pub served_payload_kinds: Vec<PayloadKindId>,
+    /// Unix-time milliseconds at which the announce was built.
+    pub timestamp_ms: u64,
+    /// HMAC-BLAKE3(network_key, canonical body with hmac zeroed).
     pub hmac: [u8; 32],
+    /// Node-role-specific extension bodies.
+    pub extensions: Vec<NodeAnnounceExtension>,
 }
 ```
+
+The router's own extension body carries the supported-models list, the
+provider-capacity snapshot, and the optional pricing policy. Amount-bearing
+fields in the pricing policy use the canonical `Dqa` decimal type, and
+accepted payment capabilities use the `MacaroonId` alias — a bare integer
+cannot express scale, so two peers would otherwise disagree about the price
+of the same query.
+
+**Announce payload kind.** Every node namespace allocates its own announce
+payload kind (RFC-0871 §Node Role). An announce MUST NOT travel under a
+_service_ kind: a receiver cannot distinguish an announce from a request for
+that service, and the announce becomes unroutable.
+
+**Network key.** The announce HMAC key is derived from a **shared secret**
+with HKDF-Expand, bound to the network id: `network_key =
+HKDF-Expand(ikm = shared_secret, info = network_id, L = 32)`. Deriving the
+key from public data would let anyone who knew the network id forge an
+announce and inject a phantom peer. A node with no shared secret MUST NOT
+announce.
 
 **RouterWithdraw payload:**
 
@@ -244,7 +275,8 @@ pub struct RouterAnnouncePayload {
 pub struct RouterWithdrawPayload {
     pub node_id: RouterNodeId,
     pub reason: WithdrawReason,
-    pub timestamp: u64,
+    /// Unix-time milliseconds.
+    pub timestamp_ms: u64,
     /// HMAC-BLAKE3(network_key, node_id || reason_discriminant || timestamp).
     /// `reason_discriminant` is the single-byte tag for the WithdrawReason
     /// variant (0x00=Graceful, 0x01=Maintenance, 0x02=Decommissioned).
@@ -490,10 +522,10 @@ sequenceDiagram
 
     Note over C,Handler: ═══ ANNOUNCE PATH (on lifecycle change) ═══
 
-    QRN->>NT: broadcast(serialize(RouterAnnounce{supported_models, capacities}))
+    QRN->>NT: broadcast(serialize(RouterAnnounce{node_id, network_id, served_payload_kinds, ...}))
     NT->>PeerNT: RouterAnnounce via adapter
     PeerNT->>Handler: on_receive(RouterAnnounce, ctx)
-    Handler->>Handler: add peer to cache if model overlap
+    Handler->>Handler: verify HMAC, gate on version, cache peer by served kinds (24h)
 ```
 
 ### Module Integration: How QuotaRouterNode Fits in octo-transport
@@ -819,7 +851,8 @@ impl QuotaRouterHandler {
 
     /// Process inbound RouterAnnounce from a peer.
     async fn handle_router_announce(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let announce: RouterAnnouncePayload = deserialize(payload)?;
+        // The announce body is borsh (RFC-0870 §Phase 2, RFC-0871 §Algorithms).
+        let announce: RouterAnnouncePayload = borsh::from_slice(payload)?;
 
         // Verify HMAC — on mismatch, return AdapterFailure (the closest
         // existing `TransportError` variant; F4 will add a dedicated
@@ -830,15 +863,35 @@ impl QuotaRouterHandler {
             ));
         }
 
-        // Add peer to cache if model overlap
-        let mut node = self.node.lock().unwrap();
-        let local_models: Vec<&str> = node.local_provider_models();
-        let has_overlap = announce.supported_models.iter()
-            .any(|m| local_models.contains(&m.as_str()));
-
-        if has_overlap || node.policy == RoutingPolicy::Balanced {
-            node.peer_cache.add_direct(announce.node_id, announce.capacities);
+        // Gate on the wire version before anything else.
+        if announce.version != ANNOUNCE_VERSION {
+            return Err(TransportError::AdapterFailure(
+                "router announce version mismatch".into(),
+            ));
         }
+
+        // The router's own data — supported models, capacities, pricing —
+        // arrives in the router-namespaced extension. A node that serves no
+        // router kinds (a wallet, a resolver) carries no router extension,
+        // and there is nothing to merge.
+        let node = self.upgrade_node()?;
+        if let Ok(extension) = router_extension(&announce) {
+            node.gossip_cache.lock().unwrap()
+                .merge(announce.node_id, extension.capacities.clone());
+            node.peer_cache.lock().unwrap()
+                .add_direct(announce.node_id, extension.capacities);
+        }
+
+        // Cache the peer against the payload kinds it declares. There is no
+        // model-overlap gate: the announce states the node's role, and a node
+        // that serves no LLM model (a wallet, an identity resolver) is still
+        // a peer. The cache entry carries the announce's timestamp and
+        // expires 24 hours later.
+        node.peer_cache.lock().unwrap().add_announced(
+            announce.node_id,
+            &announce.served_payload_kinds,
+            announce.timestamp_ms,
+        );
 
         Ok(())
     }
@@ -1127,8 +1180,10 @@ impl QuotaRouterNode {
         self.peer_cache.total()
     }
 
-    /// Local providers' supported models (used by `handle_router_announce` for
-    /// model-overlap filtering on incoming peer announcements).
+    /// Local providers' supported models (used by the routing policy's
+    /// scoring — cheapest / fastest / quality — not by announce admission:
+    /// the announce states the peer's role, and the model-overlap filter is
+    /// gone).
     pub fn local_provider_models(&self) -> Vec<String> {
         self.config.providers.iter()
             .flat_map(|p| p.models.iter().cloned())
@@ -1686,6 +1741,8 @@ This means the quota router network can be deployed and tested without waiting f
 | 1.15 | 2026-08-08 | **Reference specialized node pattern.** Cross-reference to RFC-0871: the QuotaRouterNode builder pattern (`QuotaRouterNode::builder().seed_list(path).provider(p).peer(p).build()`) is the reference implementation of the **specialized node** pattern. Any future node type (identity resolver, reputation anchor, capability issuer, market node, **wallet**) follows the same recipe: own `transport: Arc<NodeTransport>`, own handler implementing `NetworkReceiver`, advertise capabilities via `RouterAnnouncePayload`. RFC-0871 §Wallet Node Lifecycle captures the wallet-specific adaptation (`IdentityKey::sign` routes through `HsmAdapter`, `WalletNode` registers `NetworkReceiver` impl, payload kinds `WALLET_SIGN_ED25519` / `WALLET_MINT_CAPABILITY` / `WALLET_ATTENUATE_CAPABILITY`). See `docs/research/2026-08-08-specialized-node-protocol-research.md` for the design rationale. |
 | 2.0 | 2026-08-08 | **Accepted (amendment) — NodeEnvelope adoption.** Added §NodeEnvelope Adoption subsection mandating that `QuotaRouterNode` outbound and inbound payloads be encapsulated in the unified `NodeEnvelope` from RFC-0871. Existing per-payload-type discriminators (0xC3–0xCB) and DCS-encoded payload structures are retained as the **payload body** of `NodeEnvelope`. Seven existing payload types mapped to RFC-0870-namespaced UUIDs (full UUID layout per the §NodeEnvelope Adoption table; per RFC-0871 §PayloadKindId). Authorization added per-envelope (`Vec<Authorization>` per RFC-0871 §Data Structures); existing signature/HMAC patterns preserved as `Authorization::Signature`. Backward-compat: transitional phase accepts BOTH legacy discriminant-byte envelopes AND new `NodeEnvelope` envelopes (6-month deprecation window for legacy). Implementation mission: `missions/claimed/0870-b-envelope-adoption.md`. No wire-format break for existing AEAD encryption layer (RFC-0853 channel binding preserved). Additive amendment; existing quota mesh interop preserved during transition window. |
 | 2.1 | 2026-08-17 | **Accepted (amendment) — NodeEnvelope `version_tag` field.** Added §NodeEnvelope Version Tag subsection mandating the `version_tag: u8` field on `NodeEnvelope` (V1 = `0xA0`, V2 = `0xA1`). Post-cutover `QuotaRouterNode` receipts MUST carry `version_tag = 0xA1`; V1 receipts (or receipts with absent `version_tag`) are hard-rejected at verify deterministically (no silent fallback). Wire-format break per RFC-0870 §14.1 — V2 receipts land at different `envelope_id`s than V1 (the `envelope_id` derivation includes `version_tag`, providing replay-defense across the V1→V2 cutover). `NodeEnvelope::build` rejects unknown `version_tag` values with `ProtocolError::UnsupportedVersion(u8)`; `NodeEnvelope::verify_version` exposes the runtime gate. Implementation mission: `missions/archived/completed/0870-c1-version-tag-amendment.md`; pre-req is mission `0957-g-verify-time-invariant` (LANDED 2026-08-17, commit `d007de54`). Byte-exact wire form pinned by TV-0870-01 in `crates/octo-protocol/tests/tv_0870_version_tag.rs` (8/8 tests: 5 original + 3 added in Round 1 + Round 2 review fixes commits `ab2b57b4` + Round 2 commit). Wire-format break per Migration above (no field removed, but field re-ordered + new mandatory field inserted — pre-V2 receipts unparseable). **Risk acceptance:** landed outside §22 atomic-blocker bundle per user-chosen split-by-RFC decision (2026-08-17); see `docs/plans/2026-08-16-storage-layer-restructuring-execution-plan.md` §3 row 6. |
+| 2.2 | 2026-11-14 | **Announce wire-contract amendment (Layer 1 substrate, single codec, secret-derived network key).** §Phase 2 Mesh Expansion (RouterAnnounce) now defines the announce body as the Layer 1 stable `octo_protocol::node::RouterAnnouncePayload` (borsh-encoded, owned by `octo-protocol` rather than by the router crate). Changes: (a) **single codec** — the announce body is borsh-encoded; the previous bincode body and the per-node JSON body are gone, so one struct no longer has three wire forms; (b) **explicit `version` field** — replaces the `serde(default)` back-compat claim, which did not hold for the borsh/bincode bodies actually on the wire; (c) **`served_payload_kinds`** — RFC-0871 §Node Role: a node's role is the set of payload kinds it serves, so the announce declares the role directly and the router caches announces against those kinds instead of gating on model overlap (which dropped every announce from a node that served no LLM model — a wallet, for instance); (d) **`timestamp_ms`** — unix-time milliseconds everywhere, replacing the mix of unix seconds and a process-local logical counter; (e) **typed-discriminator extension slot** — router-specific data (supported models, provider capacities, pricing policy) rides in a `NodeAnnounceExtension`, so a new node type adds an extension rather than editing the shared payload; (f) **shared-secret network key** — the announce HMAC key is derived with `HKDF-Expand(ikm = shared_secret, info = network_id, L = 32)`; the previous `blake3(network_id)` derivation used public data, so anyone who knew the network id could forge an announce and inject a phantom peer; a node without a shared secret MUST NOT announce; (g) **pricing policy amounts** — `drain_per_query` uses the canonical `Dqa` decimal type and accepted payment capabilities use the `MacaroonId` alias; (h) **per-namespace announce payload kind** — an announce MUST NOT travel under a service kind; (i) **RouterWithdraw** `timestamp` renamed `timestamp_ms` (unix milliseconds). |
+| 2.3 | 2026-11-14 | **The retired announce sketch corrected.** The round-4 adversarial review of RFC-0872 found that the announce wire-contract amendment (version 2.2) updated §Phase 2 but left the rest of this RFC describing the pre-amendment announce: the `handle_router_announce` sketch still decoded the body with serde, still gated admission on a model-overlap test, and still read `announce.supported_models` and `announce.capacities` — fields that no longer exist on the shared payload, since the router's data now rides in the router-namespaced extension. An implementer reading that sketch would have reinstated the exact defect the announce amendment closed (a wallet's announce dropped for serving no LLM model). The sketch now decodes borsh, verifies the HMAC, gates on the announce's wire version, merges the router extension when present, and caches the peer with `add_announced(node_id, served_payload_kinds, timestamp_ms)` — the 24-hour expiry included. `local_provider_models`'s doc comment no longer claims it exists for announce admission; it is used by the routing policy's scoring. The §Phase 2 opening sentence now says the announce carries the node's identity and served payload kinds, with the router's models and capacities in the extension, and the startup sequence diagram broadcasts `RouterAnnounce{node_id, network_id, served_payload_kinds, …}` and caches the peer by its served kinds (24-hour expiry) instead of gating on model overlap. |
 
 ## Related RFCs
 

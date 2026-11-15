@@ -60,18 +60,18 @@ The envelope replaces ad-hoc per-node wire formats with a single canonical shape
 
 ## Design Goals
 
-| Goal | Target                                                   | Metric                                                                                                                 |
-| ---- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| G1   | No central `NodeType` enum constraining future nodes     | Adding a new node type = new RFC + new `payload_kind` UUIDs + new `NetworkReceiver` impl. No `octo-transport` changes. |
-| G2   | No central `PayloadKind` enum constraining payload kinds | 128-bit `PayloadKindId` UUID, RFC-allocated ranges + Raw escape hatch                                                  |
-| G3   | No central `Authorization` enum without escape hatch     | `Authorization` enum has `Raw { discriminator: [u8;16], body: Vec<u8> }` variant for future types                      |
-| G4   | All identities use canonical DID                         | 100% of `from_did` fields validated via `octo_ident::CanonicalCodec::parse()`                                          |
-| G5   | Capability IS an authorization                           | `Authorization::Capability(token)` variant; composition via `Vec<Authorization>`                                       |
-| G6   | Replay defense + TTL                                     | `envelope_id` uniqueness + `nonce` per sender + `expires_at_unix_ms` TTL (millisecond)                                 |
-| G7   | Per-extension crate model                                | New capability type = own crate, registers via plugin. Wallet core unchanged.                                          |
-| G8   | Wallet as specialized node                               | Wallet signs via `HsmAdapter`. `IdentityKey::sign()` routes through HSM. Hardware wallets supported.                   |
-| G9   | Wallet depends on storage = 0                            | Wallet asks nodes via envelope. Node answers. No `quota-router-storage` import in `octo-wallet`.                       |
-| G10  | Backward compatibility                                   | Adding payload_kind UUID = additive. Old nodes fail-closed on unknown kinds (RFC-0965 §3.2).                           |
+| Goal | Target                                                                  | Metric                                                                                                                          |
+| ---- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| G1   | No central `NodeType` enum constraining future nodes                    | Adding a new node type = new RFC + new `payload_kind` UUIDs + new `NetworkReceiver` impl. No `octo-transport` changes.          |
+| G2   | No central `PayloadKind` enum constraining payload kinds                | 128-bit `PayloadKindId` UUID, RFC-allocated ranges + Raw escape hatch                                                           |
+| G3   | No central `Authorization` enum without escape hatch                    | `Authorization` enum has `Raw { discriminator: [u8;16], body: Vec<u8> }` variant for future types                               |
+| G4   | All identity-bearing fields carry exactly one specified form (RFC-0872) | 100% of `from_did` fields validated via `octo_ident::CanonicalCodec::parse()`; the form each field carries is fixed by RFC-0872 |
+| G5   | Capability IS an authorization                                          | `Authorization::Capability(token)` variant; composition via `Vec<Authorization>`                                                |
+| G6   | Replay defense + TTL                                                    | `envelope_id` uniqueness + `nonce` per sender + `expires_at_unix_ms` TTL (millisecond)                                          |
+| G7   | Per-extension crate model                                               | New capability type = own crate, registers via plugin. Wallet core unchanged.                                                   |
+| G8   | Wallet as specialized node                                              | Wallet signs via `HsmAdapter`. `IdentityKey::sign()` routes through HSM. Hardware wallets supported.                            |
+| G9   | Wallet depends on storage = 0                                           | Wallet asks nodes via envelope. Node answers. No `quota-router-storage` import in `octo-wallet`.                                |
+| G10  | Backward compatibility                                                  | Adding payload_kind UUID = additive. Old nodes fail-closed on unknown kinds (RFC-0965 §3.2).                                    |
 
 ## Motivation
 
@@ -131,9 +131,18 @@ payload kind rather than a role name, so a third-party node that serves the
 attestation kinds acquires the corresponding authority without any core
 change and without a discriminator being allocated for it.
 
-**Discovery.** Peers learn a node's role from its `RouterAnnouncePayload`. An
+**Discovery.** Peers learn a node's role from its `RouterAnnouncePayload`. The
+announce carries the node's served payload kinds directly, in
+`served_payload_kinds`; peers cache the announcement against those kinds. An
 announcement is authoritative only when signed by a trusted issuer for the
 declared payload kinds; otherwise it is advisory.
+
+**Announce transport.** Every node namespace allocates its own announce
+payload kind, and an announce travels under that kind. An announce MUST NOT
+travel under a _service_ kind: a receiver could not distinguish an announce
+from a request for that service, and the announce would be unroutable. The
+announce body is borsh-encoded and the carrying envelope is signed, carries a
+content-derived nonce, and carries a real TTL.
 
 **Fail-closed.** A payload kind a receiver does not serve is rejected, not
 ignored (§Adversary Analysis A5). A node therefore cannot gain capability by
@@ -191,7 +200,16 @@ kinds; role names are for humans and for storage layout.
 pub struct NodeEnvelope {
     /// BLAKE3-256 hash of canonical_ser(all other fields). Replay defense.
     pub envelope_id: [u8; 32],
-    /// Sender canonical DID. Validated via octo_ident::CanonicalCodec::parse().
+    /// Sender identity DID.
+    ///
+    /// **Form (RFC-0872):** the signature-form DID —
+    /// `did:octo:z<base58btc(public_key)>` — because
+    /// `verify_authorization_signature` recovers the Ed25519 verifying key
+    /// from this field's 32-byte payload. The RFC-0010 canonical DID is a
+    /// hash of the key and does not verify here.
+    ///
+    /// Validated via octo_ident::CanonicalCodec::parse(), which accepts
+    /// both DID forms and therefore cannot distinguish them.
     pub from_did: WireDid,
     /// Recipient reference.
     pub to_node_id: RecipientRef,
@@ -202,6 +220,11 @@ pub struct NodeEnvelope {
     /// Authorization(s). Capability IS one.
     pub authorization: Vec<Authorization>,
     /// Per-sender unique nonce.
+    ///
+    /// **Derivation (RFC-0872):** two derivations, one per path. A
+    /// *request* uses a per-sender counter (`next_nonce()`); a *response*
+    /// uses the content-derived nonce RFC-0872 §Algorithms (A5) specifies.
+    /// Both are unique per sender; they are not the same rule.
     pub nonce: [u8; 32],
     /// TTL in unix milliseconds (RFC-0970 §TV11).
     pub expires_at_unix_ms: u64,
@@ -236,10 +259,15 @@ pub enum Authorization {
 
 **Envelope send:**
 
-1. Build envelope with `from_did = wallet.canonical_did()`
+1. Build envelope with `from_did` = the sender's **signature-form DID**
+   (`did:octo:z<base58btc(public_key)>`, RFC-0872) — not the RFC-0010
+   canonical DID, which is a hash of the key and does not verify. The
+   canonical DID is the operator-facing form and travels in
+   `RecipientRef::Domain`.
 2. Compute `envelope_id = BLAKE3-256(canonical_ser(envelope_without_id))`
 3. Compute signature preimage: `preimage = blake3::derive_key("OCTO_NODEENVELOPE_V1_SIGNATURE", envelope_id || from_did_wire || payload).as_bytes()` (32 bytes, domain-separated). Sign via `HsmAdapter::sign(preimage)` → `Authorization::Signature`
-4. Set `nonce = wallet.next_nonce()`
+4. Set `nonce = wallet.next_nonce()` — the per-sender counter. (The
+   _response_ path uses a different derivation; RFC-0872 §Algorithms (A5).)
 5. Set `expires_at_unix_ms = clock.now_unix_ms() + TTL` (clock injected; see `Clock Injection` below)
 6. Send via `NodeTransport::send_best(envelope_bytes, &send_context)`
 
@@ -291,40 +319,52 @@ pub struct WalletNode {
     pub identity: Arc<IdentityKey>,
     pub signer: Arc<HsmAdapter>,
     pub transport: Arc<NodeTransport>,
-    pub announce_payload: RouterAnnouncePayload,
+    /// Mesh network this node belongs to. Never all-zero.
+    pub network_id: NetworkId,
+    /// Shared secret for the mesh HMAC key.
+    pub network_secret: [u8; 32],
 }
 
 impl WalletNode {
-    /// Register as a receiver on the transport; broadcast `RouterAnnouncePayload`
-    /// so mesh peers cache the `(node_id, capabilities, payload_kinds)` triple
-    /// per RFC-0870 §QuotaRouterNode `broadcast_announce` + RFC-0871 §Test Vectors TV5.
+    /// Register as a receiver on the transport; broadcast the announce so
+    /// mesh peers cache the `(node_id, served_payload_kinds)` pair per
+    /// RFC-0870 §QuotaRouterNode `broadcast_announce` + RFC-0871 §Test
+    /// Vectors TV5.
     pub async fn start(&self) -> Result<(), ProtocolError> {
         self.transport.register_receiver(Arc::new(self.clone()));
         self.broadcast_announce().await?;
         Ok(())
     }
 
-    /// HMAC-sign + broadcast the existing `announce_payload` field for this wallet
-    /// node. Mirrors the SHAPE of RFC-0870 §QuotaRouterNode `broadcast_announce`
-    /// (build→hmac→serialize→broadcast); codec is borsh per §Algorithms, not
-    /// bincode per RFC-0870 §Envelope Codec. The pre-built `announce_payload`
-    /// field is constructed by `WalletNode::new(...)` (out of RFC-0871 scope;
-    /// see `crates/octo-wallet-node/src/node.rs` for the construction pattern
-    /// matching RFC-0870 §QuotaRouterNode `new(...)`).
+    /// Build + sign + broadcast the announce for this wallet node.
+    ///
+    /// The announce body is the Layer 1 `RouterAnnouncePayload`, borsh-encoded
+    /// per §Algorithms — not bincode, and not a per-node JSON variant. It
+    /// travels under the wallet namespace's own announce payload kind, in a
+    /// signed `NodeEnvelope` with a content-derived nonce and a real TTL.
     pub async fn broadcast_announce(&self) -> Result<usize, TransportError> {
-        let mut signed = self.announce_payload.clone();
-        signed.hmac = signed.compute_hmac(&self.network_key());
-        let payload = borsh::serialize(&signed).map_err(TransportError::from)?;
+        let network_key = self.network_key();
+        let announce = NodeAnnounceBuilder::new(self.node_id(), self.network_id)
+            .served_payload_kinds(self.served_payload_kinds().to_vec())
+            .build(&network_key);
+        let bytes = build_announce_envelope(
+            &self.signature_form_did(),
+            WALLET_ANNOUNCE,
+            &announce,
+            ANNOUNCE_TTL_SECS,
+            |preimage| self.identity.sign(preimage),
+        )?;
         let ctx = SendContext::default();
-        Ok(self.transport.broadcast(&payload, &ctx).await)
+        Ok(self.transport.broadcast(&bytes, &ctx).await)
     }
 
-    /// Network-channel HMAC key derived from `self.identity` (IdentityKey)
-    /// per RFC-0853 §Channel Binding. Defined in `crates/octo-wallet-node` impl;
-    /// spec sketch: `HKDF-Expand(self.identity.signing_key(), info=self.network_id, L=32)`.
+    /// Mesh-channel HMAC key derived from the mesh shared secret, bound to
+    /// the network id: `HKDF-Expand(ikm = shared_secret, info = network_id,
+    /// L = 32)`. The keying material is a SECRET shared by the mesh, not
+    /// public data: a key derived from the network id alone would let
+    /// anyone who knew the network id forge an announce.
     fn network_key(&self) -> [u8; 32] {
-        // Spec placeholder; concrete impl in `crates/octo-wallet-node/src/network_key.rs`.
-        unimplemented!()
+        derive_network_key(&self.network_secret, &self.network_id).expect("hkdf")
     }
 }
 
@@ -551,11 +591,13 @@ Test vectors below use a fixed test identity for reproducibility. The seed byte 
 
 ### TV5 — Wallet node announces payload kinds via `RouterAnnouncePayload`
 
-**Input:** `WalletNode::start()` registers the node + emits `RouterAnnouncePayload { node_id: <wallet_node_id>, network_id: <wallet_domain>, supported_models: vec![], capacities: vec![], timestamp: <unix_ms>, hmac: <HMAC over canonical_ser(payload) with wallet-node-key> }` per RFC-0870 §QuotaRouterNode `broadcast_announce` pattern. The wallet node reuses the existing `RouterAnnouncePayload` shape (no extension required); peers cache the announcement by `node_id` and use the announced `network_id` for `RecipientRef::Domain` routing.
+**Input:** `WalletNode::start()` registers the node, then broadcasts the announce. The announce body is the Layer 1 stable `octo_protocol::node::RouterAnnouncePayload`, borsh-encoded, carrying `served_payload_kinds = [WALLET_SIGN_ED25519, WALLET_MINT_CAPABILITY, WALLET_ATTENUATE_CAPABILITY, WALLET_RESOLVE_DID, PAID_QUERY_VERIFY]`, a non-zero `network_id`, a `timestamp_ms` in unix milliseconds, and an HMAC computed with the key derived from the mesh shared secret (`HKDF-Expand(ikm = shared_secret, info = network_id, L = 32)`).
 
-**Note on payload-kind announcement:** Per RFC-0870 + RFC-0871 §Wallet Node Lifecycle, the wallet-specific payload kinds (`WALLET_SIGN_ED25519`, `WALLET_MINT_CAPABILITY`, etc.) are advertised via a separate `RouterAnnouncePayload` extension field OR a follow-on RFC. This TV intentionally reuses the existing `RouterAnnouncePayload` shape (no `AnnouncedCapability` struct introduced) to avoid adding a new shape without full §NodeEnvelope Adoption review. See RFC-0871 §Future Work (TBD post-v2.0; Owner: TBD) for the wallet-capability announcement extension RFC.
+The announce travels in a signed `NodeEnvelope` under the **wallet namespace's own announce payload kind** (`WALLET_ANNOUNCE`), not under a service kind. The envelope carries a content-derived nonce and a real TTL; an announce MUST NOT travel unsigned, with a zero nonce, or with a zero TTL.
 
-**Expected output:** Mesh gossip carries the announce payload to peers; peers cache the `(node_id, capabilities, payload_kinds)` triple for `TTL = 24 hours`. Subsequent `NodeEnvelope` to `WALLET_SIGN_ED25519` can be addressed via `RecipientRef::Domain(wallet_did)` for fan-out to any node advertising the wallet capability.
+**Note on payload-kind announcement:** the served payload kinds are carried by the announce body's `served_payload_kinds` field — the role declaration this RFC's §Node Role specifies. The `RouterAnnouncePayload` extension slot is NOT needed for the wallet: the wallet has no router business data to carry. The dedicated wallet-capability announcement extension remains unnecessary and is not introduced.
+
+**Expected output:** Mesh gossip carries the announce payload to peers; peers cache the announcement by `node_id` **and by the served payload kinds**, for `TTL = 24 hours`. A cached announce whose `timestamp_ms` is more than 24 hours old is dropped rather than kept. Subsequent `NodeEnvelope` to `WALLET_SIGN_ED25519` can be addressed via `RecipientRef::Domain(canonical_did)` for fan-out to any node advertising the wallet capability, where `canonical_did` is the wallet's RFC-0010 canonical DID, derived from the announced `node_id` (RFC-0872 §Algorithms (A2 and A4)). The `Domain` slot carries the canonical form; the envelope's `from_did` and `signer_did` carry the signature form.
 
 ### TV6 — Test-only `MockLedgerSigner` signs capability mint request
 
@@ -640,18 +682,19 @@ The full byte-exact parity is verified by two complementary mechanisms:
 
 ## Future Work
 
-| Item                                                                                                                                                                | Owner      | Schedule                           | RFC/mission pointer                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------- | --------------------------------------------------------------------- |
-| ZK-authorized requests (RFC-0958 + envelope `Authorization::Proof`)                                                                                                 | TBD        | post-v2.0                          | RFC-0958 + RFC-0957-ext-zk mission                                    |
-| Threshold-MPC for high-value transitions (BLS via `Authorization::ThresholdSignature`)                                                                              | TBD        | post-v2.0                          | RFC-0971 destination-node role consolidation                          |
-| Cross-chain anchoring (specialized node ↔ external chain)                                                                                                           | TBD        | post-v2.0                          | RFC-0968 reputation extension                                         |
-| DID method registration with W3C (RFC-0009 §IA-4)                                                                                                                   | @mmacedoeu | post-v1.0                          | RFC-0009 IA-4                                                         |
-| PQC identity substrate (RFC-0853 §F1)                                                                                                                               | TBD        | post-v2.0 (PQC migration timeline) | RFC-0853 §F1                                                          |
-| Capability delegation chains (wallet → issuer → downstream capability holder)                                                                                       | TBD        | post-v2.0                          | RFC-0957 §Attenuation Invariant attenuation extension                 |
-| Paid query subscription model (pre-paid capacity, drain over time)                                                                                                  | TBD        | post-v2.0                          | Phase 5 mission (file at promotion)                                   |
-| Cross-domain DID resolution (resolver chains across specialized nodes)                                                                                              | TBD        | post-v2.0                          | RFC-0009 §Future Work                                                 |
-| Mesh routing QoS (per-payload-kind priority in `SendContext`)                                                                                                       | TBD        | post-v2.0                          | RFC-0870 transport extension                                          |
-| Wallet-capability announcement extension RFC (extends `RouterAnnouncePayload` with payload_kinds advertised; required for TV5's wallet-specific kind advertisement) | TBD        | post-v2.0                          | RFC-0871 §Wallet Node Lifecycle TV5 + RFC-0870 §NodeEnvelope Adoption |
+| Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Owner      | Schedule                           | RFC/mission pointer                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------- | ----------------------------------------------------- |
+| ZK-authorized requests (RFC-0958 + envelope `Authorization::Proof`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | TBD        | post-v2.0                          | RFC-0958 + RFC-0957-ext-zk mission                    |
+| Threshold-MPC for high-value transitions (BLS via `Authorization::ThresholdSignature`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | TBD        | post-v2.0                          | RFC-0971 destination-node role consolidation          |
+| Cross-chain anchoring (specialized node ↔ external chain)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | TBD        | post-v2.0                          | RFC-0968 reputation extension                         |
+| DID method registration with W3C (RFC-0009 §IA-4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | @mmacedoeu | post-v1.0                          | RFC-0009 IA-4                                         |
+| PQC identity substrate (RFC-0853 §F1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | TBD        | post-v2.0 (PQC migration timeline) | RFC-0853 §F1                                          |
+| Capability delegation chains (wallet → issuer → downstream capability holder)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | TBD        | post-v2.0                          | RFC-0957 §Attenuation Invariant attenuation extension |
+| Paid query subscription model (pre-paid capacity, drain over time)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | TBD        | post-v2.0                          | Phase 5 mission (file at promotion)                   |
+| Cross-domain DID resolution (resolver chains across specialized nodes)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | TBD        | post-v2.0                          | RFC-0009 §Future Work                                 |
+| Mesh routing QoS (per-payload-kind priority in `SendContext`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | TBD        | post-v2.0                          | RFC-0870 transport extension                          |
+| ~~Wallet-capability announcement extension RFC~~ — **closed by the announce wire-contract amendment**: the announce body now carries `served_payload_kinds` directly, so no separate extension RFC is needed. The extension slot remains available for node-role-specific data that is not a role declaration (RFC-0870 §Phase 2 Mesh Expansion).                                                                                                                                                                                                                                                                      | @mmacedoeu | closed 2026-11-14                  | RFC-0871 §Test Vectors TV5                            |
+| ~~Identity-form semantics: which DID form `from_did`, `signer_did` and `RecipientRef::Domain` carry, the join between the node id and the two DID forms (total in one direction, invertible for the signature form, non-invertible for the canonical form), and the response-envelope construction rules~~ — **closed by RFC-0872** (Accepted 2026-11-14): the three identity representations are named, the field→form assignment is fixed, and the response-envelope construction rules are specified. The implementation mission is `missions/open/0872a-specialized-node-identity-forms-and-response-envelope.md`. | @mmacedoeu | closed 2026-11-14                  | RFC-0872                                              |
 
 > **Note on Future Work table:** per `docs/05-process/engineering-rules.md` §Deferred versus unspecified rule, Future Work items MUST carry an owner + schedule. Items marked `TBD` will be assigned owners at promotion-to-Accepted time; the table is included now to prevent the "specified-but-unspecified" trap.
 
@@ -685,6 +728,12 @@ Single-mechanism authorization (signature OR capability OR proof) doesn't compos
 | v0.2    | 2026-08-08 | @cipherocto + @mmacedoeu | **Promoted Planned → Draft.** File moved via `git mv` from `rfcs/planned/networking/0871-specialized-node-protocol-envelope.md` to `rfcs/draft/networking/0871-specialized-node-protocol-envelope.md` (commit `b355cb5b`). Full Draft content added in this follow-up: §Specification (system architecture + data structures with full Rust struct definitions + algorithms with send/receive flows + lifecycle requirements with `SpecializedNode` trait + `WalletNode` impl + determinism requirements + execution class mapping + error handling); §Adversary Analysis (A1-A7 with **threat actor / what they gain / adversary action / defense** structure per round-1 finding); §Test Vectors (TV1-TV8 with deterministic byte-exact reproduction algorithms + domain-separated signing preimage `blake3::derive_key("OCTO_NODEENVELOPE_V1_SIGNATURE", envelope_id                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |     | from_did_wire |     | payload)`+ cross-implementation parity assertions +`Clock`injection requirement). Skeleton`(sketch)`markers removed. Line refs in prose replaced with §section or symbol references per`no-line-refs-anywhere`. RFC-0008 added to §Dependencies with Planned-status assumption note. Ready for multi-round adversarial review per BLUEPRINT §RFC Process. Cross-references amendment commit `a539330d`(RFC v1.1-v2.0 amendments: 0957, 0965, 0969, 0870, 0009, 0010) + mission commit`99de280e` (6 refactor missions: 0009-a, 0010-d, 0870-b, 0957-ext-macaroon, 0957-ext-zk, 0969-a). Round-1 adversarial review fixes folded into this version. |
 | 1.0     | 2026-08-09 | @cipherocto + @mmacedoeu | **Accepted.** Promoted from Draft after 7-round adversarial review per BLUEPRINT §RFC Process. R1: removed `(sketch)` markers + §Test Vectors skeleton → full byte-exact reproduction algorithms + added `Clock` injection requirement; R2: §Adversary Analysis A1–A7 restructured per 5-Question Test template (threat actor / what they gain / adversary action / defense); R3: §Implicit Assumptions Audit added (IA-1 wall-clock skew, IA-2 nonce uniqueness, IA-3 HSM trust, IA-4 payload-kind discrimination); R4: §Lifecycle Requirements added for `SpecializedNode` state machine (Designated / Active / Suspect / Handover / Demoted); R5: §RFC-0008 Execution Class Mapping table added (signature/HMAC = Class A, capability verification = Class A, broadcast_announce = Class A, HSM routing = Class A, Clock = Class A); R6: `WalletNode::broadcast_announce` rewritten to faithfully mirror RFC-0870 §QuotaRouterNode `broadcast_announce` pattern (uses `self.announce_payload` field + `network_key()` HKDF-Expand placeholder, no phantom methods); R7 = DRY for session artifacts. Cross-RFC Consistency Checklist verified: shared types (DID codec RFC-0010, BLAKE3 RFC-0853, macaroon RFC-0957, capability caveat RFC-0965), DAG dependencies (no cycles, RFC-0008 Planned status noted), dual-stake model (no tokenomics touched), execution class mapping (table present). 6 implementation missions filed per §Implementation Phases (Phase 1–5 coverage). File moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/`; cross-references in `rfcs/accepted/process/0010-canonical-did-codec.md` + `docs/research/2026-08-08-specialized-node-protocol-research.md` updated to new path; `rfcs/README.md` index updated. |
 | 1.1     | 2026-10-07 | @mmacedoeu               | **Node role defined here; sole reference.** Added §Node Role — Payload-Kind Declared. This section is now the sole normative definition of node role in the RFC set. Role is the set of `PayloadKindId` UUIDs a node serves (`SpecializedNode::served_payload_kinds()`), announced in `RouterAnnouncePayload`; there is no closed taxonomy. Removes the contradiction with RFC-0871's own G1: this RFC previously forbade a central `NodeType` enum in §Alternatives Considered while RFC-0009 still defined one. Authority derives from the payload kinds a node serves rather than being asserted by a role name, so a third-party node acquires it by serving the in-boundary inference attestation kind, with no discriminator allocated and no core edit. `NodeType` is retained only as a computed projection for CLI, storage records, and operator tooling; it is explicitly not a wire discriminator and not an authorization input. Fail-closed on unknown payload kinds is preserved (§Adversary Analysis A5). RFC-0009 amended in place the same day (v1.2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 1.2     | 2026-11-14 | @mmacedoeu               | **Announce wire contract + node-role discovery aligned with the substrate.** §Lifecycle Requirements (Wallet Node Lifecycle sketch) now shows the announce as the Layer 1 `octo_protocol::node::RouterAnnouncePayload` (borsh, RFC-0870 §Phase 2 Mesh Expansion amendment), built through `NodeAnnounceBuilder` and carried in a signed `NodeEnvelope` under the wallet namespace's own announce payload kind (`WALLET_ANNOUNCE`) with a content-derived nonce and a real TTL — the previous sketch broadcast the payload body directly, unsigned, and left the network-key derivation as an `unimplemented!()` placeholder. The network key is now `HKDF-Expand(ikm = shared_secret, info = network_id, L = 32)`: the keying material is a secret shared by the mesh, not the node's signing key and not public network data, because the announce is the message peers trust to describe their members. §Node Role — Payload-Kind Declared (Discovery) now records that the announce carries the served payload kinds directly in `served_payload_kinds` and that peers cache the announcement against those kinds; §Test Vectors TV5 rewritten to match (24-hour cache TTL, unix-millisecond timestamp, no separate wallet-capability extension). §Node Role remains the sole normative definition of node role; no central role enum is introduced.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.3     | 2026-11-14 | @mmacedoeu               | **Identity-form and response-envelope gaps named and delegated.** §Node Role (Discovery) now states that an announce travels under its node namespace's own announce payload kind and that the carrying envelope is signed with a content-derived nonce and a real TTL, and §Test Vectors TV5 is rewritten to match (24-hour cache TTL, unix-millisecond timestamp, no separate wallet-capability announcement extension). The identity-form question — which DID form `from_did`, `signer_did` and `RecipientRef::Domain` carry, given that `verify_authorization_signature` recovers the verifying key from the DID payload and the RFC-0010 canonical DID's payload is a hash — is _not_ settled here: it is delegated to RFC-0872, together with the response-envelope construction rules that `SpecializedNode::handle_payload` needs and that no node type currently implements. §Future Work closes the wallet-capability announcement extension row (the extension slot remains available for non-role data) and opens the identity-form row.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 1.4     | 2026-11-14 | @mmacedoeu               | **Identity-form contradiction corrected at its three sites, pending RFC-0872 acceptance.** The round-1 adversarial review of RFC-0872 found that RFC-0871 still asserted the opposite form in three places, so the contradiction RFC-0872 exists to fix was still live in the document that states it. §Data Structures — `from_did`'s doc comment now names the signature-form DID (`did:octo:z<base58btc(public_key)>`), states that the RFC-0010 canonical DID is a hash of the key and does not verify, and records that `CanonicalCodec::parse` accepts both forms and cannot distinguish them. §Algorithms — the envelope-send step no longer says `from_did = wallet.canonical_did()`; it names the signature-form DID and says where the canonical DID does travel (`RecipientRef::Domain`). §Design Goals — the G4 row no longer claims "all identities use canonical DID"; it now says each identity-bearing field carries exactly one specified form, per RFC-0872, and the metric is unchanged. §Future Work — the identity-form row's pointer drops the RFC status pin (RFC number only, per the repo's referencing convention) and its schedule reads "open — pending RFC-0872 acceptance".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.5     | 2026-11-14 | @mmacedoeu               | **The `nonce` field's two derivations recorded.** The round-2 adversarial review of RFC-0872 found that RFC-0872 defines a content-derived nonce for the response path while RFC-0871 documents only the per-sender counter — two derivations of one field, with the substrate describing one of them, which is the class of gap RFC-0872 exists to close. §Data Structures — the `nonce` doc comment now names both: a _request_ uses the per-sender counter, a _response_ uses RFC-0872's content-derived derivation. §Algorithms — the envelope-send step now says which derivation it uses and points at the other. No wire change: both derivations produce a 32-byte nonce unique per sender.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 1.6     | 2026-11-14 | @mmacedoeu               | **The `Domain` slot's form stated in §Test Vectors TV5.** The round-6 adversarial review of RFC-0872 found that TV5 still wrote `RecipientRef::Domain(wallet_did)` without saying which form `wallet_did` is — the one slot whose form RFC-0872 assigns to the canonical DID, and the one a peer cannot fill in without being told. TV5 now names the canonical DID and says how a peer that learned only the announce obtains it: derive it from the announced `node_id` (RFC-0872 §Algorithms (A2 and A4)). The identity-form row of §Future Work also stops describing the join as one-way — RFC-0872 defines it in both directions, invertible for the signature form.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 1.7     | 2026-11-14 | @mmacedoeu               | **The identity-form Future Work row closed.** RFC-0872 was Accepted on 2026-11-14 after a 7-round adversarial review (R7 = DRY), which settled the question this row tracked: which DID form `from_did`, `signer_did` and `RecipientRef::Domain` carry, the join between the node id and the two DID forms, and the response-envelope construction rules. The row is struck through with a pointer to RFC-0872 and to its implementation mission, `missions/open/0872a-specialized-node-identity-forms-and-response-envelope.md`, which moved out of `missions/deferred/` when the RFC was Accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Related RFCs
 

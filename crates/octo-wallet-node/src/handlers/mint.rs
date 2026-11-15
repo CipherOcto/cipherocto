@@ -202,16 +202,20 @@ impl<'a> MintHandler<'a> {
             })?
         };
         let discharge_macaroon_bytes: Vec<u8> = Vec::new();
+        // RFC-0873: the issuer is named by the canonical DID — the one
+        // identity form. Derived from the issuer's own key.
+        let issuer_did = octo_ident::did_forms::canonical_did_from_key(
+            &self.identity.public_key_bytes_array().ok_or_else(|| {
+                ProtocolError::AuthorizationFailed("issuer key is not 32 bytes".to_owned())
+            })?,
+        );
         let token_v2 = CapabilityTokenV2 {
             chain_depth: 0,
             chain_parent: [0u8; 32],
             audience_did: req.holder_did.clone(),
             channel_id: token.macaroon.root_id,
             expires_at_unix_secs: u64::MAX, // macaroon substrate lacks expiry field; root TTL lives in caveat
-            issuer_did: format!(
-                "did:octo:z{}",
-                bs58::encode(self.identity.public_key_bytes()).into_string()
-            ),
+            issuer_did: issuer_did.to_string(),
         };
         let v2_bundle =
             CapabilityBundleV2::new(token_v2, holder_record_bytes, discharge_macaroon_bytes)
@@ -419,8 +423,8 @@ mod tests {
     }
 
     /// TV3 — envelope `audience_did` matches the request's `holder_did`;
-    /// `issuer_did` is the canonical `did:octo:z<bs58>` form of the
-    /// minting identity's public key.
+    /// `issuer_did` is the RFC-0873 canonical DID of the minting
+    /// identity's public key.
     #[test]
     fn handle_v2_envelope_audience_and_issuer_dids() {
         let id = sample_identity();
@@ -434,11 +438,10 @@ mod tests {
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         assert_eq!(env.bundle.token_v2.audience_did, req.holder_did);
-        let expected_issuer_did = format!(
-            "did:octo:z{}",
-            bs58::encode(id.public_key_bytes()).into_string()
+        let expected_issuer_did = octo_ident::did_forms::canonical_did_from_key(
+            &id.public_key_bytes_array().expect("32-byte issuer key"),
         );
-        assert_eq!(env.bundle.token_v2.issuer_did, expected_issuer_did);
+        assert_eq!(env.bundle.token_v2.issuer_did, expected_issuer_did.to_string());
     }
 
     /// TV4 — envelope `channel_id` is 16 bytes (the macaroon root_id,

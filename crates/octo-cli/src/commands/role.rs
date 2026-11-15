@@ -261,8 +261,7 @@ fn select_role(
 /// Parse 64-char lowercase hex string into a 32-byte array. Used by
 /// `--mission-id` per M10 (RFC-0011-d §7.4 + RFC-0855p-e).
 ///
-/// Canonical lowercase alphabet per RFC-0010 §OctoID Codec; matches
-/// `octo_cap_macaroon::signer::did_from_pubkey` output. Uppercase hex
+/// Canonical lowercase alphabet per RFC-0010 §OctoID Codec. Uppercase hex
 /// is rejected (fails closed) — see `hex_nibble` below for the
 /// shared rationale.
 fn parse_hash32_hex(s: &str) -> Result<[u8; 32], String> {

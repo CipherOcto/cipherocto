@@ -706,8 +706,8 @@ impl IdentityKey {
     /// Taxonomy (entry #2: `identity show <DID>`).
     ///
     /// The form is `did:octo:<hex(public_key)>` — the **bare hex** form,
-    /// without the `0x` marker that
-    /// `octo_cap_macaroon::signer::did_from_pubkey` emits. Two facts about
+    /// without the `0x` marker that the retired legacy hex DID form
+    /// carried. Two facts about
     /// it, both of which used to be mis-stated here:
     ///
     /// - It is **not** the RFC-0010 canonical DID. RFC-0010's canonical

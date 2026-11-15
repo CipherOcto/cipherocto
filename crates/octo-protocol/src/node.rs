@@ -470,10 +470,7 @@ pub fn node_id_from_key(public_key: &[u8; 32]) -> NodeId {
 /// `signer_did` MUST carry (RFC-0872 Rule G1.2).
 #[must_use]
 pub fn signature_did_from_key(public_key: &[u8; 32]) -> crate::WireDid {
-    crate::WireDid::new(format!(
-        "did:octo:z{}",
-        bs58::encode(public_key).into_string()
-    ))
+    octo_ident::did_forms::signature_did_from_key(public_key)
 }
 
 /// A2 — canonical DID from a public key.
@@ -486,9 +483,7 @@ pub fn signature_did_from_key(public_key: &[u8; 32]) -> crate::WireDid {
 /// appears in is the only disambiguator (RFC-0872 Rule G1.1).
 #[must_use]
 pub fn canonical_did_from_key(public_key: &[u8; 32]) -> crate::WireDid {
-    use octo_ident::{CanonicalCodec, DidCodec};
-    let raw = CanonicalCodec::mint(public_key);
-    CanonicalCodec::raw_to_wire(&raw).expect("canonical DID wire form is infallible")
+    octo_ident::did_forms::canonical_did_from_key(public_key)
 }
 
 /// A4 (reverse) — node id from a signature-form DID.

@@ -7598,6 +7598,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "octo-auth-spike"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "octo-algo-ed25519",
+ "octo-cap-macaroon",
+ "octo-ident",
+]
+
+[[package]]
 name = "octo-cable"
 version = "0.1.0"
 dependencies = [
@@ -7828,6 +7838,7 @@ dependencies = [
  "blake3",
  "lru 0.16.4",
  "octo-governance-core",
+ "octo-ident",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -7989,7 +8000,6 @@ dependencies = [
  "octo-adapter-p2p",
  "octo-algo-ed25519",
  "octo-algo-stark-schnorr",
- "octo-cap-macaroon",
  "octo-coordinator-types",
  "octo-determin",
  "octo-governance-core",

@@ -12,7 +12,8 @@ path = "src/lib.rs"
 
 [dependencies]
 # Layer A/B crypto substrate
-# Layer B identity substrate (Did type)
+# Layer B identity substrate (Did type + the RFC-0873 DID-form vocabulary
+# `octo_ident::did_forms`, used for canonical identity comparison)
 octo-ident = { path = "../octo-ident", version = "0.1.0" }
 # Layer B capability substrate (CapabilitySigner trait per RFC-0957)
 octo-cap-macaroon = { path = "../octo-cap-macaroon", version = "0.1.0" }

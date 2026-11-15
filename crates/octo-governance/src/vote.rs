@@ -200,6 +200,10 @@ impl VoteLog {
 
     /// Look up a vote receipt by `(proposal_id, voter_did)`.
     ///
+    /// The DID is canonicalized before the lookup (RFC-0873 Rule F11):
+    /// the ledger is indexed by the canonical voter DID, so a lookup in
+    /// any other spelling of the same identity finds the same receipt.
+    ///
     /// Fail-closed on mutex poisoning: a prior panicking holder
     /// surfaces as `GovernanceError::Internal { reason }` per
     /// RFC-0011-g §Error Handling (substrate must never panic on
@@ -212,9 +216,10 @@ impl VoteLog {
         let entries = self.entries.lock().map_err(|e| GovernanceError::Internal {
             reason: format!("vote log mutex poisoned: {e}"),
         })?;
+        let voter_did = canonical_voter_did(voter_did)?;
         Ok(entries
             .get(proposal_id)
-            .and_then(|by_voter| by_voter.get(voter_did))
+            .and_then(|by_voter| by_voter.get(&voter_did))
             .cloned())
     }
 
@@ -268,12 +273,17 @@ impl VoteLog {
     /// voter_did)` pair already has a receipt; the ledger state is
     /// unchanged on error. Fail-closed on mutex poisoning via
     /// `GovernanceError::Internal`.
+    ///
+    /// The ledger is indexed by the **canonical** voter DID (RFC-0873
+    /// Rule F11): the receipt's `voter_did` is canonicalized before it
+    /// is used as the index key, so the same identity cannot be
+    /// recorded twice under two spellings.
     pub fn append(&self, receipt: VoteReceipt) -> Result<(), GovernanceError> {
         let proposal_id = receipt.proposal_id;
-        let voter_did = receipt.voter_did.clone();
         let mut entries = self.entries.lock().map_err(|e| GovernanceError::Internal {
             reason: format!("vote log mutex poisoned: {e}"),
         })?;
+        let voter_did = canonical_voter_did(&receipt.voter_did)?;
         let by_voter = entries.entry(proposal_id).or_default();
         if by_voter.contains_key(&voter_did) {
             return Err(GovernanceError::DuplicateVote {
@@ -352,13 +362,20 @@ pub fn vote_v2(
     snapshot_id: Option<&[u8; 32]>,
     allow_stale: bool,
 ) -> Result<(VoteReceipt, QuorumProjection), GovernanceError> {
-    let voter_did = voter_cap.issuer_did.as_str();
+    let voter_did_raw = voter_cap.issuer_did.as_str();
     let voter_cap_id = voter_cap.cap_id.as_str();
     let weight_bps = voter_cap.weight_bps;
     let recorded_at_unix = session.now_unix();
 
-    // Sub-group prereq gate (RFC-0855p-d).
-    prereq_vote_subgroup_check(voter_did)?;
+    // Sub-group prereq gate (RFC-0855p-d). Checked on the raw DID: a
+    // sub-group DID is not an identity form and is never canonicalized.
+    prereq_vote_subgroup_check(voter_did_raw)?;
+
+    // RFC-0873 Rule F11: the vote is recorded under the canonical voter
+    // DID. Canonicalize once, here, and use that string for the receipt,
+    // the ledger index and the `vote_id` derivation below.
+    let voter_did = canonical_voter_did(voter_did_raw)?;
+    let voter_did = voter_did.as_str();
 
     // Capability verification — unknown voter_cap.cap_id fails-closed.
     let signer = session.capability_registry().resolve(voter_cap_id)?;
@@ -369,8 +386,9 @@ pub fn vote_v2(
     // holding any registered capability could name any DID as the voter and
     // have the substrate sign for it and record it on the receipt. Bind the
     // claim to the key that actually signed (mission `0009-e9`).
+    // RFC-0873 Rule F4: identity DIDs are compared after canonicalization.
     let signer_did = signer.did();
-    if voter_did != signer_did {
+    if !octo_ident::did_forms::identity_dids_equal(voter_did, &signer_did) {
         return Err(GovernanceError::InvalidArgument {
             reason: format!(
                 "capability token issuer {voter_did} does not match the registered signer's DID {signer_did}"
@@ -452,6 +470,23 @@ pub fn vote_v2(
     Ok((receipt, projection))
 }
 
+/// The canonical form of a voter DID (RFC-0873 Rule F11).
+///
+/// The vote ledger is keyed by the canonical DID, so every DID that
+/// enters the substrate is canonicalized here — the canonical form is
+/// accepted unchanged and either legacy hex form is re-minted from the
+/// key it embeds. Anything else fails-closed.
+///
+/// The canonical string is what the receipt carries, what the ledger is
+/// indexed by, and what the `vote_id` is derived over.
+fn canonical_voter_did(did: &str) -> Result<String, GovernanceError> {
+    octo_ident::did_forms::parse_identity_did(did)
+        .map(|wire| wire.to_string())
+        .map_err(|e| GovernanceError::InvalidArgument {
+            reason: format!("voter DID {did} is not a recognized identity form: {e}"),
+        })
+}
+
 /// Sub-group vote prereq gate (RFC-0855p-d). Until `RFC-0855p-d`
 /// reaches Accepted, any voter DID prefixed `did:octo:subgroup:`
 /// fails-closed with `GovernanceError::PrereqNotAccepted`.
@@ -530,8 +565,16 @@ mod tests {
         }
     }
 
+    /// The canonical DID of a fixed test key. RFC-0873: the ledger is
+    /// keyed by the canonical form, so the fixtures must be canonical.
     fn voter_did() -> &'static str {
-        "did:octo:z6MkVoterXYZABCDEF1234567890abcdef1234567890ab"
+        static DID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        DID.get_or_init(|| canonical_did_for(0x11))
+    }
+
+    /// The canonical DID of a one-byte test key.
+    fn canonical_did_for(key_byte: u8) -> String {
+        octo_ident::did_forms::canonical_did_from_key(&[key_byte; 32]).to_string()
     }
 
     fn proposal_id() -> [u8; 32] {
@@ -695,14 +738,16 @@ mod tests {
         let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_000)));
         // One signer per voter: a single key cannot attest to two DIDs,
         // which the mission `0009-e9` binding enforces.
-        for (cap_id, did) in [("cap-a", "did:octo:voter-a"), ("cap-b", "did:octo:voter-b")] {
+        let did_a = canonical_did_for(0x61);
+        let did_b = canonical_did_for(0x62);
+        for (cap_id, did) in [("cap-a", &did_a), ("cap-b", &did_b)] {
             session
                 .register_capability(cap_id, Arc::new(TestSigner::with_did(did)))
                 .expect("register unpoisoned");
         }
         for (cap_id, did, choice, weight) in [
-            ("cap-a", "did:octo:voter-a", VoteChoice::Yes, 3000u32),
-            ("cap-b", "did:octo:voter-b", VoteChoice::No, 2000),
+            ("cap-a", &did_a, VoteChoice::Yes, 3000u32),
+            ("cap-b", &did_b, VoteChoice::No, 2000),
         ] {
             let token = CapabilityToken::new(cap_id, did, weight);
             vote_v2(&session, proposal_id(), choice, &token, None, None, false)
@@ -714,8 +759,8 @@ mod tests {
             .tally_snapshot(&proposal_id())
             .expect("unpoisoned");
         assert_eq!(tally.len(), 2);
-        assert_eq!(tally.get("did:octo:voter-a"), Some(&(3000, true)));
-        assert_eq!(tally.get("did:octo:voter-b"), Some(&(2000, false)));
+        assert_eq!(tally.get(&did_a), Some(&(3000, true)));
+        assert_eq!(tally.get(&did_b), Some(&(2000, false)));
         assert_eq!(
             session
                 .vote_log()
@@ -916,7 +961,7 @@ mod tests {
         let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_888)));
         for i in 0..10 {
             let cap_id = format!("voter-cap-{i:02}");
-            let did = format!("did:octo:z6MkVoter{i:02}XYZABCDEF1234567890abcdef1234567890ab");
+            let did = canonical_did_for(i as u8 + 0x20);
             let signer: Arc<dyn EnvelopeSigner> = Arc::new(TestSigner::with_did(&did));
             session
                 .register_capability(&cap_id, signer)
@@ -935,7 +980,7 @@ mod tests {
         }
         // 11th voter crosses the 100_000 bps tally guard.
         let cap_id = "voter-cap-overflow".to_string();
-        let did = "did:octo:z6MkVoterXXXYZABCDEF1234567890abcdef1234567890ab".to_string();
+        let did = canonical_did_for(0x2f);
         let signer: Arc<dyn EnvelopeSigner> = Arc::new(TestSigner::with_did(&did));
         session
             .register_capability(&cap_id, signer)
@@ -1146,14 +1191,13 @@ mod tests {
     fn vote_v14_token_issuer_must_match_the_signing_key() {
         let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_900)));
         let cap_id = "cap-forged".to_string();
+        let real_did = canonical_did_for(0x41);
+        let forged_did = canonical_did_for(0x42);
         session
-            .register_capability(
-                &cap_id,
-                Arc::new(TestSigner::with_did("did:octo:voter-real")),
-            )
+            .register_capability(&cap_id, Arc::new(TestSigner::with_did(&real_did)))
             .expect("register unpoisoned");
 
-        let token = CapabilityToken::new(&cap_id, "did:octo:voter-forged", 5_000);
+        let token = CapabilityToken::new(&cap_id, &forged_did, 5_000);
         let err = vote_v2(
             &session,
             proposal_id(),
@@ -1167,7 +1211,7 @@ mod tests {
 
         match err {
             GovernanceError::InvalidArgument { reason } => assert!(
-                reason.contains("voter-forged") && reason.contains("voter-real"),
+                reason.contains(&forged_did) && reason.contains(&real_did),
                 "the refusal must name both the claimed and the actual identity so \
                  an operator can tell a misconfiguration from a forgery; got: {reason}"
             ),
@@ -1190,14 +1234,12 @@ mod tests {
     fn vote_v15_matching_token_issuer_still_votes() {
         let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_901)));
         let cap_id = "cap-matching".to_string();
+        let match_did = canonical_did_for(0x43);
         session
-            .register_capability(
-                &cap_id,
-                Arc::new(TestSigner::with_did("did:octo:voter-match")),
-            )
+            .register_capability(&cap_id, Arc::new(TestSigner::with_did(&match_did)))
             .expect("register unpoisoned");
 
-        let token = CapabilityToken::new(&cap_id, "did:octo:voter-match", 5_000);
+        let token = CapabilityToken::new(&cap_id, &match_did, 5_000);
         let (receipt, _) = vote_v2(
             &session,
             proposal_id(),
@@ -1209,7 +1251,7 @@ mod tests {
         )
         .expect("a token whose issuer matches the signing key must still vote");
 
-        assert_eq!(receipt.voter_did, "did:octo:voter-match");
+        assert_eq!(receipt.voter_did, match_did);
         assert_eq!(
             session
                 .vote_log()

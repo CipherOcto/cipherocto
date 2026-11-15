@@ -121,14 +121,19 @@ pub fn select_with_chain_id(
     // 1. Validate role exists (TV-RX-2: missing role).
     let record = show(role_id)?;
 
-    // 2. Compare signer's substrate-truth DID to operator_did
-    //    (F-16 substrate-truth invariant; the DID returned by
-    //    `signer.did()` is canonical, NOT derived CLI-side).
+    // 2. Canonicalize the operator DID (RFC-0873 Rule F11: a DID that
+    //    keys an index is stored and looked up in canonical form) and
+    //    compare it with the signer's substrate-truth DID (F-16
+    //    substrate-truth invariant; the DID returned by `signer.did()`
+    //    is canonical, NOT derived CLI-side).
+    //    Rule F4: identity DIDs are compared after canonicalization,
+    //    never as raw strings.
+    let operator_did = canonical_operator_did(operator_did)?;
     let signer_did = signer.did();
-    if signer_did != operator_did {
+    if !octo_ident::did_forms::identity_dids_equal(&signer_did, &operator_did) {
         return Err(RoleError::SignerMismatch {
             signer_did,
-            operator_did: operator_did.to_string(),
+            operator_did,
         });
     }
 
@@ -158,14 +163,14 @@ pub fn select_with_chain_id(
     //    (RFC-0011-d §7.4). Inside the envelope-build tx this guarantees
     //    every role-binding gets a unique monotonic nonce. Surfaces
     //    `WalletError::NonceUnderflow` if the counter saturates.
-    let nonce = octo_wallet::next_nonce_counter(&Did(operator_did.to_string())).map_err(|e| {
+    let nonce = octo_wallet::next_nonce_counter(&Did(operator_did.clone())).map_err(|e| {
         RoleError::SigningFailed {
             reason: format!("nonce counter: {e}"),
         }
     })?;
 
     // 5. Canonical body bytes (deterministic per RFC-0104 DFP).
-    let body_bytes = canonical_body_bytes(role_id, operator_did, chain_id, available_stake, nonce);
+    let body_bytes = canonical_body_bytes(role_id, &operator_did, chain_id, available_stake, nonce);
     let body_hash = blake3_256(&body_bytes);
 
     // 6. Sign canonical bytes.
@@ -183,7 +188,7 @@ pub fn select_with_chain_id(
     let stake_octo = record.summary.requires_octo_min.unwrap_or(available_stake);
     let binding = RoleBinding {
         role_id: role_id.to_string(),
-        operator_did: operator_did.to_string(),
+        operator_did,
         chain_id: *chain_id,
         role_kind_uuid: record.summary.role_kind_uuid,
         stake_octo,
@@ -235,9 +240,12 @@ pub fn select_coordinator(
     let binding = select_with_chain_id(role_id, operator_did, signer, chain_id, store)?;
 
     // 2. Build + sign the HandoverRequestEnvelope (RFC-0855p-e).
+    //    The successor peer_id is the operator's key, taken from the
+    //    signer (RFC-0873 Rule F5).
+    let operator_pubkey = operator_pubkey_from_signer(signer)?;
     let coordinator_role = coordinator_role_for_role_id(role_id);
     let envelope = build_handover_request(
-        operator_did,
+        &operator_pubkey,
         signer,
         coordinator_role,
         mission_id,
@@ -286,8 +294,11 @@ pub fn select_domain_coordinator(
     let role_binding = select_with_chain_id(role_id, operator_did, signer, chain_id, store)?;
 
     // 2. Verify platform admin proof + update group binding (RFC-0855p-c §5a).
+    //    The operator's public key comes from the signer (RFC-0873 Rule F5).
+    let operator_pubkey = operator_pubkey_from_signer(signer)?;
     let updated_binding = bind_domain_coordinator(
         operator_did,
+        &operator_pubkey,
         group_binding,
         platform_admin_proof,
         current_epoch,
@@ -297,6 +308,38 @@ pub fn select_domain_coordinator(
     })?;
 
     Ok((role_binding, updated_binding))
+}
+
+/// The canonical form of an operator DID (RFC-0873 Rule F11).
+///
+/// The binding store is keyed by `(operator_did, role_id, chain_id)`, so
+/// the key is stored in canonical form: a legacy spelling of the same
+/// identity must not file a second binding (Rule F11) and must not be
+/// looked up under a different key than it was written.
+fn canonical_operator_did(did: &str) -> Result<String, RoleError> {
+    octo_ident::did_forms::parse_identity_did(did)
+        .map(|wire| wire.to_string())
+        .map_err(|e| RoleError::SigningFailed {
+            reason: format!("operator DID {did} is not a recognized identity form: {e}"),
+        })
+}
+
+/// The operator's public key, taken from the signer that holds it.
+///
+/// RFC-0873 Rule F5: a key comes from the key holder. The operator's
+/// public key is never recovered out of a DID string — the two legacy
+/// hex DID forms that made that possible are retired.
+///
+/// Fails with `RoleError::SigningFailed` when the signer's key is not
+/// 32 bytes (a key that has no canonical identity form).
+fn operator_pubkey_from_signer(signer: &dyn CapabilitySigner) -> Result<[u8; 32], RoleError> {
+    let bytes = signer.public_key_bytes();
+    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| RoleError::SigningFailed {
+        reason: format!(
+            "operator public key must be 32 bytes, got {} bytes",
+            bytes.len()
+        ),
+    })
 }
 
 /// Map a `role_id` string to the canonical [`CoordinatorRole`] variant
@@ -321,27 +364,22 @@ fn coordinator_role_for_role_id(role_id: &str) -> CoordinatorRole {
 /// RFC-0855p-e for the given operator + role + mission.
 ///
 /// Public so the M10 CLI / future substrate integrations can emit the
-/// envelope without going through `select_coordinator`. Returns
-/// `RoleError::SigningFailed` if the operator DID is not a canonical
-/// `did:octo:0x<hex>` form (the substrate derives the successor
-/// `peer_id` from the DID).
+/// envelope without going through `select_coordinator`.
+///
+/// The successor `peer_id` is the operator's public key, supplied by
+/// the caller — RFC-0873 Rule F5 retires the legacy hex DID forms, so a
+/// key is never recovered out of a DID string. Returns
+/// `RoleError::SigningFailed` if the operator's key is not 32 bytes.
 pub fn build_handover_request(
-    operator_did: &str,
+    operator_pubkey: &[u8; 32],
     signer: &dyn CapabilitySigner,
     coordinator_role: CoordinatorRole,
     mission_id: [u8; 32],
     reason: HandoverReason,
     current_epoch: u64,
 ) -> Result<HandoverRequestEnvelope, RoleError> {
-    // 1. Derive successor peer_id (32-byte Ed25519 pubkey) from operator DID.
-    let successor_id =
-        octo_cap_macaroon::signer::pubkey_from_did(operator_did).ok_or_else(|| {
-            RoleError::SigningFailed {
-                reason: format!(
-                    "operator_did {operator_did} is not a canonical did:octo:0x<hex> form"
-                ),
-            }
-        })?;
+    // 1. Successor peer_id (32-byte Ed25519 pubkey) = the operator's key.
+    let successor_id = *operator_pubkey;
 
     // 2. Construct envelope with canonical header (coordinator_id = [0u8; 32]
     //    signals first-mover / no incumbent; current_term_id = [0u8; 32]
@@ -430,7 +468,7 @@ fn blake3_256(bytes: &[u8]) -> Hash32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octo_cap_macaroon::signer::{did_from_pubkey, CapabilitySignerError};
+    use octo_cap_macaroon::signer::CapabilitySignerError;
 
     /// Test signer with deterministic pubkey + signature.
     struct TestSigner {
@@ -463,7 +501,7 @@ mod tests {
     fn select_creates_signed_envelope() {
         let pk = [1u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let binding =
@@ -473,11 +511,40 @@ mod tests {
         assert!(store.get(&did, "builder", &default_chain_id()).is_some());
     }
 
+    /// The retired marked-hex spelling of a key, built locally so the test
+    /// does not need a hex dependency (RFC-0873 Rule F3's retired form).
+    fn legacy_hex(pk: &[u8; 32]) -> String {
+        pk.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// TV-0873-5 — a legacy operator DID still binds.
+    ///
+    /// The signer's DID is the canonical form; the operator DID is the
+    /// retired marked hex spelling of the same key. Rule F4 compares in
+    /// canonical form, so the selection succeeds and the recorded binding
+    /// carries the canonical DID.
+    #[test]
+    fn select_binds_a_legacy_operator_did() {
+        let pk = [1u8; 32];
+        let signer = TestSigner { pk };
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
+        let legacy = format!("did:octo:0x{}", legacy_hex(&pk));
+        assert_ne!(canonical, legacy, "the two spellings differ");
+        let store = BindingStore::new();
+
+        let binding =
+            select_with_chain_id("builder", &legacy, &signer, &default_chain_id(), &store).unwrap();
+        assert_eq!(binding.operator_did, canonical);
+        assert!(store
+            .get(&canonical, "builder", &default_chain_id())
+            .is_some());
+    }
+
     #[test]
     fn select_returns_role_not_found_on_missing() {
         let pk = [1u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let err = select_with_chain_id("nonexistent", &did, &signer, &default_chain_id(), &store)
@@ -489,23 +556,44 @@ mod tests {
     fn select_returns_signer_mismatch_rolls_back_tx() {
         let pk = [1u8; 32];
         let signer = TestSigner { pk };
-        let wrong_did = "did:octo:0xdeadbeef";
+        // A valid DID that names a *different* key: the comparison fails.
+        let wrong_did = octo_ident::did_forms::canonical_did_from_key(&[9u8; 32]).to_string();
         let store = BindingStore::new();
 
-        let err = select_with_chain_id("builder", wrong_did, &signer, &default_chain_id(), &store)
+        let err = select_with_chain_id("builder", &wrong_did, &signer, &default_chain_id(), &store)
             .unwrap_err();
         assert!(matches!(err, RoleError::SignerMismatch { .. }));
         // TX rolled back: no binding stored
         assert!(store
-            .get(wrong_did, "builder", &default_chain_id())
+            .get(&wrong_did, "builder", &default_chain_id())
             .is_none());
+    }
+
+    /// A DID that is not a recognized identity form fails closed with a
+    /// diagnostic that names the shape (RFC-0873 Rule F8).
+    #[test]
+    fn select_rejects_an_unrecognized_did_form() {
+        let pk = [1u8; 32];
+        let signer = TestSigner { pk };
+        let store = BindingStore::new();
+
+        let err = select_with_chain_id(
+            "builder",
+            "did:octo:0xdeadbeef",
+            &signer,
+            &default_chain_id(),
+            &store,
+        )
+        .unwrap_err();
+        assert!(matches!(err, RoleError::SigningFailed { .. }));
+        assert!(store.get("", "builder", &default_chain_id()).is_none());
     }
 
     #[test]
     fn select_overwrites_existing_binding_last_writer_wins() {
         let pk = [1u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let first =
@@ -524,10 +612,14 @@ mod tests {
     }
 
     #[test]
-    fn did_from_pubkey_is_deterministic() {
+    fn canonical_did_is_deterministic() {
         let pk = [42u8; 32];
-        assert_eq!(did_from_pubkey(&pk), did_from_pubkey(&pk));
-        assert_ne!(did_from_pubkey(&pk), did_from_pubkey(&[0u8; 32]));
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk);
+        assert_eq!(did, octo_ident::did_forms::canonical_did_from_key(&pk));
+        assert_ne!(
+            did,
+            octo_ident::did_forms::canonical_did_from_key(&[0u8; 32])
+        );
     }
 
     #[allow(dead_code)]
@@ -546,7 +638,7 @@ mod tests {
         // together.
         let pk = [7u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let a =
@@ -569,7 +661,7 @@ mod tests {
         // error::tests::role_error_4_variants_only.
         let pk = [1u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let _ = select_with_chain_id("builder", &did, &signer, &default_chain_id(), &store)
@@ -582,7 +674,7 @@ mod tests {
         // octo_wallet::next_nonce_counter and embeds it in the binding.
         let pk = [9u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
         let n_pre = octo_wallet::next_nonce_counter(&Did(did.clone())).unwrap();
@@ -658,7 +750,7 @@ mod tests {
     fn select_coordinator_binds_role_and_returns_binding() {
         let pk = [11u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
         let mission_id = [42u8; 32];
 
@@ -689,11 +781,10 @@ mod tests {
         // public `build_handover_request` helper used by `select_coordinator`.
         let pk = [12u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
         let mission_id = [7u8; 32];
 
         let envelope = build_handover_request(
-            &did,
+            &pk,
             &signer,
             octo_network::dot::handover::CoordinatorRole::MissionCoordinator,
             mission_id,
@@ -729,18 +820,41 @@ mod tests {
     }
 
     #[test]
-    fn build_handover_request_rejects_non_canonical_did() {
+    fn build_handover_request_uses_the_signer_key_not_a_did() {
+        // RFC-0873 Rule F5: the successor peer_id is the operator's key.
+        // A malformed DID string no longer fails the envelope — the key
+        // decides.
         let pk = [13u8; 32];
         let signer = TestSigner { pk };
-        let err = build_handover_request(
-            "did:not:octo:0xdeadbeef",
+        let envelope = build_handover_request(
+            &pk,
             &signer,
             octo_network::dot::handover::CoordinatorRole::MissionCoordinator,
             [0u8; 32],
             octo_network::dot::handover::HandoverReason::Voluntary,
             0,
         )
-        .unwrap_err();
+        .expect("build_handover_request happy path");
+        assert_eq!(envelope.successor_id, pk);
+    }
+
+    #[test]
+    fn operator_pubkey_from_signer_rejects_a_wrong_width_key() {
+        struct ShortKeySigner;
+
+        impl CapabilitySigner for ShortKeySigner {
+            fn sign(&self, _msg: &[u8]) -> Result<Vec<u8>, CapabilitySignerError> {
+                Ok(vec![0u8; 64])
+            }
+            fn algorithm_id(&self) -> octo_ident::AlgorithmId {
+                octo_wallet::ed25519_algorithm_id()
+            }
+            fn public_key_bytes(&self) -> Vec<u8> {
+                vec![0u8; 16]
+            }
+        }
+
+        let err = operator_pubkey_from_signer(&ShortKeySigner).unwrap_err();
         assert!(matches!(err, RoleError::SigningFailed { .. }));
     }
 
@@ -769,7 +883,7 @@ mod tests {
     fn select_domain_coordinator_happy_path_binds_role_and_updates_group() {
         let pk = [14u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
         let group_binding = make_group_binding(&pk);
         let proof = make_proof(&pk, 200, true); // fresh; current_epoch must exceed MAX_ATTEST_AGE_EPOCHS
@@ -800,7 +914,7 @@ mod tests {
     fn select_domain_coordinator_rolls_back_on_stale_proof() {
         let pk = [15u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
         let group_binding = make_group_binding(&pk);
         let proof = make_proof(&pk, 200, false); // stale (signed 102 epochs ago)
@@ -830,7 +944,7 @@ mod tests {
 
         let pk = [16u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
         // Non-Bound state → InvalidTransition.
         let mut group_binding = make_group_binding(&pk);
@@ -855,7 +969,7 @@ mod tests {
     fn select_domain_coordinator_rejects_dc_pubkey_mismatch() {
         let pk = [17u8; 32];
         let signer = TestSigner { pk };
-        let did = did_from_pubkey(&pk);
+        let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
         let group_binding = make_group_binding(&pk);
         // Proof signed by a DIFFERENT pubkey.

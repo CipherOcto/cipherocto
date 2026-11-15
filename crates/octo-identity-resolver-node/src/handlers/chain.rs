@@ -496,7 +496,11 @@ mod tests {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let target_pk = sample_did_bytes(11);
         let target_raw = octo_ident::CanonicalCodec::mint(&target_pk);
-        let custom_pubkey = [0xCCu8; 32];
+        // RFC-0873 Rule F7: the registry accepts a pair only when the
+        // hash is the mint of the key (or the key IS the hash — the
+        // RFC-0010 placeholder shape), so the fixture registers the
+        // key the DID was derived from.
+        let custom_pubkey = target_pk;
         registry
             .register(
                 &target_raw.hash,
@@ -582,7 +586,7 @@ mod tests {
             .register(
                 &target_raw.hash,
                 DidDocument {
-                    public_key: [0xCCu8; 32],
+                    public_key: target_pk,
                     revoked: false,
                     ..Default::default()
                 },
@@ -603,7 +607,7 @@ mod tests {
         assert_eq!(spy.calls(), 1, "backend consulted exactly once");
         let payload = out.response_payload.unwrap();
         let resp: ChainResolveResponse = borsh::from_slice(&payload).unwrap();
-        assert_eq!(resp.public_key, [0xCCu8; 32]);
+        assert_eq!(resp.public_key, target_pk);
     }
 
     /// AC-11: `HopSignature` carries the four required fields and
@@ -642,7 +646,7 @@ mod tests {
             .register(
                 &target_raw.hash,
                 DidDocument {
-                    public_key: [0xCCu8; 32],
+                    public_key: target_pk,
                     revoked: false,
                     ..Default::default()
                 },
@@ -682,7 +686,7 @@ mod tests {
             .register(
                 &target_raw.hash,
                 DidDocument {
-                    public_key: [0xCCu8; 32],
+                    public_key: target_pk,
                     revoked: false,
                     ..Default::default()
                 },
@@ -705,7 +709,7 @@ mod tests {
             .expect("resolves");
         let payload = out.response_payload.unwrap();
         let resp: ChainResolveResponse = borsh::from_slice(&payload).unwrap();
-        assert_eq!(resp.public_key, [0xCCu8; 32]);
+        assert_eq!(resp.public_key, target_pk);
     }
 
     // --- SpyBackend: counts calls + delegates to wrapped backend ---

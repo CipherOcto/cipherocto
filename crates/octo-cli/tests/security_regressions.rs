@@ -2518,9 +2518,9 @@ const AC11_DISPATCHED: &[&str] = &[
 /// - **Key is a field on the wire struct** — `KeyRotation`, `dom/admission`,
 ///   `dot/dc`. The key travels inside the message
 ///   (`self.old_public_key`, `intent.sender_id`, `witness_id`).
-/// - **Actually DID-derived** — none of these ten. The only
-///   `pubkey_from_did` callers in the crate are `dc/admin_attest.rs` and
-///   `octo-role`, neither of which appears in this table.
+/// - **Actually DID-derived** — none of these ten. RFC-0873 retired the
+///   legacy hex DID forms, so no call site recovers a key out of a DID
+///   string any more; the key always arrives from the key holder.
 ///
 /// ### The second category's blocker was wrong too
 ///

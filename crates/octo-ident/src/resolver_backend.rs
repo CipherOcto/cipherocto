@@ -142,6 +142,9 @@ impl From<DidRegistryError> for ResolverBackendError {
             // failure rather than an input-validation failure.
             DidRegistryError::AlreadyRevoked => Self::Backing("registry: AlreadyRevoked".into()),
             DidRegistryError::UnknownDid => Self::Backing("registry: UnknownDid".into()),
+            DidRegistryError::HashMismatch => {
+                Self::Backing("registry: canonical hash does not match the key".into())
+            }
             DidRegistryError::Storage(msg) => Self::Backing(msg),
         }
     }

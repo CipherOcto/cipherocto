@@ -1907,7 +1907,10 @@ pub(crate) fn active_signer_for_did(cli: &crate::Octo) -> Result<SignerHandle, O
     }
     let pk = [0xA1u8; 32];
     let signer = DevSigner { pk };
-    let did = format!("did:octo:0x{}", hex::encode(pk));
+    // RFC-0873: the canonical DID is the one identity form. The
+    // `DevSigner` inherits the trait default, which derives the same
+    // canonical form from the same key — so the two agree.
+    let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
     Ok(SignerHandle {
         inner: Arc::new(signer) as Arc<dyn CapabilitySigner>,
         did,

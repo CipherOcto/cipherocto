@@ -87,41 +87,35 @@ pub trait CapabilitySigner {
     /// compare `signer.did()` (not a derived form) to the operator DID for
     /// F-16 substrate-truth checks.
     ///
-    /// # Which form, and why it is not the RFC-0010 canonical DID
+    /// # Which form
     ///
-    /// The default impl derives the DID from the public key bytes via the
-    /// Phase-1 **hex form** `did:octo:0x<hex(public_key)>`
-    /// ([`did_from_pubkey`]). That form is **not** the RFC-0010 canonical
-    /// DID, and it is not parseable by `octo_ident::CanonicalCodec`:
-    /// `CanonicalCodec::parse` accepts `did:octo:z<base58btc>` (and the
-    /// legacy bare 52-character form), and the hex form is neither.
+    /// The default impl derives the **RFC-0010 canonical DID** from the
+    /// public key bytes: `did:octo:z<base58btc(blake3(BINDING_DOMAIN_HASH
+    /// ‖ public_key))>`, via `octo_ident::did_forms::canonical_did_from_key`.
+    /// That is the identity form RFC-0873 elects: the only form in which a
+    /// key may be named as "which identity".
     ///
-    /// The hex form is nevertheless **load-bearing**, and it is why the
-    /// default is not simply "the canonical form":
+    /// The two legacy hex forms (`did:octo:0x<hex>` and `did:octo:<hex>`)
+    /// are retired by RFC-0873 Rule F3. They were load-bearing while two
+    /// consumers recovered a public key *out of* the DID string; RFC-0873
+    /// Rule F5 replaces that with "a key comes from the key", so no
+    /// consumer needs an invertible DID any more.
     ///
-    /// - [`pubkey_from_did`] is the inverse of the hex form, and it is
-    ///   what the role-binding path (`octo-role`'s `select`) and the
-    ///   decentralised-committee admin-attestation path
-    ///   (`octo-network`'s `dc::admin_attest`) use to recover the
-    ///   operator's public key from the DID they were given. Both reject
-    ///   anything that is not `did:octo:0x<hex>`.
-    /// - The CLI's operator-signer handle (`active_signer_for_did`)
-    ///   constructs exactly this form, so `signer.did()` and the
-    ///   operator DID compare equal on that path.
-    ///
-    /// So replacing the default with the RFC-0010 canonical DID is **not a
-    /// drop-in fix**: it would make `pubkey_from_did` reject every
-    /// role-binding request and every admin attestation, and it would
-    /// invalidate every binding already recorded in that form. The
-    /// migration is a separate piece of work with a wire-format and
-    /// stored-state component, not a one-line change here.
+    /// A signer's key is width-agnostic (RFC-0873 A1.1). For a key that is
+    /// not 32 bytes there is no canonical form, and the default falls back
+    /// to the retired hex form; a caller MUST treat such a value as
+    /// unverified (RFC-0873 Rule F8).
     ///
     /// Signer backends that carry a substrate-authored DID (e.g. HSM-backed
     /// devices) SHOULD override this method to return the authoritative DID
-    /// rather than the derived form — and MUST then return the same form
-    /// the consumers of that DID expect, or the comparison fails closed.
+    /// rather than the derived form.
     fn did(&self) -> String {
-        did_from_pubkey(&self.public_key_bytes())
+        let pk = self.public_key_bytes();
+        match <[u8; 32]>::try_from(pk.as_slice()) {
+            Ok(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
+            // RFC-0873 A1.1: no identity form exists for a non-32-byte key.
+            Err(_) => legacy_hex_did(&pk),
+        }
     }
 
     /// Return the holder public key. The width is the algorithm's.
@@ -129,15 +123,12 @@ pub trait CapabilitySigner {
     fn public_key_bytes(&self) -> Vec<u8>;
 }
 
-/// Phase-1 **hex** DID form: `did:octo:0x<hex(public_key)>`.
+/// The retired hex DID form: `did:octo:0x<hex(public_key)>`.
 ///
-/// This is the form the role-binding and committee-admin-attestation
-/// paths expect — see [`pubkey_from_did`], which is its only inverse. It
-/// is **not** the RFC-0010 canonical DID
-/// (`did:octo:z<base58btc(blake3(...)))>`) and the canonical codec does
-/// not parse it. "Canonical" was the word this form used to be described
-/// with, and the ambiguity is why it is named "hex" here.
-pub fn did_from_pubkey(pk: &[u8]) -> String {
+/// **Retired by RFC-0873 Rule F3.** This is private to the crate: it is
+/// reachable only through [`CapabilitySigner::did`]'s fallback for a key
+/// that is not 32 bytes (RFC-0873 A1.1), and no producer may call it.
+fn legacy_hex_did(pk: &[u8]) -> String {
     let mut s = String::with_capacity(11 + 2 * pk.len());
     s.push_str("did:octo:0x");
     for byte in pk {
@@ -146,45 +137,6 @@ pub fn did_from_pubkey(pk: &[u8]) -> String {
     s
 }
 
-/// Inverse of [`did_from_pubkey`]: parse a `did:octo:0x<64-hex>` DID string
-/// back to its 32-byte Ed25519 public key.
-///
-/// **Phase-1 hex form only:** matches `did_from_pubkey`. The canonical
-/// codec parses a different form (`did:octo:z<base58btc>`), so a DID that
-/// the canonical codec accepts is **not** accepted here, and vice versa.
-///
-/// **Returns `None`** if the input is not the hex form (wrong prefix, wrong
-/// hex length, non-hex characters). This fail-closed behavior prevents
-/// ambiguous DIDs from being accepted as operator identities.
-#[must_use]
-pub fn pubkey_from_did(did: &str) -> Option<[u8; 32]> {
-    const PREFIX: &str = "did:octo:0x";
-    let rest = did.strip_prefix(PREFIX)?;
-    if rest.len() != 64 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, chunk) in rest.as_bytes().chunks(2).enumerate() {
-        let hi = hex_nibble(chunk[0])?;
-        let lo = hex_nibble(chunk[1])?;
-        out[i] = (hi << 4) | lo;
-    }
-    Some(out)
-}
-
-/// Parse one lowercase hex digit. Canonical alphabet matches
-/// `did_from_pubkey` output (lowercase per RFC-0010 §OctoID Codec).
-///
-/// Uppercase hex is intentionally rejected (fails closed) to prevent
-/// ambiguous canonical forms from leaking into substrate — the same
-/// rationale as `crates/octo-cli/src/commands/role.rs::parse_hash32_hex`.
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    }
-}
 
 /// Blanket impl for `Box<dyn CapabilitySigner>` — enables `Arc<dyn CapabilitySigner>`
 /// to be passed through generic helpers without re-wrapping.
@@ -246,7 +198,9 @@ mod tests {
         }
 
         fn did(&self) -> String {
-            did_from_pubkey(&self.public_key_bytes())
+            // The canonical form, exactly as the trait's default derives it.
+            let pk = self.0.verifying_key().to_bytes();
+            octo_ident::did_forms::canonical_did_from_key(&pk).to_string()
         }
 
         fn algorithm_id(&self) -> octo_ident::AlgorithmId {
@@ -448,43 +402,22 @@ mod tests {
         assert_eq!(err.to_string(), "malformed signature: invalid curve point");
     }
 
-    // --- pubkey_from_did tests (Phase 1 helper per RFC-0011-d M10) ---
-    //
-    // `pubkey_from_did` is the inverse of `did_from_pubkey` and the
-    // canonical Phase 1 derivation path for operator DIDs back to
-    // 32-byte Ed25519 public keys. Production swaps in the RFC-0010
-    // §Canonical OctoID Codec once `octo-ident` lands; until then,
-    // these tests pin the lowercase-only canonical form (uppercase
-    // hex is rejected to fail closed per RFC-0010 §OctoID Codec).
+    // --- the canonical DID default (RFC-0873 Rule F1) ---
 
     #[test]
-    fn pubkey_from_did_round_trip_matches_did_from_pubkey() {
-        let pk = [0x42u8; 32];
-        let did = did_from_pubkey(&pk);
-        let back = pubkey_from_did(&did).expect("canonical form parses");
-        assert_eq!(back, pk);
+    fn default_did_is_the_canonical_form() {
+        let signer = TestSigner(SigningKey::from_bytes(&[7u8; 32]));
+        let expected =
+            octo_ident::did_forms::canonical_did_from_key(&signer.0.verifying_key().to_bytes())
+                .to_string();
+        assert_eq!(signer.did(), expected);
+        assert!(signer.did().starts_with("did:octo:z"));
     }
 
     #[test]
-    fn pubkey_from_did_rejects_uppercase_hex() {
-        let pk = [0xABu8; 32];
-        let did = did_from_pubkey(&pk);
-        // did_from_pubkey emits lowercase, but a hand-crafted uppercase
-        // DID must fail closed.
-        let upper: String = did.replace('b', "B");
-        assert!(pubkey_from_did(&upper).is_none());
-    }
-
-    #[test]
-    fn pubkey_from_did_rejects_wrong_prefix() {
-        assert!(pubkey_from_did("did:other:0xab").is_none());
-        assert!(pubkey_from_did("not-a-did").is_none());
-    }
-
-    #[test]
-    fn pubkey_from_did_rejects_wrong_length() {
-        let short = format!("did:octo:0x{}", "ab".repeat(31));
-        assert_eq!(short.len(), "did:octo:0x".len() + 62);
-        assert!(pubkey_from_did(&short).is_none());
+    fn default_did_differs_between_keys() {
+        let a = TestSigner(SigningKey::from_bytes(&[1u8; 32]));
+        let b = TestSigner(SigningKey::from_bytes(&[2u8; 32]));
+        assert_ne!(a.did(), b.did());
     }
 }

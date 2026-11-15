@@ -982,7 +982,11 @@ mod tests {
         let wire_str = wire.as_str().to_owned();
 
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let custom_pubkey = [0xCCu8; 32];
+        // RFC-0873 Rule F7: the registry accepts a pair only when the hash
+        // is the mint of the key (or the key IS the hash — the RFC-0010
+        // placeholder shape), so the fixture registers the key the DID was
+        // derived from.
+        let custom_pubkey = pk_bytes;
         registry
             .register(
                 &raw.hash,

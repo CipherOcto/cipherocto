@@ -12,6 +12,12 @@ crate-type = ["rlib"]
 [dependencies]
 # Layer B facade → Layer A substrate (RFC-0013 §Module Layout).
 octo-governance-core = { path = "../octo-governance-core" }
+# Layer B identity substrate — the RFC-0873 DID-form vocabulary
+# (`octo_ident::did_forms`). The vote ledger is keyed by the canonical
+# voter DID and identity DIDs are compared after canonicalization
+# (RFC-0873 Rules F4 + F11), so this facade needs the canonical codec
+# itself. Layer direction: B → A/B identity substrate; no upward edge.
+octo-ident = { path = "../octo-ident" }
 # BLAKE3-256 for SnapshotRef content addressing (RFC-0011-g §Snapshot Ref).
 # Routed through the same crate as octo-cap-macaroon (RFC-0957 §Algorithms)
 # — no direct `blake3` re-dep in octo-cli to honor the parallel-abstraction

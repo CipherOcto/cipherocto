@@ -110,6 +110,20 @@ pub struct DidDocument {
     pub capability_delegations: Vec<CapabilityDelegation>,
 }
 
+/// Whether a `(canonical_hash, public_key)` pair is one an implementation
+/// of [`DidRegistry`] MUST accept (RFC-0873 Rule F7 / A5).
+///
+/// The pair is accepted when the hash is the mint of the key, or when the
+/// key field carries the hash itself — RFC-0010's cutover placeholder
+/// shape, which the identity resolver node's registration path still
+/// produces.
+#[must_use]
+pub fn hash_key_pair_is_consistent(canonical_hash: &[u8; 32], public_key: &[u8; 32]) -> bool {
+    use crate::DidCodec;
+    canonical_hash == public_key
+        || crate::CanonicalCodec::mint(public_key).hash == *canonical_hash
+}
+
 /// Errors returned by `DidRegistry` operations.
 ///
 /// All implementations (in-memory + production) MUST return only these
@@ -126,6 +140,13 @@ pub enum DidRegistryError {
     /// `revoke` called for a DID that has no record (not registered).
     #[error("unknown DID: not registered")]
     UnknownDid,
+
+    /// The canonical hash does not match the mint of the document's public
+    /// key (RFC-0873 Rule F7 / A5). A registry that stores both a canonical
+    /// hash and the key behind it MUST verify the pair on write: without the
+    /// check one key can be registered under two identities.
+    #[error("canonical hash does not match the mint of the stored public key")]
+    HashMismatch,
 
     /// Underlying storage failure (e.g. Stoolap error).
     #[error("storage error: {0}")]
@@ -149,8 +170,22 @@ pub trait DidRegistry: Send + Sync + 'static {
     /// (fail-closed: re-registration post-revocation requires explicit
     /// amendment — out of scope for v1.3).
     ///
+    /// The `canonical_hash` MUST be the mint of `doc.public_key`
+    /// (`CanonicalCodec::mint(&doc.public_key).hash`). An implementation
+    /// MUST reject a pair that does not satisfy this (RFC-0873 Rule F7).
+    ///
+    /// **The placeholder exception.** RFC-0010's cutover left a second
+    /// accepted pair: `doc.public_key == canonical_hash`, where the
+    /// "public key" field carries the canonical hash itself. The identity
+    /// resolver node's registration path and its byte-exactness test vector
+    /// depend on that shape, so it stays accepted. The exception does not
+    /// weaken Rule F7's property — one key still resolves to at most one
+    /// hash — it only adds the placeholder's second spelling.
+    ///
     /// # Errors
     /// - `DidRegistryError::AlreadyRevoked` if existing record is revoked.
+    /// - `DidRegistryError::HashMismatch` if the hash is not the mint of the
+    ///   document's public key.
     /// - `DidRegistryError::Storage` on underlying storage failure.
     fn register(&self, canonical_hash: &[u8; 32], doc: DidDocument)
         -> Result<(), DidRegistryError>;

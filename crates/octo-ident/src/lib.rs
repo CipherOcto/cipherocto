@@ -22,6 +22,7 @@ use thiserror::Error;
 use borsh::{BorshDeserialize, BorshSerialize};
 
 pub mod chain;
+pub mod did_forms;
 pub mod in_memory_did_registry;
 pub mod registry;
 pub mod resolver_backend;
@@ -31,6 +32,10 @@ pub mod signature_algorithm;
 pub mod test_helpers;
 pub mod write_coordinator;
 
+pub use did_forms::{
+    canonical_did_from_key, identity_dids_equal, legacy_hex_did_to_key, parse_identity_did,
+    signature_did_from_key,
+};
 pub use chain::{
     ChainId, ChainNamespace, ChainNamespaceError, NamespaceVariant, CIPHEROCTO_MAINNET,
     CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,

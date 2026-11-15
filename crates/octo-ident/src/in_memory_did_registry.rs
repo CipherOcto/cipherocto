@@ -47,6 +47,13 @@ impl DidRegistry for InMemoryDidRegistry {
         canonical_hash: &[u8; 32],
         doc: DidDocument,
     ) -> Result<(), DidRegistryError> {
+        // A5 (RFC-0873 Rule F7): the canonical hash MUST be the mint of the
+        // document's public key. Without this check one key could be
+        // registered under two identities — the canonical DID and the
+        // signature form hash the same key to different bytes.
+        if !crate::registry::hash_key_pair_is_consistent(canonical_hash, &doc.public_key) {
+            return Err(DidRegistryError::HashMismatch);
+        }
         let mut guard = self.inner.write();
         if let Some(existing) = guard.get(canonical_hash) {
             if existing.revoked {
@@ -92,8 +99,10 @@ impl DidRegistry for InMemoryDidRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DidCodec;
 
-    fn sample_hash(seed: u8) -> [u8; 32] {
+    /// A sample public key for `seed`.
+    fn sample_key(seed: u8) -> [u8; 32] {
         let mut h = [0u8; 32];
         for (i, b) in h.iter_mut().enumerate() {
             *b = seed.wrapping_add(i as u8);
@@ -101,9 +110,15 @@ mod tests {
         h
     }
 
+    /// The canonical hash of `sample_key(seed)` — the pair a registry
+    /// accepts (RFC-0873 Rule F7).
+    fn sample_hash(seed: u8) -> [u8; 32] {
+        crate::CanonicalCodec::mint(&sample_key(seed)).hash
+    }
+
     fn sample_doc(seed: u8) -> DidDocument {
         DidDocument {
-            public_key: sample_hash(seed),
+            public_key: sample_key(seed),
             revoked: false,
             ..Default::default()
         }
@@ -125,12 +140,27 @@ mod tests {
         let h = sample_hash(2);
         r.register(&h, sample_doc(2)).unwrap();
         let new_doc = DidDocument {
-            public_key: [0xFFu8; 32],
+            public_key: sample_key(2),
             revoked: false,
             ..Default::default()
         };
         r.register(&h, new_doc.clone()).unwrap();
         assert_eq!(r.resolve(&h).unwrap(), Some(new_doc));
+    }
+
+    /// RFC-0873 Rule F7 / A5 — a hash that is not the mint of the stored key
+    /// is rejected, so one key cannot be registered under two identities.
+    #[test]
+    fn register_rejects_hash_key_mismatch() {
+        let r = InMemoryDidRegistry::default();
+        let doc = DidDocument {
+            public_key: [0xFFu8; 32],
+            revoked: false,
+            ..Default::default()
+        };
+        let err = r.register(&sample_hash(2), doc).unwrap_err();
+        assert_eq!(err, DidRegistryError::HashMismatch);
+        assert_eq!(r.resolve(&sample_hash(2)).unwrap(), None);
     }
 
     #[test]
@@ -176,8 +206,8 @@ mod tests {
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
         // Sorted by public_key (proxy for canonical_hash) ascending.
-        assert_eq!(docs[0].public_key, sample_hash(10));
-        assert_eq!(docs[1].public_key, sample_hash(12));
+        assert_eq!(docs[0].public_key, sample_key(10));
+        assert_eq!(docs[1].public_key, sample_key(12));
     }
 
     #[test]

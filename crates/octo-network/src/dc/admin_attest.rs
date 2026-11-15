@@ -222,9 +222,10 @@ pub struct PlatformAdminProof {
     /// Canonical `participant_id` per RFC-0850p-c §Appendix A
     /// (WhatsApp participant_id / Matrix user_id / Telegram user_id).
     pub platform_admin_id: String,
-    /// Operator's Ed25519 public key (32 bytes). MUST equal the pubkey
-    /// derived from the canonical `did:octo:0x<hex>` operator DID via
-    /// `octo_cap_macaroon::signer::pubkey_from_did`.
+    /// Operator's Ed25519 public key (32 bytes). MUST equal the operator's
+    /// public key, which RFC-0873 Rule F5 requires the caller to supply
+    /// from the key holder — a key is no longer recovered out of a DID
+    /// string.
     pub dc_pubkey: Vec<u8>,
     /// Adapter signature over the proof payload. Adapter is
     /// platform-trust-root; verification delegated to adapter.
@@ -327,24 +328,23 @@ pub fn verify_platform_admin_proof(
 /// RFC-0855p-c). Drift-fix v1.7.1 re-located from non-existent
 /// `octo_network::mon::domain_coordinator` per RFC-0855p-c drift-fix
 /// B/C (commit `205f1434`).
+///
+/// **Operator key:** `operator_pubkey` is the operator's Ed25519 public
+/// key, supplied by the caller. RFC-0873 Rule F5 retires the legacy
+/// hex DID forms, so the key is no longer recovered out of
+/// `operator_did`; the DID is carried for the audit log only.
 pub fn bind_domain_coordinator(
     operator_did: &str,
+    operator_pubkey: &[u8; 32],
     group_binding: &GroupBinding,
     platform_admin_proof: &PlatformAdminProof,
     current_epoch: u64,
 ) -> Result<GroupBinding, BindingError> {
     // 1. Verify platform admin proof (freshness + DC pubkey + adapter sig presence).
-    //    The DC pubkey in the proof MUST equal the operator's pubkey derived
-    //    from the canonical `did:octo:0x<hex>` form (Phase 1 `did_from_pubkey`).
-    let operator_pubkey =
-        octo_cap_macaroon::signer::pubkey_from_did(operator_did).ok_or_else(|| {
-            BindingError::SignatureInvalid {
-                reason: format!(
-                    "operator_did {operator_did} is not a canonical did:octo:0x<hex> form"
-                ),
-            }
-        })?;
-    verify_platform_admin_proof(platform_admin_proof, &operator_pubkey, current_epoch).map_err(
+    //    The DC pubkey in the proof MUST equal the operator's public key.
+    //    The key comes from the caller (RFC-0873 Rule F5): it is supplied
+    //    by the key holder, never recovered out of the DID string.
+    verify_platform_admin_proof(platform_admin_proof, operator_pubkey, current_epoch).map_err(
         |e| match e {
             PlatformAdminAttestError::Stale { age_epochs, max } => BindingError::SignatureInvalid {
                 reason: format!("PlatformAdminProof stale: age {age_epochs} epochs > max {max}"),
@@ -372,7 +372,7 @@ pub fn bind_domain_coordinator(
     //    - renewed_at_epoch ← current_epoch
     //    - binding_hash ← BLAKE3-256 of canonical serialization
     let mut new_binding = group_binding.clone();
-    new_binding.domain_coordinator_id = operator_pubkey;
+    new_binding.domain_coordinator_id = *operator_pubkey;
     new_binding.renewed_at_epoch = current_epoch;
     new_binding.binding_hash = compute_binding_hash(&new_binding);
 
@@ -384,6 +384,7 @@ pub fn bind_domain_coordinator(
         target: "octo_network::dc::admin_attest",
         platform = %platform_admin_proof.platform.as_str(),
         platform_admin_id = %platform_admin_proof.platform_admin_id,
+        operator_did = %operator_did,
         domain_id = %hex::encode(group_binding.domain_id),
         group_jid = %group_binding.group_jid,
         "PlatformEvent::AdminTransfer emitted (RFC-0855p-c §5a)"
@@ -563,11 +564,11 @@ mod tests {
         // domain_coordinator_id set to operator pubkey + renewed_at_epoch
         // advanced + binding_hash recomputed.
         let operator_pk = [0x42u8; 32];
-        let operator_did = octo_cap_macaroon::signer::did_from_pubkey(&operator_pk);
+        let operator_did = octo_ident::did_forms::canonical_did_from_key(&operator_pk).to_string();
         let proof = fresh_proof(operator_pk, 100);
         let gb = bound_binding([0xFFu8; 32]); // existing (different) DC
 
-        let result = bind_domain_coordinator(&operator_did, &gb, &proof, 150);
+        let result = bind_domain_coordinator(&operator_did, &operator_pk, &gb, &proof, 150);
         let updated = result.expect("TV-DC-SUB-1 success path");
 
         assert_eq!(updated.domain_coordinator_id, operator_pk);
@@ -589,12 +590,12 @@ mod tests {
         // TV-DC-SUB-2: proof.dc_pubkey != operator pubkey → BindingError::
         // SignatureInvalid; GroupBinding unchanged (atomic rollback).
         let operator_pk = [0x42u8; 32];
-        let operator_did = octo_cap_macaroon::signer::did_from_pubkey(&operator_pk);
+        let operator_did = octo_ident::did_forms::canonical_did_from_key(&operator_pk).to_string();
         let mut proof = fresh_proof(operator_pk, 100);
         proof.dc_pubkey = vec![0xEE; 32]; // mismatch with operator_pk
         let gb = bound_binding([0xFFu8; 32]);
 
-        let result = bind_domain_coordinator(&operator_did, &gb, &proof, 150);
+        let result = bind_domain_coordinator(&operator_did, &operator_pk, &gb, &proof, 150);
         assert!(matches!(result, Err(BindingError::SignatureInvalid { .. })));
     }
 
@@ -604,12 +605,12 @@ mod tests {
         // UnboundQuarantined) → BindingError::InvalidTransition; GroupBinding
         // unchanged (atomic rollback).
         let operator_pk = [0x42u8; 32];
-        let operator_did = octo_cap_macaroon::signer::did_from_pubkey(&operator_pk);
+        let operator_did = octo_ident::did_forms::canonical_did_from_key(&operator_pk).to_string();
         let proof = fresh_proof(operator_pk, 100);
         let mut gb = bound_binding(operator_pk);
         gb.state = GroupState::Unbound;
 
-        let result = bind_domain_coordinator(&operator_did, &gb, &proof, 150);
+        let result = bind_domain_coordinator(&operator_did, &operator_pk, &gb, &proof, 150);
         assert!(matches!(
             result,
             Err(BindingError::InvalidTransition {
@@ -624,12 +625,12 @@ mod tests {
         // Adapter to TV-DC-SUB-4: proof.signed_at_epoch too old (stale) →
         // BindingError::SignatureInvalid with stale-prefix reason.
         let operator_pk = [0x42u8; 32];
-        let operator_did = octo_cap_macaroon::signer::did_from_pubkey(&operator_pk);
+        let operator_did = octo_ident::did_forms::canonical_did_from_key(&operator_pk).to_string();
         let proof = fresh_proof(operator_pk, 100); // signed at epoch 100
         let gb = bound_binding([0xFFu8; 32]);
 
         // current_epoch 250 → age 150 > MAX_ATTEST_AGE_EPOCHS=100 → stale
-        let result = bind_domain_coordinator(&operator_did, &gb, &proof, 250);
+        let result = bind_domain_coordinator(&operator_did, &operator_pk, &gb, &proof, 250);
         assert!(matches!(
             result,
             Err(BindingError::SignatureInvalid { ref reason }) if reason.contains("stale")
@@ -637,15 +638,19 @@ mod tests {
     }
 
     #[test]
-    fn bind_domain_coordinator_rejects_non_canonical_did() {
-        // Edge: operator_did is not a canonical did:octo:0x<hex> form →
-        // BindingError::SignatureInvalid with parse-error reason; GroupBinding
-        // unchanged.
-        let proof = fresh_proof([0x42u8; 32], 100);
+    fn bind_domain_coordinator_binds_on_the_supplied_key() {
+        // RFC-0873 Rule F5: the operator's public key is supplied by the
+        // caller; the DID is no longer parsed to recover it. A DID that is
+        // not a DID at all therefore does not fail the ceremony — the key
+        // and the proof decide.
+        let operator_pk = [0x42u8; 32];
+        let proof = fresh_proof(operator_pk, 100);
         let gb = bound_binding([0xFFu8; 32]);
 
-        let result = bind_domain_coordinator("not-a-canonical-did", &gb, &proof, 150);
-        assert!(matches!(result, Err(BindingError::SignatureInvalid { .. })));
+        let result =
+            bind_domain_coordinator("not-a-canonical-did", &operator_pk, &gb, &proof, 150);
+        let updated = result.expect("bind on the supplied key");
+        assert_eq!(updated.domain_coordinator_id, operator_pk);
     }
 
     #[test]

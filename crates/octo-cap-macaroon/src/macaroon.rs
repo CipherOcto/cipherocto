@@ -2759,7 +2759,9 @@ mod holder_registry_accessor_tests {
             self.0.verifying_key().to_bytes().to_vec()
         }
         fn did(&self) -> String {
-            crate::signer::did_from_pubkey(&self.public_key_bytes())
+            // The canonical form, exactly as the trait's default derives it.
+            let pk = self.0.verifying_key().to_bytes();
+            octo_ident::did_forms::canonical_did_from_key(&pk).to_string()
         }
         fn algorithm_id(&self) -> octo_ident::AlgorithmId {
             octo_algo_ed25519::ed25519_algorithm_id()

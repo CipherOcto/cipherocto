@@ -232,6 +232,11 @@ impl From<DidRegistryError> for IdentityResolveError {
             DidRegistryError::UnknownDid => {
                 IdentityResolveError::Storage("registry: UnknownDid".to_owned())
             }
+            // RFC-0873 Rule F7: a hash that is not the mint of the stored key
+            // is a registry integrity failure, not an input error.
+            DidRegistryError::HashMismatch => IdentityResolveError::Storage(
+                "registry: canonical hash does not match the stored public key".to_owned(),
+            ),
             DidRegistryError::Storage(msg) => IdentityResolveError::Storage(msg),
         }
     }

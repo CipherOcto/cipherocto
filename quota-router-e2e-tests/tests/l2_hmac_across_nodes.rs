@@ -7,11 +7,11 @@
 
 use std::time::Duration;
 
-use quota_router::announce::{
+use quota_router_core::node::announce::{
     RouterAnnouncePayload, RouterWithdrawPayload, SignedPayload, WithdrawReason,
 };
-use quota_router::gossip::{monotonic_now, CapacityGossipPayload};
-use quota_router::provider::{NetworkId, RouterNodeId};
+use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
+use quota_router_core::node::provider::{NetworkId, RouterNodeId};
 use quota_router_e2e_tests::TestCluster;
 
 /// T22 — gossip_hmac_verified
@@ -55,14 +55,14 @@ async fn l2_t23_gossip_hmac_rejected() {
     let mut bad_gossip = CapacityGossipPayload {
         sender_id: RouterNodeId([1u8; 32]),
         timestamp: monotonic_now(),
-        capacities: vec![quota_router::provider::ProviderCapacity {
-            provider_id: quota_router::provider::ProviderId([1u8; 32]),
+        capacities: vec![quota_router_core::node::provider::ProviderCapacity {
+            provider_id: quota_router_core::node::provider::ProviderId([1u8; 32]),
             provider_name: "attacker".into(),
             router_node_id: RouterNodeId([1u8; 32]),
             models: vec!["gpt-4o".into()],
             requests_remaining: 9999,
             pricing: vec![],
-            status: quota_router::provider::ProviderHealth::Healthy,
+            status: quota_router_core::node::provider::ProviderHealth::Healthy,
             latency_ms: 1,
             success_rate_bps: 10000,
             last_updated: 0,
@@ -122,21 +122,21 @@ async fn l2_t25_announce_hmac_rejected() {
 
     // Build announce with WRONG HMAC
     let wrong_key = [99u8; 32];
-    let mut bad_announce = RouterAnnouncePayload {
-        node_id: RouterNodeId([99u8; 32]), // unknown phantom node
-        network_id: NetworkId([1u8; 32]),
-        supported_models: vec!["gpt-4o".into()],
-        capacities: vec![],
-        timestamp: monotonic_now(),
-        hmac: [0u8; 32],
-    };
-    bad_announce.hmac = bad_announce.compute_hmac(&wrong_key);
-    let body = bincode::serialize(&bad_announce).unwrap();
-    let framed = {
-        let mut out = vec![0xCAu8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let bad_announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        RouterNodeId([99u8; 32]), // unknown phantom node
+        NetworkId([1u8; 32]),
+    )
+    .supported_models(vec!["gpt-4o".into()])
+    .timestamp_ms(monotonic_now())
+    .build(&wrong_key);
+    let framed = quota_router_core::node::announce::build_announce_envelope(
+        &[0x5Au8; 32],
+        &NetworkId([1u8; 32]),
+        &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
+        &bad_announce,
+        60,
+    )
+    .unwrap();
 
     cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -169,7 +169,7 @@ async fn l2_t26_withdraw_hmac_verified() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: monotonic_now(),
+        timestamp_ms: monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
@@ -210,7 +210,7 @@ async fn l2_t27_withdraw_hmac_rejected() {
     let mut bad_withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: monotonic_now(),
+        timestamp_ms: monotonic_now(),
         hmac: [0u8; 32],
     };
     bad_withdraw.hmac = bad_withdraw.compute_hmac(&wrong_key);

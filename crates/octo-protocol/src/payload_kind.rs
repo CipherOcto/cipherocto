@@ -206,6 +206,19 @@ pub const IDENTITY_RESOLVE_CHAIN_RESPONSE: PayloadKindId = PayloadKindId([
 /// Companion `def_line` for `IDENTITY_RESOLVE_CHAIN_RESPONSE` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_IDENTITY_RESOLVE_CHAIN_RESPONSE: u32 = line!();
 
+/// Identity-resolver announce (RFC-0871 §Node Role).
+///
+/// The announce body of an identity-resolver node. Allocated in the
+/// identity sub-namespace (`0x0009:0001:...`) so a resolver's announce is
+/// distinguishable from the identity *service* kinds it advertises.
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:0007`
+pub const IDENTITY_ANNOUNCE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07,
+]);
+/// Companion `def_line` for `IDENTITY_ANNOUNCE` (compiler-resolved via `line!()`).
+pub(crate) const __DEF_LINE_IDENTITY_ANNOUNCE: u32 = line!();
+
 #[cfg(test)]
 mod reserved_slot_tests {
     use super::*;
@@ -233,11 +246,12 @@ mod reserved_slot_tests {
     /// deferred (out of round-4 scope).
     ///
     /// COVERAGE (round-5 R1 finding): the `known` array below
-    /// enumerates **22 entries total** of `PayloadKindId` constants
-    /// defined in this file (6 IDENTITY + 4 WALLET + 7 QUOTA +
-    /// 1 REPUTATION + 3 CAPABILITY + 1 PAID_QUERY = 22). Adding a
-    /// new constant in this file without updating the `known` array
-    /// turns this test into a fail-closed guard for the new
+    /// enumerates **26 entries total** of `PayloadKindId` constants
+    /// defined in this file (6 IDENTITY + 5 WALLET + 7 QUOTA +
+    /// 2 REPUTATION + 4 CAPABILITY + 1 PAID_QUERY = 25, plus the
+    /// `IDENTITY_RESOLVE_CHAIN_RESPONSE` target under test = 26).
+    /// Adding a new constant in this file without updating the `known`
+    /// array turns this test into a fail-closed guard for the new
     /// addition.
     ///
     /// DEFLINE-DRIFT (round-8 R2 fix): each entry's `def_line: u32`
@@ -321,6 +335,11 @@ mod reserved_slot_tests {
                 IDENTITY_RESOLVE_WITH_CHAIN,
                 __DEF_LINE_IDENTITY_RESOLVE_WITH_CHAIN,
             ),
+            (
+                "IDENTITY_ANNOUNCE",
+                IDENTITY_ANNOUNCE,
+                __DEF_LINE_IDENTITY_ANNOUNCE,
+            ),
             // WALLET sub-namespace 0x0009:0002:...
             (
                 "WALLET_SIGN_ED25519",
@@ -341,6 +360,11 @@ mod reserved_slot_tests {
                 "WALLET_RESOLVE_DID",
                 WALLET_RESOLVE_DID,
                 __DEF_LINE_WALLET_RESOLVE_DID,
+            ),
+            (
+                "WALLET_ANNOUNCE",
+                WALLET_ANNOUNCE,
+                __DEF_LINE_WALLET_ANNOUNCE,
             ),
             // QUOTA sub-namespace 0x0009:0003:...
             (
@@ -384,6 +408,11 @@ mod reserved_slot_tests {
                 REPUTATION_ANCHOR_QUERY,
                 __DEF_LINE_REPUTATION_ANCHOR_QUERY,
             ),
+            (
+                "REPUTATION_ANNOUNCE",
+                REPUTATION_ANNOUNCE,
+                __DEF_LINE_REPUTATION_ANNOUNCE,
+            ),
             // CAPABILITY sub-namespace 0x0009:0005:...
             (
                 "CAPABILITY_ISSUE",
@@ -399,6 +428,11 @@ mod reserved_slot_tests {
                 "CAPABILITY_LOOKUP",
                 CAPABILITY_LOOKUP,
                 __DEF_LINE_CAPABILITY_LOOKUP,
+            ),
+            (
+                "CAPABILITY_ANNOUNCE",
+                CAPABILITY_ANNOUNCE,
+                __DEF_LINE_CAPABILITY_ANNOUNCE,
             ),
             // PAID_QUERY sub-namespace 0x0009:0006:...
             (
@@ -458,6 +492,21 @@ pub const WALLET_RESOLVE_DID: PayloadKindId = PayloadKindId([
 ]);
 /// Companion `def_line` for `WALLET_RESOLVE_DID` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_WALLET_RESOLVE_DID: u32 = line!();
+
+/// Wallet announce (RFC-0871 §Node Role).
+///
+/// The announce body of a wallet node. Allocated in the wallet
+/// sub-namespace (`0x0009:0002:...`) so the announce is distinguishable
+/// from the wallet *service* kinds it advertises. A wallet MUST NOT send
+/// its announce under a service kind: the announce payload kind is what
+/// lets a receiver route the body to the announce handler.
+///
+/// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0005`
+pub const WALLET_ANNOUNCE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+]);
+/// Companion `def_line` for `WALLET_ANNOUNCE` (compiler-resolved via `line!()`).
+pub(crate) const __DEF_LINE_WALLET_ANNOUNCE: u32 = line!();
 
 // RFC-0870 quota router payload kinds (RFC-0870 §NodeEnvelope Adoption,
 // mission 0870-b-envelope-adoption). Allocated in the RFC-0871
@@ -593,6 +642,18 @@ pub const REPUTATION_ANCHOR_QUERY: PayloadKindId = PayloadKindId([
 /// Companion `def_line` for `REPUTATION_ANCHOR_QUERY` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_REPUTATION_ANCHOR_QUERY: u32 = line!();
 
+/// Reputation-anchor announce (RFC-0871 §Node Role).
+///
+/// The announce body of a reputation-anchor node. Allocated in the
+/// reputation sub-namespace (`0x0009:0004:...`).
+///
+/// UUID: `0x0009:0004:0000:0000:0000:0000:0000:0002`
+pub const REPUTATION_ANNOUNCE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
+]);
+/// Companion `def_line` for `REPUTATION_ANNOUNCE` (compiler-resolved via `line!()`).
+pub(crate) const __DEF_LINE_REPUTATION_ANNOUNCE: u32 = line!();
+
 /// All reputation-anchor payload kinds served by `ReputationAnchorNode`
 /// (RFC-0871 §Roles and Authorities, mission 0871c-reputation-anchor-node).
 ///
@@ -680,6 +741,18 @@ pub const CAPABILITY_LOOKUP: PayloadKindId = PayloadKindId([
 /// Companion `def_line` for `CAPABILITY_LOOKUP` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_CAPABILITY_LOOKUP: u32 = line!();
 
+/// Capability-issuer announce (RFC-0871 §Node Role).
+///
+/// The announce body of a capability-issuer node. Allocated in the
+/// capability sub-namespace (`0x0009:0005:...`).
+///
+/// UUID: `0x0009:0005:0000:0000:0000:0000:0000:0004`
+pub const CAPABILITY_ANNOUNCE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
+]);
+/// Companion `def_line` for `CAPABILITY_ANNOUNCE` (compiler-resolved via `line!()`).
+pub(crate) const __DEF_LINE_CAPABILITY_ANNOUNCE: u32 = line!();
+
 /// All capability-issuer payload kinds served by `CapabilityIssuerNode`
 /// (RFC-0871 §Roles and Authorities, mission 0871d-capability-issuer-node).
 ///
@@ -745,6 +818,26 @@ pub const PAID_QUERY_PAYLOAD_KINDS: &[PayloadKindId] = &[PAID_QUERY_VERIFY];
 #[must_use]
 pub fn is_paid_query_payload_kind(kind: &PayloadKindId) -> bool {
     PAID_QUERY_PAYLOAD_KINDS.contains(kind)
+}
+
+/// All node-announce payload kinds (RFC-0871 §Node Role).
+///
+/// Each specialized node namespace allocates its own announce kind so an
+/// announce is never sent under a *service* kind. Reusing a service kind
+/// for the announce made the announce unroutable: a receiver could not
+/// tell an announce from a request for that service.
+pub const NODE_ANNOUNCE_PAYLOAD_KINDS: &[PayloadKindId] = &[
+    QUOTA_ROUTER_ANNOUNCE,
+    WALLET_ANNOUNCE,
+    IDENTITY_ANNOUNCE,
+    REPUTATION_ANNOUNCE,
+    CAPABILITY_ANNOUNCE,
+];
+
+/// True if `kind` is a node-announce payload kind (RFC-0871 §Node Role).
+#[must_use]
+pub fn is_node_announce_payload_kind(kind: &PayloadKindId) -> bool {
+    NODE_ANNOUNCE_PAYLOAD_KINDS.contains(kind)
 }
 
 #[cfg(test)]

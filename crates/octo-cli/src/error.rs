@@ -269,7 +269,8 @@ pub enum OctoCliError {
     },
     /// TTL hop count is out of the `1..=8` range allowed by RFC-0871.
     /// Surfaces from `octo mesh forward --ttl-hops`. Substrate clamps to
-    /// the per-node-type TTL ceiling from `RouterAnnouncePayload`; the
+    /// the dispatcher's per-node-type TTL ceiling
+    /// (`DispatcherConfig::max_ttl_secs`); the
     /// CLI enforces the wider 1..=8 operator-facing bound at dispatch
     /// (RFC-0011-f §Error Handling). Exit 17.
     ///
@@ -1371,7 +1372,7 @@ impl OctoCliError {
                 "role slugs must be non-empty and contain no whitespace".to_string()
             }
             Self::InvalidTtlHops { .. } => {
-                "--ttl-hops must be in the inclusive range 1..=8 (RFC-0871 ceiling); substrate further clamps to per-node-type ceiling from RouterAnnouncePayload".to_string()
+                "--ttl-hops must be in the inclusive range 1..=8 (RFC-0871 ceiling); substrate further clamps to the dispatcher's per-node-type TTL ceiling".to_string()
             }
             Self::MeshCapabilityInsufficient { .. } => {
                 "the envelope must carry an Authorization::Capability with Audience caveat bound to the target peer DID (RFC-0957 §Attenuation Invariant)".to_string()

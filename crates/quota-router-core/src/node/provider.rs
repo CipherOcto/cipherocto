@@ -6,22 +6,51 @@
 
 use async_trait::async_trait;
 
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub struct RouterNodeId(pub [u8; 32]);
+/// 32-byte network identifier, re-exported from the Layer-1 announce
+/// substrate (`octo-protocol`). The announce wire contract lives in
+/// Layer 1 so a Layer C node never has to depend on this crate to speak
+/// it (RFC-0871 §Lifecycle).
+pub use octo_protocol::node::NetworkId;
+
+/// 32-byte node-identity slot, re-exported from the Layer-1 announce
+/// substrate (`octo-protocol`).
+pub use octo_protocol::node::NodeId;
+
+/// Router node id.
+///
+/// Re-export of the Layer-1 [`NodeId`] under the router-facing name. A
+/// re-export (not a `type` alias) keeps the tuple-struct constructor
+/// usable, so `RouterNodeId(bytes)` still compiles at every call site
+/// while the type stays identical to the one every other node type
+/// announces under — one node-id type, not two.
+pub use octo_protocol::node::NodeId as RouterNodeId;
 
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
 )]
 pub struct ProviderId(pub [u8; 32]);
 
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
 )]
-pub struct NetworkId(pub [u8; 32]);
-
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ProviderCapacity {
     pub provider_id: ProviderId,
     pub provider_name: String,
@@ -35,13 +64,31 @@ pub struct ProviderCapacity {
     pub last_updated: u64,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
 pub struct ModelPricing {
     pub model: String,
     pub price_per_1k_tokens: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    borsh::BorshSerialize,
+    borsh::BorshDeserialize,
+)]
 pub enum ProviderHealth {
     Healthy,
     Degraded,

@@ -46,6 +46,7 @@ pub mod dispatch;
 pub mod envelope;
 pub mod error;
 pub mod hop_signature;
+pub mod node;
 pub mod payload_kind;
 pub mod recipient;
 pub mod signing;
@@ -56,6 +57,11 @@ pub use dispatch::{DispatcherConfig, EnvelopeDispatcher, HandlerOutput, Validati
 pub use envelope::NodeEnvelope;
 pub use error::ProtocolError;
 pub use hop_signature::HopSignature;
+pub use node::{
+    build_announce_envelope, derive_network_key, NetworkId, NodeAnnounceBuilder,
+    NodeAnnounceExtension, NodeId, RouterAnnouncePayload, SignedPayload, SpecializedNode,
+    ANNOUNCE_PAYLOAD_VERSION,
+};
 pub use payload_kind::PayloadKindId;
 pub use recipient::RecipientRef;
 pub use signing::{compute_envelope_id, signature_preimage, DOMAIN_ENVELOPE_ID, DOMAIN_SIGNATURE};

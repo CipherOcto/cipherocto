@@ -141,6 +141,13 @@ pub async fn route(provider: &str, prompt: &str) -> Result<()> {
 struct NetworkConfig {
     node_id: String,
     network_id: String,
+    /// Shared secret for the mesh (hex, 32 bytes).
+    ///
+    /// The announce + gossip HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to `network_id` (RFC-0871 §Wallet Node
+    /// Lifecycle). It is required: a key derived from public data would
+    /// let anyone who knew the network id forge announces.
+    network_secret: String,
     #[serde(default)]
     providers: Vec<TomlProviderConfig>,
 }
@@ -171,6 +178,7 @@ pub async fn serve(
 
     let node_id = parse_node_id(&net_cfg.node_id)?;
     let network_id = parse_network_id(&net_cfg.network_id)?;
+    let network_secret = parse_network_secret(&net_cfg.network_secret)?;
 
     // Build provider configs
     let provider_configs: Vec<ProviderConfig> = net_cfg
@@ -201,6 +209,7 @@ pub async fn serve(
     let mut builder = QuotaRouterNode::builder()
         .node_id(node_id)
         .network_id(network_id)
+        .network_secret(network_secret)
         .policy(quota_router_core::node::request::RoutingPolicy::Balanced);
 
     for pc in &provider_configs {
@@ -330,6 +339,20 @@ fn parse_network_id(s: &str) -> Result<quota_router_core::node::provider::Networ
     let mut arr = [0u8; 32];
     arr.copy_from_slice(&bytes);
     Ok(quota_router_core::node::provider::NetworkId(arr))
+}
+
+fn parse_network_secret(s: &str) -> Result<[u8; 32]> {
+    let bytes = hex::decode(s.trim_start_matches("0x"))
+        .map_err(|e| anyhow::anyhow!("Invalid network_secret hex: {e}"))?;
+    if bytes.len() != 32 {
+        return Err(anyhow::anyhow!(
+            "network_secret must be 32 bytes (64 hex chars), got {} bytes",
+            bytes.len()
+        ));
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&bytes);
+    Ok(arr)
 }
 
 fn parse_peer_arg(s: &str) -> Option<PeerConfig> {
@@ -1002,6 +1025,7 @@ mod tests {
         let toml = r#"
 node_id = "0101010101010101010101010101010101010101010101010101010101010101"
 network_id = "0202020202020202020202020202020202020202020202020202020202020202"
+network_secret = "0303030303030303030303030303030303030303030303030303030303030303"
 
 [[providers]]
 name = "openai"
@@ -1019,6 +1043,7 @@ name = "openai"
         let toml = r#"
 node_id = "0101010101010101010101010101010101010101010101010101010101010101"
 network_id = "0202020202020202020202020202020202020202020202020202020202020202"
+network_secret = "0303030303030303030303030303030303030303030303030303030303030303"
 
 [[providers]]
 name = "anthropic"
@@ -1035,6 +1060,7 @@ models = ["claude-3-opus", "claude-3-sonnet"]
         let toml = r#"
 node_id = "0101010101010101010101010101010101010101010101010101010101010101"
 network_id = "0202020202020202020202020202020202020202020202020202020202020202"
+network_secret = "0303030303030303030303030303030303030303030303030303030303030303"
 
 [[providers]]
 name = "openai"
@@ -1050,6 +1076,7 @@ name = "anthropic"
     fn network_config_deserialize_missing_node_id() {
         let toml = r#"
 network_id = "0202020202020202020202020202020202020202020202020202020202020202"
+network_secret = "0303030303030303030303030303030303030303030303030303030303030303"
 
 [[providers]]
 name = "openai"
@@ -1075,6 +1102,7 @@ name = "openai"
         let toml = r#"
 node_id = "0101010101010101010101010101010101010101010101010101010101010101"
 network_id = "0202020202020202020202020202020202020202020202020202020202020202"
+network_secret = "0303030303030303030303030303030303030303030303030303030303030303"
 "#;
         let cfg: NetworkConfig = toml::from_str(toml).unwrap();
         assert!(cfg.providers.is_empty());

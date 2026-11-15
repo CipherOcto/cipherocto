@@ -13,12 +13,12 @@
 //! No parallel call sites; no manual handler wiring.
 
 use octo_transport::receiver::ReceiveContext;
-use quota_router::announce::SignedPayload;
-use quota_router::gossip::{monotonic_now, CapacityGossipPayload};
-use quota_router::provider::{
+use quota_router_core::node::announce::SignedPayload;
+use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
+use quota_router_core::node::provider::{
     ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router::{envelope, DISC_CAPACITY_GOSSIP};
+use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
 use quota_router_e2e_tests::TestCluster;
 
 fn make_capacity(provider_name: &str, model: &str, remaining: u64) -> ProviderCapacity {

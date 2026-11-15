@@ -30,12 +30,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use octo_ident::CanonicalCodec;
-use octo_ident::DidCodec;
 use octo_protocol::dispatch::ReferenceDispatcher;
-use octo_protocol::envelope::VERSION_TAG_V2;
 use octo_protocol::payload_kind::PayloadKindId;
-use octo_protocol::recipient::RecipientRef;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
 use octo_protocol::SystemClock;
@@ -46,6 +42,13 @@ use octo_transport::NodeTransport;
 use crate::handlers::{HandlerOutput, QueryAnchorHandler, QueryAnchorRequest};
 use crate::is_reputation_payload_kind;
 
+/// TTL (seconds) applied to the outbound announce envelope.
+///
+/// The announce is advisory; the *cached* announcement lives for 24 hours
+/// (RFC-0871 §Test Vectors TV5), but the envelope carrying it only needs
+/// to survive one gossip round.
+pub const ANNOUNCE_TTL_SECS: u64 = 60;
+
 /// Reputation-anchor node configuration.
 #[derive(Clone)]
 pub struct ReputationAnchorNodeConfig {
@@ -53,8 +56,16 @@ pub struct ReputationAnchorNodeConfig {
     pub transport: Arc<NodeTransport>,
     /// HSM-routed identity (mission 0959-placeholder-identity-binding).
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
-    /// Network key for `RouterAnnouncePayload` HMAC anti-spoof.
-    pub network_key: [u8; 32],
+    /// Mesh network this node belongs to. The all-zero id is not a valid
+    /// network identifier — it means "unset".
+    pub network_id: octo_protocol::node::NetworkId,
+    /// Shared secret for the mesh HMAC key.
+    ///
+    /// The announce HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to the network id (RFC-0871 §Wallet Node
+    /// Lifecycle). It is a secret because the announce is the message the
+    /// mesh trusts to describe its members.
+    pub network_secret: [u8; 32],
 }
 
 /// Opaque handle returned by `ReputationAnchorNode::start()`.
@@ -69,6 +80,9 @@ pub enum ReputationAnchorNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+    /// The node's announce could not be built or broadcast.
+    #[error("announce failed: {0}")]
+    AnnounceFailed(String),
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not a reputation-anchor payload kind")]
     UnknownPayloadKind(PayloadKindId),
@@ -125,7 +139,7 @@ impl ReputationAnchorNode {
     /// registered. Returns `ReputationAnchorNodeError::UnknownPayloadKind`
     /// for any payload kind in the reputation-anchor namespace that the
     /// dispatcher doesn't serve.
-    pub fn start(&self) -> Result<ReputationAnchorNodeHandle, ReputationAnchorNodeError> {
+    pub async fn start(&self) -> Result<ReputationAnchorNodeHandle, ReputationAnchorNodeError> {
         if self.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err(ReputationAnchorNodeError::AlreadyStarted);
         }
@@ -137,6 +151,12 @@ impl ReputationAnchorNode {
         self.config
             .transport
             .register_receiver(self_clone_to_receiver(self));
+        // Announce the node so routers can discover it. The announce used
+        // to be dead code — nothing ever called it — so a reputation
+        // anchor was never visible to the mesh.
+        self.broadcast_announce()
+            .await
+            .map_err(|e| ReputationAnchorNodeError::AnnounceFailed(e.to_string()))?;
         Ok(ReputationAnchorNodeHandle { _private: () })
     }
 
@@ -202,7 +222,9 @@ impl ReputationAnchorNode {
         // is present, derive real `RouterNodeId`.
         // Mission 0871-phase5-router-dispatch-wiring: use the shared
         // `RouterAnnounceBuilder` (single source of truth).
-        use quota_router_core::node::announce::{PricingPolicy, RouterAnnounceBuilder};
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        use octo_protocol::payload_kind::REPUTATION_ANNOUNCE;
+
         // Fail closed: no identity ⇒ no announce. See the doc comment for
         // why the zero-key DID was worse than an anonymous announce.
         let identity = self.config.identity.as_ref().ok_or_else(|| {
@@ -212,42 +234,36 @@ impl ReputationAnchorNode {
                     .to_string(),
             )
         })?;
-        // The router node id encodes a fixed 32-byte slot on the wire. Refused
+        // The node id encodes a fixed 32-byte slot on the wire. Refused
         // for any other length rather than truncated.
         let pk = identity.public_key_bytes_array().ok_or_else(|| {
             TransportError::EnvelopeConstruction(
-                "this identity's key is not 32 bytes and cannot be announced as a router node id"
+                "this identity's key is not 32 bytes and cannot be announced as a node id"
                     .to_owned(),
             )
         })?;
-        let announce = RouterAnnounceBuilder::new(
-            quota_router_core::node::provider::RouterNodeId(pk),
-            quota_router_core::node::provider::NetworkId([0u8; 32]),
-        )
-        .pricing_policy(Some(PricingPolicy {
-            drain_per_query: 0,
-            accepted_payment_capabilities: vec![],
-            settlement_recipient: None,
-        }))
-        .build(&self.config.network_key);
-        let announce_body = serde_json::to_vec(&announce)
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let node_did = CanonicalCodec::mint(&pk);
-        let node_wire = <CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&node_did)
-            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let envelope = NodeEnvelope::build(
-            node_wire,
-            RecipientRef::Broadcast,
-            octo_protocol::payload_kind::REPUTATION_ANCHOR_QUERY,
-            announce_body,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
+        let announce = NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::REPUTATION_PAYLOAD_KINDS.to_vec())
+            .build(&network_key);
+        // `from_did` carries the raw public key, not the RFC-0010 hash
+        // form: the signature verifier reconstructs the verifying key
+        // from exactly these 32 bytes.
+        let node_wire =
+            octo_protocol::WireDid::new(format!("did:octo:z{}", bs58::encode(pk).into_string()));
+        let bytes = octo_protocol::build_announce_envelope(
+            &node_wire,
+            REPUTATION_ANNOUNCE,
+            &announce,
+            ANNOUNCE_TTL_SECS,
+            |preimage| {
+                identity
+                    .sign(preimage)
+                    .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
+            },
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let bytes = borsh::to_vec(&envelope)
-            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         Ok(self
             .config
             .transport
@@ -305,6 +321,18 @@ fn self_clone_to_receiver(node: &ReputationAnchorNode) -> Arc<dyn NetworkReceive
 #[cfg(test)]
 mod tests {
     use super::*;
+    use octo_ident::{CanonicalCodec, DidCodec};
+    use octo_protocol::envelope::VERSION_TAG_V2;
+    use octo_protocol::recipient::RecipientRef;
+
+    /// An identity in the `Active` state, so it can actually sign the
+    /// announce envelope. `IdentityKey::generate()` alone leaves the key
+    /// `Designated`, and signing fails closed in that state.
+    fn active_identity() -> Arc<octo_wallet::identity::IdentityKey> {
+        let mut id = octo_wallet::identity::IdentityKey::generate().expect("generate");
+        id.activate(1_700_000_000).expect("designated to active");
+        Arc::new(id)
+    }
 
     fn test_transport() -> Arc<NodeTransport> {
         let senders: Vec<Arc<dyn octo_transport::sender::NetworkSender>> = vec![];
@@ -330,7 +358,8 @@ mod tests {
         let node = ReputationAnchorNode::new(ReputationAnchorNodeConfig {
             transport: test_transport(),
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         });
         let pk = [0x61u8; 32];
         let req = QueryAnchorRequest(did_for(&pk));
@@ -369,11 +398,18 @@ mod tests {
         let transport = test_transport();
         let cfg = ReputationAnchorNodeConfig {
             transport,
-            identity: None,
-            network_key: [0u8; 32],
+            // `start()` announces the node, and the announce fails closed
+            // without a bound identity — so a started anchor has one.
+            identity: Some(active_identity()),
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = ReputationAnchorNode::new(cfg);
-        let handle = node.start().expect("start should succeed");
+        let handle = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+            .block_on(node.start())
+            .expect("start should succeed");
         let _ = handle;
     }
 
@@ -382,12 +418,18 @@ mod tests {
         let transport = test_transport();
         let cfg = ReputationAnchorNodeConfig {
             transport,
-            identity: None,
-            network_key: [0u8; 32],
+            identity: Some(active_identity()),
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = ReputationAnchorNode::new(cfg);
-        let _ = node.start();
-        let err = node.start().unwrap_err();
+        let rt = || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("runtime")
+        };
+        let _ = rt().block_on(node.start());
+        let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, ReputationAnchorNodeError::AlreadyStarted));
     }
 
@@ -397,7 +439,8 @@ mod tests {
         let cfg = ReputationAnchorNodeConfig {
             transport,
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = ReputationAnchorNode::new(cfg);
         // Build a payload with an unknown payload kind (use a random 16-byte UUID).
@@ -430,7 +473,8 @@ mod tests {
         let node = ReputationAnchorNode::new(ReputationAnchorNodeConfig {
             transport,
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         });
 
         let err = node
@@ -457,11 +501,12 @@ mod tests {
         // proves the identity gate let the call through. Paired with
         // `announce_fails_closed_without_identity`, this pins the gate in
         // both directions: it is a real condition, not a blanket failure.
-        let identity = Arc::new(octo_wallet::identity::IdentityKey::generate().expect("generate"));
+        let identity = active_identity();
         let node = ReputationAnchorNode::new(ReputationAnchorNodeConfig {
             transport,
             identity: Some(identity),
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         });
 
         assert_eq!(

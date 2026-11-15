@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use quota_router::RouterNodeError;
+use quota_router_core::node::RouterNodeError;
 use quota_router_e2e_tests::{make_request, TestCluster};
 
 /// T13 — ttl_prevents_infinite_forwarding

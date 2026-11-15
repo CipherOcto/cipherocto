@@ -14,8 +14,8 @@
 
 use std::time::Duration;
 
-use quota_router::provider::RouterNodeId;
-use quota_router::RouterNodeError;
+use quota_router_core::node::provider::RouterNodeId;
+use quota_router_core::node::RouterNodeError;
 use quota_router_e2e_tests::{make_request, TestCluster};
 
 /// T2 — single_hop_forwarding
@@ -69,7 +69,7 @@ async fn l2_t2_single_hop_forwarding() {
 /// `set_response` bytes the originator gets back.
 #[tokio::test]
 async fn l2_t3_policy_cheapest() {
-    use quota_router::provider::{
+    use quota_router_core::node::provider::{
         ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
     };
 
@@ -133,7 +133,7 @@ async fn l2_t3_policy_cheapest() {
         .set_response("gpt-4o", b"cheap-reply".to_vec());
 
     let mut ctx = make_request("gpt-4o");
-    ctx.policy_override = Some(quota_router::request::RoutingPolicy::Cheapest);
+    ctx.policy_override = Some(quota_router_core::node::request::RoutingPolicy::Cheapest);
     let result = cluster.nodes[0].route(&ctx, b"hello").await;
     assert!(result.is_ok(), "cheapest peer should answer: {:?}", result);
     assert_eq!(result.unwrap(), b"cheap-reply");
@@ -144,7 +144,7 @@ async fn l2_t3_policy_cheapest() {
 /// the differentiator.
 #[tokio::test]
 async fn l2_t4_policy_fastest() {
-    use quota_router::provider::{
+    use quota_router_core::node::provider::{
         ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
     };
 
@@ -202,7 +202,7 @@ async fn l2_t4_policy_fastest() {
         .set_response("gpt-4o", b"fast-reply".to_vec());
 
     let mut ctx = make_request("gpt-4o");
-    ctx.policy_override = Some(quota_router::request::RoutingPolicy::Fastest);
+    ctx.policy_override = Some(quota_router_core::node::request::RoutingPolicy::Fastest);
     let result = cluster.nodes[0].route(&ctx, b"hello").await;
     assert!(result.is_ok(), "fastest peer should answer: {:?}", result);
     assert_eq!(result.unwrap(), b"fast-reply");

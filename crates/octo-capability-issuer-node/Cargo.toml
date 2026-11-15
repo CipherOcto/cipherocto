@@ -31,9 +31,6 @@ quota-router-storage = { path = "../quota-router-storage" }
 # octo-ident-storage (Layer C adapter); capability-issuer-node wires
 # the production holder registry via the new declarer crate.
 octo-ident-storage = { path = "../octo-ident-storage" }
-# Layer A core — RouterAnnouncePayload type (mission 0871e-phase5c;
-# broadcast_announce emits canonical shape instead of stub bytes)
-quota-router-core = { path = "../quota-router-core" }
 
 # Async runtime for NetworkReceiver impl + broadcast_announce
 tokio = { version = "1", features = ["rt", "sync", "macros", "time"] }

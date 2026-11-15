@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use quota_router::provider::{
+use quota_router_core::node::provider::{
     ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
 use quota_router_e2e_tests::{make_request, TestCluster};
@@ -110,7 +110,7 @@ async fn l2_t12_ttl_chain_exhaustion() {
     let ctx = make_request("gpt-4o");
     let result = cluster.nodes[0].route(&ctx, b"hello").await;
     match result {
-        Err(quota_router::RouterNodeError::ForwardRejected(_)) => {}
+        Err(quota_router_core::node::RouterNodeError::ForwardRejected(_)) => {}
         other => panic!("expected ForwardRejected (TTL=0), got {:?}", other),
     }
 }

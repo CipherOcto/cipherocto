@@ -7718,7 +7718,6 @@ dependencies = [
  "octo-protocol",
  "octo-transport",
  "octo-wallet",
- "quota-router-core",
  "quota-router-storage",
  "serde_json",
  "thiserror 1.0.69",
@@ -7889,7 +7888,6 @@ dependencies = [
  "octo-transport",
  "octo-wallet",
  "parking_lot 0.12.5",
- "quota-router-core",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
@@ -8066,9 +8064,13 @@ dependencies = [
  "bs58",
  "ed25519-dalek",
  "hex",
+ "hkdf 0.12.4",
  "octo-algo-ed25519",
  "octo-ident",
  "parking_lot 0.12.5",
+ "serde",
+ "sha2 0.10.9",
+ "subtle",
  "thiserror 1.0.69",
 ]
 
@@ -8118,7 +8120,6 @@ dependencies = [
  "octo-protocol",
  "octo-transport",
  "octo-wallet",
- "quota-router-core",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
@@ -8446,7 +8447,6 @@ name = "octo-wallet-node"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "blake3",
  "borsh",
  "bs58",
  "ed25519-dalek",
@@ -8461,7 +8461,6 @@ dependencies = [
  "octo-transport",
  "octo-vault",
  "octo-wallet",
- "quota-router-core",
  "serde_json",
  "thiserror 1.0.69",
  "tokio",

@@ -30,12 +30,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use octo_ident::CanonicalCodec;
-use octo_ident::DidCodec;
 use octo_protocol::dispatch::ReferenceDispatcher;
-use octo_protocol::envelope::VERSION_TAG_V2;
 use octo_protocol::payload_kind::PayloadKindId;
-use octo_protocol::recipient::RecipientRef;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
 use octo_protocol::SystemClock;
@@ -48,6 +44,13 @@ use crate::handlers::{
     RevokeHandler, RevokeRequest,
 };
 use crate::is_capability_payload_kind;
+
+/// TTL (seconds) applied to the outbound announce envelope.
+///
+/// The announce is advisory; the *cached* announcement lives for 24 hours
+/// (RFC-0871 §Test Vectors TV5), but the envelope carrying it only needs
+/// to survive one gossip round.
+pub const ANNOUNCE_TTL_SECS: u64 = 60;
 
 /// Capability-issuer node configuration.
 #[derive(Clone)]
@@ -66,15 +69,21 @@ pub struct CapabilityIssuerNodeConfig {
     /// the wall clock.
     pub clock: Arc<dyn octo_cap_macaroon::Clock>,
     /// HSM-routed identity (mission 0959 placeholder-identity-binding).
-    /// When present, `broadcast_announce` derives the `RouterNodeId`
-    /// from `identity.public_key_bytes()` and signs the announce HMAC
-    /// with `network_key`. When absent (Phase 1 MVP), the announce uses
-    /// the zeroed placeholder + zero HMAC.
+    /// When present, `broadcast_announce` derives the node id from
+    /// `identity.public_key_bytes()` and signs the announce envelope with
+    /// it. When absent, the announce fails closed — an unsigned announce
+    /// would let anyone inject a phantom capability issuer.
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
-    /// Network key for `RouterAnnouncePayload` HMAC anti-spoof
-    /// (RFC-0870 §Announce HMAC). Zeroed in Phase 1 MVP; populated
-    /// in production deployments.
-    pub network_key: [u8; 32],
+    /// Mesh network this node belongs to. The all-zero id is not a valid
+    /// network identifier — it means "unset".
+    pub network_id: octo_protocol::node::NetworkId,
+    /// Shared secret for the mesh HMAC key.
+    ///
+    /// The announce HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to the network id (RFC-0871 §Wallet Node
+    /// Lifecycle). It is a secret because the announce is the message the
+    /// mesh trusts to describe its members.
+    pub network_secret: [u8; 32],
 }
 
 /// Opaque handle returned by `CapabilityIssuerNode::start()`.
@@ -89,6 +98,9 @@ pub enum CapabilityIssuerNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+    /// The node's announce could not be built or broadcast.
+    #[error("announce failed: {0}")]
+    AnnounceFailed(String),
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not a capability-issuer payload kind")]
     UnknownPayloadKind(PayloadKindId),
@@ -145,7 +157,7 @@ impl CapabilityIssuerNode {
     /// registered. Returns `CapabilityIssuerNodeError::UnknownPayloadKind`
     /// for any payload kind in the capability-issuer namespace that the
     /// dispatcher doesn't serve.
-    pub fn start(&self) -> Result<CapabilityIssuerNodeHandle, CapabilityIssuerNodeError> {
+    pub async fn start(&self) -> Result<CapabilityIssuerNodeHandle, CapabilityIssuerNodeError> {
         if self.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err(CapabilityIssuerNodeError::AlreadyStarted);
         }
@@ -157,6 +169,12 @@ impl CapabilityIssuerNode {
         self.config
             .transport
             .register_receiver(self_clone_to_receiver(self));
+        // Announce the node so routers can discover it. The announce used
+        // to be dead code — nothing ever called it — so a capability
+        // issuer was never visible to the mesh.
+        self.broadcast_announce()
+            .await
+            .map_err(|e| CapabilityIssuerNodeError::AnnounceFailed(e.to_string()))?;
         Ok(CapabilityIssuerNodeHandle { _private: () })
     }
 
@@ -225,49 +243,50 @@ impl CapabilityIssuerNode {
         // is present, derive the real `RouterNodeId`.
         // Mission 0871-phase5-router-dispatch-wiring: use the shared
         // `RouterAnnounceBuilder` (single source of truth).
-        use quota_router_core::node::announce::{PricingPolicy, RouterAnnounceBuilder};
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        use octo_protocol::payload_kind::CAPABILITY_ANNOUNCE;
+
         let pk = self
             .config
             .identity
             .as_ref()
-            // The router node id encodes a fixed 32-byte slot on the wire.
+            // The node id encodes a fixed 32-byte slot on the wire.
             // Refused for any other length rather than truncated.
             .and_then(|i| i.public_key_bytes_array())
             .ok_or_else(|| {
                 TransportError::EnvelopeConstruction(
-                    "this identity's key is not 32 bytes and cannot be announced as a router node id"
+                    "this identity's key is not 32 bytes and cannot be announced as a node id"
                         .to_owned(),
                 )
             })?;
-        let announce = RouterAnnounceBuilder::new(
-            quota_router_core::node::provider::RouterNodeId(pk),
-            quota_router_core::node::provider::NetworkId([0u8; 32]),
-        )
-        .pricing_policy(Some(PricingPolicy {
-            drain_per_query: 0,
-            accepted_payment_capabilities: vec![],
-            settlement_recipient: None,
-        }))
-        .build(&self.config.network_key);
-        let announce_body = serde_json::to_vec(&announce)
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let placeholder_did = CanonicalCodec::mint(&pk);
-        let placeholder_wire =
-            <CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
-            octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            announce_body,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
+        let announce = NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::CAPABILITY_PAYLOAD_KINDS.to_vec())
+            .build(&network_key);
+        // `from_did` carries the raw public key, not the RFC-0010 hash
+        // form: the signature verifier reconstructs the verifying key
+        // from exactly these 32 bytes.
+        let from_did =
+            octo_protocol::WireDid::new(format!("did:octo:z{}", bs58::encode(pk).into_string()));
+        let identity = self
+            .config
+            .identity
+            .as_ref()
+            .expect("identity presence checked above")
+            .clone();
+        let bytes = octo_protocol::build_announce_envelope(
+            &from_did,
+            CAPABILITY_ANNOUNCE,
+            &announce,
+            ANNOUNCE_TTL_SECS,
+            |preimage| {
+                identity
+                    .sign(preimage)
+                    .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
+            },
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let bytes = borsh::to_vec(&envelope)
-            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         Ok(self
             .config
             .transport
@@ -327,6 +346,17 @@ fn self_clone_to_receiver(node: &CapabilityIssuerNode) -> Arc<dyn NetworkReceive
 mod tests {
     use super::*;
     use crate::handlers::{IssueRequest, RevokeRequest};
+    use octo_ident::{CanonicalCodec, DidCodec};
+    use octo_protocol::envelope::VERSION_TAG_V2;
+    use octo_protocol::recipient::RecipientRef;
+
+    /// Single-threaded runtime for the async `start()` / announce paths.
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+    }
+
     use octo_cap_macaroon::FixedClock;
     use octo_ident_storage::StoolapHolderRegistry;
 
@@ -354,7 +384,8 @@ mod tests {
             holder_registry: test_registry(),
             clock: Arc::new(FixedClock::new(1_700_000_000_000)),
             identity: Some(test_identity()),
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         }
     }
 
@@ -367,15 +398,15 @@ mod tests {
     #[test]
     fn capability_issuer_node_constructs_and_starts() {
         let node = CapabilityIssuerNode::new(test_config());
-        let handle = node.start().expect("start should succeed");
+        let handle = rt().block_on(node.start()).expect("start should succeed");
         let _ = handle;
     }
 
     #[test]
     fn capability_issuer_node_rejects_double_start() {
         let node = CapabilityIssuerNode::new(test_config());
-        let _ = node.start();
-        let err = node.start().unwrap_err();
+        let _ = rt().block_on(node.start());
+        let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, CapabilityIssuerNodeError::AlreadyStarted));
     }
 

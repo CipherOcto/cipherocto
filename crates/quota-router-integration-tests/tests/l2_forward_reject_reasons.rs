@@ -167,23 +167,24 @@ async fn l2_gossip_known_peers_populates_cache() {
 /// RouterAnnounce with valid HMAC adds peer if model overlap.
 #[tokio::test]
 async fn l2_announce_valid_adds_peer() {
-    use quota_router_core::node::announce::RouterAnnouncePayload;
-    use quota_router_core::node::DISC_ROUTER_ANNOUNCE;
-
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
     let peer_id = RouterNodeId([0xCCu8; 32]);
-    let mut announce = RouterAnnouncePayload {
-        node_id: peer_id,
-        pricing_policy: None,
-        network_id: NetworkId([1u8; 32]),
-        supported_models: vec!["gpt-4o".into()],
-        capacities: vec![],
-        timestamp: monotonic_now(),
-        hmac: [0u8; 32],
-    };
-    announce.hmac = announce.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_ROUTER_ANNOUNCE, &announce).unwrap();
+    let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        peer_id,
+        NetworkId([1u8; 32]),
+    )
+    .supported_models(vec!["gpt-4o".into()])
+    .timestamp_ms(monotonic_now())
+    .build(&cluster.network_key);
+    let framed = quota_router_core::node::announce::build_announce_envelope(
+        &[0x5Au8; 32],
+        &NetworkId([1u8; 32]),
+        &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
+        &announce,
+        60,
+    )
+    .unwrap();
 
     let ctx = ReceiveContext {
         source_transport: "test".into(),
@@ -200,21 +201,24 @@ async fn l2_announce_valid_adds_peer() {
 /// RouterAnnounce with invalid HMAC is rejected.
 #[tokio::test]
 async fn l2_announce_invalid_hmac_rejected() {
-    use quota_router_core::node::announce::RouterAnnouncePayload;
-    use quota_router_core::node::DISC_ROUTER_ANNOUNCE;
-
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let announce = RouterAnnouncePayload {
-        node_id: RouterNodeId([0xDDu8; 32]),
-        network_id: NetworkId([1u8; 32]),
-        supported_models: vec!["gpt-4o".into()],
-        capacities: vec![],
-        timestamp: monotonic_now(),
-        hmac: [0u8; 32], // wrong
-        pricing_policy: None,
-    };
-    let framed = envelope(DISC_ROUTER_ANNOUNCE, &announce).unwrap();
+    let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        RouterNodeId([0xDDu8; 32]),
+        NetworkId([1u8; 32]),
+    )
+    .supported_models(vec!["gpt-4o".into()])
+    .timestamp_ms(monotonic_now())
+    // Signed under the wrong key on purpose.
+    .build(&[0xEEu8; 32]);
+    let framed = quota_router_core::node::announce::build_announce_envelope(
+        &[0x5Au8; 32],
+        &NetworkId([1u8; 32]),
+        &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
+        &announce,
+        60,
+    )
+    .unwrap();
 
     let ctx = ReceiveContext {
         source_transport: "test".into(),
@@ -228,41 +232,41 @@ async fn l2_announce_invalid_hmac_rejected() {
 /// RouterWithdraw with valid HMAC removes peer.
 #[tokio::test]
 async fn l2_withdraw_removes_peer() {
-    use quota_router_core::node::announce::{
-        RouterAnnouncePayload, RouterWithdrawPayload, WithdrawReason,
-    };
-    use quota_router_core::node::{DISC_ROUTER_ANNOUNCE, DISC_ROUTER_WITHDRAW};
+    use quota_router_core::node::announce::{RouterWithdrawPayload, WithdrawReason};
+    use quota_router_core::node::DISC_ROUTER_WITHDRAW;
 
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
     // First add the peer via announce
     let peer_id = RouterNodeId([0xEEu8; 32]);
-    let mut announce = RouterAnnouncePayload {
-        node_id: peer_id,
-        pricing_policy: None,
-        network_id: NetworkId([1u8; 32]),
-        supported_models: vec!["gpt-4o".into()],
-        capacities: vec![],
-        timestamp: monotonic_now(),
-        hmac: [0u8; 32],
-    };
-    announce.hmac = announce.compute_hmac(&cluster.network_key);
+    let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        peer_id,
+        NetworkId([1u8; 32]),
+    )
+    .supported_models(vec!["gpt-4o".into()])
+    .timestamp_ms(monotonic_now())
+    .build(&cluster.network_key);
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
         sender_id: Some(peer_id.0),
     };
-    let _ = cluster.nodes[0]
-        .node
-        .receive(&envelope(DISC_ROUTER_ANNOUNCE, &announce).unwrap(), &ctx)
-        .await;
+    let framed_announce = quota_router_core::node::announce::build_announce_envelope(
+        &[0x5Au8; 32],
+        &NetworkId([1u8; 32]),
+        &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
+        &announce,
+        60,
+    )
+    .unwrap();
+    let _ = cluster.nodes[0].node.receive(&framed_announce, &ctx).await;
     assert!(cluster.nodes[0].node.peer_count() >= 1);
 
     // Now withdraw
     let mut withdraw = RouterWithdrawPayload {
         node_id: peer_id,
         reason: WithdrawReason::Graceful,
-        timestamp: monotonic_now(),
+        timestamp_ms: monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);

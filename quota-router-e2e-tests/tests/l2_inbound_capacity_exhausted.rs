@@ -25,11 +25,13 @@
 use std::time::Duration;
 
 use octo_transport::receiver::ReceiveContext;
-use quota_router::announce::SignedPayload;
-use quota_router::forward::{ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload};
-use quota_router::provider::{NetworkId, RouterNodeId};
-use quota_router::request::RequestContext;
-use quota_router::{envelope, DISC_FORWARD_REQUEST};
+use quota_router_core::node::announce::SignedPayload;
+use quota_router_core::node::forward::{
+    ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload,
+};
+use quota_router_core::node::provider::{NetworkId, RouterNodeId};
+use quota_router_core::node::request::RequestContext;
+use quota_router_core::node::{envelope, DISC_FORWARD_REQUEST};
 use quota_router_e2e_tests::TestCluster;
 
 fn forward_request_with_ttl(
@@ -61,7 +63,7 @@ fn forward_request_with_ttl(
         ttl,
         origin_node,
         hop_count: 0,
-        created_at: quota_router::gossip::monotonic_now(),
+        created_at: quota_router_core::node::gossip::monotonic_now(),
         hmac: [0u8; 32],
     };
     fwd.hmac = fwd.compute_hmac(network_key);

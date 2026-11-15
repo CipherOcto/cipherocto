@@ -2,6 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 
+use octo_protocol::time::Clock;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::{SendContext, TransportError};
 
@@ -90,9 +91,9 @@ impl NetworkReceiver for QuotaRouterHandler {
     async fn on_receive(&self, payload: &[u8], ctx: &ReceiveContext) -> Result<(), TransportError> {
         use borsh::BorshDeserialize;
         use octo_protocol::payload_kind::{
-            QUOTA_CAPACITY_GOSSIP, QUOTA_CAPACITY_REQUEST, QUOTA_FORWARD_REJECT,
-            QUOTA_FORWARD_REQUEST, QUOTA_FORWARD_RESPONSE, QUOTA_ROUTER_ANNOUNCE,
-            QUOTA_ROUTER_WITHDRAW,
+            CAPABILITY_ANNOUNCE, IDENTITY_ANNOUNCE, QUOTA_CAPACITY_GOSSIP, QUOTA_CAPACITY_REQUEST,
+            QUOTA_FORWARD_REJECT, QUOTA_FORWARD_REQUEST, QUOTA_FORWARD_RESPONSE,
+            QUOTA_ROUTER_ANNOUNCE, QUOTA_ROUTER_WITHDRAW, REPUTATION_ANNOUNCE, WALLET_ANNOUNCE,
         };
         use octo_protocol::NodeEnvelope;
 
@@ -109,7 +110,7 @@ impl NetworkReceiver for QuotaRouterHandler {
 
         // Mission 0870-c: classify the inbound payload via the
         // `classify_envelope` heuristic. Legacy form keeps the existing
-        // discriminator-byte dispatch (RFC-0870 v1.x backward compat);
+        // discriminator-byte dispatch (RFC-0870 backward compat);
         // new form borsh-decodes the RFC-0871 `NodeEnvelope` and maps
         // the `payload_kind` UUID to the matching legacy handler.
         let envelope_form = classify_envelope(payload)
@@ -164,6 +165,22 @@ impl NetworkReceiver for QuotaRouterHandler {
                     k if k == &QUOTA_ROUTER_ANNOUNCE => {
                         self.handle_router_announce(&envelope.payload).await
                     }
+                    // Every node namespace has its own announce payload
+                    // kind (RFC-0871 §Node Role). An announce sent under a
+                    // *service* kind is not routable, so each namespace's
+                    // announce kind maps to the same handler here.
+                    k if k == &WALLET_ANNOUNCE => {
+                        self.handle_router_announce(&envelope.payload).await
+                    }
+                    k if k == &IDENTITY_ANNOUNCE => {
+                        self.handle_router_announce(&envelope.payload).await
+                    }
+                    k if k == &REPUTATION_ANNOUNCE => {
+                        self.handle_router_announce(&envelope.payload).await
+                    }
+                    k if k == &CAPABILITY_ANNOUNCE => {
+                        self.handle_router_announce(&envelope.payload).await
+                    }
                     k if k == &QUOTA_ROUTER_WITHDRAW => {
                         self.handle_router_withdraw(&envelope.payload).await
                     }
@@ -190,7 +207,7 @@ impl QuotaRouterHandler {
         let node = self.upgrade_node()?;
         let req: ForwardRequestPayload = deserialize(payload)?;
 
-        // HMAC verification (RFC v1.10 / 0870d): the spec defaults to
+        // HMAC verification (RFC-0870): the spec defaults to
         // `Trusted` (no verify) and only enforces on `Verified` peers.
         // We look the sender up by node ID — when `ReceiveContext.sender_id`
         // is present we can resolve it to a configured peer and check its
@@ -305,7 +322,7 @@ impl QuotaRouterHandler {
                         octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                         body,
                         u64::from(node.config.forwarding.max_ttl),
-                        crate::node::gossip::monotonic_now().saturating_mul(1000),
+                        octo_protocol::SystemClock.now_unix_ms(),
                     )
                     .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?
                 };
@@ -332,7 +349,7 @@ impl QuotaRouterHandler {
             .reject(reject.request_id, reject.reason.clone());
         // Trigger pull-gossip so we learn the rejecting peer's fresh
         // capacity. This avoids repeatedly hitting a peer whose state
-        // has changed. (RFC v1.10 / 0870d.)
+        // has changed. (RFC-0870.)
         if matches!(reject.reason, ForwardRejectReason::CapacityExhausted) {
             node.request_capacity_from(reject.peer_id);
         }
@@ -358,33 +375,44 @@ impl QuotaRouterHandler {
     }
 
     async fn handle_router_announce(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let announce: RouterAnnouncePayload = deserialize(payload)?;
+        // The announce body is borsh-encoded (RFC-0871 §Algorithms).
+        let announce: RouterAnnouncePayload = borsh::from_slice(payload)
+            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         if !announce.verify_hmac(&self.network_key) {
             return Err(TransportError::AdapterFailure(
                 "router announce HMAC mismatch".into(),
             ));
         }
+        if announce.version != octo_protocol::node::ANNOUNCE_PAYLOAD_VERSION {
+            return Err(TransportError::AdapterFailure(format!(
+                "unsupported announce version: {}",
+                announce.version
+            )));
+        }
         let node = self.upgrade_node()?;
-        let local_models: Vec<String> = node.local_provider_models();
-        let has_overlap = announce
-            .supported_models
-            .iter()
-            .any(|m| local_models.contains(m));
-        if has_overlap {
-            // Merge the announce's capacities into the gossip cache so
-            // they participate in destination scoring on the very next
-            // route call. Previously `add_direct` accepted capacities
-            // but discarded them (Round 1 finding #11) — that lost the
-            // peer's model availability data entirely.
+        // The router extension carries the provider inventory. A node that
+        // serves no router kinds (a wallet, a resolver) carries no router
+        // extension, and there is nothing to merge.
+        if let Ok(extension) = super::announce::router_extension(&announce) {
             node.gossip_cache
                 .lock()
                 .unwrap()
-                .merge(announce.node_id, announce.capacities.clone());
+                .merge(announce.node_id, extension.capacities.clone());
             node.peer_cache
                 .lock()
                 .unwrap()
-                .add_direct(announce.node_id, announce.capacities);
+                .add_direct(announce.node_id, extension.capacities);
         }
+        // RFC-0871 §Node Role: a node's role IS the set of payload kinds it
+        // serves. The announce is cached against those kinds, not against a
+        // model name — the previous model-overlap gate dropped every
+        // announce from a node that served no LLM models (a wallet, for
+        // instance) even though the announce was perfectly valid.
+        node.peer_cache.lock().unwrap().add_announced(
+            announce.node_id,
+            &announce.served_payload_kinds,
+            announce.timestamp_ms,
+        );
         Ok(())
     }
 
@@ -403,7 +431,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
             body,
             60,
-            crate::node::gossip::monotonic_now().saturating_mul(1000),
+            octo_protocol::SystemClock.now_unix_ms(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -445,7 +473,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_FORWARD_RESPONSE,
             body,
             60,
-            crate::node::gossip::monotonic_now().saturating_mul(1000),
+            octo_protocol::SystemClock.now_unix_ms(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -472,7 +500,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_FORWARD_REJECT,
             body,
             60,
-            crate::node::gossip::monotonic_now().saturating_mul(1000),
+            octo_protocol::SystemClock.now_unix_ms(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -490,12 +518,14 @@ mod tests {
     use crate::node::{
         envelope, DISC_CAPACITY_GOSSIP, DISC_FORWARD_REQUEST, DISC_FORWARD_RESPONSE,
     };
+    use octo_protocol::time::Clock;
     use std::sync::Arc;
 
     fn make_node() -> Arc<QuotaRouterNode> {
         QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -506,6 +536,15 @@ mod tests {
             .forwarding(ForwardingConfig::default())
             .build()
             .unwrap()
+    }
+
+    /// The mesh HMAC key the node derives from its shared secret.
+    fn network_key_for(node: &QuotaRouterNode) -> [u8; 32] {
+        octo_protocol::node::derive_network_key(
+            &node.config.network_secret,
+            &node.config.network_id,
+        )
+        .expect("hkdf")
     }
 
     fn make_ctx() -> ReceiveContext {
@@ -628,7 +667,7 @@ mod tests {
     #[tokio::test]
     async fn handle_capacity_gossip_valid_hmac_merges() {
         let node = make_node();
-        let network_key = *blake3::hash(node.config.network_id.0.as_ref()).as_bytes();
+        let network_key = network_key_for(&node);
         let ctx = make_ctx();
         let mut gossip = super::super::gossip::CapacityGossipPayload {
             sender_id: RouterNodeId([5u8; 32]),
@@ -656,22 +695,65 @@ mod tests {
         assert!(r.is_ok());
     }
 
+    /// Wrap an announce payload in a signed `NodeEnvelope` for the
+    /// router-announce payload kind.
+    fn announce_envelope(node: &QuotaRouterNode, announce: &RouterAnnouncePayload) -> Vec<u8> {
+        let body = borsh::to_vec(announce).expect("borsh");
+        wrap_outbound_envelope(
+            &node.identity_key,
+            &node.config.network_id,
+            octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
+            body,
+            60,
+            octo_protocol::SystemClock.now_unix_ms(),
+        )
+        .expect("envelope")
+    }
+
     #[tokio::test]
     async fn handle_router_announce_invalid_hmac_rejects() {
         let node = make_node();
         let ctx = make_ctx();
-        let announce = super::super::announce::RouterAnnouncePayload {
-            node_id: RouterNodeId([6u8; 32]),
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            supported_models: vec!["gpt-4o".into()],
-            capacities: vec![],
-            timestamp: 100,
-            hmac: [0u8; 32],
-            pricing_policy: None,
-        };
-        let payload = envelope(super::super::DISC_ROUTER_ANNOUNCE, &announce).unwrap();
+        let announce = super::super::announce::RouterAnnounceBuilder::new(
+            RouterNodeId([6u8; 32]),
+            crate::node::provider::NetworkId([2u8; 32]),
+        )
+        .timestamp_ms(100)
+        .build(&[0u8; 32]);
+        let payload = announce_envelope(&node, &announce);
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_err());
+    }
+
+    /// A wallet announces the payload kinds it serves. The announce must
+    /// be accepted and cached even though it carries no LLM model
+    /// inventory — the model-overlap gate used to drop exactly this kind
+    /// of announce.
+    #[tokio::test]
+    async fn handle_router_announce_caches_served_kinds_without_model_overlap() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let key = network_key_for(&node);
+        let announce = super::super::announce::RouterAnnounceBuilder::new(
+            RouterNodeId([6u8; 32]),
+            crate::node::provider::NetworkId([2u8; 32]),
+        )
+        .supported_models(vec![])
+        .timestamp_ms(100)
+        .build(&key);
+        let payload = announce_envelope(&node, &announce);
+        let r = node.receive(&payload, &ctx).await;
+        assert!(r.is_ok(), "a valid announce must be accepted");
+        let kinds = node
+            .peer_cache
+            .lock()
+            .unwrap()
+            .served_payload_kinds(&RouterNodeId([6u8; 32]))
+            .to_vec();
+        assert!(
+            kinds.contains(&octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP),
+            "the announced served kinds must be cached, got {kinds:?}"
+        );
     }
 
     #[tokio::test]
@@ -681,7 +763,7 @@ mod tests {
         let withdraw = super::super::announce::RouterWithdrawPayload {
             node_id: RouterNodeId([7u8; 32]),
             reason: super::super::announce::WithdrawReason::Graceful,
-            timestamp: 100,
+            timestamp_ms: 100,
             hmac: [0u8; 32],
         };
         let payload = envelope(super::super::DISC_ROUTER_WITHDRAW, &withdraw).unwrap();
@@ -704,32 +786,30 @@ mod tests {
         assert!(r.is_ok());
     }
 
-    /// Regression: `RouterAnnouncePayload.pricing_policy` must bincode
-    /// round-trip when `Some(...)`. An earlier `skip_serializing_if`
-    /// on `PricingPolicy::settlement_recipient` caused the producer to
-    /// write 0 bytes for `None` while the consumer still read the
-    /// `Option` tag → `UnexpectedEof` on every announce with a
-    /// pricing_policy. See mission 0870-c.
+    /// Regression: the router announce extension must borsh round-trip
+    /// when it carries a pricing policy. The announce body has exactly
+    /// one codec (borsh, RFC-0871 §Algorithms); the pricing policy rides
+    /// inside the router extension, which is where the amount-bearing
+    /// `Dqa` field lives.
     #[test]
     fn router_announce_payload_pricing_policy_roundtrip() {
-        use super::super::announce::RouterAnnouncePayload;
+        use super::super::announce::{RouterAnnounceBuilder, RouterAnnouncePayload};
         use super::super::provider::NetworkId;
 
-        let announce = RouterAnnouncePayload {
-            node_id: RouterNodeId([1u8; 32]),
-            network_id: NetworkId([2u8; 32]),
-            supported_models: vec!["gpt-4o".into()],
-            capacities: vec![],
-            timestamp: 100,
-            hmac: [0u8; 32],
-            pricing_policy: Some(super::super::announce::PricingPolicy {
-                drain_per_query: 0,
-                accepted_payment_capabilities: vec![],
+        let announce = RouterAnnounceBuilder::new(RouterNodeId([1u8; 32]), NetworkId([2u8; 32]))
+            .pricing_policy(Some(super::super::announce::PricingPolicy {
+                drain_per_query: octo_determin::Dqa::new(100, 0).expect("dqa"),
+                accepted_payment_capabilities: vec![[0u8; 16]],
                 settlement_recipient: None,
-            }),
-        };
-        let bytes = bincode::serialize(&announce).expect("serialize");
-        let back: RouterAnnouncePayload = bincode::deserialize(&bytes).expect("deserialize");
-        assert_eq!(back.pricing_policy, announce.pricing_policy);
+            }))
+            .timestamp_ms(100)
+            .build(&[42u8; 32]);
+        let bytes = borsh::to_vec(&announce).expect("serialize");
+        let back: RouterAnnouncePayload = borsh::from_slice(&bytes).expect("deserialize");
+        let extension = super::super::announce::router_extension(&back).expect("extension");
+        assert_eq!(
+            extension.pricing_policy.as_ref().map(|p| p.drain_per_query),
+            Some(octo_determin::Dqa::new(100, 0).expect("dqa"))
+        );
     }
 }

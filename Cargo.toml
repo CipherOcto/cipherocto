@@ -26,6 +26,12 @@ exclude = [
     # git dep on `branch = "next"` (path-independent).
     "octo-transport",
     "quota-router",
+    # quota-router-e2e-tests reaches the mesh layer through the
+    # quota-router-core dev-dependency. It is excluded so its own
+    # dependency graph does not unify into the main workspace's feature
+    # set; build it via `cargo test --manifest-path
+    # quota-router-e2e-tests/Cargo.toml`.
+    "quota-router-e2e-tests",
     "sync-e2e-tests",
     "crates/quota-router-pyo3",
     "crates/octo-telegram-onboard",
@@ -47,6 +53,16 @@ exclude = [
     # stable-rust; stwo-sys is a separate cargo project loaded at runtime
     # via libloading. See crates/zk-vendor/stwo-sys/README.md.
     "crates/zk-vendor/stwo-sys",
+    # vendor/glass_pumpkin is a `[patch.crates-io]` target, not a workspace
+    # member: the patch rewrites the yanked `glass_pumpkin 1.10.0` that
+    # grammers-crypto depends on. Cargo does not make a patch target a
+    # member, so without this entry the package sits outside the workspace,
+    # absent from `exclude`, and declares no `[workspace]` table — the
+    # combination that makes `cargo metadata --manifest-path
+    # vendor/glass_pumpkin/Cargo.toml` fail with "current package believes
+    # it's in a workspace when it's not". Excluded so the intent is stated
+    # and the package is loadable on its own.
+    "vendor/glass_pumpkin",
     # octo-wallet-fuzz is a standalone cargo-fuzz project. cargo-fuzz
     # requires libfuzzer-sys (nightly-only); the fuzz crate is built +
     # run from its own dir (`cd crates/octo-wallet/fuzz && cargo fuzz

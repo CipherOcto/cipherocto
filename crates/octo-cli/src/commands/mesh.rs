@@ -334,8 +334,8 @@ pub struct ForwardOutput {
     /// wire form is the operator-facing identifier.
     pub target_did: String,
     /// Hop count the substrate accepted (1..=8 CLI-side bound;
-    /// substrate may further clamp to the per-node-type ceiling
-    /// from `RouterAnnouncePayload`).
+    /// substrate may further clamp to the dispatcher's per-node-type
+    /// TTL ceiling, `DispatcherConfig::max_ttl_secs`).
     pub ttl_hops: u8,
     /// Unix milliseconds at which the substrate's `expires_at_unix_ms`
     /// ceiling lands (sender recomputes per RFC-0871 §Adversary
@@ -516,8 +516,8 @@ fn forward_envelope_cmd(
     cli: &Octo,
 ) -> Result<(), OctoCliError> {
     // RFC-0011-f §Error Handling row 28: TTL bounds check at CLI
-    // boundary. Substrate-truth clamps to the per-node-type ceiling
-    // from `RouterAnnouncePayload`; the CLI enforces the wider 1..=8
+    // boundary. Substrate-truth clamps to the dispatcher's per-node-type
+    // TTL ceiling (`DispatcherConfig::max_ttl_secs`); the CLI enforces the wider 1..=8
     // operator-facing bound so the operator sees the canonical
     // exit-17 diagnostic instead of a substrate-internal timeout.
     if !(1..=8).contains(&ttl_hops) {
@@ -741,8 +741,8 @@ fn rpc_cmd(
 ///    canonical exit-18 diagnostic instead of a substrate-internal
 ///    `ProtocolError::AudienceMismatch` mapping.
 /// 4. Compute `expires_at_unix_ms = now + ttl_hops * hop_latency_ms`
-///    clamped to the per-node-type ceiling from
-///    `RouterAnnouncePayload` (substrate-truth; CLI surfaces the
+///    clamped to the dispatcher's per-node-type TTL ceiling
+///    (`DispatcherConfig::max_ttl_secs`) (substrate-truth; CLI surfaces the
 ///    substrate-computed value via `ForwardOutput`).
 /// 5. Compute `correlation_id = envelope.envelope_id` (the
 ///    substrate already derives `envelope_id` as

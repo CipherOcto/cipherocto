@@ -17,9 +17,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use octo_protocol::dispatch::ReferenceDispatcher;
-use octo_protocol::envelope::VERSION_TAG_V2;
 use octo_protocol::payload_kind::PayloadKindId;
-use octo_protocol::recipient::RecipientRef;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
 use octo_protocol::SystemClock;
@@ -35,6 +33,13 @@ use crate::handlers::{
     SignHandler, SignRequest,
 };
 use crate::is_wallet_payload_kind;
+
+/// TTL (seconds) applied to the outbound announce envelope.
+///
+/// The announce is advisory; the *cached* announcement lives for 24 hours
+/// (RFC-0871 §Test Vectors TV5), but the envelope carrying it only needs
+/// to survive one gossip round.
+pub const ANNOUNCE_TTL_SECS: u64 = 60;
 
 /// Wallet node configuration.
 #[derive(Clone)]
@@ -58,9 +63,22 @@ pub struct WalletNodeConfig {
     /// emits the caveat in the macaroon chain; verify just can't
     /// drain because there's no ledger entry).
     pub spend_ledger: Option<Arc<dyn octo_paid_query::SpendLedger>>,
-    /// Network key for `RouterAnnouncePayload` HMAC anti-spoof
-    /// (mission 0959-placeholder-identity-binding).
-    pub network_key: [u8; 32],
+    /// Mesh network this node belongs to.
+    ///
+    /// The all-zero id is not a valid network identifier — it means
+    /// "unset". A wallet configured with it is misconfigured, and an
+    /// announce carrying it would be indistinguishable from a wallet that
+    /// has not been configured at all.
+    pub network_id: octo_protocol::node::NetworkId,
+    /// Shared secret for the mesh HMAC key.
+    ///
+    /// The announce HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to the network id (RFC-0871 §Wallet Node
+    /// Lifecycle). It is a secret because the announce is the message the
+    /// mesh trusts to describe its members: a key derived from public
+    /// data would let anyone who knew the network id forge an announce
+    /// and inject a phantom peer.
+    pub network_secret: [u8; 32],
 }
 
 /// Opaque handle returned by `WalletNode::start()`.
@@ -78,6 +96,9 @@ pub enum WalletNodeError {
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not a wallet payload kind")]
     UnknownPayloadKind(PayloadKindId),
+    /// The node's announce could not be built or broadcast.
+    #[error("announce failed: {0}")]
+    AnnounceFailed(String),
 }
 
 /// Wall-clock + cache-backed dispatcher construction helper.
@@ -117,17 +138,25 @@ impl WalletNode {
         }
     }
 
-    /// Register the node as a `NetworkReceiver` on the underlying transport.
+    /// Register the node as a `NetworkReceiver` on the underlying transport
+    /// and announce it to the mesh.
     ///
     /// After `start()`, the transport routes any incoming borsh-encoded
     /// `NodeEnvelope` whose `payload_kind` is a `WALLET_*` kind to this
     /// node's `on_receive` method.
     ///
+    /// `start()` also broadcasts the node's announce (RFC-0871 §Wallet
+    /// Node Lifecycle). The announce used to be dead code — nothing ever
+    /// called it — so a wallet was never discoverable by the routers that
+    /// are supposed to route paid queries to it.
+    ///
     /// # Errors
     /// Returns `WalletNodeError::AlreadyStarted` if already registered.
     /// Returns `WalletNodeError::UnknownPayloadKind` for any payload
     /// kind in the wallet namespace that the dispatcher doesn't serve.
-    pub fn start(&self) -> Result<WalletNodeHandle, WalletNodeError> {
+    /// Returns `WalletNodeError::AnnounceFailed` if the announce could
+    /// not be constructed and broadcast.
+    pub async fn start(&self) -> Result<WalletNodeHandle, WalletNodeError> {
         if self.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err(WalletNodeError::AlreadyStarted);
         }
@@ -139,6 +168,9 @@ impl WalletNode {
         self.config
             .transport
             .register_receiver(self_clone_to_receiver(self));
+        self.broadcast_announce()
+            .await
+            .map_err(|e| WalletNodeError::AnnounceFailed(e.to_string()))?;
         Ok(WalletNodeHandle { _private: () })
     }
 
@@ -208,70 +240,79 @@ impl WalletNode {
         }
     }
 
-    /// Broadcast a `WALLET_SIGN_ED25519` + `WALLET_MINT_CAPABILITY` +
-    /// `WALLET_ATTENUATE_CAPABILITY` + `WALLET_RESOLVE_DID` announce
-    /// to the network via the transport's broadcast channel.
+    /// Broadcast the wallet's announce to the network.
     ///
-    /// Phase 1 MVP: announce is a stub `RouterAnnouncePayload`-shaped
-    /// envelope that lists the four `WALLET_*` payload kinds as
-    /// supported. The full RFC-0870 `RouterAnnouncePayload` extension
-    /// shape (per RFC-0871 §Wallet Node Lifecycle) lands in mission
-    /// 0870-b follow-on or a dedicated wallet-announce mission.
+    /// The announce declares the payload kinds the wallet serves
+    /// (RFC-0871 §Node Role) and travels under the wallet namespace's
+    /// own announce payload kind — never under a *service* kind, which
+    /// would make the announce unroutable.
+    ///
+    /// The envelope is signed with the wallet's identity key, carries a
+    /// content-derived nonce, and a real TTL. It used to travel in an
+    /// unsigned envelope with a zero nonce and a zero TTL, which made
+    /// replay defense and expiry checks vacuous on exactly the message
+    /// the mesh trusts.
     pub async fn broadcast_announce(&self) -> Result<usize, TransportError> {
-        // Mission 0871e-phase5c: emit canonical RouterAnnouncePayload
-        // (replaces the Phase 1 MVP
-        // `CIPHEROCTO_WALLET_ANNOUNCE_V1:4_payload_kinds` stub bytes).
-        // The wallet does not charge for verify operations so
-        // pricing_policy = Some with drain=0.
-        // Mission 0959-placeholder-identity-binding: derive `RouterNodeId`
-        // from the bound `IdentityKey` + sign HMAC with `network_key`.
-        // Mission 0871-phase5-router-dispatch-wiring: use the shared
-        // `RouterAnnounceBuilder` (single source of truth).
-        use quota_router_core::node::announce::{PricingPolicy, RouterAnnounceBuilder};
-        // The router node id encodes a fixed 32-byte slot on the wire. A
-        // key of another length has no node id, and truncating it would
-        // collide with a different key, so the announce is refused.
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        use octo_protocol::payload_kind::WALLET_ANNOUNCE;
+
+        // The node id encodes a fixed 32-byte slot on the wire. A key of
+        // another length has no node id, and truncating it would collide
+        // with a different key, so the announce is refused.
         let pk = self
             .config
             .identity
             .public_key_bytes_array()
             .ok_or_else(|| {
                 TransportError::EnvelopeConstruction(
-                    "this identity's key is not 32 bytes and cannot be announced as a router node id"
+                    "this identity's key is not 32 bytes and cannot be announced as a node id"
                         .to_owned(),
                 )
             })?;
-        let announce = RouterAnnounceBuilder::new(
-            quota_router_core::node::provider::RouterNodeId(pk),
-            quota_router_core::node::provider::NetworkId([0u8; 32]),
-        )
-        .pricing_policy(Some(PricingPolicy {
-            drain_per_query: 0,
-            accepted_payment_capabilities: vec![],
-            settlement_recipient: None,
-        }))
-        .build(&self.config.network_key);
-        let announce_body = serde_json::to_vec(&announce)
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
+        let announce = NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::WALLET_PAYLOAD_KINDS.to_vec())
+            .build(&network_key);
+        // `from_did` carries the raw public key, not the RFC-0010 hash
+        // form: `verify_authorization_signature` reconstructs the
+        // verifying key from exactly these 32 bytes. The canonical DID
+        // (hash form) is the *human-facing* identifier and is exposed
+        // separately via [`WalletNode::canonical_did`].
         let from_did = WireDid::new(format!("did:octo:z{}", bs58::encode(pk).into_string()));
-        let envelope = NodeEnvelope::build(
-            from_did,
-            RecipientRef::Broadcast,
-            octo_protocol::payload_kind::WALLET_SIGN_ED25519,
-            announce_body,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
+        let bytes = octo_protocol::build_announce_envelope(
+            &from_did,
+            WALLET_ANNOUNCE,
+            &announce,
+            ANNOUNCE_TTL_SECS,
+            |preimage| {
+                self.config
+                    .identity
+                    .sign(preimage)
+                    .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
+            },
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let bytes = borsh::to_vec(&envelope)
-            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         Ok(self
             .config
             .transport
             .broadcast(&bytes, &Default::default())
             .await)
+    }
+
+    /// The node's canonical DID (RFC-0010 hash form).
+    ///
+    /// This is the human-facing identifier for the wallet node. It is
+    /// distinct from the envelope `from_did`, which carries the raw
+    /// public key so that signature verification can reconstruct the
+    /// verifying key.
+    ///
+    /// Returns `None` when the identity's key is not 32 bytes.
+    #[must_use]
+    pub fn canonical_did(&self) -> Option<WireDid> {
+        use octo_ident::{CanonicalCodec, DidCodec};
+        let pk = self.config.identity.public_key_bytes_array()?;
+        CanonicalCodec::raw_to_wire(&CanonicalCodec::mint(&pk)).ok()
     }
 
     /// Borrow the identity key.
@@ -331,6 +372,8 @@ fn self_clone_to_receiver(node: &WalletNode) -> Arc<dyn NetworkReceiver> {
 mod tests {
     use super::*;
     use octo_ident::DidCodec;
+    use octo_protocol::envelope::VERSION_TAG_V2;
+    use octo_protocol::recipient::RecipientRef;
 
     /// A node identity that can actually do the node's job.
     ///
@@ -360,6 +403,13 @@ mod tests {
         Arc::new(octo_ident_storage::StoolapHolderRegistry::open_in_memory().unwrap())
     }
 
+    /// Single-threaded runtime for the async `start()` / announce paths.
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+    }
+
     #[test]
     fn wallet_node_constructs_and_starts() {
         let identity = Arc::new(sample_identity());
@@ -370,10 +420,15 @@ mod tests {
             holder_registry: sample_registry(),
             transport,
             spend_ledger: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = WalletNode::new(cfg);
-        let handle = node.start().expect("start should succeed");
+        let handle = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+            .block_on(node.start())
+            .expect("start should succeed");
         let _ = handle;
     }
 
@@ -387,11 +442,12 @@ mod tests {
             holder_registry: sample_registry(),
             transport,
             spend_ledger: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = WalletNode::new(cfg);
-        let _ = node.start();
-        let err = node.start().unwrap_err();
+        let _ = rt().block_on(node.start());
+        let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, WalletNodeError::AlreadyStarted));
     }
 
@@ -405,7 +461,8 @@ mod tests {
             holder_registry: sample_registry(),
             transport,
             spend_ledger: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         };
         let node = WalletNode::new(cfg);
         // Build a payload with an unknown payload kind (use a random 16-byte UUID).
@@ -448,7 +505,8 @@ mod tests {
             holder_registry: sample_registry(),
             transport: Arc::new(NodeTransport::new(senders)),
             spend_ledger: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
         }
     }
 
@@ -681,11 +739,9 @@ mod tests {
         );
     }
 
-    /// TV (mission 0959-placeholder-identity-binding) — when a
-    /// network_key is configured, `broadcast_announce` produces a
-    /// `RouterAnnouncePayload` whose HMAC verifies against the same
-    /// key. The default zeroed `network_key` (Phase 1 MVP) skips
-    /// signing (HMAC stays zero).
+    /// The announce the wallet broadcasts must carry an HMAC that
+    /// verifies against the key derived from the configured shared
+    /// secret — and only against that key.
     #[tokio::test]
     async fn broadcast_announce_signs_hmac_with_network_key() {
         use octo_wallet::identity::IdentityKey;
@@ -698,41 +754,33 @@ mod tests {
         let identity = Arc::new(id);
         let senders: Vec<Arc<dyn octo_transport::sender::NetworkSender>> = vec![];
         let transport = Arc::new(NodeTransport::new(senders));
-        let network_key = [0x42u8; 32];
+        let network_secret = [0x42u8; 32];
+        let network_id = octo_protocol::node::NetworkId([1u8; 32]);
         let cfg = WalletNodeConfig {
             identity: identity.clone(),
             holder_registry: sample_registry(),
             transport: transport.clone(),
             spend_ledger: None,
-            network_key,
+            network_id,
+            network_secret,
         };
         let node = WalletNode::new(cfg);
-        let _ = node.start().expect("start should succeed");
-        // Construct a RouterAnnouncePayload directly with the
-        // expected node_id + network_key to verify HMAC coverage.
-        use quota_router_core::node::announce::{
-            PricingPolicy, RouterAnnouncePayload, SignedPayload,
-        };
+        let _ = node.start().await.expect("start should succeed");
+        // The announce the node emits must be verifiable with the key
+        // derived from the configured shared secret — and only with it.
+        use octo_protocol::node::SignedPayload;
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        let network_key = derive_network_key(&network_secret, &network_id).expect("hkdf");
         let expected_pk = identity
             .public_key_bytes_array()
             .expect("the fixture identity is a 32-byte ed25519 key");
-        let mut expected = RouterAnnouncePayload {
-            node_id: quota_router_core::node::provider::RouterNodeId(expected_pk),
-            network_id: quota_router_core::node::provider::NetworkId([0u8; 32]),
-            supported_models: vec![],
-            capacities: vec![],
-            timestamp: 0,
-            hmac: [0u8; 32],
-            pricing_policy: Some(PricingPolicy {
-                drain_per_query: 0,
-                accepted_payment_capabilities: vec![],
-                settlement_recipient: None,
-            }),
-        };
-        expected.hmac = expected.compute_hmac(&network_key);
+        let expected = NodeAnnounceBuilder::new(NodeId(expected_pk), network_id)
+            .served_payload_kinds(crate::WALLET_PAYLOAD_KINDS.to_vec())
+            .timestamp_ms(0)
+            .build(&network_key);
         assert!(
             expected.verify_hmac(&network_key),
-            "wallet announce HMAC must verify against the configured network_key"
+            "wallet announce HMAC must verify against the derived network key"
         );
         // Wrong key rejects.
         assert!(!expected.verify_hmac(&[0x99u8; 32]));

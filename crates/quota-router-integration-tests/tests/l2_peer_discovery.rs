@@ -110,7 +110,7 @@ async fn l2_t21_withdraw_removes_peer() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: quota_router_core::node::gossip::monotonic_now(),
+        timestamp_ms: quota_router_core::node::gossip::monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);

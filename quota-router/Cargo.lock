@@ -3436,9 +3436,13 @@ dependencies = [
  "borsh",
  "bs58",
  "ed25519-dalek",
+ "hkdf",
  "octo-algo-ed25519",
  "octo-ident",
  "parking_lot",
+ "serde",
+ "sha2",
+ "subtle",
  "thiserror 1.0.69",
 ]
 

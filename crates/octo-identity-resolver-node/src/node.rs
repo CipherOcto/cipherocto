@@ -42,9 +42,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use octo_ident::{ChainId, DidRegistry, DidWriteCoordinator, InMemoryDidRegistry};
 use octo_protocol::dispatch::ReferenceDispatcher;
-use octo_protocol::envelope::VERSION_TAG_V2;
 use octo_protocol::payload_kind::PayloadKindId;
-use octo_protocol::recipient::RecipientRef;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
 use octo_protocol::SystemClock;
@@ -58,6 +56,13 @@ use crate::handlers::{
     ResolveWithChainRequest, RevokeHandler, RevokeRequest,
 };
 use crate::is_identity_resolver_payload_kind;
+
+/// TTL (seconds) applied to the outbound announce envelope.
+///
+/// The announce is advisory; the *cached* announcement lives for 24 hours
+/// (RFC-0871 §Test Vectors TV5), but the envelope carrying it only needs
+/// to survive one gossip round.
+pub const ANNOUNCE_TTL_SECS: u64 = 60;
 // Import the `ResolverBackend` trait from its canonical Layer-B site
 // (`octo_ident::resolver_backend`) rather than the Layer-C re-export,
 // so the layer boundary is auditable in source (no indirection through
@@ -85,8 +90,16 @@ pub struct IdentityResolverNodeConfig {
     /// trustworthy key. Production deployments inject a real
     /// resolver identity via this slot.
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
-    /// Network key for `RouterAnnouncePayload` HMAC anti-spoof.
-    pub network_key: [u8; 32],
+    /// Mesh network this node belongs to. The all-zero id is not a valid
+    /// network identifier — it means "unset".
+    pub network_id: octo_protocol::node::NetworkId,
+    /// Shared secret for the mesh HMAC key.
+    ///
+    /// The announce HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to the network id (RFC-0871 §Wallet Node
+    /// Lifecycle). It is a secret because the announce is the message the
+    /// mesh trusts to describe its members.
+    pub network_secret: [u8; 32],
     /// Mission 0871b-storage-backend: production DID-document registry.
     /// When `None` at construction time, `IdentityResolverNode::new`
     /// defaults to `InMemoryDidRegistry` (test + Phase 1 deployments).
@@ -131,7 +144,8 @@ impl Default for IdentityResolverNodeConfig {
         Self {
             transport: Arc::new(NodeTransport::new(Vec::new())),
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: None,
             write_coordinator: None,
             chain_id: None,
@@ -152,6 +166,9 @@ pub enum IdentityResolverNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+    /// The node's announce could not be built or broadcast.
+    #[error("announce failed: {0}")]
+    AnnounceFailed(String),
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not an identity-resolver payload kind")]
     UnknownPayloadKind(PayloadKindId),
@@ -299,7 +316,7 @@ impl IdentityResolverNode {
     /// Returns `IdentityResolverNodeError::AlreadyStarted` if already registered.
     /// Returns `IdentityResolverNodeError::UnknownPayloadKind` for any payload
     /// kind in the identity-resolver namespace that the dispatcher doesn't serve.
-    pub fn start(&self) -> Result<IdentityResolverNodeHandle, IdentityResolverNodeError> {
+    pub async fn start(&self) -> Result<IdentityResolverNodeHandle, IdentityResolverNodeError> {
         if self.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
             return Err(IdentityResolverNodeError::AlreadyStarted);
         }
@@ -311,6 +328,12 @@ impl IdentityResolverNode {
         self.config
             .transport
             .register_receiver(self_clone_to_receiver(self));
+        // Announce the node so routers can discover it. The announce used
+        // to be dead code — nothing ever called it — so an identity
+        // resolver was never visible to the mesh.
+        self.broadcast_announce()
+            .await
+            .map_err(|e| IdentityResolverNodeError::AnnounceFailed(e.to_string()))?;
         Ok(IdentityResolverNodeHandle { _private: () })
     }
 
@@ -437,8 +460,10 @@ impl IdentityResolverNode {
         // `RouterAnnounceBuilder` (single source of truth — matches
         // `QuotaRouterNode::broadcast_announce` + 3 other specialized
         // nodes).
-        use quota_router_core::node::announce::{PricingPolicy, RouterAnnounceBuilder};
-        // The router node id encodes a fixed 32-byte slot on the wire, so a
+        use octo_protocol::node::{derive_network_key, NodeAnnounceBuilder, NodeId};
+        use octo_protocol::payload_kind::IDENTITY_ANNOUNCE;
+
+        // The node id encodes a fixed 32-byte slot on the wire, so a
         // key of another length has no node id. Refused rather than truncated:
         // the first 32 bytes of two different keys would collide.
         let pk = self
@@ -448,45 +473,39 @@ impl IdentityResolverNode {
             .and_then(|i| i.public_key_bytes_array())
             .ok_or_else(|| {
                 TransportError::EnvelopeConstruction(
-                    "this identity's key is not 32 bytes and cannot be announced as a router node id"
+                    "this identity's key is not 32 bytes and cannot be announced as a node id"
                         .to_owned(),
                 )
             })?;
-        let announce = RouterAnnounceBuilder::new(
-            quota_router_core::node::provider::RouterNodeId(pk),
-            quota_router_core::node::provider::NetworkId([0u8; 32]),
-        )
-        .pricing_policy(Some(PricingPolicy {
-            drain_per_query: 0,
-            accepted_payment_capabilities: vec![],
-            settlement_recipient: None,
-        }))
-        .build(&self.config.network_key);
-        let announce_body = serde_json::to_vec(&announce)
+        let network_key = derive_network_key(&self.config.network_secret, &self.config.network_id)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
+        let announce = NodeAnnounceBuilder::new(NodeId(pk), self.config.network_id)
+            .served_payload_kinds(crate::IDENTITY_RESOLVER_PAYLOAD_KINDS.to_vec())
+            .build(&network_key);
+        // `from_did` carries the raw public key, not the RFC-0010 hash
+        // form: the signature verifier reconstructs the verifying key
+        // from exactly these 32 bytes.
         let from_did =
-            match octo_protocol::wire_did(&format!("did:octo:z{}", bs58::encode(pk).into_string()))
-            {
-                Ok(d) => d,
-                Err(_) => {
-                    return Err(TransportError::EnvelopeConstruction(
-                        "resolver announce: failed to construct placeholder from_did".into(),
-                    ))
-                }
-            };
-        let envelope = NodeEnvelope::build(
-            from_did,
-            RecipientRef::Broadcast,
-            octo_protocol::payload_kind::IDENTITY_RESOLVE,
-            announce_body,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
+            octo_protocol::wire_did(&format!("did:octo:z{}", bs58::encode(pk).into_string()))
+                .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
+        let identity = self
+            .config
+            .identity
+            .as_ref()
+            .expect("identity presence checked above")
+            .clone();
+        let bytes = octo_protocol::build_announce_envelope(
+            &from_did,
+            IDENTITY_ANNOUNCE,
+            &announce,
+            ANNOUNCE_TTL_SECS,
+            |preimage| {
+                identity
+                    .sign(preimage)
+                    .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
+            },
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-        let bytes = borsh::to_vec(&envelope)
-            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         Ok(self
             .config
             .transport
@@ -555,6 +574,24 @@ fn self_clone_to_receiver(node: &IdentityResolverNode) -> Arc<dyn NetworkReceive
 #[cfg(test)]
 mod tests {
     use super::*;
+    use octo_protocol::envelope::VERSION_TAG_V2;
+    use octo_protocol::recipient::RecipientRef;
+
+    /// An identity in the `Active` state, so it can actually sign the
+    /// announce envelope. `IdentityKey::generate()` alone leaves the key
+    /// `Designated`, and signing fails closed in that state.
+    fn active_identity() -> Arc<octo_wallet::identity::IdentityKey> {
+        let mut id = octo_wallet::identity::IdentityKey::generate().expect("generate");
+        id.activate(1_700_000_000).expect("designated to active");
+        Arc::new(id)
+    }
+
+    /// Single-threaded runtime for the async `start()` / announce paths.
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+    }
     use octo_ident::{DidCodec, DidDocument};
 
     fn fresh_transport() -> Arc<NodeTransport> {
@@ -718,15 +755,19 @@ mod tests {
         let transport = fresh_transport();
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
-            identity: None,
-            network_key: [0u8; 32],
+            // `start()` announces the node, and the announce refuses to
+            // travel without a bound identity — so a started resolver
+            // has one.
+            identity: Some(active_identity()),
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: None,
             write_coordinator: None,
             chain_id: None,
             resolver_backend: None,
         };
         let node = IdentityResolverNode::new(cfg);
-        let handle = node.start().expect("start should succeed");
+        let handle = rt().block_on(node.start()).expect("start should succeed");
         let _ = handle;
     }
 
@@ -735,16 +776,17 @@ mod tests {
         let transport = fresh_transport();
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
-            identity: None,
-            network_key: [0u8; 32],
+            identity: Some(active_identity()),
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: None,
             write_coordinator: None,
             chain_id: None,
             resolver_backend: None,
         };
         let node = IdentityResolverNode::new(cfg);
-        let _ = node.start();
-        let err = node.start().unwrap_err();
+        let _ = rt().block_on(node.start());
+        let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, IdentityResolverNodeError::AlreadyStarted));
     }
 
@@ -754,7 +796,8 @@ mod tests {
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: None,
             write_coordinator: None,
             chain_id: None,
@@ -810,7 +853,8 @@ mod tests {
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: Some(registry.clone()),
             write_coordinator: None,
             chain_id: None,
@@ -850,7 +894,8 @@ mod tests {
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
             identity: None,
-            network_key: [0u8; 32],
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
             registry: None,
             write_coordinator: None,
             chain_id: None,

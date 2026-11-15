@@ -6,8 +6,8 @@ use super::request::RequestContext;
 
 /// ForwardRequest envelope — sent between nodes to relay a consumer
 /// request through the mesh. `hmac` is only verified when the
-/// forwarding peer is configured `PeerTrust::Verified` (RFC v1.10,
-/// 0870d acceptance criterion #1).
+/// forwarding peer is configured `PeerTrust::Verified` (RFC-0870,
+/// acceptance criterion #1).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ForwardRequestPayload {
     pub request_id: [u8; 32],

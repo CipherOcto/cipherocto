@@ -21,7 +21,7 @@ async fn l2_t5_model_not_supported() {
     assert!(result.is_err());
     assert!(matches!(
         result.unwrap_err(),
-        quota_router::RouterNodeError::NoProvider
+        quota_router_core::node::RouterNodeError::NoProvider
     ));
 }
 
@@ -43,7 +43,7 @@ async fn l2_t7_policy_local_only() {
     cluster.start_all().await;
 
     let mut ctx = make_request("gpt-4o");
-    ctx.policy_override = Some(quota_router::request::RoutingPolicy::LocalOnly);
+    ctx.policy_override = Some(quota_router_core::node::request::RoutingPolicy::LocalOnly);
     let result = cluster.nodes[0].route(&ctx, b"hello").await;
     assert!(result.is_ok());
 }

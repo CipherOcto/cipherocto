@@ -206,7 +206,7 @@ pub fn decode_node_envelope(bytes: &[u8]) -> Result<NodeEnvelope, ProtocolError>
 /// - Else → error (unknown wire form).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvelopeForm<'a> {
-    /// Legacy `[disc: u8][bincode body]` envelope (RFC-0870 v1.x).
+    /// Legacy `[disc: u8][bincode body]` envelope (RFC-0870).
     Legacy { disc: u8, body: &'a [u8] },
     /// New RFC-0871 `NodeEnvelope` (borsh-encoded).
     New(&'a [u8]),

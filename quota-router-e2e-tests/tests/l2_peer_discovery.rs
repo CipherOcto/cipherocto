@@ -13,8 +13,8 @@
 
 use std::time::Duration;
 
-use quota_router::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-use quota_router::provider::RouterNodeId;
+use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
+use quota_router_core::node::provider::RouterNodeId;
 use quota_router_e2e_tests::{make_request, TestCluster};
 
 /// T19 — known_peers_in_gossip
@@ -107,7 +107,7 @@ async fn l2_t21_withdraw_removes_peer() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: quota_router::gossip::monotonic_now(),
+        timestamp_ms: quota_router_core::node::gossip::monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
@@ -142,6 +142,6 @@ async fn l2_t21_withdraw_removes_peer() {
 }
 
 #[allow(dead_code)]
-fn _ctx() -> quota_router::request::RequestContext {
+fn _ctx() -> quota_router_core::node::request::RequestContext {
     make_request("gpt-3.5-turbo")
 }

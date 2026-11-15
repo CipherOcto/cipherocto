@@ -12,9 +12,7 @@
 
 use std::sync::Arc;
 
-use quota_router_core::node::announce::{
-    RouterAnnouncePayload, RouterWithdrawPayload, SignedPayload, WithdrawReason,
-};
+use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
 use quota_router_core::node::forward::{ForwardRejectReason, ForwardRequestPayload};
 use quota_router_core::node::gossip::CapacityGossipPayload;
 use quota_router_core::node::provider::{
@@ -159,20 +157,19 @@ fn amplification_capped_by_rate_limiter() {
 #[test]
 fn hmac_forgery_rejected_on_announce() {
     let key = [42u8; 32];
-    let mut announce = RouterAnnouncePayload {
-        node_id: RouterNodeId([1u8; 32]),
-        network_id: NetworkId([2u8; 32]),
-        supported_models: vec!["gpt-4o".into()],
-        capacities: vec![],
-        timestamp: 100,
-        hmac: [0u8; 32],
-        pricing_policy: None,
-    };
-    announce.hmac = announce.compute_hmac(&key);
+    let mut announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        RouterNodeId([1u8; 32]),
+        NetworkId([2u8; 32]),
+    )
+    .supported_models(vec!["gpt-4o".into()])
+    .timestamp_ms(100)
+    .build(&key);
     assert!(announce.verify_hmac(&key));
 
     // Tamper with the body AFTER computing the HMAC.
-    announce.supported_models.push("rogue-model".into());
+    announce
+        .served_payload_kinds
+        .push(quota_router_core::node::announce::ROUTER_SERVED_PAYLOAD_KINDS[0]);
     assert!(
         !announce.verify_hmac(&key),
         "tampered announce must fail verification"
@@ -207,7 +204,7 @@ fn hmac_forgery_rejected_on_withdraw() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: 100,
+        timestamp_ms: 100,
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&key);
@@ -266,16 +263,12 @@ fn hmac_forgery_rejected_on_forward_request() {
 fn hmac_wrong_key_rejected() {
     let key_a = [1u8; 32];
     let key_b = [2u8; 32];
-    let mut announce = RouterAnnouncePayload {
-        node_id: RouterNodeId([1u8; 32]),
-        network_id: NetworkId([2u8; 32]),
-        supported_models: vec![],
-        capacities: vec![],
-        timestamp: 100,
-        hmac: [0u8; 32],
-        pricing_policy: None,
-    };
-    announce.hmac = announce.compute_hmac(&key_a);
+    let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
+        RouterNodeId([1u8; 32]),
+        NetworkId([2u8; 32]),
+    )
+    .timestamp_ms(100)
+    .build(&key_a);
     assert!(!announce.verify_hmac(&key_b));
 }
 
@@ -461,6 +454,7 @@ async fn concurrent_forwarding_race() {
         QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([0xABu8; 32])
             .provider(PC {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),

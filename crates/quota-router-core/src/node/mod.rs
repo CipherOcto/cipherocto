@@ -14,8 +14,14 @@ pub mod scorer;
 #[cfg(any(test, feature = "test-helpers"))]
 pub mod testing;
 
+/// Re-export of the Layer-1 network-key derivation
+/// (RFC-0871 §Wallet Node Lifecycle) so mesh tooling does not need a
+/// direct `octo-protocol` dependency.
+pub use octo_protocol::node::derive_network_key;
+
 use std::sync::{Arc, Mutex};
 
+use octo_protocol::time::Clock;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext};
 
@@ -43,6 +49,18 @@ pub const DISC_CAPACITY_GOSSIP: u8 = 0xC6;
 pub const DISC_CAPACITY_REQUEST: u8 = 0xC7;
 pub const DISC_ROUTER_ANNOUNCE: u8 = 0xCA;
 pub const DISC_ROUTER_WITHDRAW: u8 = 0xCB;
+
+/// TTL (seconds) applied to outbound announce envelopes.
+///
+/// An announce is advisory and short-lived on the wire: the *cached*
+/// announcement lives for 24 hours (RFC-0871 §Test Vectors TV5), but the
+/// envelope carrying it only needs to survive one gossip round.
+pub const ANNOUNCE_TTL_SECS: u64 = 60;
+
+/// How long a cached announce stays fresh, in unix-time milliseconds.
+///
+/// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours.
+pub const ANNOUNCE_CACHE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Wrap a serializable payload in a DOT envelope with the given
 /// discriminator byte. Wire format: `[discriminator: u8][body: bincode(payload)]`.
@@ -77,6 +95,14 @@ pub enum RouterNodeLifecycle {
 pub struct RouterNodeConfig {
     pub node_id: RouterNodeId,
     pub network_id: NetworkId,
+    /// Shared secret for the mesh.
+    ///
+    /// The announce/gossip HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to `network_id` (RFC-0871 §Wallet Node
+    /// Lifecycle). Deriving the key from the *public* network id
+    /// (`blake3(network_id)`) meant anyone who knew the network id
+    /// could forge announces, so the secret is mandatory input.
+    pub network_secret: [u8; 32],
     pub providers: Vec<ProviderConfig>,
     pub peers: Vec<PeerConfig>,
     pub policy: RoutingPolicy,
@@ -90,6 +116,8 @@ pub enum RouterNodeError {
     MissingNodeId,
     #[error("network_id is required")]
     MissingNetworkId,
+    #[error("network_secret is required to derive the mesh HMAC key")]
+    MissingNetworkSecret,
     #[error("no providers configured")]
     NoProviders,
     #[error("no destination supports request")]
@@ -151,6 +179,30 @@ pub struct PeerInfo {
     pub trust_level: PeerTrust,
     pub discovered: bool,
     pub last_seen: u64,
+    /// Payload kinds the peer announced it serves (RFC-0871 §Node Role).
+    ///
+    /// Empty for peers learned by configuration rather than by announce.
+    pub served_payload_kinds: Vec<octo_protocol::payload_kind::PayloadKindId>,
+    /// Unix-time milliseconds of the announce this entry came from.
+    pub announced_at_ms: u64,
+    /// Unix-time milliseconds after which this announce is stale.
+    ///
+    /// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours.
+    pub announce_expires_at_ms: u64,
+}
+
+impl PeerInfo {
+    fn new(node_id: RouterNodeId, trust_level: PeerTrust, discovered: bool) -> Self {
+        Self {
+            node_id,
+            trust_level,
+            discovered,
+            last_seen: monotonic_now(),
+            served_payload_kinds: Vec::new(),
+            announced_at_ms: 0,
+            announce_expires_at_ms: 0,
+        }
+    }
 }
 
 impl Default for PeerCache {
@@ -177,15 +229,57 @@ impl PeerCache {
     }
 
     pub fn add_direct(&mut self, node_id: RouterNodeId, _capacities: Vec<ProviderCapacity>) {
-        self.direct.insert(
-            node_id,
-            PeerInfo {
-                node_id,
-                trust_level: PeerTrust::Verified,
-                discovered: false,
-                last_seen: monotonic_now(),
-            },
-        );
+        // Preserve any announce-derived state (served payload kinds,
+        // announcement freshness) already recorded for this peer: a
+        // direct-peer upgrade must not wipe the role declaration.
+        let entry = self
+            .direct
+            .entry(node_id)
+            .or_insert_with(|| PeerInfo::new(node_id, PeerTrust::Verified, false));
+        entry.trust_level = PeerTrust::Verified;
+        entry.discovered = false;
+    }
+
+    /// Record a peer's announce: the payload kinds it serves and when the
+    /// announcement goes stale.
+    ///
+    /// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours. An
+    /// entry older than that is dropped rather than kept, so a node that
+    /// has gone away stops being advertised.
+    pub fn add_announced(
+        &mut self,
+        node_id: RouterNodeId,
+        served_payload_kinds: &[octo_protocol::payload_kind::PayloadKindId],
+        timestamp_ms: u64,
+    ) {
+        self.expire_stale_announcements(timestamp_ms);
+        let entry = self
+            .direct
+            .entry(node_id)
+            .or_insert_with(|| PeerInfo::new(node_id, PeerTrust::Verified, false));
+        entry.served_payload_kinds = served_payload_kinds.to_vec();
+        entry.announced_at_ms = timestamp_ms;
+        entry.announce_expires_at_ms = timestamp_ms.saturating_add(ANNOUNCE_CACHE_TTL_MS);
+        entry.last_seen = monotonic_now();
+    }
+
+    /// The payload kinds a cached peer announced it serves.
+    #[must_use]
+    pub fn served_payload_kinds(
+        &self,
+        node_id: &RouterNodeId,
+    ) -> &[octo_protocol::payload_kind::PayloadKindId] {
+        self.direct
+            .get(node_id)
+            .map(|p| p.served_payload_kinds.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Drop announce-derived entries whose announcement has expired.
+    fn expire_stale_announcements(&mut self, now_ms: u64) {
+        self.direct.retain(|_, info| {
+            info.announce_expires_at_ms == 0 || info.announce_expires_at_ms > now_ms
+        });
     }
 
     pub fn try_add(&mut self, node_id: RouterNodeId) {
@@ -200,15 +294,8 @@ impl PeerCache {
                     self.discovered.remove(&oldest);
                 }
             }
-            self.discovered.insert(
-                node_id,
-                PeerInfo {
-                    node_id,
-                    trust_level: PeerTrust::Untrusted,
-                    discovered: true,
-                    last_seen: monotonic_now(),
-                },
-            );
+            self.discovered
+                .insert(node_id, PeerInfo::new(node_id, PeerTrust::Untrusted, true));
         }
     }
 
@@ -411,7 +498,7 @@ impl QuotaRouterNode {
             octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
             payload_body,
             60,
-            monotonic_now().saturating_mul(1000),
+            octo_protocol::SystemClock.now_unix_ms(),
         )
         .map_err(|e| octo_transport::sender::TransportError::EnvelopeConstruction(e.to_string()))?;
         if let Some(m) = &self.metrics {
@@ -434,17 +521,16 @@ impl QuotaRouterNode {
                         .map(|p| ProviderCapacity::from_config(p, self.config.node_id))
                         .collect(),
                 )
-                // Mission 0871e-phase5c: router advertises a default
-                // pricing policy. Drain = 0 (rate-limit-only) until the
-                // economic policy module lands.
-                .pricing_policy(Some(announce::PricingPolicy {
-                    drain_per_query: 0,
-                    accepted_payment_capabilities: vec![],
-                    settlement_recipient: None,
-                }))
-                .timestamp(monotonic_now())
+                // The router advertises a default pricing policy. Drain = 0
+                // (rate-limit-only) until the economic policy module lands.
+                .pricing_policy(Some(announce::PricingPolicy::default()))
+                .timestamp_ms(octo_protocol::SystemClock.now_unix_ms())
                 .build(&self.network_key());
-        let payload_body = bincode::serialize(&announce).map_err(|e| {
+        // The announce body is borsh-encoded (RFC-0871 §Algorithms) — one
+        // codec for one struct. It used to be bincode here and JSON in the
+        // four specialized nodes, which is how the same payload ended up
+        // with three different wire forms.
+        let payload_body = borsh::to_vec(&announce).map_err(|e| {
             octo_transport::sender::TransportError::EnvelopeConstruction(e.to_string())
         })?;
         let payload = wrap_outbound_envelope(
@@ -452,8 +538,8 @@ impl QuotaRouterNode {
             &self.config.network_id,
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             payload_body,
-            60,
-            monotonic_now().saturating_mul(1000),
+            ANNOUNCE_TTL_SECS,
+            octo_protocol::SystemClock.now_unix_ms(),
         )
         .map_err(|e| octo_transport::sender::TransportError::EnvelopeConstruction(e.to_string()))?;
         if let Some(m) = &self.metrics {
@@ -463,8 +549,18 @@ impl QuotaRouterNode {
         Ok(self.transport.broadcast(&payload, &ctx).await)
     }
 
+    /// The mesh HMAC key for this node.
+    ///
+    /// Derived from the configured shared secret with HKDF-Expand, bound
+    /// to the network id (RFC-0871 §Wallet Node Lifecycle). Deriving it
+    /// from public data would let anyone who knew the network id forge
+    /// announces and gossip.
     fn network_key(&self) -> [u8; 32] {
-        *blake3::hash(self.config.network_id.0.as_ref()).as_bytes()
+        octo_protocol::node::derive_network_key(
+            &self.config.network_secret,
+            &self.config.network_id,
+        )
+        .unwrap_or_default()
     }
 
     pub async fn route(
@@ -559,7 +655,7 @@ impl QuotaRouterNode {
                     octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                     fwd_body,
                     u64::from(self.config.forwarding.max_ttl),
-                    monotonic_now().saturating_mul(1000),
+                    octo_protocol::SystemClock.now_unix_ms(),
                 )
                 .map_err(|e| RouterNodeError::Serialization(e.to_string()))?;
                 if let Some(m) = &self.metrics {
@@ -619,6 +715,7 @@ impl QuotaRouterNode {
         let mut builder = QuotaRouterNode::builder()
             .node_id(config.node_id)
             .network_id(config.network_id)
+            .network_secret(config.network_secret)
             .policy(config.policy)
             .forwarding(config.forwarding)
             .gossip_interval(config.gossip_interval);
@@ -764,6 +861,8 @@ pub struct QuotaRouterBootstrap {
 pub struct QuotaRouterNodeBuilder {
     node_id: Option<RouterNodeId>,
     network_id: Option<NetworkId>,
+    /// Shared secret the mesh HMAC key is derived from.
+    network_secret: Option<[u8; 32]>,
     providers: Vec<ProviderConfig>,
     peers: Vec<PeerConfig>,
     policy: RoutingPolicy,
@@ -786,6 +885,7 @@ impl Default for QuotaRouterNodeBuilder {
         Self {
             node_id: None,
             network_id: None,
+            network_secret: None,
             providers: Vec::new(),
             peers: Vec::new(),
             policy: RoutingPolicy::Balanced,
@@ -804,6 +904,16 @@ impl QuotaRouterNodeBuilder {
     }
     pub fn network_id(mut self, id: NetworkId) -> Self {
         self.network_id = Some(id);
+        self
+    }
+    /// Supply the mesh shared secret.
+    ///
+    /// The announce + gossip HMAC key is derived from this secret with
+    /// HKDF-Expand, bound to the network id. The secret is required: a
+    /// node without one cannot build, because a key derived from public
+    /// data would let anyone who knew the network id forge announces.
+    pub fn network_secret(mut self, secret: [u8; 32]) -> Self {
+        self.network_secret = Some(secret);
         self
     }
     pub fn provider(mut self, p: ProviderConfig) -> Self {
@@ -880,10 +990,15 @@ impl QuotaRouterNodeBuilder {
             None => Arc::new(provider::HttpLocalProvider::new(self.providers[0].clone())),
         };
 
-        // Network key: BLAKE3 hash of the network_id — used to HMAC
-        // outbound gossip / forward envelopes and to verify inbound
-        // ones. Derived here so handler and node agree on it.
-        let network_key = *blake3::hash(network_id.0.as_ref()).as_bytes();
+        // Network key: HKDF-Expand over the configured shared secret,
+        // bound to the network id — used to HMAC outbound gossip /
+        // forward envelopes and to verify inbound ones. Derived here so
+        // handler and node agree on it.
+        let network_secret = self
+            .network_secret
+            .ok_or(RouterNodeError::MissingNetworkSecret)?;
+        let network_key = octo_protocol::node::derive_network_key(&network_secret, &network_id)
+            .map_err(|e| RouterNodeError::Serialization(format!("network key: {e}")))?;
 
         // Build the node via `Arc::new_cyclic` so the handler can hold
         // a `Weak` back-pointer to the node. The closure receives the
@@ -904,6 +1019,7 @@ impl QuotaRouterNodeBuilder {
                 config: RouterNodeConfig {
                     node_id,
                     network_id,
+                    network_secret,
                     providers: self.providers,
                     peers: self.peers,
                     policy: self.policy,
@@ -941,6 +1057,7 @@ mod tests {
         RouterNodeConfig {
             node_id: RouterNodeId([1u8; 32]),
             network_id: NetworkId([2u8; 32]),
+            network_secret: [9u8; 32],
             providers: vec![ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -959,6 +1076,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -981,6 +1099,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -999,6 +1118,7 @@ mod tests {
         let result = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .build();
         assert!(matches!(result, Err(RouterNodeError::NoProviders)));
     }
@@ -1007,6 +1127,7 @@ mod tests {
     fn builder_rejects_missing_node_id() {
         let result = QuotaRouterNode::builder()
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1086,6 +1207,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1104,6 +1226,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1130,6 +1253,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1149,6 +1273,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1182,6 +1307,7 @@ mod tests {
         let arc = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1219,6 +1345,7 @@ mod tests {
         let arc = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1273,6 +1400,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1298,6 +1426,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1315,6 +1444,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1331,6 +1461,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1382,6 +1513,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1405,6 +1537,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),
@@ -1421,6 +1554,7 @@ mod tests {
         let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
             .provider(ProviderConfig {
                 name: "openai".into(),
                 endpoint: "https://api.openai.com".into(),

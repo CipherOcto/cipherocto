@@ -24,13 +24,17 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use octo_protocol::payload_kind::QUOTA_FORWARD_REJECT;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::TransportError;
-use quota_router::announce::SignedPayload;
-use quota_router::forward::{ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload};
-use quota_router::provider::{NetworkId, RouterNodeId};
-use quota_router::request::RequestContext;
-use quota_router::{envelope, DISC_FORWARD_REQUEST};
+use quota_router_core::node::announce::SignedPayload;
+use quota_router_core::node::envelope_v2::decode_node_envelope;
+use quota_router_core::node::forward::{
+    ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload,
+};
+use quota_router_core::node::provider::{NetworkId, RouterNodeId};
+use quota_router_core::node::request::RequestContext;
+use quota_router_core::node::{envelope, DISC_FORWARD_REQUEST};
 use quota_router_e2e_tests::TestCluster;
 
 pub struct TestObserver {
@@ -92,7 +96,7 @@ fn forward_request_with_ttl(
         ttl,
         origin_node,
         hop_count: 0,
-        created_at: quota_router::gossip::monotonic_now(),
+        created_at: quota_router_core::node::gossip::monotonic_now(),
         hmac: [0u8; 32],
     };
     fwd.hmac = fwd.compute_hmac(network_key);
@@ -143,9 +147,18 @@ async fn l2_inbound_ttl_exceeded_emits_ttl_reject() {
     // The observer on node 1 captured the reject envelope when
     // node 1's driver dispatched it.
     let captured = observer.captured.lock().unwrap().clone();
+    // The reject travels as a borsh-encoded `NodeEnvelope` (RFC-0870
+    // §NodeEnvelope Adoption closed the legacy discriminator-byte form),
+    // so the payload kind — not a leading discriminator byte — identifies
+    // it.
     let reject_env = captured
         .iter()
-        .find(|e| !e.is_empty() && e[0] == quota_router::DISC_FORWARD_REJECT)
+        .find(|e| {
+            !e.is_empty()
+                && decode_node_envelope(e)
+                    .map(|env| env.payload_kind == QUOTA_FORWARD_REJECT)
+                    .unwrap_or(false)
+        })
         .unwrap_or_else(|| {
             panic!(
                 "forward-reject envelope should be in captured (observer count={}, len={})",
@@ -153,8 +166,9 @@ async fn l2_inbound_ttl_exceeded_emits_ttl_reject() {
                 captured.len()
             )
         });
+    let env = decode_node_envelope(reject_env).expect("decode reject envelope");
     let reject: ForwardRejectPayload =
-        bincode::deserialize(&reject_env[1..]).expect("deserialize reject body");
+        bincode::deserialize(&env.payload).expect("deserialize reject body");
     assert_eq!(reject.request_id, request_id);
     assert!(
         matches!(reject.reason, ForwardRejectReason::TtlExpired),
@@ -188,17 +202,17 @@ async fn l2_inbound_ttl_exceeded_via_route() {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
             RouterNodeId([2u8; 32]),
-            vec![quota_router::provider::ProviderCapacity {
-                provider_id: quota_router::provider::ProviderId([2u8; 32]),
+            vec![quota_router_core::node::provider::ProviderCapacity {
+                provider_id: quota_router_core::node::provider::ProviderId([2u8; 32]),
                 provider_name: "peer1".into(),
                 router_node_id: RouterNodeId([2u8; 32]),
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
-                pricing: vec![quota_router::provider::ModelPricing {
+                pricing: vec![quota_router_core::node::provider::ModelPricing {
                     model: "gpt-4o".into(),
                     price_per_1k_tokens: 5,
                 }],
-                status: quota_router::provider::ProviderHealth::Healthy,
+                status: quota_router_core::node::provider::ProviderHealth::Healthy,
                 latency_ms: 200,
                 success_rate_bps: 9500,
                 last_updated: 0,
@@ -216,7 +230,7 @@ async fn l2_inbound_ttl_exceeded_via_route() {
     assert!(
         matches!(
             result,
-            Err(quota_router::RouterNodeError::ForwardRejected(_))
+            Err(quota_router_core::node::RouterNodeError::ForwardRejected(_))
         ),
         "expected ForwardRejected from ttl=0 chain, got {:?}",
         result

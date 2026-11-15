@@ -57,6 +57,7 @@ fn build_node_with_adapter(
     let mut builder = QuotaRouterNode::builder()
         .node_id(node_id)
         .network_id(NetworkId([1u8; 32]))
+        .network_secret([0xABu8; 32])
         .policy(RoutingPolicy::Balanced)
         .forwarding(ForwardingConfig::default())
         .primary_provider_override(provider)
@@ -101,7 +102,9 @@ async fn l2_adapter_path_gossip_reaches_handler() {
         known_peers: vec![],
         hmac: [0u8; 32],
     };
-    let network_key = *blake3::hash(&[1u8; 32]).as_bytes();
+    let network_key =
+        quota_router_core::node::derive_network_key(&[0xABu8; 32], &NetworkId([1u8; 32]))
+            .expect("network key");
     gossip.hmac = gossip.compute_hmac(&network_key);
 
     // Send gossip from node_a to node_b via the adapter path

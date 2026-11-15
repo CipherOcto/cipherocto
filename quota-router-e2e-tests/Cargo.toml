@@ -3,10 +3,22 @@ name = "quota-router-e2e-tests"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "End-to-end integration tests for the quota router network (RFC-0870)"
+# SUPERSEDED for coverage by `crates/quota-router-integration-tests`, which
+# lives in the main workspace and runs in CI. This copy is kept because it
+# is a *standalone* workspace — its own lockfile, its own dependency
+# graph, `quota-router-core` as a direct dependency rather than as a
+# workspace member — so it is the only suite that proves the mesh works
+# when `quota-router-core` is consumed from outside the main workspace.
+#
+# Edits are therefore limited to keeping it building and passing against
+# the current `quota-router-core` API. New coverage belongs in
+# `crates/quota-router-integration-tests`.
+description = "End-to-end integration tests for the quota router network (RFC-0870); superseded for coverage by crates/quota-router-integration-tests"
 
 [dependencies]
-quota-router = { path = "../quota-router" }
+quota-router-core = { path = "../crates/quota-router-core" }
+# Layer 1 stable substrate (RFC-0871 payload-kind registry + envelope codec)
+octo-protocol = { path = "../crates/octo-protocol" }
 octo-transport = { path = "../octo-transport" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
 async-trait = "0.1"

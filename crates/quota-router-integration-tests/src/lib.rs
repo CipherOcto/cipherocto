@@ -180,7 +180,7 @@ impl TestNode {
         node_id: RouterNodeId,
         models: Vec<String>,
         peer_map: PeerMap,
-        _network_key: [u8; 32],
+        network_secret: [u8; 32],
     ) -> Self {
         let (inbox_tx, inbox_rx) = tokio::sync::mpsc::channel(256);
         peer_map.lock().unwrap().insert(node_id, inbox_tx);
@@ -194,6 +194,7 @@ impl TestNode {
         let mut builder = QuotaRouterNode::builder()
             .node_id(node_id)
             .network_id(NetworkId([1u8; 32]))
+            .network_secret(network_secret)
             .policy(RoutingPolicy::Balanced)
             .forwarding(ForwardingConfig::default())
             .gossip_interval(std::time::Duration::from_secs(10))
@@ -370,8 +371,14 @@ impl TestCluster {
 
 impl TestCluster {
     pub fn new(n: usize, model_sets: Vec<Vec<String>>) -> Self {
-        let network_id = [1u8; 32];
-        let network_key = *blake3::hash(&network_id).as_bytes();
+        let network_id = NetworkId([1u8; 32]);
+        // The mesh HMAC key is derived from a shared secret, bound to the
+        // network id (RFC-0871 §Wallet Node Lifecycle). Deriving it from
+        // the public network id would let anyone who knew the network id
+        // forge announces.
+        let network_secret = [0xABu8; 32];
+        let network_key = quota_router_core::node::derive_network_key(&network_secret, &network_id)
+            .expect("network key");
         let peer_map: PeerMap = Arc::new(Mutex::new(BTreeMap::new()));
 
         let mut nodes = Vec::with_capacity(n);
@@ -385,7 +392,7 @@ impl TestCluster {
                 node_id,
                 models,
                 peer_map.clone(),
-                network_key,
+                network_secret,
             )));
         }
 

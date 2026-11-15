@@ -35,6 +35,19 @@ async-trait = "0.1"
 # parking_lot::Mutex for ValidationCache (per-receiver state); std::sync::Mutex
 # is poison-prone and adds `.lock().unwrap()` noise throughout dispatch.
 parking_lot = "0.12"
+# Serde for the announce node/network identifier slots (RFC-0871 §Lifecycle).
+# Layer 1 stable substrate; the ids appear inside router-side serde structs
+# (`ProviderCapacity`, `PeerConfig`) that the announce extension carries.
+serde = { version = "1.0", features = ["derive"] }
+# Constant-time HMAC comparison for the announce + gossip HMAC slots
+# (RFC-0871 §Security Considerations). Layer A crypto primitive; replaces a
+# hand-rolled XOR-accumulate comparison.
+subtle = "2.6"
+# HKDF-SHA256 for the network-key derivation (RFC-0871 §Wallet Node Lifecycle:
+# `HKDF-Expand(secret, info = network_id, L = 32)`). Layer A crypto primitive.
+hkdf = "0.12"
+# SHA-256 digest backend for HKDF-SHA256. Layer A crypto primitive.
+sha2 = "0.10"
 
 [dev-dependencies]
 # hex for test fixture byte dumps (RFC-0871 §Test Vectors TV8).

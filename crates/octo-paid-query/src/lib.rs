@@ -30,7 +30,7 @@
 //! - `PaymentCaveat` composition into the `octo-cap-macaroon` caveat
 //!   chain (RFC-0957 §Algorithms caveat verification step) lands in
 //!   mission 0957 Phase 2 follow-on.
-//! - `RouterAnnouncePayload::pricing_policy` extension + atomic drain
+//! - the quota-router announce extension's `pricing_policy` + atomic drain
 //!   (RFC-0862 atomic transaction substrate) lands in a follow-on
 //!   mission once the quota-router proxy integration is wired.
 //! - `PaymentReceipt` event emission lands alongside the atomic drain

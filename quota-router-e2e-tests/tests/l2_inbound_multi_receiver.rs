@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::TransportError;
-use quota_router::announce::SignedPayload;
-use quota_router::gossip::{monotonic_now, CapacityGossipPayload};
-use quota_router::provider::{
+use quota_router_core::node::announce::SignedPayload;
+use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
+use quota_router_core::node::provider::{
     ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router::{envelope, DISC_CAPACITY_GOSSIP};
+use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
 use quota_router_e2e_tests::TestCluster;
 
 pub struct TestObserver {

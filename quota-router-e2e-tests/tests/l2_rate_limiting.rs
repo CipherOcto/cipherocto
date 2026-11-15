@@ -20,7 +20,7 @@ async fn l2_t28_rate_limit_local_dispatch() {
     for _ in 0..800 {
         match cluster.nodes[0].route(&ctx, b"hello").await {
             Ok(_) => allowed += 1,
-            Err(quota_router::RouterNodeError::RateLimited) => rate_limited += 1,
+            Err(quota_router_core::node::RouterNodeError::RateLimited) => rate_limited += 1,
             Err(e) => panic!("unexpected error: {:?}", e),
         }
     }
@@ -57,7 +57,7 @@ async fn l2_t29_rate_limit_forwarded_requests() {
     for _ in 0..800 {
         match cluster.nodes[0].route(&ctx, b"hello").await {
             Ok(_) => allowed += 1,
-            Err(quota_router::RouterNodeError::RateLimited) => rate_limited += 1,
+            Err(quota_router_core::node::RouterNodeError::RateLimited) => rate_limited += 1,
             Err(_) => other_errors += 1,
         }
     }

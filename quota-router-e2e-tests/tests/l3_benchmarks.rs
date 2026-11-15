@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use quota_router::provider::{NetworkId, ProviderAuth, ProviderConfig, RouterNodeId};
-use quota_router::request::RequestContext;
-use quota_router::QuotaRouterNode;
+use quota_router_core::node::provider::{NetworkId, ProviderAuth, ProviderConfig, RouterNodeId};
+use quota_router_core::node::request::RequestContext;
+use quota_router_core::node::QuotaRouterNode;
 
 fn make_request(model: &str) -> RequestContext {
     RequestContext {
@@ -24,7 +24,8 @@ fn make_request(model: &str) -> RequestContext {
 fn build_node(provider_models: Vec<&str>) -> std::sync::Arc<QuotaRouterNode> {
     let mut builder = QuotaRouterNode::builder()
         .node_id(RouterNodeId([1u8; 32]))
-        .network_id(NetworkId([2u8; 32]));
+        .network_id(NetworkId([2u8; 32]))
+        .network_secret([0xABu8; 32]);
 
     for model in provider_models {
         builder = builder.provider(ProviderConfig {
@@ -101,9 +102,11 @@ async fn l3_b5_concurrent_routing_throughput() {
 
 #[test]
 fn l3_b6_select_destinations_benchmark() {
-    use quota_router::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
-    use quota_router::request::RoutingPolicy;
-    use quota_router::scorer::select_destinations;
+    use quota_router_core::node::provider::{
+        ModelPricing, ProviderCapacity, ProviderHealth, ProviderId,
+    };
+    use quota_router_core::node::request::RoutingPolicy;
+    use quota_router_core::node::scorer::select_destinations;
 
     let mut providers = Vec::new();
     for i in 0..100 {

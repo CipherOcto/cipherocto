@@ -48,7 +48,7 @@ async fn l2_t31_node_shutdown_withdraw() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: monotonic_now(),
+        timestamp_ms: monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
@@ -93,7 +93,7 @@ async fn l2_t32_node_restart_rejoin() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp: monotonic_now(),
+        timestamp_ms: monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);

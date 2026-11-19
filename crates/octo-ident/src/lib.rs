@@ -33,8 +33,8 @@ pub mod test_helpers;
 pub mod write_coordinator;
 
 pub use did_forms::{
-    canonical_did_from_key, identity_dids_equal, legacy_hex_did_to_key, parse_identity_did,
-    signature_did_from_key,
+    canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked, legacy_hex_did_to_key,
+    parse_identity_did, signature_did_from_key,
 };
 pub use chain::{
     ChainId, ChainNamespace, ChainNamespaceError, NamespaceVariant, CIPHEROCTO_MAINNET,

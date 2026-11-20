@@ -649,13 +649,26 @@ The next-hop instruction block is the **plaintext** that is encrypted into
 
 | Offset | Length | Field              | Type       | Description                                                       |
 | ------ | ------ | ------------------ | ---------- | ----------------------------------------------------------------- |
-| 0      | 32     | `next_gateway`     | `[u8; 32]` | Gateway id of the **next** hop                                    |
+| 0      | 32     | `next_gateway`     | `[u8; 32]` | Gateway id of the **next** hop — the **destination** at the exit  |
 | 32     | 2      | `transport_type`   | `u16`      | Transport type of this hop's forwarding transport (RFC-0850)      |
 | 34     | 32     | `domain_id`        | `[u8; 32]` | Domain id of this hop's forwarding transport                      |
 | 66     | 2      | `priority`         | `u16`      | Forwarding priority of this hop's transport                       |
 | 68     | 1      | `bandwidth_class`  | `u8`       | Bandwidth class of this hop's transport                           |
 | 69     | 1      | `censorship_score` | `u8`       | Censorship-resistance score of this hop's transport               |
 | 70     | 26     | `reserved`         | `[u8; 26]` | **MUST** be all zero on the wire and **MUST** be verified as zero |
+
+**What the block carries, stated once (added in v1.3.2).** The block carries **two** things
+about the onward hop, and they come from different places:
+
+- `next_gateway` is the **next hop's** gateway id. At the **exit** hop there is no next relay:
+  the next hop is the **destination**, and `next_gateway` is the destination's gateway id.
+  The exit learns the destination's gateway id from this block and forwards the envelope
+  there (§3.2 steps 13 and 16).
+- The transport fields are **this hop's own forwarding transport** — the transport this hop
+  uses to forward onward, and the same vector the route's hop leaf binds (§2.6). The relay
+  does **not** take the next hop's transport from this block; it takes the transport it
+  forwards over, and the root it checks its leaf against from its own hop record
+  (§2.7.2, §3.2 step 14).
 
 **This layout is the shipped code's layout, and the shipped code's layout is normative for the
 corrected design.** The 96-byte block is exactly what
@@ -1097,7 +1110,9 @@ Each relay peels one layer:
     envelope. (The MAC already covers them; this is a protocol-violation check.)
     Check that the 26 reserved bytes of the instruction block are zero; if they are not,
     DROP the envelope.
-13. From the instruction block, read next_gateway and the transport vector. The transport
+13. From the instruction block, read next_gateway and the transport vector. `next_gateway`
+    is the next hop's gateway id — at the exit hop, the destination's. The transport vector
+    is this hop's own forwarding transport, the one the relay forwards over. The transport
     vector root of this hop is the `transport_vector_root` field of this hop's own record
     (§2.7.2), which the hop MAC has authenticated; the instruction block does not carry a
     root (§2.7.3).

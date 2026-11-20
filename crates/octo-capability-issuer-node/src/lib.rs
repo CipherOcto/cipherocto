@@ -53,11 +53,15 @@
 //!
 //! ## Replay + authorization
 //!
-//! All inbound envelopes route through `octo_protocol::EnvelopeDispatcher`
-//! for envelope_id dedup + expiry check + signature verification. The
-//! dispatcher reference is injectable so production code uses a
-//! `ReferenceDispatcher` (full verification + cache) and tests use the
-//! default dispatcher (in-memory cache + system clock).
+//! All inbound envelopes route through `octo_protocol::ReferenceDispatcher`
+//! and its **acceptance check set** (RFC-0875 Rule G5.9): the wire version,
+//! the `from_did` shape, the TTL ceiling, the expiry, the served payload
+//! kind, the recipient, the response-authorization presence, the
+//! envelope-id replay window, the nonce window and the authorization
+//! vector. An envelope that fails a check is refused **before** any
+//! handler is selected or invoked. The dispatcher reference is injectable
+//! so production code uses the node's own `ReferenceDispatcher` (node id,
+//! served kinds, TTL ceiling + cache) and tests inject their own.
 //!
 //! ## Wire format
 //!

@@ -49,6 +49,25 @@ use octo_identity_resolver_node::{
     ResolverBackend, ResolverBackendError, ResolverChainContext, ResolverHop, UnsupportedCode,
 };
 
+/// The resolver's own identity, for the backend that signs its hop request
+/// (RFC-0875 Rule G5.14). A fixed seed, so the fixture's DID shape is the
+/// same on every run — check 2 of the acceptance check set refuses a
+/// `from_did` whose payload is not 43-44 base58 characters.
+fn resolver_identity() -> Arc<octo_wallet::identity::IdentityKey> {
+    let mut seed = [0u8; 32];
+    for (i, b) in seed.iter_mut().enumerate() {
+        *b = i as u8;
+    }
+    let mut id = octo_wallet::identity::IdentityKey::from_seed(seed);
+    id.activate(1_700_000_000).expect("designated to active");
+    Arc::new(id)
+}
+
+/// A `RemoteResolverBackend` that can sign its hop request.
+fn remote_backend(transport: Arc<octo_transport::NodeTransport>) -> Arc<dyn ResolverBackend> {
+    RemoteResolverBackend::arc_with_identity(transport, resolver_identity())
+}
+
 /// Mint a canonical DID wire form from a 32-byte seed-pubkey.
 fn canonical_did(seed: u8) -> String {
     let mut pk = [0u8; 32];
@@ -62,8 +81,14 @@ fn canonical_did(seed: u8) -> String {
         .to_owned()
 }
 
-/// Register a DID with a custom pubkey against `registry`.
-fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8, pubkey: [u8; 32]) {
+/// Register a DID against `registry`, and return the key it is stored under.
+///
+/// RFC-0873 Rule F7: the registry accepts a pair only when the canonical
+/// hash is the mint of the stored key — or when the key IS the hash, the
+/// placeholder spelling. The fixture stores the placeholder spelling, so
+/// the DID under test keeps its own identity and the chain still answers
+/// with a key that is not the seed's key.
+fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
     let mut pk = [0u8; 32];
     for (i, b) in pk.iter_mut().enumerate() {
         *b = (i as u8).wrapping_add(seed);
@@ -73,12 +98,13 @@ fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8, pubkey: [u8; 3
         .register(
             &raw.hash,
             DidDocument {
-                public_key: pubkey,
+                public_key: raw.hash,
                 revoked: false,
                 ..Default::default()
             },
         )
         .unwrap();
+    raw.hash
 }
 
 /// `NetworkSender` that returns a pre-canned reply AND captures the
@@ -212,7 +238,7 @@ async fn fake_remote_backend_propagates_signature_chain() {
 #[tokio::test]
 async fn local_backend_yields_empty_signature_chain() {
     let registry = Arc::new(InMemoryDidRegistry::default());
-    register_custom(&registry, 11, [0xCCu8; 32]);
+    let stored_key = register_custom(&registry, 11);
     let local: Arc<dyn ResolverBackend> = LocalResolverBackend::new(registry);
     let handler = ResolveChainHandler::new(local);
 
@@ -227,7 +253,7 @@ async fn local_backend_yields_empty_signature_chain() {
         .await
         .expect("local resolves");
     let resp: ChainResolveResponse = borsh::from_slice(&out.response_payload.unwrap()).unwrap();
-    assert_eq!(resp.public_key, [0xCCu8; 32]);
+    assert_eq!(resp.public_key, stored_key);
     assert_eq!(
         resp.hops_traversed, 0,
         "empty-hops branch reports hops_traversed = 0"
@@ -251,7 +277,7 @@ async fn local_backend_yields_empty_signature_chain() {
         .await
         .expect("local multi-hop resolves");
     let resp: ChainResolveResponse = borsh::from_slice(&out.response_payload.unwrap()).unwrap();
-    assert_eq!(resp.public_key, [0xCCu8; 32]);
+    assert_eq!(resp.public_key, stored_key);
     assert_eq!(resp.hops_traversed, 2);
     assert!(
         resp.signature_chain.is_empty(),
@@ -267,7 +293,7 @@ async fn local_backend_yields_empty_signature_chain() {
 #[tokio::test]
 async fn remote_backend_empty_transport_fails_closed() {
     let transport = Arc::new(octo_transport::NodeTransport::new(Vec::new()));
-    let backend: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport);
+    let backend: Arc<dyn ResolverBackend> = remote_backend(transport);
     let handler = ResolveChainHandler::new(backend);
     let req = ChainResolveRequest {
         target: canonical_did(11),
@@ -412,7 +438,7 @@ async fn rejects_malformed_hop_with_invalid_did_error() {
 #[test]
 fn remote_backend_arc_constructs_trait_object() {
     let transport = Arc::new(octo_transport::NodeTransport::new(Vec::new()));
-    let backend: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport);
+    let backend: Arc<dyn ResolverBackend> = remote_backend(transport);
     // The Arc is Send + Sync — required by the trait bound.
     fn assert_send_sync<T: Send + Sync + ?Sized>() {}
     assert_send_sync::<dyn ResolverBackend>();
@@ -422,6 +448,37 @@ fn remote_backend_arc_constructs_trait_object() {
     assert_eq!(Arc::strong_count(&backend), 2);
     drop(backend_clone);
     assert_eq!(Arc::strong_count(&backend), 1);
+}
+
+/// A `RemoteResolverBackend` with **no** bound identity cannot sign its hop
+/// request, and an unsigned request is refused by the receiver's check 10
+/// (RFC-0875 Rule G5.10). So the backend refuses the hop rather than
+/// sending an envelope every receiver would reject (Rule G5.14).
+#[tokio::test]
+async fn remote_backend_without_an_identity_refuses_the_hop() {
+    let transport = Arc::new(octo_transport::NodeTransport::new(Vec::new()));
+    let backend: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport);
+    let handler = ResolveChainHandler::new(backend);
+    let req = ChainResolveRequest {
+        target: canonical_did(11),
+        hops: vec![ResolverHop::local(canonical_did(2))],
+        ttl_remaining_ms: 100,
+    };
+    let err = handler.handle(&req, [0u8; 32]).await.unwrap_err();
+    match err {
+        IdentityResolveError::Unsupported(code, msg) => {
+            assert_eq!(
+                code,
+                UnsupportedCode::RemoteBackendNotWired,
+                "Unsupported discriminant must be RemoteBackendNotWired"
+            );
+            assert!(
+                msg.contains("identity"),
+                "the refusal must name the missing identity: {msg}"
+            );
+        }
+        other => panic!("expected Unsupported, got {other:?}"),
+    }
 }
 
 /// Round-2 review: a backend returning a multi-element
@@ -558,7 +615,7 @@ async fn three_node_chain_accumulates_signature_chain_across_hops() {
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
 
     // 4. Wire node A's `RemoteResolverBackend` to the transport.
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     // 5. Run the chain handler at A walking `hops = [B]`.
     let handler = ResolveChainHandler::new(backend_a);
@@ -621,7 +678,7 @@ async fn remote_backend_rejects_from_did_mismatch_in_reply() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -641,12 +698,13 @@ async fn remote_backend_rejects_from_did_mismatch_in_reply() {
 }
 
 /// T5 coverage: outbound `NodeEnvelope` built by `RemoteResolverBackend`
-/// must use `RecipientRef::Domain(WireDid(hop_did))` (scoped fan-out
-/// instead of `Broadcast`). The `from_did == hop_did` reply check is
-/// the substantive defense against spoofing; `Domain`-scoping is the
-/// layered defense that reduces the routing-layer attack surface.
+/// must use `RecipientRef::Named(WireDid(hop_did))` — the form RFC-0876's
+/// Rule G5.20 admits, and the only recipient form RFC-0875's Rule G5.11
+/// (as amended) lets a node's envelope path accept besides `Direct`. The
+/// `Domain` fan-out scope it used before is refused by the receiver's
+/// recipient check.
 #[tokio::test]
-async fn remote_backend_asserts_domain_recipient_in_outbound_envelope() {
+async fn remote_backend_asserts_named_recipient_in_outbound_envelope() {
     let hop_sig_b = octo_protocol::HopSignature::new(0, canonical_did(20), [0x55; 64], [0x66; 32]);
     let chain_resp_b = ChainResolveResponse {
         canonical_did: canonical_did(11),
@@ -672,7 +730,7 @@ async fn remote_backend_asserts_domain_recipient_in_outbound_envelope() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -691,19 +749,32 @@ async fn remote_backend_asserts_domain_recipient_in_outbound_envelope() {
     let outbound: octo_protocol::NodeEnvelope =
         borsh::from_slice(&captured).expect("outbound envelope borsh");
     match outbound.to_node_id {
-        octo_protocol::recipient::RecipientRef::Domain(wire_did) => {
+        octo_protocol::recipient::RecipientRef::Named(wire_did) => {
             assert_eq!(
                 wire_did.as_str(),
                 canonical_did(20),
-                "Domain recipient MUST scope fan-out to the queried hop's DID"
+                "the named recipient MUST name the queried hop's canonical DID"
             );
         }
-        other => panic!("outbound recipient MUST be Domain(WireDid(hop_did)), got {other:?}"),
+        other => panic!("outbound recipient MUST be Named(WireDid(hop_did)), got {other:?}"),
     }
     assert_eq!(
         outbound.payload_kind,
         octo_protocol::payload_kind::IDENTITY_RESOLVE,
         "outbound payload_kind MUST be IDENTITY_RESOLVE"
+    );
+    // RFC-0875 Rule G5.14: the outbound request carries a finite expiry
+    // within the receiver's ceiling, and a signature authorization under
+    // the resolver's own key. An unbounded expiry is refused by the
+    // receiver's check 3, and an empty authorization vector by check 10.
+    assert!(
+        outbound.expires_at_unix_ms < u64::MAX,
+        "the outbound request MUST carry a finite expiry"
+    );
+    assert_eq!(
+        outbound.authorization.len(),
+        1,
+        "the outbound request MUST carry exactly one authorization"
     );
 }
 
@@ -753,7 +824,7 @@ async fn remote_backend_rejects_oversize_signature_chain_in_reply() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -798,7 +869,7 @@ async fn remote_backend_rejects_borsh_decode_failure_of_reply() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -842,7 +913,7 @@ async fn remote_backend_rejects_unrecognized_reply_payload_kind() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -895,7 +966,7 @@ async fn remote_backend_handles_bare_resolve_response_payload_kind() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {
@@ -942,7 +1013,7 @@ async fn remote_backend_rejects_outer_envelope_borsh_decode_failure() {
 
     let canned = CannedReplySender::new(canned_reply);
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc(transport_a);
+    let backend_a: Arc<dyn ResolverBackend> = remote_backend(transport_a);
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {

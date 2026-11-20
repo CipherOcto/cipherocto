@@ -80,6 +80,14 @@ pub struct CapabilityIssuerNodeConfig {
     /// `identity.public_key_bytes()` and signs the announce envelope with
     /// it. When absent, the announce fails closed — an unsigned announce
     /// would let anyone inject a phantom capability issuer.
+    ///
+    /// **A node with no identity has no node id**, and a receiver with no
+    /// node id refuses **every** inbound envelope with
+    /// `ProtocolError::InvalidRecipient` (RFC-0875 Rule G5.12). The
+    /// misconfiguration is reported here rather than at construction:
+    /// `CapabilityIssuerNode::new` keeps its infallible signature, and the
+    /// refusal itself names the missing node id. A node that only serves
+    /// outbound traffic may legitimately run without one.
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
     /// Mesh network this node belongs to. The all-zero id is not a valid
     /// network identifier — it means "unset".
@@ -113,6 +121,13 @@ pub enum CapabilityIssuerNodeError {
     UnknownPayloadKind(PayloadKindId),
 }
 
+/// The TTL ceiling the issuer's receiver path installs (RFC-0875 Rule G5.12).
+///
+/// The substrate's default (one hour); the issuer's own senders use a 60 s
+/// TTL, so the ceiling admits every envelope the issuer itself produces. No
+/// config field exposes a ceiling today.
+pub const MAX_TTL_SECS: u64 = 3600;
+
 /// The node's dispatcher: its own served kinds, its own node id.
 ///
 /// RFC-0872 Rule G5.6: the node serves its request kinds *and* the matching
@@ -120,18 +135,24 @@ pub enum CapabilityIssuerNodeError {
 /// undeliverable. RFC-0872 Rule G5.1: when the node has an identity, the
 /// dispatcher knows its node id, so an envelope addressed to another node is
 /// rejected instead of routed.
+///
+/// RFC-0875 Rule G5.12: the receiver path's dispatcher carries (i) this
+/// node's own node id, (ii) this node's own served kinds, in a list that is
+/// **not empty** — an empty list is permissive in the substrate, and the
+/// served-kind check would then be vacuous — and (iii) the node's TTL
+/// ceiling. The config is built as a literal rather than through
+/// `DispatcherConfig::permissive()`, which is a test-only helper.
 fn dispatcher_for(config: &CapabilityIssuerNodeConfig) -> ReferenceDispatcher {
-    let mut dispatcher_config = octo_protocol::dispatch::DispatcherConfig::permissive()
-        .with_served_kinds(octo_protocol::payload_kind::served_kinds_with_responses(
+    let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
+        max_ttl_secs: MAX_TTL_SECS,
+        served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
             crate::CAPABILITY_PAYLOAD_KINDS,
-        ));
-    if let Some(pk) = config
-        .identity
-        .as_ref()
-        .and_then(|i| i.public_key_bytes_array())
-    {
-        dispatcher_config = dispatcher_config.with_node_id(pk);
-    }
+        ),
+        node_id: config
+            .identity
+            .as_ref()
+            .and_then(|i| i.public_key_bytes_array()),
+    };
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
         Box::new(SystemClock),
@@ -140,6 +161,13 @@ fn dispatcher_for(config: &CapabilityIssuerNodeConfig) -> ReferenceDispatcher {
 }
 
 /// Wall-clock + cache-backed dispatcher construction helper.
+///
+/// **Test-only** (RFC-0875 §Implementation Phases, Phase 2): the config it
+/// builds is `DispatcherConfig::permissive()` — no node id and an empty
+/// served-kind list — and under Rule G5.12 a dispatcher with no node id
+/// refuses **every** inbound envelope. The receiver path installs
+/// [`dispatcher_for`] instead, which carries this node's own node id, its
+/// own served kinds and its TTL ceiling.
 pub fn default_dispatcher() -> ReferenceDispatcher {
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
@@ -215,13 +243,19 @@ impl CapabilityIssuerNode {
     /// Dispatch an inbound envelope to the appropriate handler.
     ///
     /// Verification order:
-    /// 1. `EnvelopeDispatcher` — envelope_id dedup + expiry + signature
-    ///    verification (RFC-0871 §Adversary Analysis A6).
+    /// 1. `ReferenceDispatcher::admit` — the acceptance check set
+    ///    (RFC-0875 Rule G5.9): the wire version, the `from_did` shape, the
+    ///    TTL ceiling, the expiry, the served payload kind, the recipient,
+    ///    the response-authorization presence, the envelope-id replay
+    ///    window, the nonce window and the authorization vector. The
+    ///    envelope is refused at the **first** check that fails, and **no
+    ///    handler is selected or invoked** for an envelope that has not
+    ///    passed the set.
     /// 2. `payload_kind` UUID lookup → handler map.
     /// 3. Handler returns `HandlerOutput` (response envelope payload).
     pub fn handle_envelope(&self, envelope: &NodeEnvelope) -> Result<HandlerOutput, ProtocolError> {
-        // 1. Verify envelope (replay defense + signature)
-        self.dispatcher.verify_all(envelope)?;
+        // 1. The acceptance check set (RFC-0875 Rule G5.9).
+        self.dispatcher.admit(envelope)?;
 
         // 2. Dispatch by payload kind
         match envelope.payload_kind {
@@ -368,9 +402,15 @@ fn self_clone_to_receiver(node: &CapabilityIssuerNode) -> Arc<dyn NetworkReceive
     // Wrap in Arc — `CapabilityIssuerNode` is not Clone, so we move
     // the configuration into a new Arc<CapabilityIssuerNode> for the
     // receiver.
+    //
+    // The receiver installs the **node's own dispatcher** (RFC-0875 Rule
+    // G5.12, second paragraph): its own node id, its own served kinds and
+    // its TTL ceiling. The permissive dispatcher it used to install carries
+    // no node id, and a receiver with no node id refuses every inbound
+    // envelope.
     let arc = Arc::new(CapabilityIssuerNode {
         config: node.config.clone(),
-        dispatcher: default_dispatcher(),
+        dispatcher: dispatcher_for(&node.config),
         started: std::sync::atomic::AtomicBool::new(true),
     });
     Arc::new(CapabilityIssuerNodeReceiver { node: arc })
@@ -490,7 +530,6 @@ impl octo_protocol::node::SpecializedNode for CapabilityIssuerNode {
 mod tests {
     use super::*;
     use crate::handlers::{IssueRequest, RevokeRequest};
-    use octo_ident::{CanonicalCodec, DidCodec};
     use octo_protocol::envelope::VERSION_TAG_V2;
     use octo_protocol::recipient::RecipientRef;
 
@@ -514,9 +553,93 @@ mod tests {
     }
 
     fn test_identity() -> Arc<octo_wallet::identity::IdentityKey> {
-        let mut k = octo_wallet::identity::IdentityKey::generate().unwrap();
+        // A fixed seed, so the fixture's node id — and therefore the DID the
+        // fixtures carry — is the same on every run. A generated key would
+        // make the fixture's DID shape a lottery: check 2 of the acceptance
+        // check set refuses a `from_did` whose payload is not 43-44 base58
+        // characters, and a key whose first byte is zero encodes to 42.
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        let mut k = octo_wallet::identity::IdentityKey::from_seed(seed);
         k.activate(1_700_000_000).unwrap();
         Arc::new(k)
+    }
+
+    /// The node's own node id — the fixture's recipient (RFC-0875's fixture
+    /// contract: a fixture is addressed `Direct` of the node's node id).
+    fn fixture_node_id() -> [u8; 32] {
+        test_identity()
+            .public_key_bytes_array()
+            .expect("32-byte key")
+    }
+
+    /// The fixture identity's **signature-form** DID — the `from_did` of a
+    /// fixture envelope (RFC-0872 §Data Structures binds `from_did` to the
+    /// signature form).
+    fn fixture_from_did() -> octo_protocol::WireDid {
+        let did = octo_protocol::node::signature_did_from_key(&fixture_node_id());
+        octo_protocol::wire_did(did.as_str())
+            .unwrap_or_else(|e| panic!("the fixture's from_did must pass the shape check: {e}"));
+        did
+    }
+
+    /// A live expiry: now plus a minute (the RFC-0875 fixture contract).
+    fn live_expiry() -> u64 {
+        use octo_protocol::time::Clock;
+        octo_protocol::SystemClock.now_unix_ms() + 60_000
+    }
+
+    /// A fresh nonce per fixture, so two fixtures never collide on the
+    /// `(from_did, nonce)` window.
+    fn next_nonce() -> [u8; 32] {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let mut nonce = [0u8; 32];
+        nonce[24..].copy_from_slice(&n.to_be_bytes());
+        nonce
+    }
+
+    /// Attach the fixture's signature authorization to an envelope.
+    ///
+    /// The envelope id is computed with the authorization cleared, so the
+    /// signature can be attached after the envelope is built.
+    fn authorize(envelope: &mut NodeEnvelope, identity: &octo_wallet::identity::IdentityKey) {
+        let preimage = octo_protocol::signature_preimage(
+            &envelope.envelope_id,
+            envelope.from_did.as_str(),
+            &envelope.payload,
+        );
+        let sig = identity
+            .sign(&preimage)
+            .expect("the fixture identity signs");
+        let mut sig_bytes = [0u8; 64];
+        sig_bytes.copy_from_slice(&sig);
+        envelope.authorization = vec![octo_protocol::authorization::Authorization::Signature {
+            signer_did: envelope.from_did.clone(),
+            sig: octo_protocol::authorization::Ed25519SignatureBytes(sig_bytes),
+        }];
+    }
+
+    /// A conforming fixture envelope (RFC-0875's fixture contract):
+    /// addressed to the node's own node id, live expiry, and a signature
+    /// authorization under the fixture key.
+    fn conforming_envelope(kind: octo_protocol::PayloadKindId, payload: Vec<u8>) -> NodeEnvelope {
+        let mut envelope = NodeEnvelope::build(
+            fixture_from_did(),
+            RecipientRef::Direct(fixture_node_id()),
+            kind,
+            payload,
+            vec![],
+            next_nonce(),
+            live_expiry(),
+            VERSION_TAG_V2,
+        )
+        .unwrap();
+        authorize(&mut envelope, &test_identity());
+        envelope
     }
 
     /// The shape a real deployment has: an identity that can sign the
@@ -586,50 +709,26 @@ mod tests {
     fn handle_envelope_rejects_unsupported_payload_kind() {
         let node = CapabilityIssuerNode::new(test_config());
         let unknown_kind = PayloadKindId([0xAB; 16]);
-        let placeholder_pk = [0u8; 32];
-        let placeholder_did = CanonicalCodec::mint(&placeholder_pk);
-        let placeholder_wire =
-            <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .unwrap();
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
-            unknown_kind,
-            vec![0x01],
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
-        )
-        .unwrap();
+        // A conforming fixture (RFC-0875): the kind is the only thing wrong
+        // with it, so the refusal is the served-kind check and nothing else.
+        let envelope = conforming_envelope(unknown_kind, vec![0x01]);
         let err = node.handle_envelope(&envelope).unwrap_err();
-        assert!(matches!(err, ProtocolError::AuthorizationFailed(_)));
+        // Check 5 precedes check 10, so the refusal is the served-kind
+        // refusal — not the authorization refusal the node used to return.
+        assert!(matches!(err, ProtocolError::UnknownPayloadKind(_)));
     }
 
     #[test]
     fn handle_envelope_routes_capability_issue() {
         let node = CapabilityIssuerNode::new(test_config());
-        let placeholder_pk = [0u8; 32];
-        let placeholder_did = CanonicalCodec::mint(&placeholder_pk);
-        let placeholder_wire =
-            <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .unwrap();
         let req = IssueRequest {
             holder_did: sample_did(),
             capability: [0xab; 32],
         };
-        let payload = req.to_borsh().unwrap();
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
+        let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            payload,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
-        )
-        .unwrap();
+            req.to_borsh().unwrap(),
+        );
         let out = node.handle_envelope(&envelope).unwrap();
         assert!(out.response_payload.is_some());
         assert_eq!(
@@ -643,29 +742,37 @@ mod tests {
         // Minting signs with the issuer key (RFC-0871 §G8). A node configured
         // without one cannot produce a credential anybody can verify, so it
         // refuses rather than emitting an unsigned placeholder bundle.
+        //
+        // The node has no identity, so it has no node id either, and the
+        // acceptance check set refuses **every** inbound envelope at the
+        // recipient check (RFC-0875 Rule G5.12). The handler's own
+        // identity gate is therefore unreachable through the node's own
+        // dispatcher — so this fixture injects a dispatcher that *does*
+        // carry a node id, and the handler's refusal is what is under test.
         let mut config = test_config();
         config.identity = None;
-        let node = CapabilityIssuerNode::new(config);
-        let placeholder_pk = [0u8; 32];
-        let placeholder_did = CanonicalCodec::mint(&placeholder_pk);
-        let placeholder_wire =
-            <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .unwrap();
+        let node = CapabilityIssuerNode::with_dispatcher(
+            config,
+            octo_protocol::dispatch::ReferenceDispatcher::new(
+                octo_protocol::dispatch::ValidationCache::new(),
+                Box::new(octo_protocol::SystemClock),
+                octo_protocol::dispatch::DispatcherConfig {
+                    max_ttl_secs: MAX_TTL_SECS,
+                    served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
+                        crate::CAPABILITY_PAYLOAD_KINDS,
+                    ),
+                    node_id: Some(fixture_node_id()),
+                },
+            ),
+        );
         let req = IssueRequest {
             holder_did: sample_did(),
             capability: [0xab; 32],
         };
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
+        let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
             req.to_borsh().unwrap(),
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
-        )
-        .unwrap();
+        );
         let err = node.handle_envelope(&envelope).unwrap_err();
         // The unsupported-kind arm also returns `AuthorizationFailed`, so the
         // variant alone would pass even if `CAPABILITY_ISSUE` were not routed
@@ -680,29 +787,43 @@ mod tests {
         );
     }
 
+    /// A node with no identity has no node id, so the acceptance check set
+    /// refuses every inbound envelope (RFC-0875 Rule G5.12). The refusal is
+    /// the fail-closed outcome, and it names the missing node id.
+    #[test]
+    fn handle_envelope_refuses_everything_without_an_identity() {
+        let mut config = test_config();
+        config.identity = None;
+        let node = CapabilityIssuerNode::new(config);
+        let envelope = conforming_envelope(
+            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            IssueRequest {
+                holder_did: sample_did(),
+                capability: [0xab; 32],
+            }
+            .to_borsh()
+            .unwrap(),
+        );
+        let err = node.handle_envelope(&envelope).unwrap_err();
+        let ProtocolError::InvalidRecipient(message) = &err else {
+            panic!("expected an invalid-recipient refusal, got {err:?}");
+        };
+        assert!(
+            message.contains("no node id"),
+            "the refusal must name the missing node id, got: {message}"
+        );
+    }
+
     #[test]
     fn handle_envelope_routes_capability_revoke() {
         let node = CapabilityIssuerNode::new(test_config());
-        let placeholder_pk = [0u8; 32];
-        let placeholder_did = CanonicalCodec::mint(&placeholder_pk);
-        let placeholder_wire =
-            <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .unwrap();
         let req = RevokeRequest {
             cap_root_hash: [0x42; 32],
         };
-        let payload = req.to_borsh().unwrap();
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
+        let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_REVOKE,
-            payload,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
-        )
-        .unwrap();
+            req.to_borsh().unwrap(),
+        );
         let out = node.handle_envelope(&envelope).unwrap();
         assert!(out.response_payload.is_some());
         assert_eq!(
@@ -717,26 +838,13 @@ mod tests {
         // kind routes through `CapabilityLookupHandler` (handler +
         // dispatcher entry).
         let node = CapabilityIssuerNode::new(test_config());
-        let placeholder_pk = [0u8; 32];
-        let placeholder_did = CanonicalCodec::mint(&placeholder_pk);
-        let placeholder_wire =
-            <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(&placeholder_did)
-                .unwrap();
         let req = CapabilityLookupRequest {
             cap_root_hash: [0xab; 32],
         };
-        let payload = req.to_borsh().unwrap();
-        let envelope = NodeEnvelope::build(
-            placeholder_wire,
-            RecipientRef::Broadcast,
+        let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_LOOKUP,
-            payload,
-            vec![],
-            [0u8; 32],
-            0,
-            VERSION_TAG_V2,
-        )
-        .unwrap();
+            req.to_borsh().unwrap(),
+        );
         let out = node.handle_envelope(&envelope).unwrap();
         assert!(out.response_payload.is_some());
         assert_eq!(
@@ -755,5 +863,113 @@ mod tests {
             0x00, 0x03,
         ];
         assert_eq!(uuid, &expected);
+    }
+
+    // ---- RFC-0875: the refusals the node's envelope path now makes ----
+    //
+    // Before the acceptance check set ran, none of these four was possible:
+    // the node verified the authorization and nothing else, so an expired,
+    // misaddressed, unserved or replayed envelope reached its handler.
+
+    /// An expired envelope is refused as expired (check 4).
+    #[test]
+    fn handle_envelope_refuses_an_expired_envelope() {
+        let node = CapabilityIssuerNode::new(test_config());
+        let mut envelope = NodeEnvelope::build(
+            fixture_from_did(),
+            RecipientRef::Direct(fixture_node_id()),
+            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            IssueRequest {
+                holder_did: sample_did(),
+                capability: [0xab; 32],
+            }
+            .to_borsh()
+            .unwrap(),
+            vec![],
+            next_nonce(),
+            0, // expired: the epoch is in the past
+            VERSION_TAG_V2,
+        )
+        .unwrap();
+        authorize(&mut envelope, &test_identity());
+        let err = node.handle_envelope(&envelope).expect_err("expired");
+        assert!(matches!(err, ProtocolError::Expired { .. }), "got {err:?}");
+    }
+
+    /// An envelope addressed to another node is refused as misaddressed
+    /// (check 6).
+    #[test]
+    fn handle_envelope_refuses_a_misaddressed_envelope() {
+        let node = CapabilityIssuerNode::new(test_config());
+        let mut envelope = NodeEnvelope::build(
+            fixture_from_did(),
+            RecipientRef::Direct([0xEE; 32]),
+            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            IssueRequest {
+                holder_did: sample_did(),
+                capability: [0xab; 32],
+            }
+            .to_borsh()
+            .unwrap(),
+            vec![],
+            next_nonce(),
+            live_expiry(),
+            VERSION_TAG_V2,
+        )
+        .unwrap();
+        authorize(&mut envelope, &test_identity());
+        let err = node.handle_envelope(&envelope).expect_err("misaddressed");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// A payload kind the node does not serve is refused (check 5).
+    #[test]
+    fn handle_envelope_refuses_an_unserved_payload_kind() {
+        let node = CapabilityIssuerNode::new(test_config());
+        let mut envelope = NodeEnvelope::build(
+            fixture_from_did(),
+            RecipientRef::Direct(fixture_node_id()),
+            PayloadKindId([0xAB; 16]),
+            vec![0x01],
+            vec![],
+            next_nonce(),
+            live_expiry(),
+            VERSION_TAG_V2,
+        )
+        .unwrap();
+        authorize(&mut envelope, &test_identity());
+        let err = node.handle_envelope(&envelope).expect_err("unserved kind");
+        assert!(
+            matches!(err, ProtocolError::UnknownPayloadKind(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// The same envelope delivered twice is refused the second time
+    /// (check 8).
+    #[test]
+    fn handle_envelope_refuses_a_replayed_envelope_id() {
+        let node = CapabilityIssuerNode::new(test_config());
+        let envelope = conforming_envelope(
+            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            IssueRequest {
+                holder_did: sample_did(),
+                capability: [0xab; 32],
+            }
+            .to_borsh()
+            .unwrap(),
+        );
+        node.handle_envelope(&envelope)
+            .expect("the first delivery reaches the handler");
+        let err = node
+            .handle_envelope(&envelope)
+            .expect_err("the replay is refused");
+        assert!(
+            matches!(err, ProtocolError::ReplayDetected(_)),
+            "got {err:?}"
+        );
     }
 }

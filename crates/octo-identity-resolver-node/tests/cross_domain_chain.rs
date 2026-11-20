@@ -48,8 +48,14 @@ fn canonical_did(seed: u8) -> String {
         .to_owned()
 }
 
-/// Register a DID with a custom pubkey against `registry`.
-fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8, pubkey: [u8; 32]) {
+/// Register a DID against `registry`, and return the key it is stored under.
+///
+/// RFC-0873 Rule F7: the registry accepts a pair only when the canonical
+/// hash is the mint of the stored key — or when the key IS the hash, the
+/// placeholder spelling. The fixture stores the placeholder spelling, so
+/// the DID under test keeps its own identity and the chain still answers
+/// with a key that is not the seed's key.
+fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
     let mut pk = [0u8; 32];
     for (i, b) in pk.iter_mut().enumerate() {
         *b = (i as u8).wrapping_add(seed);
@@ -59,20 +65,20 @@ fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8, pubkey: [u8; 3
         .register(
             &raw.hash,
             DidDocument {
-                public_key: pubkey,
+                public_key: raw.hash,
                 revoked: false,
                 ..Default::default()
             },
         )
         .unwrap();
+    raw.hash
 }
 
 /// TV-1 chain_single_hop_resolves — chain = [hop A]; target at local.
 #[tokio::test]
 async fn chain_single_hop_resolves() {
     let registry = Arc::new(InMemoryDidRegistry::default());
-    let custom_pubkey = [0xCCu8; 32];
-    register_custom(&registry, 11, custom_pubkey);
+    let custom_pubkey = register_custom(&registry, 11);
 
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(11);
@@ -105,8 +111,7 @@ async fn chain_single_hop_resolves() {
 #[tokio::test]
 async fn chain_three_hops_resolves_end_to_end() {
     let registry = Arc::new(InMemoryDidRegistry::default());
-    let custom_pubkey = [0xDDu8; 32];
-    register_custom(&registry, 33, custom_pubkey);
+    let custom_pubkey = register_custom(&registry, 33);
 
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(33);
@@ -216,8 +221,7 @@ async fn chain_invalid_hop_rejected() {
 #[tokio::test]
 async fn chain_ttl_exactly_one_hop_succeeds() {
     let registry = Arc::new(InMemoryDidRegistry::default());
-    let custom_pubkey = [0xEEu8; 32];
-    register_custom(&registry, 77, custom_pubkey);
+    register_custom(&registry, 77);
 
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(77);
@@ -240,8 +244,7 @@ async fn chain_ttl_exactly_one_hop_succeeds() {
 #[tokio::test]
 async fn chain_empty_hops_resolves_locally() {
     let registry = Arc::new(InMemoryDidRegistry::default());
-    let custom_pubkey = [0xFFu8; 32];
-    register_custom(&registry, 88, custom_pubkey);
+    let custom_pubkey = register_custom(&registry, 88);
 
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(88);

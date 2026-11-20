@@ -37,21 +37,26 @@
 //! `Unsupported` → `IdentityResolveError::Unsupported(RemoteBackendNotWired, ...)`
 //! at the dispatch boundary.
 //!
-//! ## `from_did` for the outbound envelope
+//! ## `from_did` and the outbound envelope (RFC-0875 Rule G5.14)
 //!
-//! RFC-0871 requires `from_did` to be a canonical DID wire form. For
-//! T4 we use a placeholder resolver DID derived from the
-//! `chain_ctx.envelope_id` prefix bytes (deterministic per chain
-//! walk so test fixtures can pin behavior). Production deployments
-//! inject the local node's identity via a future RFC-0970 follow-on
-//! config slot (deferred).
+//! The resolver's own outbound request must satisfy the acceptance check set
+//! of the node that receives it: a finite expiry within the receiver's TTL
+//! ceiling, an `Authorization::Signature` under the resolver's own key, and
+//! a recipient the receiver admits. RFC-0876's Rule G5.20 admits
+//! `RecipientRef::Named(the receiver's own canonical DID)` on a request, so
+//! the hop request is addressed `Named(hop_did)` — the hop's canonical DID is
+//! the only identity the chain walk knows about the hop.
+//!
+//! `from_did` carries the **signature form** of the resolver's own key
+//! (RFC-0872 §Data Structures binds `from_did` to the signature form), and
+//! the authorization is a signature over the RFC-0871 signature preimage
+//! under the same key.
+//!
+//! A backend with **no** bound identity cannot produce a compliant request
+//! — there is no key to sign with — so it refuses the hop rather than
+//! sending an envelope every receiver would reject.
 //!
 //! ## Defense-in-depth reply checks
-//!
-//! Step 3 (outbound envelope) uses
-//! `RecipientRef::Domain(WireDid(hop_did))` to scope fan-out to the
-//! hop's domain — the layered defense complementing step 6a's
-//! `from_did == hop_did` spoofing defense.
 //!
 //! Step 6a (`from_did == hop_did`) defends against misrouted replies
 //! (where a peer other than the queried hop responded); the
@@ -96,6 +101,13 @@ use octo_ident::resolver_backend::RawHopSignature;
 /// (`MAX_CHAIN_TTL_MS = 60_000`).
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The TTL of the resolver's outbound hop request (RFC-0875 Rule G5.14).
+///
+/// The request must carry a **finite** expiry within the receiving node's
+/// ceiling (the substrate's default is one hour); a minute is the chain
+/// walk's own budget (`MAX_CHAIN_TTL_MS = 60_000`).
+pub const HOP_REQUEST_TTL_MS: u64 = 60_000;
+
 /// Cross-node `ResolverBackend` impl (mission `0871b-cross-node-forwarding`
 /// T4, mission `0870k-transport-request-response` AC-3 + AC-6).
 ///
@@ -113,6 +125,11 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// expected value until the RFC-0970 forwarding mission lands).
 pub struct RemoteResolverBackend {
     transport: Arc<NodeTransport>,
+    /// The resolver's own identity (RFC-0875 Rule G5.14).
+    ///
+    /// The outbound hop request carries a signature under this key, so a
+    /// backend without one cannot produce a request the receiver admits.
+    identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
 }
 
 impl RemoteResolverBackend {
@@ -123,9 +140,35 @@ impl RemoteResolverBackend {
     /// raw UDP adapter does NOT, returning `TransportError::Unsupported`
     /// which surfaces as
     /// `IdentityResolveError::Unsupported(RemoteBackendNotWired, ...)`).
+    ///
+    /// The backend is constructed **without** an identity, so it refuses
+    /// every hop: without a key there is no signature to put on the
+    /// outbound envelope, and an unsigned envelope is refused by the
+    /// receiver's check 10 (RFC-0875 Rule G5.10). Use
+    /// [`RemoteResolverBackend::with_identity`] for a backend that talks.
     #[must_use]
     pub fn new(transport: Arc<NodeTransport>) -> Self {
-        Self { transport }
+        Self {
+            transport,
+            identity: None,
+        }
+    }
+
+    /// Construct a `RemoteResolverBackend` bound to the resolver's own
+    /// identity (RFC-0875 Rule G5.14).
+    ///
+    /// The identity signs the outbound hop request, so the envelope the
+    /// resolver sends satisfies the acceptance check set of the node that
+    /// receives it.
+    #[must_use]
+    pub fn with_identity(
+        transport: Arc<NodeTransport>,
+        identity: Arc<octo_wallet::identity::IdentityKey>,
+    ) -> Self {
+        Self {
+            transport,
+            identity: Some(identity),
+        }
     }
 
     /// Convenience: wrap in `Arc<dyn ResolverBackend>` for handler
@@ -135,28 +178,14 @@ impl RemoteResolverBackend {
         Arc::new(Self::new(transport))
     }
 
-    /// Build a placeholder `from_did` from the chain context's
-    /// `envelope_id`. Deterministic per chain walk so test fixtures
-    /// can pin the wire form.
-    ///
-    /// The placeholder passes `CanonicalCodec::parse` because the
-    /// first 32 bytes of `envelope_id` form a valid Ed25519 pubkey
-    /// (BLAKE3-256 output is treated as the DID payload, base58btc-
-    /// encoded with the `did:octo:z` prefix). Real deployments inject
-    /// the local node's identity via the future RFC-0970 follow-on.
-    fn placeholder_from_did(envelope_id: &[u8; 32]) -> octo_ident::WireDid {
-        let mut pk = [0u8; 32];
-        pk.copy_from_slice(&envelope_id[..32]);
-        let raw = octo_ident::CanonicalCodec::mint(&pk);
-        // `raw_to_wire` is `Result` (length 11-64 bytes enforced), but
-        // for a 32-byte ed25519 pubkey (`mint(&[u8; 32])`) the canonical
-        // wire form is 53-54 chars (always inside the 11-64 range), so
-        // the unwrap is structural (no runtime failure path within the
-        // contract). A future `CanonicalCodec` change that tightens
-        // the pubkey shape would surface here as a panic.
-        octo_ident::CanonicalCodec::raw_to_wire(&raw).expect(
-            "placeholder_from_did: 32-byte ed25519 pubkey always encodes to 53-54 char canonical wire form",
-        )
+    /// Convenience: wrap an identity-bound backend in
+    /// `Arc<dyn ResolverBackend>` for handler injection.
+    #[must_use]
+    pub fn arc_with_identity(
+        transport: Arc<NodeTransport>,
+        identity: Arc<octo_wallet::identity::IdentityKey>,
+    ) -> Arc<dyn ResolverBackend> {
+        Arc::new(Self::with_identity(transport, identity))
     }
 }
 
@@ -185,31 +214,69 @@ impl ResolverBackend for RemoteResolverBackend {
             ))
         })?;
 
-        // 3. Build the outbound envelope. `NodeEnvelope::build`
-        //    computes `envelope_id = BLAKE3-256(canonical_ser(envelope_without_id))`
-        //    per RFC-0871 §Algorithms step 2; we use the BLAKE3-derived
-        //    placeholder for `from_did` so the resulting envelope_id is
-        //    deterministic per chain walk.
+        // 3. Build the outbound envelope. RFC-0875 Rule G5.14: the
+        //    resolver's own request must satisfy the acceptance check set
+        //    of the node that receives it.
         //
-        //    `RecipientRef::Domain(WireDid(hop_did))` scopes the
-        //    fan-out to nodes serving the hop's domain (mesh narrows
-        //    to the relevant subset). The `from_did == hop_did` check
-        //    at step 6b is the substantive defense against spoofing;
-        //    Domain-scoping reduces the routing-layer attack surface.
-        let from_did = Self::placeholder_from_did(&chain_ctx.envelope_id);
-        let envelope = NodeEnvelope::build(
-            from_did,
-            RecipientRef::Domain(octo_ident::WireDid::new(hop_did.to_owned())),
+        //    `NodeEnvelope::build` computes
+        //    `envelope_id = BLAKE3-256(canonical_ser(envelope_without_id))`
+        //    per RFC-0871 §Algorithms step 2, with the authorization
+        //    cleared — so the signature is attached afterwards and the
+        //    envelope id stays valid.
+        //
+        //    The recipient is `RecipientRef::Named(hop_did)`: RFC-0876's
+        //    Rule G5.20 admits the named form on a request when the slot
+        //    names the receiver's own canonical DID, and the chain walk
+        //    knows the hop by its canonical DID. The `Domain` fan-out
+        //    scope it used before is refused by the receiver's recipient
+        //    check (RFC-0875 Rule G5.11).
+        let identity = self.identity.as_ref().ok_or_else(|| {
+            octo_ident::ResolverBackendError::Unsupported(
+                "the remote resolver backend has no bound identity, so it cannot sign a \
+                 hop request (RFC-0875 Rule G5.14); construct it with \
+                 RemoteResolverBackend::with_identity"
+                    .to_owned(),
+            )
+        })?;
+        let pk = identity.public_key_bytes_array().ok_or_else(|| {
+            octo_ident::ResolverBackendError::Backing(
+                "this identity's key is not 32 bytes and cannot sign a hop request".to_owned(),
+            )
+        })?;
+        let from_did = octo_protocol::node::signature_did_from_key(&pk);
+        let expires_at_unix_ms = {
+            use octo_protocol::time::Clock;
+            octo_protocol::SystemClock
+                .now_unix_ms()
+                .saturating_add(HOP_REQUEST_TTL_MS)
+        };
+        let mut envelope = NodeEnvelope::build(
+            from_did.clone(),
+            RecipientRef::Named(octo_ident::WireDid::new(hop_did.to_owned())),
             octo_protocol::payload_kind::IDENTITY_RESOLVE,
-            payload,
+            payload.clone(),
             vec![],
             chain_ctx.envelope_id, // nonce: reuse envelope_id for replay-defense alignment
-            u64::MAX,              // expires_at_unix_ms: no TTL ceiling on a request envelope
+            expires_at_unix_ms,
             VERSION_TAG_V2,
         )
         .map_err(|e| {
             octo_ident::ResolverBackendError::Backing(format!("NodeEnvelope::build failed: {e}"))
         })?;
+
+        // 3a. Sign the request under the resolver's own key, over the
+        //     RFC-0871 signature preimage (RFC-0875 Rule G5.10, check 10).
+        let preimage =
+            octo_protocol::signature_preimage(&envelope.envelope_id, from_did.as_str(), &payload);
+        let sig = identity.sign(&preimage).map_err(|e| {
+            octo_ident::ResolverBackendError::Backing(format!("hop request signing failed: {e}"))
+        })?;
+        let mut sig_bytes = [0u8; 64];
+        sig_bytes.copy_from_slice(&sig);
+        envelope.authorization = vec![octo_protocol::authorization::Authorization::Signature {
+            signer_did: from_did.clone(),
+            sig: octo_protocol::authorization::Ed25519SignatureBytes(sig_bytes),
+        }];
 
         // 4. Borsh-encode for the transport.
         let bytes = borsh::to_vec(&envelope).map_err(|e| {

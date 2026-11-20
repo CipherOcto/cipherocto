@@ -120,6 +120,39 @@ pub fn build_node_envelope(
     ttl_secs: u64,
     now_unix_ms: u64,
 ) -> Result<NodeEnvelope, ProtocolError> {
+    build_node_envelope_to(
+        identity_key,
+        network_id,
+        RecipientRef::Broadcast,
+        payload_kind,
+        payload_body,
+        ttl_secs,
+        now_unix_ms,
+    )
+}
+
+/// Build a `NodeEnvelope` addressed to an **explicit recipient**
+/// (RFC-0876).
+///
+/// This is the recipient-aware form of [`build_node_envelope`], which always
+/// addresses the broadcast scope. It exists because the sender's obligation
+/// (RFC-0876 Rule G5.19) needs an envelope that names **one** node:
+/// `RecipientRef::Named(did)` names the one node whose canonical DID is
+/// `did`, and `RecipientRef::Direct(id)` names the node with that node id.
+///
+/// The envelope's `to_node_id` slot carries the recipient **as given**: the
+/// sender's resolution is a **delivery decision**, not a re-addressing
+/// (RFC-0876 Rule G5.19), so a `Named` slot stays a `Named` slot on the wire
+/// and the receiver's own check (RFC-0876 Rule G5.20) is what admits it.
+pub fn build_node_envelope_to(
+    identity_key: &[u8; 32],
+    network_id: &NetworkId,
+    recipient: RecipientRef,
+    payload_kind: PayloadKindId,
+    payload_body: Vec<u8>,
+    ttl_secs: u64,
+    now_unix_ms: u64,
+) -> Result<NodeEnvelope, ProtocolError> {
     let from_did = node_signature_did(identity_key);
 
     // RFC-0871 §TODO: derive nonce from CSPRNG. For the migration window
@@ -143,7 +176,7 @@ pub fn build_node_envelope(
 
     let mut envelope = NodeEnvelope::build(
         from_did.clone(),
-        RecipientRef::Broadcast,
+        recipient,
         payload_kind,
         payload_body,
         vec![], // authorization filled in below
@@ -281,6 +314,36 @@ pub fn wrap_outbound_envelope(
     let envelope = build_node_envelope(
         identity_key,
         network_id,
+        payload_kind,
+        payload_body,
+        ttl_secs,
+        now_unix_ms,
+    )?;
+    encode_node_envelope(&envelope)
+}
+
+/// Wrap an outbound payload in an envelope addressed to an **explicit
+/// recipient** (RFC-0876).
+///
+/// The recipient-aware twin of [`wrap_outbound_envelope`]: the envelope's
+/// `to_node_id` slot carries `recipient` as given — including
+/// `RecipientRef::Named(did)`, which names the one node whose canonical DID
+/// is `did` (RFC-0876 Rule G5.18). The sender's resolution of that name to a
+/// node id (RFC-0876 Rule G5.19) is a delivery decision and does not rewrite
+/// the slot.
+pub fn wrap_outbound_envelope_to(
+    identity_key: &[u8; 32],
+    network_id: &NetworkId,
+    recipient: RecipientRef,
+    payload_kind: PayloadKindId,
+    payload_body: Vec<u8>,
+    ttl_secs: u64,
+    now_unix_ms: u64,
+) -> Result<Vec<u8>, ProtocolError> {
+    let envelope = build_node_envelope_to(
+        identity_key,
+        network_id,
+        recipient,
         payload_kind,
         payload_body,
         ttl_secs,

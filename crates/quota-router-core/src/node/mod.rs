@@ -22,6 +22,7 @@ pub use octo_protocol::node::derive_network_key;
 use std::sync::{Arc, Mutex};
 
 use octo_protocol::time::Clock;
+use octo_protocol::recipient::RecipientRef;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext};
 
@@ -136,6 +137,17 @@ pub enum RouterNodeError {
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
     Serialization(String),
+    /// A named recipient could not be resolved to an addressable peer.
+    ///
+    /// RFC-0876 Rule G5.19: a sender that addresses an envelope to a
+    /// `RecipientRef::Named` slot MUST resolve the name to a node id before
+    /// it sends. A name that matches no cached peer resolves to nothing, and
+    /// the sender MUST refuse to send rather than deliver to somebody else.
+    #[error("named recipient {did} resolves to no known peer, so the envelope was not sent")]
+    NamedRecipientUnresolved {
+        /// The canonical DID the envelope named.
+        did: String,
+    },
 }
 
 pub struct QuotaRouterNode {
@@ -275,11 +287,28 @@ impl PeerCache {
     /// unknown domain is not forwarded to anyone.
     #[must_use]
     pub fn node_id_for_domain(&self, domain: &octo_protocol::WireDid) -> Option<RouterNodeId> {
+        self.node_id_for_named(domain)
+    }
+
+    /// The node id whose canonical DID is `did` — the sender-side resolution
+    /// of a `RecipientRef::Named` slot (RFC-0876 Rule G5.19).
+    ///
+    /// This is the same forward join as [`Self::node_id_for_domain`]: the
+    /// cache holds node ids, and the canonical DID of a node id is derived
+    /// locally, so a named recipient is resolved by comparing the named
+    /// canonical DID against the canonical DIDs derived from the cached node
+    /// ids.
+    ///
+    /// A name that matches no cached peer resolves to `None`. The sender then
+    /// has no addressable peer for it and MUST refuse to send (RFC-0876 Rule
+    /// G5.19) rather than deliver to somebody else.
+    #[must_use]
+    pub fn node_id_for_named(&self, did: &octo_protocol::WireDid) -> Option<RouterNodeId> {
         self.direct
             .keys()
             .chain(self.discovered.keys())
             .find(|node_id| {
-                octo_protocol::node::canonical_did_from_key(node_id.as_bytes()) == *domain
+                octo_protocol::node::canonical_did_from_key(node_id.as_bytes()) == *did
             })
             .copied()
     }
@@ -478,6 +507,48 @@ impl QuotaRouterNode {
 
     pub fn pending_origin(&self, request_id: [u8; 32]) -> Option<RouterNodeId> {
         self.pending.origin(request_id)
+    }
+
+    /// The sender's resolution obligation (RFC-0876 Rule G5.19).
+    ///
+    /// A sender that addresses an envelope to a `RecipientRef::Named` slot
+    /// MUST resolve the name to a node id before it sends. The resolution
+    /// compares the named canonical DID against the canonical DIDs derived
+    /// from the cached peers' node ids.
+    ///
+    /// A name that matches no cached peer resolves to nothing, and the sender
+    /// MUST refuse to send: the envelope is returned as an error rather than
+    /// delivered to somebody else.
+    pub fn resolve_named_recipient(
+        &self,
+        did: &octo_protocol::WireDid,
+    ) -> Result<RouterNodeId, RouterNodeError> {
+        let cache = self.peer_cache.lock().unwrap();
+        cache.node_id_for_named(did).ok_or_else(|| {
+            RouterNodeError::NamedRecipientUnresolved {
+                did: did.as_str().to_string(),
+            }
+        })
+    }
+
+    /// Resolve an envelope's recipient to an addressable peer.
+    ///
+    /// A `Named` slot is resolved under RFC-0876 Rule G5.19 and refuses when
+    /// the name is unknown. A `Domain` slot keeps its fan-out meaning: it
+    /// resolves to the cached peer whose canonical DID it names, and to
+    /// `None` when no cached peer answers to it. The other forms name no
+    /// peer and resolve to `None`.
+    pub fn resolve_recipient(
+        &self,
+        recipient: &RecipientRef,
+    ) -> Result<Option<RouterNodeId>, RouterNodeError> {
+        match recipient {
+            RecipientRef::Named(did) => self.resolve_named_recipient(did).map(Some),
+            RecipientRef::Domain(did) => {
+                Ok(self.peer_cache.lock().unwrap().node_id_for_domain(did))
+            }
+            RecipientRef::Direct(_) | RecipientRef::Broadcast => Ok(None),
+        }
     }
 
     pub fn primary_provider_id(&self) -> ProviderId {
@@ -1106,6 +1177,98 @@ mod tests {
             forwarding: ForwardingConfig::default(),
             gossip_interval: std::time::Duration::from_secs(10),
         }
+    }
+
+    /// RFC-0876 Rule G5.19 — a named recipient that names a cached peer
+    /// resolves to that peer's node id.
+    #[test]
+    fn a_named_recipient_resolves_to_the_cached_peer() {
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .build()
+            .unwrap();
+        let peer = RouterNodeId([7u8; 32]);
+        node.peer_cache.lock().unwrap().add_direct(peer, vec![]);
+        let named = octo_protocol::node::canonical_did_from_key(peer.as_bytes());
+
+        let resolved = node.resolve_named_recipient(&named).expect("resolves");
+        assert_eq!(resolved, peer, "the name resolves to the peer that owns it");
+
+        let via_recipient = node
+            .resolve_recipient(&RecipientRef::Named(named.clone()))
+            .expect("resolves");
+        assert_eq!(via_recipient, Some(peer));
+    }
+
+    /// RFC-0876 Rule G5.19 — a named recipient that names no cached peer
+    /// REFUSES. The envelope is not delivered to anybody.
+    #[test]
+    fn a_named_recipient_that_names_no_peer_is_refused() {
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .build()
+            .unwrap();
+        let known = RouterNodeId([7u8; 32]);
+        node.peer_cache.lock().unwrap().add_direct(known, vec![]);
+        let unknown = octo_protocol::node::canonical_did_from_key(&[8u8; 32]);
+
+        let refused = node.resolve_named_recipient(&unknown);
+        assert!(
+            matches!(
+                refused,
+                Err(RouterNodeError::NamedRecipientUnresolved { .. })
+            ),
+            "an unresolvable name is refused, not mis-delivered: {refused:?}"
+        );
+        assert!(node
+            .resolve_recipient(&RecipientRef::Named(unknown))
+            .is_err());
+    }
+
+    /// RFC-0876 — the named slot stays a named slot on the wire: the sender's
+    /// resolution of a name to a node id is a delivery decision, not a
+    /// re-addressing, and the receiver's own check is what admits it.
+    #[test]
+    fn an_outbound_envelope_keeps_the_named_recipient_on_the_wire() {
+        let identity_key = [3u8; 32];
+        let network_id = NetworkId([2u8; 32]);
+        let peer = RouterNodeId([7u8; 32]);
+        let named = octo_protocol::node::canonical_did_from_key(peer.as_bytes());
+        let kind = octo_protocol::payload_kind::PayloadKindId::from_bytes([0x00, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+
+        let encoded = envelope_v2::wrap_outbound_envelope_to(
+            &identity_key,
+            &network_id,
+            RecipientRef::Named(named.clone()),
+            kind,
+            b"payload".to_vec(),
+            60,
+            1_700_000_000_000,
+        )
+        .expect("the envelope is built");
+        let decoded = envelope_v2::decode_node_envelope(&encoded)
+            .expect("the envelope decodes");
+        assert_eq!(
+            decoded.to_node_id,
+            RecipientRef::Named(named),
+            "the slot stays named, and the receiver decides"
+        );
     }
 
     #[test]

@@ -75,7 +75,10 @@ fn tv5_wallet_node_advertises_served_kinds() {
         DispatcherConfig {
             max_ttl_secs: 3600,
             served_kinds: vec![WALLET_SIGN_ED25519, WALLET_MINT_CAPABILITY],
-            node_id: None,
+            // RFC-0875 Rule G5.12: a dispatcher with no node id refuses every
+            // inbound envelope, so the fixture names the node it stands for.
+            // The envelopes below are addressed `Direct([0x01; 32])`.
+            node_id: Some([0x01; 32]),
         },
     );
     // Identity-resolve is NOT in the wallet dispatcher's served_kinds; it

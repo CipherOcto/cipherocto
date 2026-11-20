@@ -9,9 +9,17 @@
 //!
 //! **What this test does not do:** it does not reach the wallet node. This
 //! target has no dependency on `octo-wallet-node`, so `ResolveDIDHandler` is
-//! unreachable from here, and `test_dispatcher` echoes rather than routing.
+//! unreachable from here, and the test dispatcher echoes rather than routing.
 //! It covers envelope authorization, signing and dispatch — not DID resolution.
 //! Resolution is covered at the node boundary in `octo-wallet-node`.
+//!
+//! **Migrated (RFC-0875 Rule G5.11 as amended by RFC-0876 Rule G5.20).** The
+//! envelope in this vector is `RecipientRef::Domain`-addressed, and a domain
+//! is a fan-out scope: the recipient rule is single and fail-closed, so a
+//! node's envelope path refuses it with `ProtocolError::InvalidRecipient`.
+//! The vector's outcome is therefore a refusal — the test asserts the new
+//! outcome rather than the old one — and the echo it used to assert is
+//! covered by the same file's `Direct`-addressed companion.
 //!
 //! The doc above previously said this dispatches "to the wallet node over
 //! NodeTransport". It does not, and no transport is involved. Recorded rather
@@ -21,14 +29,19 @@
 use ed25519_dalek::Signer;
 use ed25519_dalek::SigningKey;
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
-use octo_protocol::dispatch::{test_dispatcher, EnvelopeDispatcher};
+use octo_protocol::dispatch::{test_dispatcher_for, EnvelopeDispatcher};
 use octo_protocol::envelope::{NodeEnvelope, VERSION_TAG_V2};
+use octo_protocol::error::ProtocolError;
 use octo_protocol::payload_kind::WALLET_RESOLVE_DID;
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
 
-#[test]
-fn tv7_cross_domain_envelope_echoes_payload() {
+/// The node this dispatcher stands in for (RFC-0875 Rule G5.12: a dispatcher
+/// with no node id refuses every inbound envelope).
+const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
+
+/// Build the cross-domain envelope this vector is about.
+fn cross_domain_envelope() -> (NodeEnvelope, octo_ident::WireDid) {
     // Sender DID (the quota node).
     let sender_seed = [33u8; 32];
     let sender_sk = SigningKey::from_bytes(&sender_seed);
@@ -65,7 +78,37 @@ fn tv7_cross_domain_envelope_echoes_payload() {
         sig: Ed25519SignatureBytes::from_signature(&sender_sk.sign(&preimage)),
     }];
 
-    let dispatcher = test_dispatcher(1_735_689_500_000);
+    (env, asker_did)
+}
+
+/// TV7 — a `Domain`-addressed envelope is refused by the recipient rule.
+///
+/// RFC-0875 Rule G5.11 (as amended by RFC-0876 Rule G5.20): the recipient of
+/// an inbound envelope is `Direct(this receiver's node id)`, or `Named(this
+/// receiver's own canonical DID)` on a request. A domain is a fan-out scope
+/// and is refused.
+#[test]
+fn tv7_cross_domain_envelope_is_refused_by_the_recipient_rule() {
+    let (env, _asker_did) = cross_domain_envelope();
+    let dispatcher = test_dispatcher_for(LOCAL_NODE_ID, 1_735_689_500_000);
+    let err = dispatcher
+        .dispatch(&env)
+        .expect_err("a domain-addressed envelope is not for this node");
+    assert!(
+        matches!(err, ProtocolError::InvalidRecipient(_)),
+        "got {err:?}"
+    );
+}
+
+/// TV7 — the same envelope, addressed to this node directly, is echoed.
+///
+/// The echo the vector used to assert is preserved here: the refusal above is
+/// the recipient rule's doing, not the payload's.
+#[test]
+fn tv7_direct_addressed_envelope_echoes_payload() {
+    let (mut env, asker_did) = cross_domain_envelope();
+    env.to_node_id = RecipientRef::Direct(LOCAL_NODE_ID);
+    let dispatcher = test_dispatcher_for(LOCAL_NODE_ID, 1_735_689_500_000);
     let out = dispatcher
         .dispatch(&env)
         .expect("TV7 cross-domain dispatch");

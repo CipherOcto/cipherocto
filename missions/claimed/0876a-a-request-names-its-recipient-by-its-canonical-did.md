@@ -6,15 +6,34 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-19T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
+  pair: 2-Cycle Atomic Promotion
   depends_on:
     - RFC-0876
     - RFC-0875
-    - RFC-0872
     - RFC-0874
+    - mission-0875a
 ---
 
 # Mission `0876a-a-request-names-its-recipient-by-its-canonical-did` — CLAIMED 2026-11-19
+
+## 2-Cycle Atomic Promotion gate
+
+This mission is **one of TWO paired missions** for the RFC-0875 / RFC-0876 cycle; see
+RFC-0875 §2-Cycle Atomic Promotion Tag and RFC-0876 §2-Cycle Atomic Promotion Tag.
+**Both RFCs must remain Accepted for this mission to remain claimable.** If either drops back
+to Draft, this mission MUST defer (user-initiated only per BLUEPRINT §Mission Lifecycle
+§Deferral procedure).
+
+**Pair owner:** `missions/claimed/0875a-the-node-envelope-path-runs-the-dispatcher-check-set.md`.
+That mission's YAML is the single YAML that owns both promotions (it lists both RFC numbers
+under `depends_on` and carries the `pair: 2-Cycle Atomic Promotion` metadata block). This
+mission carries the same metadata block and a cross-sibling `depends_on` entry, per the
+repository's established pattern (see the paired missions
+`0012-v3-audit-substrate-amendment-rollout` and `0014-v3-settlement-substrate-amendment-rollout`).
+
+**Shared version pin.** Both RFCs' Status headers carry **v1.3** (RFC-0875 and RFC-0876), so
+the gate's pre-commit cite validation surfaces the same pin on both sides.
 
 > **CLAIMED — @mmacedoeu, 2026-11-19.**
 >
@@ -92,13 +111,13 @@ Out of scope:
 
 ## Key files to modify
 
-| File | Change |
-| ---- | ------ |
-| `crates/octo-protocol/src/recipient.rs` | the `Named` variant; the documentation corrections |
-| `crates/octo-protocol/src/dispatch.rs` | the recipient check's `Named` branch; the role gate |
-| `crates/quota-router-core/src/node/mod.rs` | the sender's resolution over the peer cache |
-| `crates/octo-identity-resolver-node/src/backend.rs` | the hop request's recipient; the comment |
-| the affected test files | the RFC's vectors |
+| File                                                | Change                                              |
+| --------------------------------------------------- | --------------------------------------------------- |
+| `crates/octo-protocol/src/recipient.rs`             | the `Named` variant; the documentation corrections  |
+| `crates/octo-protocol/src/dispatch.rs`              | the recipient check's `Named` branch; the role gate |
+| `crates/quota-router-core/src/node/mod.rs`          | the sender's resolution over the peer cache         |
+| `crates/octo-identity-resolver-node/src/backend.rs` | the hop request's recipient; the comment            |
+| the affected test files                             | the RFC's vectors                                   |
 
 ## Risks
 

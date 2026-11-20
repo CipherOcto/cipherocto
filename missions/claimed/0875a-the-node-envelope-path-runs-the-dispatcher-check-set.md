@@ -6,15 +6,35 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-19T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
+  pair: 2-Cycle Atomic Promotion
   depends_on:
     - RFC-0875
+    - RFC-0876
     - RFC-0872
     - RFC-0871
-    - RFC-0876
 ---
 
 # Mission `0875a-the-node-envelope-path-runs-the-dispatcher-check-set` — CLAIMED 2026-11-19
+
+## 2-Cycle Atomic Promotion gate
+
+This mission is **one of TWO paired missions** for the RFC-0875 / RFC-0876 cycle; see
+RFC-0875 §2-Cycle Atomic Promotion Tag and RFC-0876 §2-Cycle Atomic Promotion Tag.
+**Both RFCs must remain Accepted for this mission to remain claimable.** If either drops back
+to Draft, this mission MUST defer (user-initiated only per BLUEPRINT §Mission Lifecycle
+§Deferral procedure).
+
+**This mission is the pair owner.** Its YAML lists **both** RFC numbers under `depends_on` and
+carries the `pair: 2-Cycle Atomic Promotion` metadata block, so the pair's promotions are owned
+by a single mission YAML, as the gate requires. The sister mission
+`missions/claimed/0876a-a-request-names-its-recipient-by-its-canonical-did.md` names this
+mission as the pair owner and carries the same metadata block plus a cross-sibling
+`depends_on` entry, per the repository's established pattern (see the paired missions
+`0012-v3-audit-substrate-amendment-rollout` and `0014-v3-settlement-substrate-amendment-rollout`).
+
+**Shared version pin.** Both RFCs' Status headers carry **v1.3** (RFC-0875 and RFC-0876), so
+the gate's pre-commit cite validation surfaces the same pin on both sides.
 
 > **CLAIMED — @mmacedoeu, 2026-11-19.**
 >
@@ -46,9 +66,9 @@ RFC-0875 (Networking): The Node's Envelope Path Runs the Dispatcher's Check Set
 `ReferenceDispatcher::dispatch()` (`crates/octo-protocol/src/dispatch.rs`) runs nine checks. The
 nodes call a different method:
 
-| Node | Call site | What it runs |
-| ---- | --------- | ------------ |
-| Wallet node | `crates/octo-wallet-node/src/node.rs` | `verify_all` only |
+| Node                   | Call site                                        | What it runs      |
+| ---------------------- | ------------------------------------------------ | ----------------- |
+| Wallet node            | `crates/octo-wallet-node/src/node.rs`            | `verify_all` only |
 | Capability issuer node | `crates/octo-capability-issuer-node/src/node.rs` | `verify_all` only |
 | Identity resolver node | `crates/octo-identity-resolver-node/src/node.rs` | `verify_all` only |
 | Reputation anchor node | `crates/octo-reputation-anchor-node/src/node.rs` | `verify_all` only |
@@ -95,14 +115,14 @@ Out of scope:
 
 ## Key files to modify
 
-| File | Change |
-| ---- | ------ |
-| `crates/octo-protocol/src/dispatch.rs` | the `admit` method; the atomic reservation; the fail-closed empty-authorization rule |
-| `crates/octo-wallet-node/src/node.rs` | the admission step; the receiver path's configuration |
-| `crates/octo-capability-issuer-node/src/node.rs` | the admission step; the receiver path's configuration |
-| `crates/octo-identity-resolver-node/src/node.rs` | the admission step; the receiver path's configuration |
-| `crates/octo-reputation-anchor-node/src/node.rs` | the admission step; the receiver path's configuration |
-| the affected test files named by the RFC's enumeration | the fixture contract |
+| File                                                   | Change                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `crates/octo-protocol/src/dispatch.rs`                 | the `admit` method; the atomic reservation; the fail-closed empty-authorization rule |
+| `crates/octo-wallet-node/src/node.rs`                  | the admission step; the receiver path's configuration                                |
+| `crates/octo-capability-issuer-node/src/node.rs`       | the admission step; the receiver path's configuration                                |
+| `crates/octo-identity-resolver-node/src/node.rs`       | the admission step; the receiver path's configuration                                |
+| `crates/octo-reputation-anchor-node/src/node.rs`       | the admission step; the receiver path's configuration                                |
+| the affected test files named by the RFC's enumeration | the fixture contract                                                                 |
 
 ## Risks
 

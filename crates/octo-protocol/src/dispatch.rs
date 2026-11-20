@@ -1,17 +1,43 @@
-//! Envelope dispatch (RFC-0871 §Algorithms, envelope receive flow).
+//! Envelope dispatch (RFC-0871 §Algorithms, envelope receive flow, amended by
+//! RFC-0875 and RFC-0876).
 //!
-//! `EnvelopeDispatcher` validates each envelope end-to-end:
-//! 1. Canonical DID shape (via `octo_ident::CanonicalCodec::parse()`).
-//! 2. Replay defense (per-receiver `envelope_id` dedup set).
-//! 3. Per-(sender, node_type) nonce uniqueness within TTL.
-//! 4. TTL ceiling clamp (per-node-type ceiling declared in
-//!    `RouterAnnouncePayload`).
-//! 5. Logical-AND verification across `Vec<Authorization>`.
-//! 6. Unknown payload kind → fail-closed (`ProtocolError::UnknownPayloadKind`).
+//! The acceptance check set is exposed as one additive method,
+//! [`ReferenceDispatcher::admit`] (RFC-0875 Rule G5.9). It is the ordered
+//! sequence of ten checks, and an envelope is rejected at the first check that
+//! fails:
+//!
+//! | # | Check | Fails with |
+//! | - | ----- | ---------- |
+//! | 1 | the wire version is the current one (`VERSION_TAG_V2`) | `UnsupportedVersion` |
+//! | 2 | `from_did` is a syntactically well-formed DID | `InvalidDid` |
+//! | 3 | `expires_at_unix_ms` does not exceed the TTL ceiling | `TtlCeilingExceeded` |
+//! | 4 | the envelope has not expired | `Expired` |
+//! | 5 | `payload_kind` is one the receiver serves | `UnknownPayloadKind` |
+//! | 6 | the recipient is this receiver (RFC-0876 Rule G5.20) | `InvalidRecipient` |
+//! | 7 | a response carries at least one authorization | `AuthorizationFailed` |
+//! | 8 | the envelope id has not been seen | `ReplayDetected` |
+//! | 9 | the `(from_did, nonce)` pair has not been seen | `NonceReuse` |
+//! | 10 | the authorization vector is not empty and every signature verifies | `AuthorizationFailed` |
+//!
+//! `dispatch` is `admit` followed by the echo handler, so a node with its own
+//! handlers calls `admit` first and dispatches by payload kind afterwards.
+//!
+//! ## What check 10 does — and what it does not (RFC-0875 Rule G5.10)
+//!
+//! Check 10 verifies every `Authorization::Signature` in the envelope and
+//! **nothing else**. A `Capability`, a `Proof` or a `ThresholdSignature`
+//! authorization is **not** verified by this check set: a capability-only
+//! envelope is admitted, and the consuming handler must verify that
+//! authorization itself (RFC-0957 / RFC-0958). What the check set does refuse
+//! is an envelope whose authorization vector is **empty** — the vector is
+//! computed with the authorization cleared, so an authorization-stripped copy
+//! of a captured envelope keeps the original's id and nonce and would
+//! otherwise pass the check vacuously.
 //!
 //! ## Adversary coverage (RFC-0871 §Adversary Analysis)
 //!
-//! - A1 replay attack → seen-set + per-sender nonce + TTL.
+//! - A1 replay attack → seen-set + per-sender nonce + TTL, reserved under one
+//!   lock (RFC-0875 Rule G5.15).
 //! - A2 capability forgery → HMAC + Ed25519 sig in `verify_all`.
 //! - A3 cross-domain trust escalation → out of scope for the dispatcher;
 //!   enforced at the `payload_kind` → trust_root lookup in the production
@@ -94,21 +120,36 @@ pub struct DispatcherConfig {
     pub served_kinds: Vec<PayloadKindId>,
     /// This node's own node id, when the dispatcher knows it.
     ///
-    /// RFC-0872 Rule G5.1: a response is addressed to
-    /// `RecipientRef::Direct` of the requester's node id, so a receiver can
-    /// check that an envelope was addressed to *it*. When this field is set,
-    /// the dispatcher rejects any envelope whose recipient is not
-    /// `RecipientRef::Direct(this node's id)` — including a
-    /// domain-addressed envelope, which is a fan-out target, never a
-    /// response target.
+    /// The node id IS the node's public key, so the node's canonical DID is
+    /// a pure function of it: `canonical_did_from_key(node_id)`. The
+    /// dispatcher derives its canonical DID and carries no second field for
+    /// it — a second statement of "who am I" could disagree with the first.
     ///
-    /// `None` means "no recipient check" (the pre-RFC-0872 behaviour).
+    /// With this field set, the dispatcher rejects any envelope whose
+    /// recipient is not `RecipientRef::Direct(this node's id)` or
+    /// `RecipientRef::Named(this node's own canonical DID)` on a request; a
+    /// request addressed to a `Named` slot naming another node, a `Domain`,
+    /// and a `Broadcast` are all refused with `ProtocolError::InvalidRecipient`
+    /// (RFC-0876 Rule G5.18, RFC-0875 Rule G5.11 as amended by RFC-0876
+    /// Rule G5.20).
+    ///
+    /// `None` means the receiver has **no node id**, and a receiver with no
+    /// node id refuses **every** inbound envelope with
+    /// `ProtocolError::InvalidRecipient` (RFC-0875 Rule G5.12). The name of
+    /// a constructor that leaves it unset — `permissive()` — describes the
+    /// *configuration* it carries, not the verdicts it produces.
     pub node_id: Option<[u8; 32]>,
 }
 
 impl DispatcherConfig {
-    /// Permissive config: 1-hour TTL ceiling, all payload kinds served, no
-    /// recipient check.
+    /// Permissive config: 1-hour TTL ceiling, all payload kinds served, and
+    /// **no node id**.
+    ///
+    /// Under RFC-0875 Rule G5.12 a dispatcher with no node id refuses every
+    /// inbound envelope, so this constructor is a **test-only** helper: it
+    /// describes a configuration, not a set of verdicts. A receiver path
+    /// installs `DispatcherConfig` carrying the node's own node id and served
+    /// kinds (RFC-0875 Rule G5.12, second paragraph).
     #[must_use]
     pub fn permissive() -> Self {
         Self {
@@ -200,6 +241,25 @@ impl ValidationCache {
     pub fn record_nonce(&mut self, from_did: &str, nonce: [u8; 32], expires_at_unix_ms: u64) {
         self.seen_nonces
             .insert((from_did.to_owned(), nonce), expires_at_unix_ms);
+    }
+
+    /// Release a reserved envelope id (RFC-0875 Rule G5.15).
+    ///
+    /// The reservation is taken under the same lock as the replay check, and
+    /// released again when the authorization check fails — so a forged
+    /// envelope never consumes a legitimate envelope's id. The method is
+    /// crate-private: the reservation is an internal state of the check set,
+    /// and the cache's public surface is unchanged.
+    fn release_envelope_id(&mut self, envelope_id: &[u8; 32]) {
+        self.seen_envelope_ids.remove(envelope_id);
+    }
+
+    /// Release a reserved `(from_did, nonce)` pair (RFC-0875 Rule G5.15).
+    ///
+    /// The counterpart of [`ValidationCache::release_envelope_id`], and
+    /// crate-private for the same reason.
+    fn release_nonce(&mut self, from_did: &str, nonce: &[u8; 32]) {
+        self.seen_nonces.remove(&(from_did.to_owned(), *nonce));
     }
 }
 
@@ -339,17 +399,52 @@ impl ReferenceDispatcher {
         }
         Ok(())
     }
-}
 
-impl EnvelopeDispatcher for ReferenceDispatcher {
-    fn dispatch(&self, envelope: &NodeEnvelope) -> Result<HandlerOutput, ProtocolError> {
+    /// Run the acceptance check set (RFC-0875 Rule G5.9) and return `Ok(())`
+    /// only if the envelope is admissible.
+    ///
+    /// The check set is the ordered sequence of the ten checks listed in
+    /// §RFC-0875 §Algorithms, and the envelope is rejected at the **first**
+    /// check that fails:
+    ///
+    /// 1. the wire version (`VERSION_TAG_V2`);
+    /// 2. the `from_did` shape;
+    /// 3. the TTL ceiling;
+    /// 4. the expiry;
+    /// 5. the served payload kind;
+    /// 6. the recipient (RFC-0875 Rule G5.11 as amended by RFC-0876 Rule
+    ///    G5.20);
+    /// 7. the authorization presence of a response (RFC-0872 Rule G5.4);
+    /// 8. the envelope-id replay window;
+    /// 9. the `(from_did, nonce)` window;
+    /// 10. the authorization vector — not empty, and every signature in it
+    ///     verifies (RFC-0875 Rule G5.10).
+    ///
+    /// `dispatch` is `admit` followed by the handler step. A node whose
+    /// handlers are not the dispatcher's echo handler calls `admit` first and
+    /// then dispatches by payload kind.
+    ///
+    /// **The replay reservation is atomic (RFC-0875 Rule G5.15).** Checks 8
+    /// and 9 and the recording of the envelope id and the nonce happen under
+    /// **one** lock, before the authorization check, so that two concurrent
+    /// copies of one envelope cannot both reach a handler. If the
+    /// authorization check fails, the reservation is released and the
+    /// envelope id is admissible again — a forged envelope never consumes a
+    /// legitimate envelope's id.
+    pub fn admit(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
         let now_unix_ms = self.clock.now_unix_ms();
 
-        // Step 1: re-validate canonical DID (defense in depth — `build` already
-        // validated, but a received envelope could be malformed post-borsh).
+        // Check 1 — the wire-version gate (RFC-0871 §14.1). A received
+        // envelope is borsh-decoded and bypasses the construction-time
+        // validation, so the runtime gate belongs here.
+        envelope.verify_version()?;
+
+        // Check 2 — the `from_did` shape check. This is a *shape* check: the
+        // canonical form and the signature form are syntactically identical,
+        // so it cannot detect a form mismatch and does not claim to.
         crate::validate_canonical_did(envelope.from_did.as_str())?;
 
-        // Step 2: TTL ceiling clamp (RFC-0871 §Adversary Analysis A4).
+        // Check 3 — the TTL ceiling clamp (RFC-0871 §Adversary Analysis A4).
         if envelope.exceeds_ttl_ceiling(now_unix_ms, self.config.max_ttl_secs) {
             return Err(ProtocolError::TtlCeilingExceeded {
                 requested_unix_ms_offset_secs: (envelope
@@ -360,7 +455,7 @@ impl EnvelopeDispatcher for ReferenceDispatcher {
             });
         }
 
-        // Step 3: expired check (RFC-0871 §Test Vectors TV2).
+        // Check 4 — the expiry check (RFC-0871 §Test Vectors TV2).
         if envelope.is_expired(now_unix_ms) {
             return Err(ProtocolError::Expired {
                 now_unix_ms,
@@ -368,36 +463,17 @@ impl EnvelopeDispatcher for ReferenceDispatcher {
             });
         }
 
-        // Step 4: payload kind served check (RFC-0871 §Adversary Analysis A5).
+        // Check 5 — the payload-kind served check (RFC-0871 §Adversary
+        // Analysis A5).
         if !self.config.serves(&envelope.payload_kind) {
             return Err(ProtocolError::UnknownPayloadKind(envelope.payload_kind.0));
         }
 
-        // Step 4b: recipient check (RFC-0872 Rule G5.1). An envelope that
-        // names another node — or a domain, which is a fan-out target and
-        // never a response target — is not for this receiver.
-        if let Some(local_node_id) = self.config.node_id {
-            match &envelope.to_node_id {
-                crate::recipient::RecipientRef::Direct(target) if *target == local_node_id => {}
-                crate::recipient::RecipientRef::Direct(target) => {
-                    return Err(ProtocolError::InvalidRecipient(format!(
-                        "envelope addressed to node {target:?}, not to this node"
-                    )));
-                }
-                crate::recipient::RecipientRef::Domain(did) => {
-                    return Err(ProtocolError::InvalidRecipient(format!(
-                        "envelope addressed to domain {did}, not to this node"
-                    )));
-                }
-                crate::recipient::RecipientRef::Broadcast => {
-                    return Err(ProtocolError::InvalidRecipient(
-                        "envelope addressed to the whole mesh, not to this node".to_owned(),
-                    ));
-                }
-            }
-        }
+        // Check 6 — the recipient check (RFC-0875 Rule G5.11 as amended by
+        // RFC-0876 Rule G5.20).
+        self.check_recipient(envelope)?;
 
-        // Step 4c: a response must carry at least one authorization
+        // Check 7 — a response must carry at least one authorization
         // (RFC-0872 Rule G5.4). A response with no authorization is not a
         // statement by the responder. The rule is scoped to response kinds:
         // a request's authorization rules are the sender's business.
@@ -409,32 +485,182 @@ impl EnvelopeDispatcher for ReferenceDispatcher {
             ));
         }
 
-        // Step 5: replay defense (RFC-0871 §Adversary Analysis A1 + TV3).
-        let mut cache = self.cache.lock();
-        cache.evict_expired(now_unix_ms);
-        if cache.has_envelope_id(&envelope.envelope_id) {
-            return Err(ProtocolError::ReplayDetected(envelope.envelope_id));
-        }
-        if cache.has_nonce(envelope.from_did.as_str(), &envelope.nonce) {
-            return Err(ProtocolError::NonceReuse {
-                from_did: envelope.from_did.as_str().to_owned(),
-                nonce: envelope.nonce,
-            });
+        // Checks 8 and 9 — the replay window and the nonce window — together
+        // with the reservation, under ONE lock and as ONE operation
+        // (RFC-0875 Rule G5.15).
+        {
+            let mut cache = self.cache.lock();
+            cache.evict_expired(now_unix_ms);
+            if cache.has_envelope_id(&envelope.envelope_id) {
+                return Err(ProtocolError::ReplayDetected(envelope.envelope_id));
+            }
+            if cache.has_nonce(envelope.from_did.as_str(), &envelope.nonce) {
+                return Err(ProtocolError::NonceReuse {
+                    from_did: envelope.from_did.as_str().to_owned(),
+                    nonce: envelope.nonce,
+                });
+            }
+            // Reserve the envelope id and the nonce before the authorization
+            // check: a concurrent duplicate sees the reservation and is
+            // refused with `ReplayDetected`.
+            cache.record_envelope_id(envelope.envelope_id);
+            cache.record_nonce(
+                envelope.from_did.as_str(),
+                envelope.nonce,
+                envelope.expires_at_unix_ms,
+            );
         }
 
-        // Step 6: authorization verification (RFC-0871 §Adversary Analysis A6).
-        drop(cache); // release lock before verify (verify doesn't touch cache).
-        self.verify_all(envelope)?;
-        let mut cache = self.cache.lock();
-        cache.record_envelope_id(envelope.envelope_id);
-        cache.record_nonce(
-            envelope.from_did.as_str(),
-            envelope.nonce,
-            envelope.expires_at_unix_ms,
-        );
-        drop(cache);
+        // Check 10 — the authorization vector (RFC-0875 Rule G5.10). The
+        // verification runs outside the cache lock; a failure releases the
+        // reservation taken above.
+        if let Err(err) = self.verify_authorization(envelope) {
+            let mut cache = self.cache.lock();
+            cache.release_envelope_id(&envelope.envelope_id);
+            cache.release_nonce(envelope.from_did.as_str(), &envelope.nonce);
+            return Err(err);
+        }
 
-        // Step 7: dispatch payload to handler. Phase 1 ships a stub that
+        Ok(())
+    }
+
+    /// Check 10 — the authorization vector (RFC-0875 Rule G5.10).
+    ///
+    /// An **empty** authorization vector is refused: the envelope id is
+    /// computed with the authorization cleared, so an authorization-stripped
+    /// copy of a captured envelope carries the original's id and nonce and
+    /// would otherwise pass the check vacuously.
+    ///
+    /// A non-empty vector is verified **signature-only**: every
+    /// `Authorization::Signature` must verify, and a `Capability`, a `Proof`
+    /// or a `ThresholdSignature` authorization is **not** verified here. The
+    /// consuming handler must verify those kinds itself (RFC-0957 /
+    /// RFC-0958); this check set does not authenticate them and does not
+    /// pretend to.
+    fn verify_authorization(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+        if envelope.authorization.is_empty() {
+            return Err(ProtocolError::AuthorizationFailed(
+                "envelope carries no authorization".to_owned(),
+            ));
+        }
+        self.verify_all(envelope)
+    }
+
+    /// Check 6 — the recipient check (RFC-0875 Rule G5.11 as amended by
+    /// RFC-0876 Rule G5.20).
+    ///
+    /// The rule is single and fail-closed, with no policy dimension: the
+    /// recipient of an inbound envelope is either
+    /// `RecipientRef::Direct(this receiver's node id)`, compared as 32 raw
+    /// bytes, or `RecipientRef::Named(this receiver's own canonical DID)` on a
+    /// **request** (RFC-0876 Rule G5.18), compared as raw bytes against the
+    /// receiver's own canonical DID. Every other form — another `Direct`, a
+    /// `Domain`, a `Broadcast`, and a `Named` slot naming another node — is
+    /// refused with `ProtocolError::InvalidRecipient`.
+    ///
+    /// A receiver with **no node id** refuses every inbound envelope
+    /// (RFC-0875 Rule G5.12): it has no canonical DID to compare a `Named`
+    /// slot against, and no node id to compare a `Direct` slot against.
+    fn check_recipient(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+        let Some(local_node_id) = self.config.node_id else {
+            return Err(ProtocolError::InvalidRecipient(
+                "this receiver has no node id, so it admits no inbound envelope".to_owned(),
+            ));
+        };
+        let expected_canonical_did = crate::node::canonical_did_from_key(&local_node_id);
+        match &envelope.to_node_id {
+            crate::recipient::RecipientRef::Direct(target) if *target == local_node_id => Ok(()),
+            crate::recipient::RecipientRef::Direct(target) => Err(ProtocolError::InvalidRecipient(
+                format!("envelope addressed to node {target:?}, not to this node"),
+            )),
+            crate::recipient::RecipientRef::Named(did) => {
+                self.check_named_recipient(envelope, did, &expected_canonical_did)
+            }
+            crate::recipient::RecipientRef::Domain(did) => {
+                Err(ProtocolError::InvalidRecipient(format!(
+                    "envelope addressed to the domain scope {}, not to this node",
+                    truncate_did(did.as_str())
+                )))
+            }
+            crate::recipient::RecipientRef::Broadcast => Err(ProtocolError::InvalidRecipient(
+                "envelope addressed to the whole mesh, not to this node".to_owned(),
+            )),
+        }
+    }
+
+    /// The named branch of the recipient check (RFC-0876 Rule G5.18).
+    ///
+    /// The comparison is on the **raw bytes** of the slot, against the ASCII
+    /// bytes of the receiver's own canonical DID, **before any
+    /// canonicalization**: a canonicalizing comparison would accept a
+    /// legacy-hex spelling as an alias for the canonical DID, which
+    /// RFC-0874's amended Rule F3 forbids at a migrated boundary. A retired
+    /// spelling is therefore refused **before** any comparison, with a
+    /// diagnostic that names the retired form.
+    ///
+    /// The named form is **request-only**: a response is addressed to
+    /// `RecipientRef::Direct` of the requester's node id.
+    fn check_named_recipient(
+        &self,
+        envelope: &NodeEnvelope,
+        did: &octo_ident::WireDid,
+        expected_canonical_did: &octo_ident::WireDid,
+    ) -> Result<(), ProtocolError> {
+        // The retired base32 spelling — refused by name, before any
+        // comparison (RFC-0876 §Data Structures).
+        if matches!(
+            octo_ident::parse_identity_did(did.as_str()),
+            Err(octo_ident::DidError::LegacyFormExpired)
+        ) {
+            return Err(ProtocolError::InvalidRecipient(format!(
+                "envelope addressed to the named recipient {} in the retired base32 spelling \
+                 (the vocabulary's retired-form error, DidError::LegacyFormExpired), which this \
+                 boundary refuses",
+                truncate_did(did.as_str())
+            )));
+        }
+
+        // The retired legacy hex spellings — read by the vocabulary, refused
+        // here (RFC-0874's amended Rule F3, RFC-0876 §Data Structures).
+        if octo_ident::legacy_hex_did_to_key(did.as_str()).is_some() {
+            return Err(ProtocolError::InvalidRecipient(format!(
+                "envelope addressed to the named recipient {} in the retired legacy hex spelling, \
+                 which this boundary refuses",
+                truncate_did(did.as_str())
+            )));
+        }
+
+        // The role gate (RFC-0876 Rule G5.18): the named form is request-only.
+        if crate::payload_kind::is_response_kind(&envelope.payload_kind) {
+            return Err(ProtocolError::InvalidRecipient(format!(
+                "envelope addressed to the named recipient {} on a response payload kind: the \
+                 named form is request-only, and a response is addressed to the requester's node id",
+                truncate_did(expected_canonical_did.as_str())
+            )));
+        }
+
+        // The raw-byte comparison. A signature-form slot is refused here, as
+        // a mismatch: the two forms are syntactically identical, so the
+        // receiver cannot name the form it was given (RFC-0873 Rule F8) and
+        // the diagnostic names only the expected canonical DID.
+        if did.as_str() == expected_canonical_did.as_str() {
+            return Ok(());
+        }
+        Err(ProtocolError::InvalidRecipient(format!(
+            "envelope addressed to the named recipient {}, not to this node's canonical DID {}",
+            truncate_did(did.as_str()),
+            truncate_did(expected_canonical_did.as_str())
+        )))
+    }
+}
+
+impl EnvelopeDispatcher for ReferenceDispatcher {
+    fn dispatch(&self, envelope: &NodeEnvelope) -> Result<HandlerOutput, ProtocolError> {
+        // The acceptance check set first (RFC-0875 Rule G5.9): no handler
+        // sees an envelope that has not passed it.
+        self.admit(envelope)?;
+
+        // Dispatch payload to handler. Phase 1 ships a stub that
         // echoes the payload; concrete payload_kind-specific handlers land in
         // Phase 2 (wallet node mission `0871a`) and Phase 3 (specialized
         // node adoption missions `0870-b`, `0871b/c/d`).
@@ -449,14 +675,47 @@ impl EnvelopeDispatcher for ReferenceDispatcher {
     }
 }
 
+/// The maximum number of characters of an attacker-supplied DID that a
+/// refusal diagnostic may echo (RFC-0876 §Error Handling).
+///
+/// The slot's contents are attacker-supplied, so the value seen is truncated
+/// to a bounded prefix: an unbounded echo is a log-injection and
+/// memory-growth surface.
+const DIAGNOSTIC_DID_PREFIX_CHARS: usize = 24;
+
+/// Truncate a DID to a bounded prefix, for a refusal diagnostic.
+///
+/// The result is at most `DIAGNOSTIC_DID_PREFIX_CHARS` characters plus the
+/// ellipsis that marks the truncation.
+fn truncate_did(did: &str) -> String {
+    let mut out: String = did.chars().take(DIAGNOSTIC_DID_PREFIX_CHARS).collect();
+    if did.chars().nth(DIAGNOSTIC_DID_PREFIX_CHARS).is_some() {
+        out.push('…');
+    }
+    out
+}
+
 /// Convenience constructor for `ReferenceDispatcher` with a `MockClock` and
 /// permissive config. Public so integration tests in `tests/` can use it.
+///
+/// **The dispatcher stands in for the node whose id is `[0x01; 32]`** — the
+/// test node id the substrate's own fixtures address. Under RFC-0875 Rule
+/// G5.12 a dispatcher with no node id refuses every inbound envelope, so a
+/// test dispatcher has to name the node it stands for.
 pub fn test_dispatcher(now_unix_ms: u64) -> ReferenceDispatcher {
+    test_dispatcher_for([0x01; 32], now_unix_ms)
+}
+
+/// Convenience constructor for `ReferenceDispatcher` with a `MockClock` and a
+/// permissive config, standing in for the node whose id is `node_id`.
+///
+/// Public so integration tests in `tests/` can use it.
+pub fn test_dispatcher_for(node_id: [u8; 32], now_unix_ms: u64) -> ReferenceDispatcher {
     use crate::time::MockClock;
     ReferenceDispatcher::new(
         ValidationCache::new(),
         Box::new(MockClock::new(now_unix_ms)),
-        DispatcherConfig::permissive(),
+        DispatcherConfig::permissive().with_node_id(node_id),
     )
 }
 
@@ -725,7 +984,10 @@ mod tests {
             5,
         );
         let err = dispatcher.dispatch(&env).expect_err("wrong recipient");
-        assert!(matches!(err, ProtocolError::InvalidRecipient(_)), "got {err:?}");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
     }
 
     #[test]
@@ -742,7 +1004,10 @@ mod tests {
             5,
         );
         let err = dispatcher.dispatch(&env).expect_err("domain recipient");
-        assert!(matches!(err, ProtocolError::InvalidRecipient(_)), "got {err:?}");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
     }
 
     #[test]
@@ -766,7 +1031,7 @@ mod tests {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
             Box::new(MockClock::new(1_735_689_600_000)),
-            DispatcherConfig::permissive(),
+            DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let mut env = signed_envelope_for(
             crate::recipient::RecipientRef::Direct([0x77; 32]),
@@ -789,7 +1054,7 @@ mod tests {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
             Box::new(MockClock::new(1_735_689_600_000)),
-            DispatcherConfig::permissive(),
+            DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let env = signed_envelope_for(
             crate::recipient::RecipientRef::Direct([0x77; 32]),
@@ -797,7 +1062,8 @@ mod tests {
             vec![1, 2, 3],
             5,
         );
-        dispatcher.dispatch(&env).expect("request without the response rule");
+        dispatcher
+            .dispatch(&env)
+            .expect("request without the response rule");
     }
-
 }

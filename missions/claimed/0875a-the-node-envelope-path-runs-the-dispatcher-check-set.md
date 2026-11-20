@@ -113,7 +113,24 @@ Out of scope:
   envelope, an unserved payload kind, and a replayed envelope id — the four refusals that no
   production node performed before this mission.
 
-## Key files to modify
+## Key files to modify## Implementation — landed 2026-11-19
+
+| Commit     | What                                                                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ea2495f2` | the protocol core: `ReferenceDispatcher::admit`, the ten checks, the atomic replay reservation with rollback, the fail-closed empty-authorization refusal             |
+| `593dae1d` | the four specialized nodes: the admission step in every envelope path, the configured receiver path, the resolver's compliant outbound hop request, the refusal tests |
+
+**Verification:** `cargo clippy` is clean for `octo-protocol` and the four node crates
+(`--all-targets --all-features -- -D warnings`), and `cargo test` passes for
+`octo-protocol`, `octo-wallet-node`, `octo-capability-issuer-node`,
+`octo-identity-resolver-node` and `octo-reputation-anchor-node`.
+
+**Still open (RFC-deferred, not mission-deferred):** the verification of capability, proof and
+threshold-signature authorizations (the check set verifies signatures only — the RFC says so
+explicitly), and the durability of the replay set across a restart. Both are the RFC's
+future work, not gaps in this mission.
+
+**Status:** implemented, committed on `next`. Awaiting a pull request and a merge review.
 
 | File                                                   | Change                                                                               |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |

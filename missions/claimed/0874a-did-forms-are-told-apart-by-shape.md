@@ -96,12 +96,30 @@ Out of scope:
 - TV-0874-10 (the artifact owner's Rule F3 obligation) is not implemented here; the mission
   records it as belonging to the per-artifact migrations.
 
-## Key files to modify
+## Key files to modify## Implementation — landed 2026-11-19
 
-| File | Change |
-| ---- | ------ |
-| `crates/octo-ident/src/did_forms.rs` | the shape-first discrimination; `identity_dids_equal_checked`; the tests |
-| `crates/octo-ident/src/lib.rs` | only if a helper is missing (the base32 alphabet and the encoder) — no new error variant |
+| Commit     | What                                                                            |
+| ---------- | ------------------------------------------------------------------------------- |
+| `47cbf26a` | the shape-first discrimination, `identity_dids_equal_checked`, the vector tests |
+
+**Verification:** `cargo test -p octo-ident` passes (114 unit tests plus the vector
+integration tests), `cargo clippy -p octo-ident --all-targets --all-features -- -D warnings` is
+clean, and the governance and role crates that consume the comparison still pass.
+
+**One correction during implementation.** The RFC's base32 terminal-character rule was wrong
+and was corrected in RFC-0874 revision 1.3: 52 base32 characters carry 260 bits against a
+32-byte value's 256, so the final character holds ONE significant bit and four padding bits,
+and its alphabet index is `0` (`a`) or `16` (`q`) — not `a` or `b`. The rule had refused
+roughly half of the retired base32 spellings as malformed instead of naming them as retired.
+The RFC and the code were corrected together, and TV-0874-2 now covers both terminal
+characters with a `b`-terminated near-miss.
+
+**Status:** implemented, committed on `next`. Awaiting a pull request and a merge review.
+
+| File                                 | Change                                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `crates/octo-ident/src/did_forms.rs` | the shape-first discrimination; `identity_dids_equal_checked`; the tests                 |
+| `crates/octo-ident/src/lib.rs`       | only if a helper is missing (the base32 alphabet and the encoder) — no new error variant |
 
 ## Risks
 

@@ -109,7 +109,25 @@ Out of scope:
 - A test proves the borsh compatibility claim: `Direct`, `Domain` and `Broadcast` keep their
   variant indices, and an unknown tag fails closed rather than mis-delivering.
 
-## Key files to modify
+## Key files to modify## Implementation — landed 2026-11-19
+
+| Commit     | What                                                                                                                                                                                                     |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ea2495f2` | the protocol core: `RecipientRef::Named` (appended, so the existing borsh variant indices do not change), the receiver's named-recipient branch with the request-only gate, the retired-spelling refusal |
+| `2d561ae1` | the sender's resolution: the peer cache resolves a name against the cached peers' derived canonical DIDs, the node refuses an unresolvable name, and the envelope builders gained a recipient-aware form |
+
+**Verification:** `cargo clippy -p quota-router-core --all-targets -- -D warnings` is clean and
+`cargo test -p quota-router-core` passes, including the three new tests (a name that names a
+cached peer resolves to that peer, a name that names no peer is refused rather than
+mis-delivered, and an outbound envelope keeps the named slot on the wire). `octo-protocol`'s
+own vector tests for the named form pass.
+
+**Note on the crate's features:** `quota-router-core` has a pre-existing feature conflict
+(`litellm-mode` versus `any-llm-mode`) that breaks a workspace-wide `--all-features` build.
+That is pre-existing and reproduces on a clean checkout; the crate was linted and tested with
+its default feature set.
+
+**Status:** implemented, committed on `next`. Awaiting a pull request and a merge review.
 
 | File                                                | Change                                              |
 | --------------------------------------------------- | --------------------------------------------------- |

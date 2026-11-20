@@ -1,0 +1,207 @@
+---
+name: 0858b-layered-onion-cryptographic-remediation
+description: "Remediates the layered onion (ORR) after the round-2 adversarial review: four CRITICAL and 22 HIGH findings across three independent review lenses. The layered onion provides NO confidentiality against its own relays. (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key; the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+status: DEFERRED
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-11-20T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0858
+    - RFC-0853
+    - RFC-0856
+---
+
+# Mission `0858b-layered-onion-cryptographic-remediation` — DEFERRED 2026-11-20
+
+> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (v1.2.0) and Accepted first.**
+>
+> A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 is still a Draft,
+> and the round-2 review below found four CRITICAL defects **in the shipped code today**. The
+> mission therefore exists to carry the remediation, and it is parked in `missions/deferred/`
+> until the RFC revision lands and the RFC is Accepted. It then moves to `missions/open/` and
+> is claimed.
+>
+> This is a DEFER, not a rejection: the findings are confirmed, cross-verified, and the work is
+> specified below.
+
+## Status
+
+Deferred (2026-11-20) — pending the RFC-0858 revision and its acceptance. Reviewer: @mmacedoeu.
+
+## RFC
+
+RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.1.0**, to be revised to v1.2.0
+and Accepted as the precondition of this mission.
+
+## Why this is deferred
+
+The layered onion is the substrate's strongest privacy claim, and it currently provides no
+confidentiality against the relays it passes through. Four defects, each confirmed
+independently by two or three reviewers:
+
+### C1 — the same (key, nonce) encrypts two different plaintexts in every layer
+
+`crates/octo-network/src/orr/onion.rs:111-123` encrypts the next-hop instructions and the
+payload with one `session_key` and one `nonce`. ChaCha20-Poly1305 under a reused (key, nonce)
+reuses the keystream **and** the Poly1305 key.
+
+The reviewer demonstrated it rather than arguing it: the entry relay recovers the first 96
+bytes of the destination payload by XOR-ing the two ciphertexts, and two onions on the same
+route XOR to `payload_A XOR payload_B` exactly.
+
+**The RFC prescribes this bug.** RFC-0858 §3.1 steps (c) and (d) use the same nonce for
+`payload_fragment` and `next_hop_instructions`, and §4.2 makes the nonce a pure function of the
+session key and the hop index. So the specification and the code agree, and both must change.
+
+### C2 — the per-hop ephemeral private key is derived from public data
+
+`derive_ephemeral_private(route_id, hop_index)` = `BLAKE3(route_id || hop_index ||
+"orr:ephemeral:v1")` (`orr/onion.rs:292-298`), and `route_id` is public: RFC-0858 §10 puts it
+in the cleartext outer header, and it is derived from public inputs (§2.1).
+
+**Any observer of the envelope can recompute every hop's ephemeral private key**, hence every
+shared secret, every session key and every nonce: the whole onion is decryptable by a passive
+third party. Forward secrecy and sender unlinkability are void.
+
+RFC-0858 §3.3 claims "each message uses fresh X25519 ephemeral keys". The code cannot provide
+that, and the rule must be rewritten so the claim becomes true.
+
+### C3 — the route id does not commit to the hop list
+
+`derive_route_id` (`orr/types.rs:38-54`) hashes mission id, route epoch, hop count, entry
+gateway, exit gateway and a timestamp — but **not the middle hops**. Two different routes
+therefore share a route id, and with it the derived session keys and nonces, so nonces repeat
+across routes.
+
+### C4 — the exit sees the plaintext, and the RFC's own KDF is dead code
+
+The repository's own test (`orr/onion.rs:505`) asserts that the exit recovers the plaintext
+payload, which violates RFC-0858 §2.3 (Relay Knowledge Isolation); the RFC's test vectors
+expect a fourth, **destination** layer that only the destination can open, and it was never
+implemented. Separately, the RFC-canonical KDF (`ocrypt/onion.rs:28-56`) has **zero call
+sites** — the shipped path (`orr/session.rs:5-32`) uses different salts and info strings, and
+`drs/mission_routing.rs:94-104` duplicates the wrong one. The archived mission
+`missions/archived/0858-orr-onion-relay-routing.md` has its acceptance criterion checked off,
+and it is false.
+
+## The review round
+
+Three independent lenses, 67 findings, artifacts under `docs/reviews/` (gitignored scratchpads,
+per BLUEPRINT §Review artifacts):
+
+| Artifact                                           | Lens                                               | Findings                                   |
+| -------------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
+| `orr-layered-onion-review-r2-crypto.md`            | the layered onion's cryptography                   | 18 (3 CRITICAL, 5 HIGH, 6 MEDIUM, 4 LOW)   |
+| `orr-layered-onion-review-r2-routing.md`           | routing, sessions, cover traffic                   | 18 (3 CRITICAL, 7 HIGH, 5 MEDIUM, 3 LOW)   |
+| `rfc-0858-conformance-and-acceptance-review-r2.md` | the RFC against the code, and acceptance readiness | 31 (4 CRITICAL, 14 HIGH, 11 MEDIUM, 2 LOW) |
+
+The three lenses independently agree on C1, C2 and C3 — the cross-confirmation is the reason
+these are CRITICAL and not HIGH.
+
+### The consolidated HIGH/MEDIUM list (implementation scope)
+
+| #   | Finding                                                                                            | Sources                     | Severity |
+| --- | -------------------------------------------------------------------------------------------------- | --------------------------- | -------- |
+| H1  | The hop MAC key is the AEAD key; the MAC is a secret-prefix hash and is compared non-constant-time | CRYPTO-9, CRYPTO-17         | HIGH     |
+| H2  | The route commitment and the layered route root are computed and **never verified**                | CRYPTO-4, ROUTE-6           | HIGH     |
+| H3  | No route selection and no hop-list validation: no source exclusion, no repeat exclusion            | ROUTE-5                     | HIGH     |
+| H4  | The cover traffic is never sent, is not an onion, and is fingerprintable (deterministic per seed)  | ROUTE-7, ROUTE-8, CRYPTO-18 | HIGH     |
+| H5  | Replay protection is not wired into the relay path and is keyed wrongly                            | CRYPTO-12, ROUTE-9, CONF-10 | HIGH     |
+| H6  | No contributory-behaviour check on the X25519 shared secret                                        | ROUTE-10                    | HIGH     |
+| H7  | `hop_index` is in cleartext, disclosing each relay's position and the route length                 | CRYPTO-5                    | HIGH     |
+| H8  | Key material is never zeroized, contradicting §3.3                                                 | CRYPTO-7                    | HIGH     |
+| H9  | The implementation does not match the RFC's own KDF test vectors                                   | CRYPTO-8, CONF-8            | HIGH     |
+| H10 | No size or hop-count bounds: work amplification and quadratic behaviour                            | CRYPTO-11, ROUTE-13         | HIGH     |
+| H11 | Transport is not committed to the route; the relay forwards over the wrong transport               | ROUTE-11                    | MEDIUM   |
+| H12 | Route rotation does not re-key and does not require a fresh route                                  | ROUTE-12                    | MEDIUM   |
+| H13 | Unbounded peer-controlled state: the replay cache has no window and no eviction                    | ROUTE-14                    | MEDIUM   |
+| H14 | The error taxonomy leaks internals and has dead variants                                           | ROUTE-15, CRYPTO-17         | MEDIUM   |
+| H15 | Layer growth is exactly 16 bytes per hop, leaking the hop count                                    | CRYPTO-10                   | MEDIUM   |
+| H16 | A second, incompatible onion implementation in `ocrypt/onion.rs` with a placeholder ephemeral key  | CRYPTO-13                   | MEDIUM   |
+| H17 | `hkdf_blake3` is not RFC-5869 HKDF and contains a panic path                                       | CRYPTO-14                   | MEDIUM   |
+| H18 | The RFC-0008 execution-class table contradicts the code's class annotation                         | ROUTE-16, CONF-7            | LOW      |
+| H19 | `OnionHop.encrypted_payload_fragment` is never populated                                           | ROUTE-18                    | LOW      |
+| H20 | Carrier selection ties resolve by input order, not deterministically                               | ROUTE-17                    | LOW      |
+
+### The RFC also has acceptance-readiness gaps (conformance round)
+
+- Six mandatory BLUEPRINT sections are missing: Roles and Authorities (with the Role/Authority
+  Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question), Lifecycle
+  Requirements, Determinism Requirements, Error Handling.
+- §Adversarial Review records no rounds, and §Version History claims "29 fixes" while the
+  artifacts record four rounds and 35 findings; nine claimed verification tests do not exist.
+- §Key Files to Modify lists eleven files that do not exist.
+- The §Test Vectors are prose, not byte-exact and not executable.
+- The layer statement is missing, and `crates/octo-network/Cargo.toml` lacks the dependency
+  rationale comments the conventions require.
+
+## What the mission does, once it is unblocked
+
+### Phase 1 — the RFC revision (RFC-0858 v1.2.0)
+
+1. §3.1: domain-separated nonces — one AEAD per message purpose, never a shared (key, nonce).
+   Either two nonces from distinct HKDF info strings, or a single AEAD over a structured
+   plaintext; the RFC states which and why.
+2. §3.1/§3.3: ephemeral private keys MUST be fresh per message and MUST NOT be derivable from
+   public data — fresh randomness, or derivation from the source's long-term secret plus a
+   fresh per-message value. The forward-secrecy property is stated, and it is one the code can
+   meet.
+3. The **destination layer**: the innermost layer only the destination can open, so the exit
+   learns the destination address and not the payload. Specify who holds the key, how it is
+   derived, and where it sits in the layering order.
+4. §2.1/§2.6: the route id preimage binds the **ordered hop list**; the route commitment and
+   the layered route root are VERIFIED — by which party, at which hop, and what a mismatch does.
+5. §4: ONE KDF family with explicit salts and info strings for the session key, the payload
+   nonce, the instructions nonce and the hop MAC key (separated from the AEAD key).
+6. §10: replay protection bound to the onion, the state a relay keeps, and its bounds.
+7. Explicit bounds: maximum hop count, maximum payload size, and the resulting work bound.
+8. Key zeroization stated as a requirement the implementation can meet.
+9. Byte-exact, executable §Test Vectors — one per corrected rule, plus a NEGATIVE vector
+   proving the old double-nonce construction is rejected.
+10. The six missing BLUEPRINT sections; the corrected §Adversarial Review and §Version
+    History; the real §Key Files; the layer statement; §Compatibility (the corrected nonce
+    derivation, the corrected route id preimage and the destination layer make existing onions
+    incompatible — version bump and migration).
+
+### Phase 2 — the code
+
+- `orr/onion.rs`: the corrected construction, the destination layer, the secret ephemerals.
+- `orr/session.rs`: the single KDF family, the domain-separated nonces, the separate MAC key,
+  the constant-time MAC comparison, the key zeroization.
+- `orr/types.rs`: the route id preimage over the full hop list.
+- `orr/route.rs`: the route and hop-list validation (no source, no repeats), the route
+  commitment verification.
+- `orr/cover_traffic.rs`: the cover traffic as a real onion, or its removal from the RFC.
+- `ocrypt/onion.rs`: the dead parallel implementation is removed, and the RFC-0853 KDF family
+  becomes the only one.
+- `drs/mission_routing.rs`: the duplicated derivation is replaced by the single family.
+- `crates/octo-network/Cargo.toml`: the dependency rationale comments, and `zeroize` if the
+  zeroization requirement needs it.
+
+### Phase 3 — the regression tests
+
+- The three CRITICALs get tests that FAIL on the current code: two encryptions under one
+  (key, nonce) must not be possible; an observer who knows only the public route id must not
+  be able to derive a hop key; two routes with different middle hops must not share a route id.
+- The RFC's byte-exact vectors become executable tests.
+
+## Acceptance criteria
+
+- `cargo clippy -p octo-network --all-targets -- -D warnings` passes with zero warnings.
+- `cargo test -p octo-network` passes, including the three regression tests above.
+- The RFC's test vectors are executable and pass.
+- No two encryptions in the codebase share a (key, nonce) pair — a test asserts it for the
+  onion path.
+- RFC-0858 is Accepted, with the review round recorded in its §Adversarial Review.
+
+## Risks
+
+- **Wire incompatibility.** The corrected nonce derivation, the corrected route id preimage and
+  the destination layer make existing onions incompatible. The version bump and the migration
+  story are part of the RFC revision.
+- **The onion is not the substrate's only privacy path, but it is the load-bearing one.** Until
+  this lands, ORR must not be advertised as providing relay-resistant confidentiality.
+- **The dead `ocrypt/onion.rs` is a live trap**: it has a placeholder ephemeral key and no
+  callers. It is a MEDIUM in its own right and is removed in Phase 2.

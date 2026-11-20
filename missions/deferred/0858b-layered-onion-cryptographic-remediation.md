@@ -217,6 +217,30 @@ closed):
   bytes and must not truncate the info string; two of the family's labels are longer than 32
   bytes, so the two are not interchangeable.
 
+**The round-5 items** (RFC-0858 v1.4.0; the specification half of each is closed in the
+RFC, the code half is here):
+
+- **The `route_nonce`** (§2.1) — the source draws a 32-byte nonce per route instance, binds
+  it into the route id preimage, persists it and never reuses it. Without it the route id is
+  a function of public, repeating inputs, and a source that rotates back to a route it has
+  used reproduces the `message_id`, the ephemeral key and the `(key, nonce)` pair.
+- **The header's `route_nonce` field** (§2.7.1) — it replaces the route-level
+  `transport_vector_root`, which no participant could check and none used.
+- **The hop MAC's preimage** (§3.1 step 2k) — it must additionally cover the outer header's
+  `layered_route_root` and `hop_count`, and a 4-byte length delimiter for the payload blob.
+  Without the first two, an attacker rewrites those cleartext fields and voids the relay's
+  route-commitment check.
+- **The exit case of the peel procedure** (§3.2 steps 15–16) — the exit's payload plaintext
+  is the destination layer and there is no next hop's record; the code must implement the two
+  cases separately.
+- **The cover traffic's identifier namespace** (§6.1) — cover envelopes must not consume the
+  live counter or reuse a live `route_nonce`.
+- **The five live code defects**, not four (§Adversary Analysis): one nonce for two purposes;
+  no `message_id` in the session-key derivation; no `message_id` in the nonce derivation
+  (**cross-message** nonce reuse, which the round-2 C1 row described only in its
+  within-message variant); an unkeyed, non-constant-time hop MAC; and the ephemeral private
+  key derived from the public route id.
+
 ### Phase 2 — the code
 
 - `orr/onion.rs`: the corrected construction, the destination layer, the secret ephemerals.
@@ -244,6 +268,12 @@ closed):
   `320 + 370 × hop_count + payload`.
 - A test asserts that a relay's high-water mark does not reject the **first** message on a
   route (witness 0), and that it does reject a replay of it.
+- A test asserts that rewriting the header's `hop_count` or `layered_route_root` makes the
+  relay's hop MAC fail, and that the route-commitment check cannot be voided by header
+  tampering.
+- A test asserts that two sources with different `route_nonce`s on the same relay list
+  produce different `message_id`s and different replay keys, and that neither annihilates
+  the other's traffic.
 
 ## Acceptance criteria
 

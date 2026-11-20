@@ -287,7 +287,7 @@ Rules:
 - The route id is **public** (§10 Replay Protection places it in the cleartext outer header). It
   MUST NOT be **sufficient** to derive any key: a public value such as the route id MAY be
   bound into a derivation as **context** — the `info` string — but the derivation's input
-  keying material MUST be secret (§3 Layered Encryption Protocol, §3.3 Forward Secrecy).
+  keying material MUST be secret (§3 Layered Encryption Protocol, §3.3 Key Freshness).
 
 #### 2.2 OnionHop
 
@@ -670,7 +670,7 @@ anything.
   fact that _this envelope carries a destination layer_, and a stable-per-message value that
   lets an observer correlate two envelopes that carry the **same** destination layer (which is
   one envelope). It does not correlate envelopes of different messages, because the value is
-  derived per message from the source's per-message ephemeral key (§3.3 Forward Secrecy).
+  derived per message from the source's per-message ephemeral key (§3.3 Key Freshness).
 - The **intermediate relays** learn the existence of a destination layer and nothing more: they
   do not learn the destination's gateway id (it is inside the layer they cannot open) and they
   do not learn the destination's identity.
@@ -973,7 +973,7 @@ destination layer plus one layer per relay hop.
 
 ```text
 0. Preconditions
-   a. The source holds source_onion_secret (32 bytes, secret, source-local; see §3.3 Forward Secrecy)
+   a. The source holds source_onion_secret (32 bytes, secret, source-local; see §3.3 Key Freshness)
    b. The source holds the destination's advertised static X25519 public key
    c. message_id is a fresh 32-byte identifier for this message on this route (§10 Replay Protection)
    d. route_id is computed as in §2.1 OnionRoute (it binds the ordered hop list)
@@ -988,7 +988,7 @@ destination layer plus one layer per relay hop.
       destination cannot compute dest_shared and the layer is unopenable — the v1.2.0 defect.
    c. dest_shared = X25519(dest_ephemeral_private, destination_static_public)
       The source MUST reject a dest_shared that is all zero (small-order point check,
-      §3.3 Forward Secrecy).
+      §3.3 Key Freshness).
    d. dest_key = HKDF-BLAKE3(salt="ocrypt:onion:v2:destination", ikm=dest_shared,
                              info="ocrypt:onion:v2:destination" || route_id || message_id, length=32)
    e. nonce_destination = HKDF-BLAKE3(salt="ocrypt:onion:v2:nonce:destination", ikm=dest_key,
@@ -1020,7 +1020,7 @@ destination layer plus one layer per relay hop.
       from public data. `route_id` and `message_id` are public and are bound into this
       derivation as **context only**: the derivation's input keying material is the secret
       `source_onion_secret`, so public values are never **sufficient** to produce the key
-      (§3.3 Forward Secrecy).
+      (§3.3 Key Freshness).
    b. ephemeral_public[i] = X25519_base(ephemeral_private[i])
    c. shared_secret = X25519(ephemeral_private[i], relay_public[i])
       The source MUST reject a shared_secret that is all zero (small-order point check).
@@ -2745,7 +2745,8 @@ v1.3.x route through a v1.4.0 relay.
 
 **Revised in v1.3.0.** v1.2.0 onions and v1.3.0 onions are **not** interchangeable. The
 onion's protocol version is a `u16` at **offset 96** of the outer header (§2.7.1,
-§2.7.6), with the value `0x0103` for this revision. A peer MUST read it before any
+§2.7.6). That revision's value was `0x0103`; the current value is `0x0104` (§2.7.6). A peer
+MUST read it before any
 decryption and MUST drop an envelope whose version it does not implement, counting an
 **unsupported-version drop** — an outcome distinct from a MAC failure, a commitment failure
 and an oversize drop. **This field is the onion's version gate and nothing else is**: the
@@ -2842,39 +2843,51 @@ of the intent; the operative rule is the v1.3.0 section above.
 
 ## Test Vectors
 
-**Revised in v1.3.2.** The vectors below are **byte-exact**: every value is the exact byte
-string a conforming implementation MUST produce, computed with the HKDF-BLAKE3 instantiation
-of §Key Derivation Function. `hop_index` and `epoch` are big-endian.
+**Revised through v1.4.1.** The vectors below are **byte-exact**: every value is the exact
+byte string a conforming implementation MUST produce, computed with the HKDF-BLAKE3
+instantiation of §Key Derivation Function. `hop_index` and `epoch` are big-endian. The
+vectors were last rebuilt by an independent implementation written against the text alone,
+and every value below reproduces from the text.
 
-**What v1.3.2 changes, and why.**
+**What changed between v1.3.1 and v1.4.1, and why.** The reader who wants the current values
+needs this list only to understand why they differ from an earlier copy of this document.
 
-- **The `message_id` is no longer a free input.** v1.3.1 published the literal `BB x 32` as the
-  `message_id` of Vectors 1 to 10 while §10.1 defines a `message_id` as the BLAKE3 digest of
-  the route id and the per-route counter. The two are incompatible: `BB x 32` is not the
+- **The `message_id` is no longer a free input.** v1.3.1 published the literal `BB x 32` as
+  the `message_id` of Vectors 1 to 10 while §10.1 defines a `message_id` as the BLAKE3 digest
+  of the route id and the per-route counter. The two are incompatible: `BB x 32` is not the
   message id of **any** counter on this route, so the `(message_id, freshness_witness)` pair
-  the outer header carries was **unreachable** — no conforming source could emit it. v1.3.2
-  uses the **derived** message id of counter 0 (`9ca45e7e…`, Vector 11) as the vectors'
-  `message_id`, with `freshness_witness = 0`, so the pair is exactly the one a conforming
-  source emits for its first message on this route.
-- **Vector 4 is restated at the exit hop.** v1.3.1's Vector 4 encrypted a bare 24-byte
-  payload at hop 0 and called the result "hop 0's layer". That was not a layer of the onion
-  described by §2.7.5: §2.7.5 nests each hop's **record** inside the next hop's ciphertext, so
-  hop 0's payload plaintext is `record[1] || blob[1]`, not the payload. v1.3.2 states Vector 4
-  at the **exit hop**, where the payload plaintext is exactly the destination layer (Vector 10) and the demonstration is byte-exact without inventing a chain.
-- **Vector 4's instruction block was 98 bytes, not 96.** v1.3.1 published a block with a
-  30-byte reserved region where §2.7.3 specifies 26, and labelled it "128 bytes". The v1.3.2
-  block is the same 96-byte block as Vector 8.
-- **The hop MAC now covers the freshness witness in the published vector.** v1.3.1's
-  `hop_mac` reproduced only when the 8-byte `freshness_witness` was **left out** of the §3.1
-  step 2k preimage. The witness is not optional — §10.2's replay defence depends on it — so
-  v1.3.2 republishes the MAC with the witness **in** the preimage.
-- **Vector 9's hop record and Vector 10's destination layer are recomputed**, because the
-  `message_id` changed and because the layered payload blob is now the nested structure
-  §2.7.5 defines.
+  the outer header carries was **unreachable** — no conforming source could emit it. The
+  vectors use the **derived** message id of counter 0 (Vector 11) with
+  `freshness_witness = 0`, so the pair is exactly the one a conforming source emits for its
+  first message on this route.
+- **The route id binds the source's `route_nonce`.** Since v1.4.0 the route id preimage ends
+  with a 32-byte nonce the source draws per route instance (§2.1), so the route id is
+  unique per (source, route instance) and the message id namespace that hangs off it is
+  sound. **Every value below that depends on the route id changed with it**: the message id,
+  every hop's session key, MAC key and nonce, the destination key and nonce, the hop MACs,
+  the instruction blocks' ciphertexts, the hop records, the payload blobs, the outer header
+  and the envelope.
+- **Vector 4 is stated at the exit hop.** v1.3.1's Vector 4 encrypted a bare 24-byte payload
+  at hop 0 and called the result "hop 0's layer". That was not a layer of the onion described
+  by §2.7.5: §2.7.5 nests each hop's **record** inside the next hop's ciphertext, so hop 0's
+  payload plaintext is `record[1] || blob[1]`, not the payload. Vector 4 is stated at the
+  **exit hop**, where the payload plaintext is exactly the destination layer (Vector 10) and
+  the demonstration is byte-exact without inventing a chain.
+- **Vector 4's instruction block is 96 bytes.** v1.3.1 published a block with a 30-byte
+  reserved region where §2.7.3 specifies 26, and labelled it "128 bytes". The block is now
+  the same 96-byte block as Vector 8.
+- **The hop MAC's preimage covers more than it did.** v1.3.1's `hop_mac` reproduced only when
+  the 8-byte `freshness_witness` was **left out** of the §3.1 step 2k preimage — and the
+  witness is not optional, because §10.2's replay defence depends on it. Since v1.4.0 the
+  preimage also covers the outer header's `layered_route_root` and `hop_count` and a 4-byte
+  length delimiter for the payload blob (§3.1 step 2k), and every published `hop_mac` is
+  computed over the whole of it.
+- **Vector 9's hop record, Vector 10's destination layer and Vector 1's negative half were
+  recomputed**, for the reasons above.
 
-Everything else — the route id, the hop leaves, the Merkle shapes, the route commitment, the
-diversity digest and the message-id derivation — is **unchanged** by v1.3.2, because none of
-them depends on the `message_id`.
+Everything else — the hop leaves, the Merkle shapes and paths, the route commitment, the
+diversity digest, the `route_nonce` and the message-id derivation itself — is a function of
+the route's public inputs and the counter, and does not depend on the `message_id`.
 
 ### Common inputs
 

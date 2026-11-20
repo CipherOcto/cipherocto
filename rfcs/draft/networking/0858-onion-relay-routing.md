@@ -673,15 +673,15 @@ The residual leak is stated in §Security Considerations → Traffic Analysis.
 The hop record is the cleartext descriptor of one hop. It is **354 bytes**. It is the wire
 form of the structure in §2.2 OnionHop; the field order below is normative.
 
-| Offset | Length | Field                   | Type        | Description                                                             |
-| ------ | ------ | ----------------------- | ----------- | ----------------------------------------------------------------------- |
-| 0      | 2      | `hop_index`             | `u16`       | Hop index in route order; 0 = entry, `hop_count - 1` = exit. **Public** |
-| 2      | 32     | `relay_gateway`         | `[u8; 32]`  | Gateway id of this hop                                                  |
-| 34     | 32     | `transport_vector_root` | `[u8; 32]`  | Transport vector root of this hop, as published by the source           |
-| 66     | 32     | `ephemeral_public_key`  | `[u8; 32]`  | Ephemeral public key for this hop's key agreement                       |
-| 98     | 96     | `inclusion_path`        | `[u8; 96]`  | 3 slots of 32 bytes; `ceil(log2(hop_count))` significant, rest zero     |
-| 194    | 128    | `encrypted_next_hop`    | `[u8; 128]` | 96-byte instruction ciphertext ‖ 16-byte tag ‖ 16 zero bytes (§2.7.3)   |
-| 322    | 32     | `hop_mac`               | `[u8; 32]`  | Hop MAC over this record's fields and this hop's payload blob           |
+| Offset | Length | Field                   | Type        | Description                                                                                                                                                                           |
+| ------ | ------ | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0      | 2      | `hop_index`             | `u16`       | Hop index in route order; 0 = entry, `hop_count - 1` = exit. **Public**                                                                                                               |
+| 2      | 32     | `relay_gateway`         | `[u8; 32]`  | Gateway id of this hop                                                                                                                                                                |
+| 34     | 32     | `transport_vector_root` | `[u8; 32]`  | Transport vector root of this hop, as published by the source                                                                                                                         |
+| 66     | 32     | `ephemeral_public_key`  | `[u8; 32]`  | Ephemeral public key for this hop's key agreement                                                                                                                                     |
+| 98     | 96     | `inclusion_path`        | `[u8; 96]`  | 3 slots of 32 bytes; `ceil(log2(hop_count))` significant, rest zero                                                                                                                   |
+| 194    | 128    | `encrypted_next_hop`    | `[u8; 128]` | 96-byte instruction ciphertext ‖ 16-byte tag ‖ 16 zero bytes (§2.7.3)                                                                                                                 |
+| 322    | 32     | `hop_mac`               | `[u8; 32]`  | Hop MAC over this record's fields, the outer header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`, and this hop's payload blob (§3.1 step 2k) |
 
 **The hop record size is 354 bytes**: 2 + 32 + 32 + 32 + 96 + 128 + 32.
 
@@ -2005,14 +2005,19 @@ carry anything the source does not intend to be public, and `route_id` in partic
 (§2.1 OnionRoute Derivation).
 
 **The header is not integrity-protected on its own (added in v1.3.0, amended in v1.4.0).**
-The hop MAC covers the `route_id`, the `message_id` and the `freshness_witness` (through the
-PREIMAGE of §3.1 step 2k), but the other outer-header fields — `layered_route_root`,
-`route_nonce`, `dest_ephemeral_public` and `hop_count` — are not covered by the hop MAC. An
-attacker who rewrites them can cause the envelope to be **dropped** (the commitment check or
-the AEAD then fails), but cannot cause it to be **accepted**: the values that matter for
-acceptance are either inside the AEAD ciphertexts or bound into the `route_id` and the keys.
-Header tampering is therefore a denial-of-service vector, not a forgery vector, and it is
-stated as such.
+The hop MAC covers the `route_id`, the `message_id`, the `freshness_witness`, the
+`layered_route_root` and the `hop_count` (through the PREIMAGE of §3.1 step 2k), but **two**
+outer-header fields are not covered: the `route_nonce` and the `dest_ephemeral_public`. An
+attacker who rewrites them can cause the envelope to be **dropped** (the AEAD then fails), but
+cannot cause it to be **accepted**: the values that matter for acceptance are either inside
+the AEAD ciphertexts or bound into the `route_id` and the keys. Header tampering is therefore a
+denial-of-service vector, not a forgery vector, and it is stated as such.
+
+v1.3.x left **four** header fields uncovered, and two of them were exploitable: `hop_count`
+and `layered_route_root` are the two inputs to the relay's route-commitment check (§2.6,
+§3.2 step 14), and an attacker who rewrote them could void that check entirely. v1.4.0 puts
+both into the hop MAC's preimage, which is why the two remaining uncovered fields are
+innocuous.
 
 The `route_nonce` is the one uncovered header field with a **reader**: the `route_id` is
 `BLAKE3(route inputs ‖ route_nonce)`, so an auditor who knows the route's public inputs uses

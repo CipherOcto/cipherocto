@@ -197,6 +197,26 @@ additional scoped items that mapping produced, on top of the four CRITICAL remed
 - **Relay-side zeroization** — the shared secret, the session key, the MAC key and the
   destination key zeroized after use, with the `zeroize` dependency and its rationale comment.
 
+**The five items round 4 and the round-5 re-derivation added** (these are code-level
+consequences of RFC-0858 v1.3.2, which is where the specification half of each one is
+closed):
+
+- **The nested layer assembly** (§2.7.5, §3.1 step 2j) — the shipped code encrypts the bare
+  payload and never nests the next hop's record inside the current hop's payload blob, so
+  the record of every hop but the entry is currently never transmitted. The code must build
+  inside out: `blob[H-1] = AEAD(dest_layer)`, `blob[i] = AEAD(record[i+1] ‖ blob[i+1])`.
+- **The hop MAC preimage with the payload blob and its tag** (§3.1 step 2k) — the shipped
+  `compute_hop_mac` covers neither the payload blob nor the freshness witness, and is
+  unkeyed.
+- **The freshness witness on the wire and the high-water mark** (§10.1, §10.2) — the relay
+  must keep a per-route mark that is **absent, not zero**, for a route it has not accepted an
+  envelope for; a mark initialised to zero drops the first message of every route.
+- **The message id from the per-route counter** (§10.1) — the source-side counter, its
+  durability across restarts, and the refusal on a suspected collision.
+- **The salt truncation in the KDF** (§4.1) — `hkdf_blake3` must truncate the salt to 32
+  bytes and must not truncate the info string; two of the family's labels are longer than 32
+  bytes, so the two are not interchangeable.
+
 ### Phase 2 — the code
 
 - `orr/onion.rs`: the corrected construction, the destination layer, the secret ephemerals.
@@ -217,7 +237,13 @@ additional scoped items that mapping produced, on top of the four CRITICAL remed
 - The three CRITICALs get tests that FAIL on the current code: two encryptions under one
   (key, nonce) must not be possible; an observer who knows only the public route id must not
   be able to derive a hop key; two routes with different middle hops must not share a route id.
-- The RFC's byte-exact vectors become executable tests.
+- The RFC's byte-exact vectors become executable tests — every vector of §Test Vectors,
+  including the exit-hop vectors (Vector 2b) and the restated Vector 4.
+- A test asserts that the assembly of §2.7.5 reproduces the published envelope: the outer
+  header, the three hop records, the three payload blobs and the total length
+  `320 + 370 × hop_count + payload`.
+- A test asserts that a relay's high-water mark does not reject the **first** message on a
+  route (witness 0), and that it does reject a replay of it.
 
 ## Acceptance criteria
 

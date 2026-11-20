@@ -1,9 +1,9 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.3.1
+version: 1.3.2
 created: 2026-05-25
-updated: 2026-11-20
+updated: 2026-11-21
 authors:
   - CipherOcto Core Team
 related:
@@ -226,7 +226,9 @@ Rules:
   (§2.6 Route Commitment). A hop list that differs in **any** position MUST produce a different
   `route_id`, and therefore different hop session keys and nonces at every hop index.
 - The route id is **public** (§10 Replay Protection places it in the cleartext outer header). It
-  MUST NOT be used as the only input to any key derivation (§3 Layered Encryption Protocol).
+  MUST NOT be **sufficient** to derive any key: a public value such as the route id MAY be
+  bound into a derivation as **context** — the `info` string — but the derivation's input
+  keying material MUST be secret (§3 Layered Encryption Protocol, §3.3 Forward Secrecy).
 
 #### 2.2 OnionHop
 
@@ -256,7 +258,8 @@ struct OnionHop {
     /// 16 bytes zero padding. See §2.7.3.
     encrypted_next_hop: [u8; 128],
     /// Hop-level MAC for integrity. Covers the fields of this record and the hop's own
-    /// payload ciphertext; see §3.1 Encryption Construction step 2k.
+    /// payload blob as received (ciphertext and tag); see §3.1 Encryption Construction
+    /// step 2k.
     hop_mac: [u8; 32],
     /// Ephemeral public key for this hop's key derivation
     ephemeral_public_key: [u8; 32],
@@ -272,8 +275,9 @@ struct OnionHop {
 
 **Removed in v1.3.0.** The v1.2.0 field `encrypted_payload_fragment: Vec<u8>` is **deleted**.
 It was never populated (the shipped code leaves it empty) and it made the record's size
-undefined on the wire. The hop's payload ciphertext is not a separate field: it is the layer
-that the relay receives and peels, and it is covered by the hop MAC as received (§3.1 step 2k).
+undefined on the wire. The hop's payload blob is not a separate field: it is the layer that
+the relay receives and peels, and it is covered by the hop MAC as received — ciphertext and
+tag — (§3.1 step 2k).
 
 #### 2.3 Relay Knowledge Isolation
 
@@ -612,7 +616,7 @@ form of the structure in §2.2 OnionHop; the field order below is normative.
 | 66     | 32     | `ephemeral_public_key`  | `[u8; 32]`  | Ephemeral public key for this hop's key agreement                       |
 | 98     | 96     | `inclusion_path`        | `[u8; 96]`  | 3 slots of 32 bytes; `ceil(log2(hop_count))` significant, rest zero     |
 | 194    | 128    | `encrypted_next_hop`    | `[u8; 128]` | 96-byte instruction ciphertext ‖ 16-byte tag ‖ 16 zero bytes (§2.7.3)   |
-| 322    | 32     | `hop_mac`               | `[u8; 32]`  | Hop MAC over this record's fields and this hop's payload ciphertext     |
+| 322    | 32     | `hop_mac`               | `[u8; 32]`  | Hop MAC over this record's fields and this hop's payload blob           |
 
 **The hop record size is 354 bytes**: 2 + 32 + 32 + 32 + 96 + 128 + 32.
 
@@ -628,8 +632,10 @@ required to agree; the field's width, position and role here are.
 - The **outer header** (§2.7.1) travels in the cleartext with every envelope.
 - The **hop record** of the _current_ hop is the only hop record in the cleartext at any
   time; the records of the later hops are carried **inside** the layered payload blob (§2.7.5),
-  each encrypted to the hop that owns it. A relay therefore sees its own record and, after
-  peeling, the next hop's record — and no other (§2.3 Relay Knowledge Isolation).
+  each encrypted under the session key of the hop **in front of** it — the record of hop
+  `i+1` travels inside hop `i`'s payload blob, so only hop `i` can read it. A relay therefore
+  sees its own record and, after peeling, the next hop's record — and no other (§2.3 Relay
+  Knowledge Isolation).
 - The **inclusion path** lives in the hop record and **nowhere else**. It is not a field of
   the outer header.
 - The **hop index** lives in the hop record and **nowhere else**. It is not a field of the
@@ -761,9 +767,17 @@ for i = H-2 down to 0:
 envelope at hop 0 = outer_header (172 bytes) || record[0] (354 bytes) || blob[0]
 ```
 
-where `record[i]` is the hop record of §2.7.2. A relay at hop `i` receives
+where `record[i]` is the hop record of §2.7.2 and `blob[i]` is the **payload blob** of
+§3.1 step 2j — the two names are the same object. A relay at hop `i` receives
 `outer_header || record[i] || blob[i]`, peels `blob[i]` to obtain `record[i+1] || blob[i+1]`,
 and forwards `outer_header || record[i+1] || blob[i+1]`.
+
+**Why the next hop's record travels inside the blob.** The envelope carries no length
+prefixes (§2.7 Wire Format), and the payload's length is not known to a relay before it
+decrypts the innermost layer. A relay therefore cannot know where the next hop's record
+starts unless the record is inside the ciphertext it is already able to open. The nesting
+above is the only arrangement in which a relay can find the next record, and it is what
+§3.1 step 2j now says.
 
 **Sizes.**
 
@@ -908,13 +922,16 @@ destination layer plus one layer per relay hop.
       against (§2.7.4).
 
 2. For each hop i = hop_count-1 down to 0 (exit first, entry last):
-   (inner_layer = destination_payload, the result of step 1)
+   (`inner_layer` is defined by step 2j below; it is the destination layer at the exit and
+   the next hop's record concatenated with the next hop's payload blob everywhere else)
    a. ephemeral_private[i] = HKDF-BLAKE3(salt="ocrypt:onion:v2:ephemeral",
                                 ikm=source_onion_secret,
                                 info="ocrypt:onion:v2:ephemeral" || i(u16 BE) || route_id ||
                                      message_id, length=32)
       The ephemeral private key MUST be fresh for every message and MUST NOT be derivable
-      from public data. `route_id` is public and MUST NOT be an input to this derivation
+      from public data. `route_id` and `message_id` are public and are bound into this
+      derivation as **context only**: the derivation's input keying material is the secret
+      `source_onion_secret`, so public values are never **sufficient** to produce the key
       (§3.3 Forward Secrecy).
    b. ephemeral_public[i] = X25519_base(ephemeral_private[i])
    c. shared_secret = X25519(ephemeral_private[i], relay_public[i])
@@ -944,12 +961,31 @@ destination layer plus one layer per relay hop.
                              aad = "ocrypt:onion:v2:aad" || i(u16 BE) || route_id || message_id || 0x01)
       The on-wire field `encrypted_next_hop` is encrypted_instructions[i] (96-byte
       ciphertext + 16-byte tag) followed by 16 zero bytes (§2.7.3).
-   j. encrypted_payload[i] = ChaCha20-Poly1305(session_key[i], nonce_payload[i], inner_layer,
+   j. payload_blob[i] = ChaCha20-Poly1305(session_key[i], nonce_payload[i], inner_layer,
                              aad = "ocrypt:onion:v2:aad" || i(u16 BE) || route_id || message_id || 0x00)
+      `inner_layer` is the plaintext this hop's payload blob encrypts, and it is **not** the
+      bare payload. §2.7.5 Envelope assembly and sizes is the normative definition of the
+      layering, and it nests each hop's record inside the next hop's ciphertext:
+
+          inner_layer = destination_layer                   if i == hop_count - 1 (the exit)
+                      = record[i+1] || payload_blob[i+1]     otherwise
+
+      where `destination_layer` is the output of step 1g, `record[i+1]` is the next hop's
+      hop record (§2.7.2) and `payload_blob[i+1]` is the next hop's payload blob as
+      constructed by this step. The hop's payload blob is the AEAD ciphertext followed by
+      its 16-byte Poly1305 tag.
+
+      The v1.3.1 text said `inner_layer = destination_payload` for every hop and named the
+      ciphertext `encrypted_payload[i]`, a field that does not exist in the hop record
+      (§2.7.2). Under that wording the records of hops 1 to `hop_count - 1` were never
+      transmitted at all, and the relay had nothing to forward. v1.3.2 adopts §2.7.5's
+      nesting: the hop record of the next hop travels **inside** the current hop's payload
+      blob, and the relay learns it only by opening that blob (§3.2 step 15).
    k. hop_mac[i] = BLAKE3-keyed(mac_key[i], PREIMAGE), where PREIMAGE is the exact byte
       sequence below. The MAC covers the cleartext fields of this hop's record, the outer
-      header's message-scoped fields, the hop's own payload ciphertext, and the whole 128-byte
-      encrypted_next_hop field (ciphertext, tag and the zero padding).
+      header's message-scoped fields, the hop's own payload blob as received (ciphertext
+      **and** tag), and the whole 128-byte encrypted_next_hop field (ciphertext, tag and
+      the zero padding).
 
       PREIMAGE = "ocrypt:onion:v2:mac"        -- 19 bytes, ASCII
               || i(u16 BE)                    -- 2 bytes, this hop's index
@@ -960,8 +996,13 @@ destination layer plus one layer per relay hop.
               || transport_vector_root[i]     -- 32 bytes, this hop's record field
               || ephemeral_public_key[i]      -- 32 bytes, this hop's record field
               || inclusion_path[i]            -- 96 bytes, this hop's record field
-              || encrypted_payload[i]         -- this hop's payload ciphertext, as received
+              || payload_blob[i]              -- this hop's payload blob, as received:
+                                                -- the AEAD ciphertext followed by its
+                                                -- 16-byte tag
               || encrypted_next_hop[i]        -- 128 bytes, the whole on-wire field
+
+      The tag is inside the MAC's coverage. A relay that truncates the tag fails the MAC and
+      drops the envelope before the AEAD does.
 
       The inclusion path is covered by the MAC, so it is authenticated: a relay that rewrites
       a path fails the MAC and drops the envelope, rather than failing the commitment check
@@ -970,7 +1011,10 @@ destination layer plus one layer per relay hop.
       The freshness witness is covered by the MAC for the same reason: an attacker that
       rewrites the witness to a large value fails the MAC, and the relay therefore does not
       advance its replay high-water mark (§10.2).
-   l. inner_layer = encrypted_payload[i]
+   l. The next hop's plaintext is `record[i+1] || payload_blob[i+1]` (or the destination
+      layer at the exit), and the source MUST build the onion **inside out**: the exit
+      first, the entry last, so that `record[i+1]` and `payload_blob[i+1]` already exist
+      when step j runs for hop `i`. The assembly of §2.7.5 is the normative form of this.
 
 3. Assemble the envelope exactly as §2.7.5 Envelope assembly and sizes specifies: the
    destination layer at the bottom, one payload layer per hop, the hop records carried inside
@@ -1020,10 +1064,11 @@ Each relay peels one layer:
 6. REPLAY CHECK, in two parts. Both MUST happen before any decryption, so that a replay
    costs the relay no cryptographic work.
    a. FRESHNESS-WITNESS CHECK. The header's `freshness_witness` is this message's per-route
-      counter (§10.1). If the relay's high-water mark for this `route_id` is greater than
-      or equal to the witness, DROP the envelope as a replay (§10.2). The high-water mark is
-      one counter per route, not a cache entry per message, so this check does not weaken
-      when the cache is evicted.
+      counter (§10.1). If the relay holds a high-water mark for this `route_id` and that
+      mark is greater than or equal to the witness, DROP the envelope as a replay (§10.2).
+      A route the relay has no mark for is **not** a replay — the mark is absent, not zero
+      (§10.2). The high-water mark is one counter per route, not a cache entry per message,
+      so this check does not weaken when the cache is evicted.
    b. REPLAY-KEY CHECK. Compute
         replay_key = BLAKE3-256("ocrypt:onion:v2:replay" || route_id || message_id ||
                                hop_index(u16 BE))
@@ -1037,8 +1082,8 @@ Each relay peels one layer:
 9. Derive nonce_payload, nonce_instructions and mac_key exactly as in §3.1 Encryption Construction
 10. VERIFY THE HOP MAC. Recompute hop_mac over the PREIMAGE of §3.1 step 2k — the fields of
     this hop's record, the header's route_id, message_id and freshness_witness, this hop's
-    payload ciphertext as received, and the whole 128-byte encrypted_next_hop field — and
-    compare it with the received hop_mac.
+    payload blob as received (the AEAD ciphertext **and** its 16-byte tag), and the whole
+    128-byte encrypted_next_hop field — and compare it with the received hop_mac.
     The comparison MUST be CONSTANT TIME over all 32 bytes. On mismatch, DROP the envelope.
 11. INSERT THE REPLAY KEY AND ADVANCE THE HIGH-WATER MARK. Now that the hop MAC has
     verified, insert replay_key into the relay's replay cache (§10 Replay Protection) and
@@ -1060,7 +1105,11 @@ Each relay peels one layer:
     transport_vector_root)) from the two fields of this hop's own record, and verify the
     route commitment inclusion against layered_route_root (§2.6 Route Commitment); on
     mismatch, drop the envelope and do not forward.
-15. Decrypt the layer payload with nonce_payload → the next hop's record and the inner layer.
+15. Decrypt this hop's payload blob with nonce_payload → the next hop's record followed by
+    the next hop's payload blob (§3.1 step 2j). The blob is the AEAD ciphertext followed by
+    its 16-byte tag; the plaintext length follows from the structure, and the relay MUST
+    treat a plaintext that is not a whole hop record plus a well-formed blob as a malformed
+    envelope and DROP it.
 16. Forward outer_header || next hop's record || inner layer to the next hop via the
     transport vector from step 13.
 ```
@@ -1140,7 +1189,9 @@ implementation can actually meet.
   MUST NOT repeat for a given route.
 - **Not derivable from public data.** The ephemeral private key MUST NOT be derivable from any
   value that is observable outside the source. The route id, the hop count, the entry and exit
-  gateway ids and the hop index are all public and MUST NOT be sufficient inputs. The source
+  gateway ids and the hop index are all public and MUST NOT be sufficient inputs. Binding a
+  public value into a derivation's `info` string does **not** make that derivation public:
+  the requirement is that public values are never **sufficient**. The source
   MUST NOT derive the ephemeral private key from the route id, from the relay public key, or
   from any unkeyed hash of public fields.
 - **Zeroization.** The ephemeral private key, the shared secret, the session key, the MAC key,
@@ -1283,20 +1334,31 @@ expand step is BLAKE3's keyed XOF, not an HMAC-based PRF expansion.
 leading bytes of the info string. `hop_index` is 2 bytes big-endian; `route_id` and
 `message_id` are 32 bytes each; `epoch` is 8 bytes big-endian.
 
-| Purpose               | Label (ASCII)                        | Length | salt  | ikm                        | info                                                        | Output  |
-| --------------------- | ------------------------------------ | ------ | ----- | -------------------------- | ----------------------------------------------------------- | ------- |
-| Hop session key       | `ocrypt:onion:v2:session`            | 23     | label | `shared_secret` (32)       | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
-| Payload nonce         | `ocrypt:onion:v2:nonce:payload`      | 29     | label | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 12      |
-| Instructions nonce    | `ocrypt:onion:v2:nonce:instructions` | 34     | label | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 12      |
-| Hop MAC key           | `ocrypt:onion:v2:mac`                | 19     | label | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
-| Destination key       | `ocrypt:onion:v2:destination`        | 27     | label | `dest_shared` (32)         | label ‖ `route_id` ‖ `message_id`                           | 32      |
-| Destination nonce     | `ocrypt:onion:v2:nonce:destination`  | 33     | label | `dest_key` (32)            | label ‖ `route_id` ‖ `message_id`                           | 12      |
-| Ephemeral private key | `ocrypt:onion:v2:ephemeral`          | 25     | label | `source_onion_secret` (32) | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
-| Route id              | `ocrypt:onion:v2:route_id`           | 24     | —     | —                          | see §2.1 OnionRoute                                         | 32      |
-| Route commitment      | `ocrypt:onion:v2:route_commitment`   | 32     | —     | —                          | see §2.6 Route Commitment                                   | 32      |
-| Hop leaf              | `ocrypt:onion:v2:hop_leaf`           | 24     | —     | —                          | see §2.6 Route Commitment                                   | 32      |
-| Replay key            | `ocrypt:onion:v2:replay`             | 22     | —     | —                          | see §10 Replay Protection                                   | 32      |
-| AEAD AAD prefix       | `ocrypt:onion:v2:aad`                | 19     | —     | —                          | label ‖ `hop_index` ‖ `route_id` ‖ `message_id` ‖ `purpose` | 19 + 68 |
+**The salt is truncated, the info is not (stated in v1.3.2).** Two labels in the table below
+are longer than 32 bytes: `ocrypt:onion:v2:nonce:instructions` (34 bytes) and
+`ocrypt:onion:v2:nonce:destination` (33 bytes). The primitive truncates the **salt** to its
+first 32 bytes, so those two derivations use a salt that is the label with its last two
+bytes, respectively its last one byte, **cut off**. The **info** string is never truncated:
+it carries the full label. The two strings therefore differ from the label in the salt
+column, and an implementation that used the full 33- or 34-byte label as the salt — or
+truncated the info instead — would derive a different key. The rule is the one in the
+primitive block above and is not negotiable: `salt_key` is the salt truncated to 32 bytes,
+zero-padded to 32 bytes when shorter; the info string is used exactly as given.
+
+| Purpose               | Label (ASCII)                        | Length | salt                    | ikm                        | info                                                        | Output  |
+| --------------------- | ------------------------------------ | ------ | ----------------------- | -------------------------- | ----------------------------------------------------------- | ------- |
+| Hop session key       | `ocrypt:onion:v2:session`            | 23     | label                   | `shared_secret` (32)       | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
+| Payload nonce         | `ocrypt:onion:v2:nonce:payload`      | 29     | label                   | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 12      |
+| Instructions nonce    | `ocrypt:onion:v2:nonce:instructions` | 34     | label truncated to 32 B | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 12      |
+| Hop MAC key           | `ocrypt:onion:v2:mac`                | 19     | label                   | `session_key` (32)         | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
+| Destination key       | `ocrypt:onion:v2:destination`        | 27     | label                   | `dest_shared` (32)         | label ‖ `route_id` ‖ `message_id`                           | 32      |
+| Destination nonce     | `ocrypt:onion:v2:nonce:destination`  | 33     | label truncated to 32 B | `dest_key` (32)            | label ‖ `route_id` ‖ `message_id`                           | 12      |
+| Ephemeral private key | `ocrypt:onion:v2:ephemeral`          | 25     | label                   | `source_onion_secret` (32) | label ‖ `hop_index` ‖ `route_id` ‖ `message_id`             | 32      |
+| Route id              | `ocrypt:onion:v2:route_id`           | 24     | —                       | —                          | see §2.1 OnionRoute                                         | 32      |
+| Route commitment      | `ocrypt:onion:v2:route_commitment`   | 32     | —                       | —                          | see §2.6 Route Commitment                                   | 32      |
+| Hop leaf              | `ocrypt:onion:v2:hop_leaf`           | 24     | —                       | —                          | see §2.6 Route Commitment                                   | 32      |
+| Replay key            | `ocrypt:onion:v2:replay`             | 22     | —                       | —                          | see §10 Replay Protection                                   | 32      |
+| AEAD AAD prefix       | `ocrypt:onion:v2:aad`                | 19     | —                       | —                          | label ‖ `hop_index` ‖ `route_id` ‖ `message_id` ‖ `purpose` | 19 + 68 |
 
 The hop MAC key MUST be **separate** from the AEAD key: `mac_key ≠ session_key`, and the MAC
 key MUST NOT be used for any AEAD operation and vice versa.
@@ -1639,9 +1701,14 @@ cache.
 
 - A relay MUST keep, for each `route_id` it has seen, a **high-water mark**: the largest
   `freshness_witness` it has accepted for that route.
+- A route the relay has **not yet accepted an envelope for has no mark**. The mark is
+  **absent**, not zero. A relay MUST NOT initialize the mark to zero: the first message a
+  source emits on a route carries `freshness_witness = 0` (§10.1), and a mark of zero would
+  make the rule below drop that first message as a replay. The comparison below applies
+  **only when a mark exists** for the `route_id`.
 - On receiving an envelope, the relay MUST compare the header's `freshness_witness` with the
-  mark for that `route_id`. If the witness is **less than or equal to** the mark, the relay
-  MUST drop the envelope as a replay, before any decryption (§3.2 step 6a).
+  mark for that `route_id`. If a mark exists and the witness is **less than or equal to** the
+  mark, the relay MUST drop the envelope as a replay, before any decryption (§3.2 step 6a).
 - The relay MUST advance the mark **only after the hop MAC has verified** (§3.2 step 11),
   and then only to `max(mark, witness)`. A relay MUST NOT advance the mark for an envelope
   it dropped, and MUST NOT advance it on the strength of an unauthenticated witness: the
@@ -1900,11 +1967,13 @@ records round 3.
 
 ### Review rounds
 
-| Round                                                   | Date       | Artifacts                                                                                                                                                                         | Findings                                                                                                                                                                      |
-| ------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rounds 1–4                                              | 2026-05-27 | `docs/reviews/rfc-0858-adversarial-review-final.md`, `docs/reviews/code-review-r1-ocrypt-dps-pce.md`, `docs/reviews/code-review-r1-mon-drs-dom-orr-porelay.md`                    | 35 findings, reported as "fixed"                                                                                                                                              |
-| Round 2 (layered onion)                                 | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r2-crypto.md`, `docs/reviews/orr-layered-onion-review-r2-routing.md`, `docs/reviews/rfc-0858-conformance-and-acceptance-review-r2.md`      | 67 raw findings across three lenses, **57 distinct** after de-duplication                                                                                                     |
-| Round 3 (spec completeness, gap and acceptance, crypto) | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r3-consistency.md`, `docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md`, `docs/reviews/orr-layered-onion-review-r3-crypto.md` | **64 findings** across three lenses: consistency 19 (1C/5H/9M/4L), gap and acceptance 34 (4C/10H/16M/4L), crypto 11 (2C/5H/3M/1L) — **7 CRITICAL, 20 HIGH, 28 MEDIUM, 9 LOW** |
+| Round                                                   | Date       | Artifacts                                                                                                                                                                         | Findings                                                                                                                                                                                             |
+| ------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rounds 1–4                                              | 2026-05-27 | `docs/reviews/rfc-0858-adversarial-review-final.md`, `docs/reviews/code-review-r1-ocrypt-dps-pce.md`, `docs/reviews/code-review-r1-mon-drs-dom-orr-porelay.md`                    | 35 findings, reported as "fixed"                                                                                                                                                                     |
+| Round 2 (layered onion)                                 | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r2-crypto.md`, `docs/reviews/orr-layered-onion-review-r2-routing.md`, `docs/reviews/rfc-0858-conformance-and-acceptance-review-r2.md`      | 67 raw findings across three lenses, **57 distinct** after de-duplication                                                                                                                            |
+| Round 3 (spec completeness, gap and acceptance, crypto) | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r3-consistency.md`, `docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md`, `docs/reviews/orr-layered-onion-review-r3-crypto.md` | **64 findings** across three lenses: consistency 19 (1C/5H/9M/4L), gap and acceptance 34 (4C/10H/16M/4L), crypto 11 (2C/5H/3M/1L) — **7 CRITICAL, 20 HIGH, 28 MEDIUM, 9 LOW**                        |
+| Round 4 (bounded verification of v1.3.1)                | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r4-verification.md`                                                                                                                        | **5 findings**: 1 HIGH, 3 MEDIUM, 1 LOW — five bounded checks over the wire-format arithmetic, the instruction layout, the destination layer and the published vectors                               |
+| Round 5 (full re-derivation of v1.3.2)                  | 2026-11-21 | this section                                                                                                                                                                      | The re-derivation that produced v1.3.2: it rebuilt every vector from the text with an independent implementation and found **four structural defects** that round 4's bounded checks could not reach |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -2033,6 +2102,58 @@ open **in the code**, and the two rows above are the reason the distinction is t
   -34) is closed by the implementation, not by the document. This revision names every file
   that must change (§Key Files to Modify) and states, for each requirement it adds, that the
   shipped code is **not conformant** with it.
+
+### Round 4 — the bounded verification of v1.3.1, and the four defects it could not reach
+
+Round 4 checked five bounded properties of v1.3.1: the wire-format arithmetic, the
+instruction block's layout, the destination layer, the reproducibility of two published
+vectors, and the enforceability of the `message_id` mechanism. Four passed; the fifth came
+back partial. The pass returned **five findings** — one HIGH, three MEDIUM, one LOW — and
+v1.3.2 closes all five:
+
+| Finding                                                                                                                               | Severity | What v1.3.2 does                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ONION-R4-1 — the published `hop_mac` reproduces only when the 8-byte `freshness_witness` is left **out** of the §3.1 step 2k preimage | HIGH     | **Closed.** The witness is not optional — §10.2's replay defence depends on it — so v1.3.2 republishes the MAC **with the witness in the preimage** (Vectors 4 and 9)      |
+| ONION-R4-2 — Vector 4's instruction block is **98 bytes** and is labelled "128 bytes"                                                 | MEDIUM   | **Closed.** The block is the 96-byte block of §2.7.3 and Vector 8 (reserved region 26 bytes, not 30), and the label now says 96                                            |
+| ONION-R4-3 — Vector 7 pairs `message_id = BB x 32` with `freshness_witness = 0`, a pair no source can emit                            | MEDIUM   | **Closed.** The vectors use the **derived** counter-0 message id (Vector 11) and witness 0, which is the pair a conforming source emits for its first message on the route |
+| ONION-R4-4 — three formulations of the rule that a public value must not suffice to derive a key                                      | MEDIUM   | **Closed.** §2.1, §3.1 step 2a and §3.3 now all say the same thing: a public value MAY be bound as context, but the derivation's input keying material MUST be secret      |
+| ONION-R4-5 — §4.1 says the salt is the label, but two labels exceed 32 bytes and the primitive truncates it                           | LOW      | **Closed.** §4.1 states the truncation rule, names the two affected labels and marks their salt column "truncated to 32 B"                                                 |
+
+**What round 4 could not reach, and what the round-5 re-derivation found.** A bounded pass
+over a document is computed with the same reading of the text the document itself uses, so
+it cannot see a contradiction **between** two sections; it can only see that one stated
+property does not hold. Round 4 checked the properties it was given and found them sound.
+v1.3.2 therefore re-derived **every** published value — the whole three-hop envelope, every
+key, nonce, MAC, blob and record — with an independent implementation written against the
+text alone, and that re-derivation found **four structural defects** no bounded check had
+reached:
+
+1. **The layering model contradicted itself between §3.1 and §2.7.5.** §3.1 step 2 defined
+   the layer's plaintext as `destination_payload` for every hop, set the next layer to the
+   previous ciphertext, and named a field `encrypted_payload[i]` that the hop record of
+   §2.7.2 **does not contain**. Under that wording the hop records of hops 1 to
+   `hop_count - 1` were never transmitted at all, and a relay had nothing to forward.
+   §2.7.5 nests each next hop's record inside the current hop's payload blob, which is the
+   only structure in which a relay can find the next record without a length prefix.
+   v1.3.2 makes §3.1 step 2j, 2k and 2l say so, and the hop MAC now covers the payload
+   blob **as received, tag included**.
+2. **The published `(message_id, freshness_witness)` pair was unreachable** — as ONION-R4-3
+   above, and at the level of the whole vector set rather than of Vector 7 alone.
+3. **The relay's freshness high-water mark would have dropped the first message on every
+   route.** §10.2's rule was "witness ≤ mark ⇒ replay", and a mark is naturally initialised
+   to zero — but the first message a source emits on a route carries witness **0**. v1.3.2
+   states that the mark for a route the relay has not accepted an envelope for is
+   **absent**, not zero, and that the comparison applies only when a mark exists.
+4. **The salt truncation was implicit.** Two labels of the `ocrypt:onion:v2:*` family are
+   longer than 32 bytes, and the primitive truncates the salt but not the info string.
+   Nothing said so, and an implementation that used the full label as the salt would derive
+   a different key with no internal check able to detect it.
+
+The round-4 vector defect and the round-5 structural defects share one root cause, and it is
+the root cause the earlier rounds kept finding: **a document that states a property in
+prose and publishes a value that does not satisfy it is not self-verifying.** Every closure
+in this section is therefore now accompanied by a value that reproduces from the text, and
+the values were produced by an implementation written against the text and nothing else.
 
 ### Threat coverage
 
@@ -2214,29 +2335,39 @@ of the intent; the operative rule is the v1.3.0 section above.
 
 ## Test Vectors
 
-**Revised in v1.3.0.** The vectors below are **byte-exact**: every value is the exact byte
+**Revised in v1.3.2.** The vectors below are **byte-exact**: every value is the exact byte
 string a conforming implementation MUST produce, computed with the HKDF-BLAKE3 instantiation
-of §Key Derivation Function. `hop_index` and `epoch` are big-endian. The v1.3.0 revision
-recomputes **every** vector from the text of this RFC, with an independent implementation
-written against the text alone. The two that did not reproduce under v1.2.0 — Vector 4's
-legacy half and Vector 5's diversity digest — are corrected below, and the vectors that pin
-the new wire format (Vectors 7 to 10) are added.
+of §Key Derivation Function. `hop_index` and `epoch` are big-endian.
 
-**The two corrections, and what each one was.**
+**What v1.3.2 changes, and why.**
 
-- **Vector 5's diversity digest.** The v1.2.0 text said the per-hop diversity scores are
-  "4-byte big-endian integers" while the value it published had been computed over **8-byte**
-  big-endian integers. Two implementations that followed the text disagreed with the
-  document's own vector: a 4-byte reading of the same scores gives
-  `6a5e6f9a9488ae3dabdde8a610165ea5ee1db342a30b25d5d650929dddc22944`, and the 8-byte reading
-  gives the published `f224e520…`. v1.3.0 pins the width to **8 bytes, big-endian**
-  (§2.6 Route Commitment) and prints the exact preimage, so that the published value is now
-  reachable **from the text**. The digest and the commitment are unchanged; the **text** was
-  the defect.
-- **Vector 4's legacy half.** The legacy bytes were published against a session key that
-  v1.2.0 derived and against an instruction block that no longer exists. They are republished
-  here against the v1.3.0 session key and the v1.3.0 96-byte instruction block, with the
-  derivation pinned in the vector itself.
+- **The `message_id` is no longer a free input.** v1.3.1 published the literal `BB x 32` as the
+  `message_id` of Vectors 1 to 10 while §10.1 defines a `message_id` as the BLAKE3 digest of
+  the route id and the per-route counter. The two are incompatible: `BB x 32` is not the
+  message id of **any** counter on this route, so the `(message_id, freshness_witness)` pair
+  the outer header carries was **unreachable** — no conforming source could emit it. v1.3.2
+  uses the **derived** message id of counter 0 (`9ca45e7e…`, Vector 11) as the vectors'
+  `message_id`, with `freshness_witness = 0`, so the pair is exactly the one a conforming
+  source emits for its first message on this route.
+- **Vector 4 is restated at the exit hop.** v1.3.1's Vector 4 encrypted a bare 24-byte
+  payload at hop 0 and called the result "hop 0's layer". That was not a layer of the onion
+  described by §2.7.5: §2.7.5 nests each hop's **record** inside the next hop's ciphertext, so
+  hop 0's payload plaintext is `record[1] || blob[1]`, not the payload. v1.3.2 states Vector 4
+  at the **exit hop**, where the payload plaintext is exactly the destination layer (Vector 10) and the demonstration is byte-exact without inventing a chain.
+- **Vector 4's instruction block was 98 bytes, not 96.** v1.3.1 published a block with a
+  30-byte reserved region where §2.7.3 specifies 26, and labelled it "128 bytes". The v1.3.2
+  block is the same 96-byte block as Vector 8.
+- **The hop MAC now covers the freshness witness in the published vector.** v1.3.1's
+  `hop_mac` reproduced only when the 8-byte `freshness_witness` was **left out** of the §3.1
+  step 2k preimage. The witness is not optional — §10.2's replay defence depends on it — so
+  v1.3.2 republishes the MAC with the witness **in** the preimage.
+- **Vector 9's hop record and Vector 10's destination layer are recomputed**, because the
+  `message_id` changed and because the layered payload blob is now the nested structure
+  §2.7.5 defines.
+
+Everything else — the route id, the hop leaves, the Merkle shapes, the route commitment, the
+diversity digest and the message-id derivation — is **unchanged** by v1.3.2, because none of
+them depends on the `message_id`.
 
 ### Common inputs
 
@@ -2246,10 +2377,12 @@ route_epoch             = 1000            (0x00000000000003E8)
 hop_count               = 3
 entry_gateway           = 01 x 32         (0x01 repeated 32 times)
 exit_gateway            = 04 x 32         (0x04 repeated 32 times)
+destination_gateway     = 05 x 32         (0x05 repeated 32 times)
 construction_timestamp  = 20260527        (0x00000000013526AF)
-message_id              = BB x 32         (0xBB repeated 32 times)
 source_onion_secret     = C3 x 32         (0xC3 repeated 32 times)
 hop 0 relay static X25519 private key = 11 x 32
+hop 1 relay static X25519 private key = 33 x 32
+hop 2 relay static X25519 private key = 44 x 32
 destination static X25519 private key = 22 x 32
 
 ordered hops (entry first):
@@ -2279,10 +2412,19 @@ the payload plaintext used by Vectors 4 and 10 (24 bytes):
   00112233445566778899aabbccddeeff0102030405060708
 ```
 
-**The `message_id` used by Vectors 1 to 10 is the literal input `BB x 32`.** It is used here
-because the vectors are about the derivations; §10.1 defines how a source derives a
-`message_id` from the per-route counter, Vector 11 shows that derivation, and the
-`freshness_witness` of Vector 7 is the counter of the message that carries it.
+**The `message_id` and the `freshness_witness` of every vector.** Both are **derived**, not
+free inputs:
+
+```text
+message_id       = 9ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad
+freshness_witness = 0            (8 bytes, big-endian: 0000000000000000)
+```
+
+`message_id` is the §10.1 derivation for **counter 0** on this route
+(`BLAKE3-256("ocrypt:onion:v2:message_id" || route_id || counter(u64 BE))`, Vector 11), and
+`freshness_witness` is that same counter. A conforming source emitting its first message on
+this route therefore puts exactly these two values on the wire, and every vector below is
+the envelope that source would emit.
 
 ### Vector 1 — route id binds the ordered hop list
 
@@ -2293,19 +2435,25 @@ hop_leaf[2]           = 9df7abe42fa4d51c9928c9f181b948df67d4507d75fcf3fa16ca7d9e
 layered_route_root    = adb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e878
 route_id              = 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30
 
-inclusion_path of hop 0 (2 significant slots, third slot zero-filled):
-  slot 0 = 9d143350f82f285fba07887ce82ee434c5629e140198e3c0924ac61e22f00056
-  slot 1 = 7f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc
-  slot 2 = 0000000000000000000000000000000000000000000000000000000000000000
+inclusion paths (each 3 slots of 32 bytes; path_length = ceil(log2(3)) = 2, so the third
+slot is zero-filled; the slot order is bottom-up):
 
-  Recomputing the root from hop_leaf[0] and the two path slots MUST yield
-  adb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e878.
+  hop 0: slot 0 = 9d143350f82f285fba07887ce82ee434c5629e140198e3c0924ac61e22f00056
+         slot 1 = 7f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc
+         slot 2 = 0000000000000000000000000000000000000000000000000000000000000000
+  hop 1: slot 0 = 92a7e5ea73545e09f303efd64ab74f23b9e22a4b268780b3fe475d3657099c81
+         slot 1 = 7f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc
+         slot 2 = 0000000000000000000000000000000000000000000000000000000000000000
+  hop 2: slot 0 = 9df7abe42fa4d51c9928c9f181b948df67d4507d75fcf3fa16ca7d9ea3e48239
+         slot 1 = 89a5a0d4f3a45aa9c0735ddd7e3dc3959512f9e551743f2e92cd9d6f916fb955
+         slot 2 = 0000000000000000000000000000000000000000000000000000000000000000
 ```
 
-The path length rule is `ceil(log2(hop_count))`, which is 2 for `hop_count = 3`. The
-recomputation follows the pseudocode of §2.6 Route Commitment: the sibling is on the right
-when the current index at that level is even, and on the left when it is odd — the direction
-is encoded in the leaf index, not in a path byte.
+Recomputing the root from `hop_leaf[0]` and the two path slots MUST yield
+`adb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e878`. The path length rule is `ceil(log2(hop_count))`, which is 2 for
+`hop_count = 3`. The recomputation follows the pseudocode of §2.6 Route Commitment: the
+sibling is on the right when the current index at that level is even, and on the left when
+it is odd — the direction is encoded in the leaf index, not in a path byte.
 
 **Negative half of Vector 1 — the middle hops are bound.** With the same mission, epoch, hop
 count, entry, exit and timestamp, but with hop 1's gateway id changed from `03 x 32` to
@@ -2323,15 +2471,15 @@ defect this vector exists to pin down.
 ### Vector 2 — hop 0 key material (one KDF family, separated nonces)
 
 ```text
-ephemeral_private     = 3a0d89d71115355d3b95b0a38870d8ced0313d4816d882f28c281a982a900d4b
-ephemeral_public      = c5726ffe1014282983424418e7c6e7f2b001400a93672b5e8f42d00c02b77630
-shared_secret         = 45097297549e5839e49825c4cef215fe944d0d33004cc22fd9afcb7ff252cf51
-session_key           = 82bfb0ff88c5fc38fd644f5abdfb2ef7a5c09b8523d9bfa2aecd88bb1d9534d7
-nonce_payload         = 3cc27b19256e780cfeb17b98
-nonce_instructions    = 1de3e0bd27a4b26b2c0f993c
-mac_key               = 7a8dbee0743d2e285ad70a68008c1257047529a4078c9078b95975942ff1f91d
-aad_payload           = 6f63727970743a6f6e696f6e3a76323a61616400006ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb00
-aad_instructions      = 6f63727970743a6f6e696f6e3a76323a61616400006ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb01
+ephemeral_private     = 61502b56af37e246c3e0316caf4697ccb9544b6a10b98eb1f232f3e74ec9ca30
+ephemeral_public      = 5f549f48845fe0fee3d8d108cb1a7f495177c8ede8453079a84a4c5f9cf83459
+shared_secret         = f9027a5abe3e414bb18859865e6f3a72e18a7d6e2395c2fc557e4b84715d306d
+session_key           = 724d5dda6ded131e72adb8818fbdfd21a50d4397ead07a9968d8d826a8b558fc
+nonce_payload         = 71532555426a74aaf5b7496a
+nonce_instructions    = bce83951c5cd9dca6b9701c6
+mac_key               = 68436276e692dab945a05f83bdd21eb663e2ae0bdc73ba6e93514c3cd3b33f04
+aad_payload           = 6f63727970743a6f6e696f6e3a76323a61616400006ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad00
+aad_instructions      = 6f63727970743a6f6e696f6e3a76323a61616400006ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad01
 ```
 
 Assertions a conforming implementation MUST satisfy for these bytes:
@@ -2341,16 +2489,37 @@ Assertions a conforming implementation MUST satisfy for these bytes:
 - `session_key` differs from every other hop's session key, and `nonce_payload` differs from
   every other hop's payload nonce.
 
+### Vector 2b — hop 2 (the exit) key material
+
+The exit hop's material is published because Vector 4 is stated at the exit: the exit's
+payload plaintext is the destination layer and nothing else.
+
+```text
+ephemeral_private     = 59543bff2152b22c98dfe465f566ae349d11cd780eebeb80ecf90e712680fefa
+ephemeral_public      = d830598bff187834a0079dc2509f5c58919686e669a1b41726147b4a81eb961f
+shared_secret         = 2c9f48a861123d925399f5989ff2757e47cd11c46829f9edeeda76b4d74c0f3a
+session_key           = 890235cc49fb405555d98e7292df89fe9eb61a362d96f0e52ac839b00b65e9a2
+nonce_payload         = 0e8e47a7a89be2382273103a
+nonce_instructions    = d3a4db286111faea289fb34d
+mac_key               = 8390c4541fd6ce1facfff241117e2e078ec986579a5cfb743f4fd832d309a0c7
+aad_payload           = 6f63727970743a6f6e696f6e3a76323a61616400026ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad00
+aad_instructions      = 6f63727970743a6f6e696f6e3a76323a61616400026ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad01
+```
+
+`nonce_payload` and `nonce_instructions` at hop 2 differ from hop 0's, and `session_key` at
+hop 2 differs from hop 0's: the hop index is in the derivation's info string, so two hops
+never share a key or a nonce.
+
 ### Vector 3 — destination layer
 
 ```text
 destination_static_public = 0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20
-dest_ephemeral_private   = ec2eabe4f96ccd0f5d5e8e6be5de20546647d7b620bec60fd82b876fa3cbfd68
-dest_ephemeral_public    = 7fbd5fda1d6a40a2c5267182bac1e1e69b8910a52959cb97eac12f854549415d
-dest_shared_secret       = 4eb2109268afdb6644f6065e9e06c54c66fa73d7c6af10a5a9752fc092bca51d
-dest_key                 = 952ab2bb27c7733b5498653d9cc329dbaa862eb360e4aaaf0994e86c316e2e34
-nonce_destination        = a981a0788f2f904457eb1553
-aad_destination          = 6f63727970743a6f6e696f6e3a76323a616164ffff6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb02
+dest_ephemeral_private   = aafef574c692c241940cde1f166c1a9911ff0e985e600fdf71302fdc294dbfbb
+dest_ephemeral_public    = 37ecbbc3d6c6e08644f974832752f084506bdd3c277e32fbdcb623e1d59a9957
+dest_shared_secret       = fbffdf93a1b212429060285096ec210046caf0a6874ee65f90edf57552e78601
+dest_key                 = 913e93ed6ce1a8fb37bf8d1f5d771109e75e03fe4ca6e9df556accfc6f9e9296
+nonce_destination        = 89d034d197b50dbf194b9c5c
+aad_destination          = 6f63727970743a6f6e696f6e3a76323a616164ffff6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad02
 ```
 
 `dest_ephemeral_public` is the value the source places in the outer header (offset 100,
@@ -2358,42 +2527,50 @@ aad_destination          = 6f63727970743a6f6e696f6e3a76323a616164ffff6ccc7407a00
 destination layer cannot be opened at all. `dest_key` MUST differ from every hop session key,
 and `nonce_destination` MUST differ from every hop nonce.
 
-### Vector 4 — hop 0 layer: separated nonces, and the rejected legacy construction
+### Vector 4 — the exit hop's layer: separated nonces, and the rejected legacy construction
 
-**Inputs (hop 0 of Vector 2):**
+**Inputs (hop 2 of the common route — the exit):**
 
 ```text
-payload plaintext     = 00112233445566778899aabbccddeeff0102030405060708
-                       (24 bytes)
-instructions plaintext = 03030303030303030303030303030303030303030303030303030303030303030003d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d100070204000000000000000000000000000000000000000000000000000000000000
-                       (128 bytes — the §2.7.3 next-hop instruction block of hop 0)
+payload plaintext     = the destination layer of Vector 10
+                       (172 bytes = 156-byte descriptor + 16-byte tag)
+instructions plaintext = 05050505050505050505050505050505050505050505050505050505050505050003d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3000602020000000000000000000000000000000000000000000000000000
+                       (96 bytes — the §2.7.3 next-hop instruction block of hop 2:
+                       next_gateway = 05 x 32 (the destination), transport_type = 0003,
+                       domain_id = D3 x 32, priority = 0006, bandwidth_class = 02,
+                       censorship_score = 02, reserved = 26 zero bytes)
 ```
+
+The exit hop is the one hop whose payload plaintext is exactly the destination layer: every
+other hop's payload plaintext is `record[i+1] || blob[i+1]` (§2.7.5), which is a chain this
+vector does not need in order to make its point.
 
 **Corrected construction (v1.3.0) — one nonce per purpose:**
 
 ```text
-corrected_ct_payload     = 07468e851cb3504a70b6ab5937598d0a6ba16aa7b1e42bd29ed300e44d95093063fa24e3a9c1b3aa
-                           (40 bytes = 24-byte ciphertext + 16-byte tag)
-corrected_ct_instructions = 9db7254c5b35b0553c88f240a6cb5a855a64868f3caac176d3b05b630306c9007152e2c431890bded1baa616498ba9d997d3ef66b9f217ab26e96979ec26ec31efc4516e17e8ffb0700d56c702da042b2d649269fd0ecb2632841e1539cbe3ddb18a29f12c91a63b891f91b7e7927576
+corrected_ct_payload     = ed5a285cec31695e338c54ed2fe4cc377ce428a98a21052b459be7670cb7467062c2c5d22157e9a4b084c8d6359e2880f380eff062401b1e38a7895f77bdb1a0f9aae4430b090ef111ec0c989fc4b01a1703fea29a752004f4679c930e20c99e5dc7acd029964f10f0bbf47998a028dcc7f9484c634dc0757cbe69904cb767e7816b28b3eee11fbca99fd0b39824d59c7a5a0e365a23c803b8caf53a05cd0513e312f3eb778cb7ca01c83be2cf06ae09fa072370ef732f3f72048f35
+                           (188 bytes = 172-byte ciphertext + 16-byte tag)
+corrected_ct_instructions = d3301f71b05444d2d8aac6dbb72866f522a5a45f4bc30eda315256daa4a3b9f7c97547d5cd83b47d489338111ab863030ecf8135582ea337c9e45a36727d4885b23f2149ea006d1dccad7f9b36601ec6ba64ffe83a2e13ff2dc60cff168ac7c56b34633266567d9c0027ea72a0106000
                            (112 bytes = 96-byte ciphertext + 16-byte tag)
-encrypted_next_hop       = 9db7254c5b35b0553c88f240a6cb5a855a64868f3caac176d3b05b630306c9007152e2c431890bded1baa616498ba9d997d3ef66b9f217ab26e96979ec26ec31efc4516e17e8ffb0700d56c702da042b2d649269fd0ecb2632841e1539cbe3ddb18a29f12c91a63b891f91b7e792757600000000000000000000000000000000
+encrypted_next_hop       = d3301f71b05444d2d8aac6dbb72866f522a5a45f4bc30eda315256daa4a3b9f7c97547d5cd83b47d489338111ab863030ecf8135582ea337c9e45a36727d4885b23f2149ea006d1dccad7f9b36601ec6ba64ffe83a2e13ff2dc60cff168ac7c56b34633266567d9c0027ea72a010600000000000000000000000000000000000
                            (128 bytes — the on-wire field of §2.7.3: ciphertext,
                            tag and 16 zero padding bytes)
 
 corrected_ct_payload[0..24] XOR corrected_ct_instructions[0..24]
-                        = 9af1abc94786e01f4c3e59199192d78f31c5ec288d4eeaa4
-payload plaintext[0..24] XOR instructions plaintext[0..24]
-                        = 03122130475665748b9aa9b8cfdeedfc020100070605040b
+                        = 3e6a372d5c652d8ceb26923698ccaac25e418cf6c1e20bf1
+destination layer[0..24] XOR instructions plaintext[0..24]
+                        = c6866e153cc7abe8c3fbd426677ff7901c315d7657c5ec74
 ```
 
 The two values are **different**: the keystreams are not shared.
 
 **The hop MAC** (BLAKE3-keyed, §3.1 step 2k; the PREIMAGE covers the header's `route_id`,
 `message_id` and `freshness_witness`, the hop record's cleartext fields, this hop's payload
-ciphertext and the whole 128-byte `encrypted_next_hop` field):
+blob as received — ciphertext **and** tag — and the whole 128-byte `encrypted_next_hop`
+field):
 
 ```text
-hop_mac = d0e3e8d5cf51c154fc302cd43e80a4369f7a404fadc98ebf6d056f40ae45bb59
+hop_mac = 2c6d4a6c71a3028bf5a26d8fb5bbafbebc41aaf50d4e05a89c5d54ac0d08b381
 ```
 
 **Legacy construction (v1.1.0) — one nonce for both plaintexts.** The legacy derivation is
@@ -2402,16 +2579,16 @@ pinned here so that the negative half is executable:
 ```text
 legacy_nonce = HKDF-BLAKE3(salt="ocrypt:nonce:v1", ikm=session_key,
                             info="ocrypt:nonce:v1" || hop_index(u16 BE), length=12)
-             = ddbb4e8df9eabba35992bee1
-legacy_ct_payload     = bcd17dfffddeee4eff46059acd98b0811cd2a9d6a05ecb8accd40d960c95fc4b7998345f0e834c39
-                        (40 bytes; empty AAD)
-legacy_ct_instructions = bfc35ccfba888b3a74dcac2202465d7d1ed3a9d1a65bcf8112fea443437733a71ff7374e22847f41472161e326c7da149790633a9431d6baa94075fc2f415a1f6045fa3d49ebfc1c3999e9218edb34ef4c4eec2af84bd1bdc76aba859dd62ab59e10aa57d144fb453785a6f65b0ed72d
+             = 1b94d69475b7f12151134b49
+legacy_ct_payload     = b9842d08d71990485ae37925bf96198a00d99c6eec1d471ab2698c7655eee253de47bd41e2edb22ecec7cc5eb7f7fa1a9889d1461b7ba2aa3ef4a082bb25309bc4749c8fa51bbdae1dafd5ea8fb2bd915c8a6460c9ca1b7d93cabad9fa8fe839e8d3155e2733d086eaf490981463de238628ed5a78833b36a87d382a163c5afc29306d5b64a4ee88121b99afddd9adff377f4f17668958ed4b792153fd5bcd12701572294551d5cbcd3d4b333bec56856c0f159863fd9f30ca7826c4
+                        (188 bytes; empty AAD)
+legacy_ct_instructions = 7f02431debde3ba09918ad03d8e9ee1a1ce8c118bbd8ab6ec7f6a7917729f9aa9a251359968815ce34856f6930453eb5dde21b2b49c0d5460d016196732d9fc6f9de05123b38ffe9c3a06eaf4373637c722528a6eb0ae096c2cc38ddfdd81dac9aa36760db1cde8b1001e622c8b526bb
                         (112 bytes; empty AAD)
 
 legacy_ct_payload[0..24] XOR legacy_ct_instructions[0..24]
-                      = 03122130475665748b9aa9b8cfdeedfc020100070605040b
-payload plaintext[0..24] XOR instructions plaintext[0..24]
-                      = 03122130475665748b9aa9b8cfdeedfc020100070605040b
+                      = c6866e153cc7abe8c3fbd426677ff7901c315d7657c5ec74
+destination layer[0..24] XOR instructions plaintext[0..24]
+                      = c6866e153cc7abe8c3fbd426677ff7901c315d7657c5ec74
 ```
 
 The two values are **equal**: the legacy construction leaks the XOR of the two plaintexts to
@@ -2445,10 +2622,12 @@ diversity_preimage = 00000000000000030000000000000002000000000000000200000000000
                    (120 bytes = 3 hops x 5 scores x 8 bytes)
 ```
 
+The commitment does not depend on the `message_id` and is **unchanged** by v1.3.2.
+
 ### Vector 6 — replay key
 
 ```text
-replay_key = d05e24d1d254ec6b0cd5756d7aede6f0d1864c83b450b69d7108d3f331abb2d4
+replay_key = f259b4202d1078e254740320d3a33570f5ac7a4e346ebfeb87378a6db8f15358
 ```
 
 computed over `route_id`, `message_id` and `hop_index = 0` as specified in
@@ -2459,18 +2638,18 @@ computed over `route_id`, `message_id` and `hop_index = 0` as specified in
 The outer header of the common route, serialized as §2.7.1 prescribes:
 
 ```text
-outer_header = 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbadb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e878010300037fbd5fda1d6a40a2c5267182bac1e1e69b8910a52959cb97eac12f854549415dd4a3c88042d99275f0c59ab300a151adfc20dbeeca4dd46c0874a41968031f280000000000000000
+outer_header = 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73adadb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e8780103000337ecbbc3d6c6e08644f974832752f084506bdd3c277e32fbdcb623e1d59a9957d4a3c88042d99275f0c59ab300a151adfc20dbeeca4dd46c0874a41968031f280000000000000000
 ```
 
 which decodes as:
 
 ```text
 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30   route_id
-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb   message_id
+9ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad   message_id
 adb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e878   layered_route_root
-0103                                   protocol_version = 0x0103 (v1.3.0)
+0103                                   protocol_version = 0x0103 (v1.3.2)
 0003                                   hop_count = 3
-7fbd5fda1d6a40a2c5267182bac1e1e69b8910a52959cb97eac12f854549415d   dest_ephemeral_public
+37ecbbc3d6c6e08644f974832752f084506bdd3c277e32fbdcb623e1d59a9957   dest_ephemeral_public
 d4a3c88042d99275f0c59ab300a151adfc20dbeeca4dd46c0874a41968031f28   transport_vector_root (= transport_hash)
 0000000000000000                       freshness_witness = 0 (the per-route counter)
 ```
@@ -2478,6 +2657,12 @@ d4a3c88042d99275f0c59ab300a151adfc20dbeeca4dd46c0874a41968031f28   transport_vec
 The header is **172 bytes**: 32 + 32 + 32 + 2 + 2 + 32 + 32 + 8. There is no
 `route_commitment` field: the commitment does not travel on the wire (§2.6 Route
 Commitment, §2.7.1).
+
+The `message_id` and the `freshness_witness` in this header are **the pair a conforming
+source emits for counter 0 of this route** (Vector 11): the message id is the §10.1
+digest and the witness is the counter itself. A verifier MUST be able to recompute the
+message id from the header's `route_id` and `freshness_witness` and MUST reject a header
+whose `message_id` is not that digest.
 
 ### Vector 8 — the next-hop instruction block (96 bytes)
 
@@ -2503,12 +2688,44 @@ the relay takes the root from its own hop record (§2.7.2, §2.7.3).
 ### Vector 9 — the hop record for hop 0 (354 bytes)
 
 The serialized hop record of §2.7.2 for hop 0 of the common route, using the
-`encrypted_next_hop` and the `hop_mac` of Vector 4 and the inclusion path of Vector 1. The
+`encrypted_next_hop` and the `hop_mac` of hop 0 and the inclusion path of Vector 1. The
 record is 354 bytes: 2 + 32 + 32 + 32 + 96 + 128 + 32:
 
 ```text
-hop_record_0 = 00000202020202020202020202020202020202020202020202020202020202020202a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1c5726ffe1014282983424418e7c6e7f2b001400a93672b5e8f42d00c02b776309d143350f82f285fba07887ce82ee434c5629e140198e3c0924ac61e22f000567f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc00000000000000000000000000000000000000000000000000000000000000009db7254c5b35b0553c88f240a6cb5a855a64868f3caac176d3b05b630306c9007152e2c431890bded1baa616498ba9d997d3ef66b9f217ab26e96979ec26ec31efc4516e17e8ffb0700d56c702da042b2d649269fd0ecb2632841e1539cbe3ddb18a29f12c91a63b891f91b7e792757600000000000000000000000000000000d0e3e8d5cf51c154fc302cd43e80a4369f7a404fadc98ebf6d056f40ae45bb59
+hop_record_0 = 00000202020202020202020202020202020202020202020202020202020202020202a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a15f549f48845fe0fee3d8d108cb1a7f495177c8ede8453079a84a4c5f9cf834599d143350f82f285fba07887ce82ee434c5629e140198e3c0924ac61e22f000567f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc000000000000000000000000000000000000000000000000000000000000000018ac4093be15329f2de1c5b216382b4d8bf7d914d935e509bf8522a833d89fd30d4530af3b76aa3d60af2c53b4eb2574d19d9718e882e555957f47acd845dd1025772ccabab8d6d00d376d5a098a719368fe8c9829e479df6dd581c01c4164ff21a545ae8c6c741b710937948845695a00000000000000000000000000000000f7e4d1f488da8f1b36185c5df095414229f7e41c9c68fb85329c9117950095b1
 ```
+
+The `hop_mac` in that record is
+
+```text
+hop_mac = f7e4d1f488da8f1b36185c5df095414229f7e41c9c68fb85329c9117950095b1
+```
+
+and it is computed over the preimage of §3.1 step 2k, whose last two fields are **hop 0's
+payload blob as received** (928 bytes: the AEAD ciphertext of
+`record[1] || blob[1]` followed by its 16-byte tag) and the 128-byte `encrypted_next_hop`
+field. The blob is:
+
+```text
+blob_0 = 79434308dfde7da957d8f4cf09563207a4428e2d24fcb9b71930ff657657890aabec98fd8ad7d22573632502735e06afb68d3a9bcb4ee31c994b8d867f14a18a7766a022646d76cbc9ffdce7ca903f57380a4d877291bf30895cfa4ef010d7bccf0f096acd5d69c2eff1bb6257b98cb2ceaca5b9464ceed02b9fd7114338239008de1b2bcf94481b27f498db593cb08adc7358b25adc03e87710ea40c9b786f2c0de55420565509667f2dc6df09d99b3f6589d1dd1fdf139841fe347afe0a5fa76fd1319bc00afe2fe2b90b97279f399cdd7dc2c4f76f8864416ebbfc7cf6f306dd32460bbf4e1d7bf953c91b11cbf047114f10ce3a32fb7e12ef0720b95c70564cbc6fce222f14daddb5fa420cedebe07f36a02068d66f9113e7fa28a89028b0faa7b37c6da52f77d2aefc76951753bdf185e393c4b3bec998d8f116d4c069fe3c9bdafbd75f0afc5399653a450aa8bd7a45a2f8f8428882e93e5e69ff228933a9ca323660ea7dafcae10ea0440f33b74fa299d4a6e7028430d3e86892dc9aff5cbad5ac6af7a85a8b1b8fb5a3c505ae4067ab1390621177fe64fe617016d8306f8262811b5f60d997f5ea56ffd2b3902bae5c880298906e3b3ff8ee5c633edcb599a925176d78dd81562130ea83c09bbc1cc42c38b0578e49fe52a27cb68e78c1cc18283418a3ca1fdba60e6b50cf30e7d61f198b68f6138259f468215881ef7a2456d46dfb762b0127ab76b368046c4e217f94eff3f985c925853ad13781ea4ab9357e9dce8dfaf88a32045d36a390dc36eaebb4c6dc203db92733a0bf0dae1fca3f73baf1c6d8fcc8246b364b0041422bba8b17b4d1e0f44eaf107c38eb5ebd7ef5849135bd6b75bf083bd7fa050ad1e16d1f85a092bedde9c2b718fdcc2453abdba053f69754eddef748759d8a278051924fefa5b4d55dbfc91ca944059a13827f6d97a44268c7e93b3e223982f35d3832a5b54b60584bf9ebac42304dee42a77b378c40ec79fbb9703deff63059b5d38b0c570d398d0aa84c3fb21917aefa59390d53600771ccf0caf23095a2d803908ac0659773227644e6af110b18aaed03e14a9c1592faf8e7c3b0872fcb8960e98dbf5177146d29f9a14f76403da9cc5e37f4e063b315c0d96673886eff0bc9a71d56c31fb91892fb7214dba565f330550c0d38696972a281e38ab2268c46bfc0ed80048f88e509a2e40766aa587a32d691088ca4b3a5d7f0554ec902ae6037c4af78dd8de5110488eb224f0388a7947aec645fbfb115a448863c7d9bb9827b6ad6269b41d4036b751895b99515c
+```
+
+The blobs of the other hops, for completeness:
+
+```text
+blob_1 = 1977e2b047f9ac6229bc8199c9be46acaa14fd746548bb798cc87f749ca28ac0dd8661eac489ec31ad1327b422dc3642b5f52602a4b205a3665d882fd6b3455f663dc53a01d3bc04a731e1e3055e9e380acf29c47b0e1c73250d522e55c49e7e09d9408339c335796005fc45ea7420f21cb4176f60062fc9ad1d2810cbb150c2bb6ccadde5eb55f0c782adabfcaba176be91d5b543460258d4fe09df9ccb5c98b91430016759ed614d07ad49586422d2c0f16c47061b9c6277414f99b7f9bf473ba28bef50da8da563bc94de8a5ac5f4869e4e7b2ecab1ed63c6ff3a0d04d1722154295c36609a1169fa3465e549c4e18823bfdc5efe0f8d913591e452a8fe0ff958c9188391a0188edebcdd0a1e19f29cded423d187cce9a3d094739a2c8c8484d6c2525ae7a982c0a277fe38645ea680916bb56c0c63a550489e85fee68c1a1f1d2d3ba7c115d0eafe7d72e720bc9a5f8350ec1432c95e0c93d3d0e72bca884fb5a54b45bbb10063747a65ff20d8e18b5af71b606651b17e78e53c8fe508c4946d0db61931a54132c540735c0943e5524090809c1fbb8eefed14da259a1b49c66dd07e3b85335a85ea6c219f10a43e1ac8bbbfc8870fb4abcf323db4bb6696d3da94f5895945c42b5afacfd02714054a469476bb0c1bef5c509fc8e7ce961913177c647d9ee0b86fd38c06a1adb9b1e132fd86ca6f868305e2e62ad81adf40340fca12c4aeaa4c82278b1b1ec02287b335caa3a871bd051840e5e155784c687a0eb4a08f4aa389c1c9b0d4cee5
+blob_2 = ed5a285cec31695e338c54ed2fe4cc377ce428a98a21052b459be7670cb7467062c2c5d22157e9a4b084c8d6359e2880f380eff062401b1e38a7895f77bdb1a0f9aae4430b090ef111ec0c989fc4b01a1703fea29a752004f4679c930e20c99e5dc7acd029964f10f0bbf47998a028dcc7f9484c634dc0757cbe69904cb767e7816b28b3eee11fbca99fd0b39824d59c7a5a0e365a23c803b8caf53a05cd0513e312f3eb778cb7ca01c83be2cf06ae09fa072370ef732f3f72048f35
+```
+
+and the other two hop records:
+
+```text
+hop_record_1 = 00010303030303030303030303030303030303030303030303030303030303030303a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2ab41dae0aed14d9274ef1404b55968c3a0fc310562f9634d93be82648a97da7692a7e5ea73545e09f303efd64ab74f23b9e22a4b268780b3fe475d3657099c817f215f5dd31331009099d939ace5fda763139b267ffce794bc87bbb1d332edfc0000000000000000000000000000000000000000000000000000000000000000fc876c79e8c8d27b437140878b20a6ef6acbad1167129209b523d6c1920d2690ec129fb87670f69dfa45d986fe00938d31994ae20c10866efe4d5a4054dad30bcf275515e851890a4db9f141ee29c56b1338f3b01e7b2511a0142d27e5754e9964dfa31213b2cacbd95f2fc33fc1a3a900000000000000000000000000000000060286eb1131a438f42355e8137d71e0dfb29eeb04d5a11dac0d2e753c07a7e5
+hop_record_2 = 00020404040404040404040404040404040404040404040404040404040404040404a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3d830598bff187834a0079dc2509f5c58919686e669a1b41726147b4a81eb961f9df7abe42fa4d51c9928c9f181b948df67d4507d75fcf3fa16ca7d9ea3e4823989a5a0d4f3a45aa9c0735ddd7e3dc3959512f9e551743f2e92cd9d6f916fb9550000000000000000000000000000000000000000000000000000000000000000d3301f71b05444d2d8aac6dbb72866f522a5a45f4bc30eda315256daa4a3b9f7c97547d5cd83b47d489338111ab863030ecf8135582ea337c9e45a36727d4885b23f2149ea006d1dccad7f9b36601ec6ba64ffe83a2e13ff2dc60cff168ac7c56b34633266567d9c0027ea72a0106000000000000000000000000000000000002c6d4a6c71a3028bf5a26d8fb5bbafbebc41aaf50d4e05a89c5d54ac0d08b381
+```
+
+The whole envelope is `outer_header || hop_record_0 || blob_0`, which is
+**1454 bytes** — and `320 + 370 × 3 + 24 = 1454`, as §2.7.5 requires.
 
 ### Vector 10 — the destination descriptor and the destination layer
 
@@ -2517,9 +2734,9 @@ id, the message id, the destination's ephemeral public key and the layered route
 inside it, and **no** hop descriptor and **no** inclusion path do:
 
 ```text
-destination_descriptor = 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be30bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb7fbd5fda1d6a40a2c5267182bac1e1e69b8910a52959cb97eac12f854549415dadb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e8780000001800112233445566778899aabbccddeeff0102030405060708
+destination_descriptor = 6ccc7407a00bec924fc3e34bfed9590660e931572940eba566ccc3ad9d75be309ca45e7ef99ee750e35f82945d41422412323264c44cffaebb5b1884a7db73ad37ecbbc3d6c6e08644f974832752f084506bdd3c277e32fbdcb623e1d59a9957adb3c3053792db6ffdd6ef85498b83019114feec584625305d4ed9eb7188e8780000001800112233445566778899aabbccddeeff0102030405060708
                    (156 bytes = 132 + 24)
-destination_layer_ciphertext = 41215e272164f481869b620634685f1403cde0e662baad601a426b60452f864476d0bdbba7f87925596e37728d1f1a77305e32c25a432522888fa231b07e7ab284f9e0dcddf375fd4393cb852f28a673907ce9a34052db186bff158af5e7f6b5700361867e23732b3f3530fe7c6e70d6010ff5eee0eb2c215fd48ffb645c1bcba2ac801b8ddab2b091d87a1fe8c24f3a286ddee29700a612161422002efd39ed51cf9c3808cff7c0fb856070
+destination_layer_ciphertext = c3836b1039c2aeedc6fed123627af2951934587352c0e971709a2ee227c21efc44617dcba7b67433299170e45461177c96b819be8168a43fe02612c71bdb7c8eee79999b9c214247de0fbb45ccc1deed2eaf4cc622c0fbeb510682040757f59545f923fc12a3eb1912da392346bc2d501fc0cec3ff59b1f69967e2717cb8e72f6d508d04359d8a47b012ecc1e9097a91c5a0beaf96d813cc7abf86edd51888f7f33e461887625c503a9317fe
                    (172 bytes = 156 + 16)
 ```
 
@@ -2541,6 +2758,11 @@ counter = 2  message_id = 4ef1277f5a79db99025bc9f50aff217cf71221618e3318eac10caf
 The `freshness_witness` of the envelope that carries the `message_id` of counter `c` is `c`
 itself (§2.7.1, §10.1) — the eight bytes `0000000000000000`, `0000000000000001` and
 `0000000000000002` for the three messages above.
+
+**Counter 0 is the message every other vector uses.** The `message_id` in Vectors 2 to 10 is
+the counter-0 digest, and the `freshness_witness` in Vector 7 is `0`. The pair is therefore
+reachable: a conforming source's first message on this route carries exactly these two
+values.
 
 ### Vector 12 — the Merkle shape for hop counts 5 and 6
 
@@ -2652,21 +2874,21 @@ files that exist and that this revision requires to change. There is **no**
 `crates/octo-transport/src/orr_bridge.rs` and no production consumer of the ORR module: the
 only callers are the two integration test files named below.
 
-| File                                              | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/octo-network/src/orr/onion.rs`            | Construction and peeling: the wire format of §2.7 (outer header, hop record, nested layers), the destination descriptor, the destination layer's ephemeral public key on the wire, the byte-exact hop MAC preimage, the all-zero shared-secret check, the constant-time MAC comparison, the zero-padding check and the zero-reserved-region check. The 96-byte instruction block and the 128-byte `encrypted_next_hop` field are already the code's widths |
-| `crates/octo-network/src/orr/session.rs`          | The KDF: one `ocrypt:onion:v2:*` family, the separated MAC key, and a keyed MAC — the current unkeyed `BLAKE3("orr:hop_mac:v1" ‖ session_key ‖ …)` is not conformant                                                                                                                                                                                                                                                                                       |
-| `crates/octo-network/src/orr/types.rs`            | `OnionRoute`, `OnionHop` (delete `encrypted_payload_fragment`; `encrypted_next_hop` is 128 bytes), the outer-header and destination-descriptor types of §2.7, `RouteCommitment` (the `layered_route_root` and the transport binding), `TransportVector`                                                                                                                                                                                                    |
-| `crates/octo-network/src/orr/route.rs`            | Carrier selection: the carrier-ceiling filter and the `MAX_PLAINTEXT` computation of §2.7.7; route rotation must re-key and re-publish the route commitment                                                                                                                                                                                                                                                                                                |
-| `crates/octo-network/src/orr/cover_traffic.rs`    | Cover traffic must be an onion of the same shape, not a bare payload; the replay helper must use the §10.2 replay key                                                                                                                                                                                                                                                                                                                                      |
-| `crates/octo-network/src/orr/error.rs`            | Add the two v1.3.0 variants `UnsupportedProtocolVersion` and `MessageIdCollision` (§2.4 Error Types) and wire them to the drop paths                                                                                                                                                                                                                                                                                                                       |
-| `crates/octo-network/src/orr/mod.rs`              | Module root: export the wire-format types and the version constant `0x0103`                                                                                                                                                                                                                                                                                                                                                                                |
-| `crates/octo-network/src/ocrypt/onion.rs`         | **Remove.** A dead, incompatible parallel onion implementation with zero call sites, using the forbidden `"ocrypt:onion:v1"` / `"ocrypt:onion:nonce:v1"` domains and a 32-byte nonce derivation. It is the source of the "two different protocols" finding                                                                                                                                                                                                 |
-| `crates/octo-network/src/ocrypt/mod.rs`           | `hkdf_blake3`: replace the `assert!` panic path with a fallible return, and document the construction as BLAKE3 keyed extract-and-expand rather than RFC 5869 HKDF (§4.1)                                                                                                                                                                                                                                                                                  |
-| `crates/octo-network/src/drs/mission_routing.rs`  | The duplicated `orr:hop_session:v1` session-key derivation must be replaced by the RFC's own family                                                                                                                                                                                                                                                                                                                                                        |
-| `crates/octo-network/Cargo.toml`                  | Dependency rationale comments for the Layer A primitives, and the `zeroize` dependency that §3.3 Forward Secrecy requires                                                                                                                                                                                                                                                                                                                                  |
-| `crates/octo-network/tests/orr_onion.rs`          | Transcribe §Test Vectors as an executable suite, and add the wire-format and instruction-block vectors (Vectors 7 to 10)                                                                                                                                                                                                                                                                                                                                   |
-| `crates/octo-network/tests/e2e_live_scenarios.rs` | The ORR end-to-end scenario must construct and peel the v1.3.0 envelope, including the destination layer                                                                                                                                                                                                                                                                                                                                                   |
+| File                                              | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/octo-network/src/orr/onion.rs`            | Construction and peeling: the wire format of §2.7 (outer header, hop record, nested layers), the destination descriptor, the destination layer's ephemeral public key on the wire, the byte-exact hop MAC preimage, the all-zero shared-secret check, the constant-time MAC comparison, the zero-padding check and the zero-reserved-region check. The 96-byte instruction block and the 128-byte `encrypted_next_hop` field are already the code's widths. **The nesting of §2.7.5 is new in v1.3.2**: the shipped code encrypts the bare payload and never nests the next hop's record, so the record of every hop but the entry is currently never transmitted |
+| `crates/octo-network/src/orr/session.rs`          | The KDF: one `ocrypt:onion:v2:*` family, the separated MAC key, and a keyed MAC — the current unkeyed `BLAKE3("orr:hop_mac:v1" ‖ session_key ‖ …)` is not conformant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `crates/octo-network/src/orr/types.rs`            | `OnionRoute`, `OnionHop` (delete `encrypted_payload_fragment`; `encrypted_next_hop` is 128 bytes), the outer-header and destination-descriptor types of §2.7, `RouteCommitment` (the `layered_route_root` and the transport binding), `TransportVector`                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `crates/octo-network/src/orr/route.rs`            | Carrier selection: the carrier-ceiling filter and the `MAX_PLAINTEXT` computation of §2.7.7; route rotation must re-key and re-publish the route commitment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `crates/octo-network/src/orr/cover_traffic.rs`    | Cover traffic must be an onion of the same shape, not a bare payload; the replay helper must use the §10.2 replay key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `crates/octo-network/src/orr/error.rs`            | Add the two v1.3.0 variants `UnsupportedProtocolVersion` and `MessageIdCollision` (§2.4 Error Types) and wire them to the drop paths                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `crates/octo-network/src/orr/mod.rs`              | Module root: export the wire-format types and the version constant `0x0103`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `crates/octo-network/src/ocrypt/onion.rs`         | **Remove.** A dead, incompatible parallel onion implementation with zero call sites, using the forbidden `"ocrypt:onion:v1"` / `"ocrypt:onion:nonce:v1"` domains and a 32-byte nonce derivation. It is the source of the "two different protocols" finding                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `crates/octo-network/src/ocrypt/mod.rs`           | `hkdf_blake3`: replace the `assert!` panic path with a fallible return, and document the construction as BLAKE3 keyed extract-and-expand rather than RFC 5869 HKDF (§4.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `crates/octo-network/src/drs/mission_routing.rs`  | The duplicated `orr:hop_session:v1` session-key derivation must be replaced by the RFC's own family                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `crates/octo-network/Cargo.toml`                  | Dependency rationale comments for the Layer A primitives, and the `zeroize` dependency that §3.3 Forward Secrecy requires                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `crates/octo-network/tests/orr_onion.rs`          | Transcribe §Test Vectors as an executable suite, and add the wire-format and instruction-block vectors (Vectors 7 to 10) and the exit-hop vectors (Vectors 2b and 4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `crates/octo-network/tests/e2e_live_scenarios.rs` | The ORR end-to-end scenario must construct and peel the v1.3.0 envelope, including the destination layer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Future Work
 
@@ -2726,6 +2948,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.0.0   | 2026-05-25 | Initial draft — core onion protocol, layered encryption, cover traffic, mission domains                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 1.1.0   | 2026-05-27 | Round 1 adversarial review — **35 findings** across rounds 1–4 (the v1.2.0 text said "29 fixes", a different number; see §Adversarial Review. OCrypt alignment, OrrError, CoverPolicy, RouteCommitment, hop_index, nonce fix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 1.2.0   | 2026-11-20 | Round 2 adversarial review (three lenses, **67 raw findings / 57 distinct** after de-duplication) — cryptographic remediation of the layered onion. §3.1: one AEAD per message purpose, domain-separated payload/instructions/destination nonces from distinct HKDF info strings, AAD binding, separated hop MAC key, constant-time MAC comparison. §3.3: ephemeral private keys fresh per message, not derivable from public data, zeroized; the forward-secrecy property restated with its explicit limit. §2.1/§2.6: route id preimage now binds the ordered hop list through the layered route root; route commitment and Merkle inclusion proof are verified by the source, by each relay at its own hop, and by the destination. §3.2: the destination layer (innermost, destination-keyed) is specified, with the resulting per-hop knowledge property. §4.1/§4.2: one KDF family (`ocrypt:onion:v2:*`) with exact salts, info layouts and output lengths for the session key, the payload nonce, the instructions nonce, the destination key and nonce, and the hop MAC key. §3.4: protocol bounds (max 8 hops, max 64 KiB payload, work and amplification bound). §10: replay protection bound to the route and message identifiers, with the state a relay keeps and its bound. §Test Vectors: byte-exact vectors, including a negative vector proving the v1.1.0 double-nonce construction leaks. §Compatibility: wire incompatibility and migration story. §Adversarial Review: the round-2 record, stating that the findings are closed in the spec only. §OnionHop: added the Merkle inclusion path field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.3.2   | 2026-11-21 | **Round 4 verification and the round-5 full re-derivation.** **§3.1 step 2j/2k/2l — the layering model now agrees with §2.7.5.** The v1.3.1 text defined every layer's plaintext as `destination_payload`, set the next layer to the previous ciphertext, and named a field `encrypted_payload[i]` that the hop record of §2.7.2 does not contain — under which the hop records of hops 1 to `hop_count - 1` were never transmitted. v1.3.2 states the nesting of §2.7.5: a hop's payload plaintext is the destination layer at the exit and the next hop's record concatenated with the next hop's payload blob everywhere else, the source builds inside out, and the hop MAC covers the payload blob **as received, tag included** (§3.2 steps 10 and 15 aligned). **§10.2 — the freshness high-water mark is absent, not zero**, for a route the relay has not accepted an envelope for; otherwise the rule `witness <= mark` would have dropped the first message on every route, because that message carries witness 0 (§3.2 step 6a aligned). **§2.1, §3.1 step 2a and §3.3 — one formulation of the public-value rule**: a public value MAY be bound into a derivation as context, but the derivation's input keying material MUST be secret, and public values are never sufficient. **§4.1 — the salt truncation is stated**: the salt is truncated to 32 bytes and the info string is not, which matters for the two labels longer than 32 bytes (`ocrypt:onion:v2:nonce:instructions`, 34 bytes, and `ocrypt:onion:v2:nonce:destination`, 33 bytes); their salt column is marked accordingly. **§Test Vectors — rebuilt from the text with an independent implementation.** The vectors now use the **derived** counter-0 message id (`9ca45e7e…`) and witness 0, so the published `(message_id, freshness_witness)` pair is the one a conforming source emits (v1.3.1's `BB x 32` was unreachable); Vector 4 is restated at the **exit** hop, where the payload plaintext is exactly the destination layer, and its instruction block is the 96-byte block of §2.7.3 (v1.3.1's was 98 bytes and labelled 128); the published `hop_mac` values are recomputed **with** the freshness witness in the preimage (v1.3.1's reproduced only without it); Vector 2b publishes the exit hop's key material; Vector 1 publishes all three inclusion paths; Vector 9 publishes all three hop records and all three payload blobs, and the envelope length is shown to be `320 + 370 x 3 + 24 = 1454`. **§Adversarial Review** — the round-4 record (five findings, all closed) and the round-5 record (four structural defects the bounded pass could not reach), and the observation that the round-4 and round-5 defects share one root cause: a document that states a property in prose and publishes a value that does not satisfy it is not self-verifying. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.3.1   | 2026-11-20 | **The six mandatory BLUEPRINT template sections are added**: §Roles and Authorities with the Role/Authority Coverage Table (the knowledge each role may and may not hold), §Implicit Assumptions Audit (ten entries with their blast radius and closure), §Lifecycle Requirements (the route, message and replay-state transitions), §Determinism Requirements (what is deterministic, what is not, and the RFC-0008 class reconciliation), §Error Handling (every failure on the peel path, who acts, and what the peer learns) and §Adversary Analysis (the 5-Question test, separating what the SPECIFICATION provides from what the CODE provides). This closes ONION-R3-CONS-13 and ONION-R3-GAP-27, the last two specification-level findings of round 3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.3.0   | 2026-11-20 | Round 3 adversarial review, **spec-completeness half** (three lenses: consistency 19 findings, gap and acceptance 34 findings, crypto 11 findings — **64 findings**, 7 CRITICAL / 20 HIGH / 28 MEDIUM / 9 LOW). **§2.7 Wire Format (new)** — the single normative definition of the on-wire envelope: the 172-byte outer header (route id, message id, layered route root, the protocol version at offset 96, hop count, the destination layer's ephemeral public key at offset 100, the route-level transport vector root, and the freshness witness at offset 164), the 354-byte hop record (with `encrypted_payload_fragment` deleted and `encrypted_next_hop` fixed at 128 bytes), the 96-byte next-hop instruction block with its byte-by-byte layout — the layout the shipped code builds and parses — with the reserved-region rule and the rule for the 16 bytes after the AEAD tag, the `DestinationLayer` descriptor the destination actually receives, the nested-layer assembly, the envelope size arithmetic (`320 + 370 × hop_count + payload`), the carrier-ceiling bound `MAX_PLAINTEXT` with the source's drop-never-truncate-never-fragment rule and the relay's oversize drop, and the onion's own `protocol_version` field with its version gate (§2.1, §2.2, §2.3, §2.6, §3.1, §3.2, §3.4, §10 now refer to it instead of describing it again). **§2.6 Route Commitment** — the tree rule corrected to odd-level duplication with a sibling and direction rule and the depth formula given for every permitted hop count, the diversity score width pinned to 8 bytes big-endian, and the commitment's worth stated plainly: a consistency check, not a defence against route poisoning. **§10.1 Message identifier uniqueness (new)** — an enforceable mechanism (a durable per-route monotonic counter, or a persistent used-set), with refusal rather than re-derivation on a suspected collision, the counter put on the wire as the header's `freshness_witness`, and its relation to the relay's replay window and to the destination's own duplicate rejection. **§10.2** — the replay check and the replay-key insert are steps 6 and 11 of the §3.2 procedure, the hop index is the relay's own record's index, and a **per-route freshness high-water mark** lets the relay reject a replay without depending on an evictable per-message cache (with the cost of that choice — no tolerance of reordering — stated). **§3.1/§3.2/§3.3** — the hop MAC's preimage is byte-exact and covers the hop record's cleartext fields, the payload ciphertext and the whole encrypted-next-hop field (so the inclusion path is authenticated); the MAC comparison is a constant-time MUST and the shipped unkeyed form is declared non-conformant; the all-zero shared-secret check is required; the destination's lack of forward secrecy against its own static key is stated. **§3.1 step 1** — the destination layer is openable: `dest_ephemeral_public` is on the wire, the destination layer's plaintext is the `DestinationLayer` descriptor — which carries no hop descriptor and no inclusion path — and the exit relay forwards the header with it. **§4.1** — the HKDF claim corrected: the construction is BLAKE3 keyed extract-and-expand, not RFC 5869 HKDF, with what that does and does not provide stated, the RFC-0853 divergence named as an obligation, and the shipped panic path recorded as unreachable from the onion path. **§Compatibility** — the version gate now keys off a field that exists, and the v1.2.0 → v1.3.0 wire changes and migration are listed. **§Test Vectors** — every vector recomputed with an independent implementation written against the text alone; Vector 4's legacy half and Vector 5's diversity digest corrected (the diversity digest needed the **text** fixed, not the bytes: a 4-byte reading of the same scores gives `6a5e6f9a…`); Vectors 7–10 added for the outer header, the instruction block, the hop record and the destination descriptor; Vector 11 for the message id derivation; Vector 12 for the Merkle shape at hop counts 5 and 6. **§Key Files to Modify** — rewritten against the real tree. **§Adversarial Review** — the round-3 record with the three lenses and their finding counts, an honest statement of which earlier findings are closed in code and which are not, the 29-versus-35 and 67-versus-57 counts reconciled, a per-finding closure table, and the explicit record that round 3 found **two** of round 2's "closed in the specification only" constructions still unusable — the `message_id` mechanism and the destination layer. **§Security Considerations** — the `message_id` and hop-index leaks, the destination-layer's ephemeral key in the cleartext header, and header tampering as denial of service rather than forgery. Status remains **Draft**. |
 

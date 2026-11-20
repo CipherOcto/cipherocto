@@ -165,6 +165,38 @@ these are CRITICAL and not HIGH.
     derivation, the corrected route id preimage and the destination layer make existing onions
     incompatible — version bump and migration).
 
+### Phase 2 — the code (expanded by round 3)
+
+Round 3's gap lens mapped the 43 normative rules of RFC-0858 v1.3.0 against the code: **2
+satisfied, 2 partial, 22 contradicted, 18 absent**. The phase list below carries the twelve
+additional scoped items that mapping produced, on top of the four CRITICAL remediations.
+
+- **The outer header type** (§2.7.1) — a new 172-byte header struct: route id, message id,
+  layered route root, protocol version (`0x0103`), hop count, `dest_ephemeral_public`,
+  transport vector root, and the 8-byte freshness witness.
+- **The hop record on the wire** (§2.7.2) — 354 bytes, with the inclusion path carried and the
+  `encrypted_payload_fragment` field removed.
+- **The destination descriptor** (§2.7.4) — the struct the destination receives, and the
+  `dest_ephemeral_public` that makes the destination layer openable at all.
+- **The version gate** — the drop path for an unsupported protocol version, and the two new
+  `OrrError` variants (`UnsupportedProtocolVersion`, `MessageIdCollision`).
+- **The oversize rule** (§2.7.3) — the carrier-ceiling filter and the `MAX_PLAINTEXT`
+  computation; the source drops, never truncates.
+- **The replay cache and its wiring** (§10.2) — the replay key, the per-route high-water mark,
+  the bounded cache, the deterministic eviction, and the wiring into `peel_layer` (the check is
+  step 6, after the hop MAC verifies).
+- **The AAD binding** — the purpose byte, the hop index, the route id, the message id and the
+  freshness witness bound into every AEAD.
+- **The contributory check** — the all-zero shared-secret rejection on both sides of every
+  agreement.
+- **The `hkdf_blake3` panic path** — the `assert!` becomes a fallible return.
+- **The class-table fix** — the RFC-0008 class annotation in the code reconciled with §4 and
+  the RFC's own table.
+- **The error-taxonomy cleanup** — the dead variants, and the five conditions the corrected
+  protocol adds.
+- **Relay-side zeroization** — the shared secret, the session key, the MAC key and the
+  destination key zeroized after use, with the `zeroize` dependency and its rationale comment.
+
 ### Phase 2 — the code
 
 - `orr/onion.rs`: the corrected construction, the destination layer, the secret ephemerals.

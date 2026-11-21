@@ -275,8 +275,8 @@ RFC, the code half is here):
   unkeyed digest over public values.
 - **The thirteen live code defects** (the enumeration has grown twice as the rounds read the
   tree more carefully): the five original ones, plus no AAD at all, no destination layer, the
-  missing MAC preimage fields, the route id derivation omitting the route root and the
-  nonce, the flat layered-route root, no all-zero shared-secret check, **no replay state in
+  missing MAC preimage fields, the route id derivation omitting the layered route root,
+  the `route_nonce` and the domain label, the flat layered-route root, no all-zero shared-secret check, **no replay state in
   the onion path at all**, and no `inclusion_path` in `OnionHop`.
 
 ### Phase 2 — the code
@@ -345,6 +345,40 @@ must implement them as the specification now states them. Neither is a wire-form
   v1.4.0's `CoverEnvelope` comment described never existed as a field of any structure; it
   is withdrawn, and the question of how the destination recognises a cover envelope is
   deferred to F12. The code MUST NOT invent a flag.
+
+### Phase 3 addendum — the round-11 rules an implementation had to guess
+
+Round 11 of the RFC's review read the RFC as a specification to be implemented and found
+several rules that the text did not settle. The code MUST implement them as v1.4.6 now states
+them, and each one is a place where a plausible implementation would have been non-conformant.
+
+- **The replay state is written only after the layer opens** (§10.2, §3.2 step 15). The
+  shipped code has no replay state at all (defect 12), and the code that is written MUST NOT
+  insert on MAC validity alone.
+- **The source's durable counter holds the value in use, and a recorded value is spent**
+  (§10.1), and **the reservation is atomic** (§10.1 rule 5). A read-then-write counter
+  repeats the `message_id`, the ephemeral private key, the session key and the `(key, nonce)`
+  pair under concurrency.
+- **The relay's transport-vector-root check** (§2.7.3): the relay MUST verify that the
+  decrypted instruction block's transport fields hash to its own record's
+  `transport_vector_root`, and MUST drop a mismatch.
+- **The minimum envelope lengths** (§3.2 step 2): 100 bytes for the version read, 172 for the
+  header, 526 for the header plus this hop's record, 670 to read the record's
+  `encrypted_next_hop` and the blob, and 518 bytes of plaintext for the blob itself. The
+  shipped code has no length guards.
+- **The onion occupies the whole carrier payload** (§2.7), and the relay's oversize check
+  excludes the DOT envelope's 282 bytes from the carrier ceiling (§2.7.7).
+- **The destination's duplicate set** (§10.1): the pair is inserted only after every
+  descriptor check has passed, never on the pre-open check alone, which reads unauthenticated
+  bytes.
+- **The error set** (§2.4): the protocol requires variants for the **oversize drop**, the
+  **all-zero shared secret** and a **destination descriptor failure**, and the enum MUST
+  carry them. `TransportFallbackExhausted` belongs to the transport layer and
+  `DomainIsolationViolation` is not reachable in this revision.
+- **The domain** (§7.2): the `domain_key` is the source's sole route-selection entropy input,
+  `min_trust_score` and `min_transport_diversity` are route-selection constraints the source
+  enforces, and no relay may be asked to enforce a domain rule, because the envelope carries
+  no domain identifier.
 
 ## Acceptance criteria
 

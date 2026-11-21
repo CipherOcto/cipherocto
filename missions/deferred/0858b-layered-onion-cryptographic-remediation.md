@@ -258,7 +258,26 @@ RFC, the code half is here):
   §2.3's invariant is false.
 - **The `transport_vector_root` encoding** — now pinned byte for byte by RFC-0858 v1.4.2; the
   code's `compute_transport_vector_root` must agree with it exactly, or the hop leaf, the
-  route root, the route id and every derived key diverge between peers.
+  route root, the route id and every derived key diverge between peers. The code's
+  `derive_route_id` omits the layered route root, the `route_nonce` and the domain label
+  entirely, and its `compute_layered_route_root` is a flat hash rather than the §2.6 Merkle
+  tree, so both must be rebuilt.
+- **The keyed `message_id` (round 8's CRITICAL).** `message_id` is now
+  `BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:message_id" || route_id || counter)`.
+  An unkeyed digest made the anti-replay namespace forgeable: a third party could compute a
+  message id, derive a hop session key from the relay's public key and forge an envelope
+  whose hop MAC verified, which poisoned the relay's high-water mark and dropped every
+  later envelope on that route. The code must key the derivation, and the relay MUST write
+  its replay state **only after the layer check succeeds**.
+- **The withdrawn peer-side recomputation.** No peer can recompute a keyed digest, so §3.2's
+  message-id check is gone and the message-id/witness correspondence is a **source-side**
+  invariant. The code MUST NOT reintroduce a check that assumes the message id is an
+  unkeyed digest over public values.
+- **The thirteen live code defects** (the enumeration has grown twice as the rounds read the
+  tree more carefully): the five original ones, plus no AAD at all, no destination layer, the
+  missing MAC preimage fields, the route id derivation omitting the route root and the
+  nonce, the flat layered-route root, no all-zero shared-secret check, **no replay state in
+  the onion path at all**, and no `inclusion_path` in `OnionHop`.
 
 ### Phase 2 — the code
 

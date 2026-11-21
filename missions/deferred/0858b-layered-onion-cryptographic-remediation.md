@@ -235,11 +235,30 @@ RFC, the code half is here):
   cases separately.
 - **The cover traffic's identifier namespace** (§6.1) — cover envelopes must not consume the
   live counter or reuse a live `route_nonce`.
-- **The five live code defects**, not four (§Adversary Analysis): one nonce for two purposes;
-  no `message_id` in the session-key derivation; no `message_id` in the nonce derivation
-  (**cross-message** nonce reuse, which the round-2 C1 row described only in its
-  within-message variant); an unkeyed, non-constant-time hop MAC; and the ephemeral private
-  key derived from the public route id.
+- **The eight live code defects**, not four or five (§Adversary Analysis): one nonce for two
+  purposes; no `message_id` in the session-key derivation; no `message_id` in the nonce
+  derivation (**cross-message** nonce reuse, which the round-2 C1 row described only in its
+  within-message variant); an unkeyed, non-constant-time hop MAC; the ephemeral private key
+  derived from the public route id; **no AAD at all** — every AEAD call passes an empty AAD;
+  **no destination layer** — the code encrypts the bare payload, so the exit recovers the
+  plaintext directly; and the hop MAC preimage missing the `layered_route_root` and
+  `hop_count` fields the specification requires.
+- **The source-authentication gap (round 7's CRITICAL).** The destination layer gives the
+  payload confidentiality and **no authenticity**: any holder of the destination's static
+  public key can mint a layer the destination opens, and the exit relay can substitute the
+  payload wholesale. The specification's remedy is F11 — a source-authentication key in the
+  destination layer — and it is a **descriptor format change**, so the mission that lands it
+  must also land the new wire version and its migration note. Until then the implementation
+  MUST NOT claim source authenticity anywhere.
+- **The relay's mark keyed by (`route_id`, `hop_index`)** — nothing forbids a route from
+  naming the same gateway at two hop indices, and one relay would otherwise hold two marks
+  for one route.
+- **The minimum hop count of 2** — at one hop the single relay is simultaneously the entry
+  and the exit, so it holds the source's transport peer address and the destination, and
+  §2.3's invariant is false.
+- **The `transport_vector_root` encoding** — now pinned byte for byte by RFC-0858 v1.4.2; the
+  code's `compute_transport_vector_root` must agree with it exactly, or the hop leaf, the
+  route root, the route id and every derived key diverge between peers.
 
 ### Phase 2 — the code
 

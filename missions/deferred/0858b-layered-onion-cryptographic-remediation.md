@@ -416,6 +416,32 @@ implement the node-side half of it.
   65536 pairs, the route-nonce used-set one epoch's worth, and the counter store one entry per
   live route. The implementation MUST enforce them and MUST expose the occupancy.
 
+### Phase 3 addendum — the round-13 relay and destination rules
+
+Round 13 of the RFC's review implemented the **relay** and the **destination** from the text,
+and found three rules that existed in the document's format sections and not in its procedure.
+
+- **The relay performs two checks that v1.4.7's procedure did not** (§3.2 steps 5 and 12):
+  the **hop-index range check** (`hop_index < hop_count` is a drop, with
+  `InvalidHopIndex { index, max: hop_count - 1 }`), and the **transport-vector-root check** —
+  the relay hashes the instruction block's five transport fields and compares the result with
+  the `transport_vector_root` in its own hop record, dropping a mismatch. The shipped code
+  performs **neither**.
+- **The relay's length floors are split** (§3.2 step 2): the payload blob's plaintext floor is
+  **518 bytes at a relay hop** and **148 bytes at the exit hop**, because the exit's blob is the
+  destination layer. An implementation that adopted v1.4.7's single 518-byte floor would drop
+  every conforming envelope at the exit.
+- **The relay's two AEAD opens state their AAD**, and the relay forwards **bytes**: the outer
+  header as received and the next hop's record as the plaintext it decrypted, never
+  re-serialized from parsed fields. The relay MUST NOT check `next_gateway` against the next
+  hop's record — that check is the next hop's step 5, and the record is encrypted for it.
+- **The destination enforces the 65536-byte payload maximum** (§3.2's destination step 5),
+  because the destination is the only party that knows the payload's length and therefore the
+  only party that can enforce it. Its duplicate set is bounded at 65536 entries, is evicted in
+  **insertion order** (the destination has no clock and must not age entries by a timestamp it
+  cannot obtain), and a rejection on either duplicate check is counted under the reason name
+  `replay`.
+
 ## Acceptance criteria
 
 - `cargo clippy -p octo-network --all-targets -- -D warnings` passes with zero warnings.

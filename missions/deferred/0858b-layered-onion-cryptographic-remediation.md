@@ -380,6 +380,42 @@ them, and each one is a place where a plausible implementation would have been n
   enforces, and no relay may be asked to enforce a domain rule, because the envelope carries
   no domain identifier.
 
+### Phase 3 addendum — the round-12 operational rules
+
+Round 12 of the RFC's review read the RFC as a thing to **run**, and found that the protocol
+had no operational half at all. v1.4.7 adds §Operational Requirements, and the code must
+implement the node-side half of it.
+
+- **The error enum grows by six variants** (§2.4): `Oversize`, `MalformedEnvelope`,
+  `CommitmentFailure`, `InvalidSharedSecret`, `DescriptorFailure` and `HighWaterStateLost`.
+  The §Error Handling table's "Error" column carries the **normative reason names**, and those
+  names are also the metric labels §Operational Requirements publishes. The implementation MUST
+  expose each drop reason under the normative name, so that two implementations' counters are
+  comparable.
+- **The cover route's construction** (§6.2, §Operational Requirements): the source derives a
+  `cover_domain_key` from the live `domain_key`, selects a route with it, and MUST assert that
+  the cover hop list differs from the live one. The code MUST NOT synthesize cover traffic by
+  reusing the live route.
+- **The `transport_vector_root`'s input** (§5.2.1): `transport_type` and `priority` come from
+  RFC-0851's `OverlayEndpoint`; `bandwidth_class` comes from RFC-0851's **`u16`** field and
+  the source MUST **reject** an endpoint whose value exceeds 255 rather than truncate it;
+  `domain_id` and `censorship_score` are **source-local** and MUST be stable for the lifetime
+  of a route. The code MUST NOT read them from RFC-0856's `TransportVector`, whose fields and
+  widths differ.
+- **The relay's high-water loss is a security event** (§Operational Requirements): a relay
+  that loses its mark store MUST stop accepting envelopes on routes whose mark it cannot
+  prove, MUST rebuild each mark from the first envelope it subsequently sees on that route,
+  and MUST expose the loss as a distinct signal. It MUST NOT silently continue as though the
+  cache alone sufficed.
+- **The source's counter store's loss and restore** (§Operational Requirements): a source that
+  loses its counter store MUST stop emitting on every affected route, and a source that
+  restores from an **older** backup MUST refuse to emit on that route. The safe recovery is to
+  **rotate the route**, not to rebuild the counter.
+- **The bounds** (§Operational Requirements): the high-water store is 65536 (route, hop) pairs
+  at 42 bytes each, the replay cache 65536 entries at 32 bytes, the destination's duplicate set
+  65536 pairs, the route-nonce used-set one epoch's worth, and the counter store one entry per
+  live route. The implementation MUST enforce them and MUST expose the occupancy.
+
 ## Acceptance criteria
 
 - `cargo clippy -p octo-network --all-targets -- -D warnings` passes with zero warnings.

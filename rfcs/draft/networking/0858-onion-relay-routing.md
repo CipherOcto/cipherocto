@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.4.4
+version: 1.4.5
 created: 2026-05-25
 updated: 2026-11-21
 authors:
@@ -158,7 +158,7 @@ flowchart LR
 
     subgraph EntryRelay["Entry Relay"]
         E1[Peel Layer 1]
-        E2[Knows: Source + Next Hop]
+        E2[Knows: Own Hop + Next Hop + Cleartext Header]
     end
 
     subgraph MiddleRelay["Middle Relay"]
@@ -168,7 +168,7 @@ flowchart LR
 
     subgraph ExitRelay["Exit Relay"]
         X1[Peel Layer 3]
-        X2[Knows: Prev Hop + Destination]
+        X2[Knows: Prev Hop + Destination Gateway + Cleartext Header]
     end
 
     subgraph Destination["Destination Node"]
@@ -367,7 +367,7 @@ entry relay learns the source, and whether a relay learns its own position.
 | Entry Relay  | Its own hop record; the next hop's gateway id; the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level source identity) | Destination, payload, source identity, the intermediate hops               |
 | Middle Relay | Its own hop record; the previous hop; the next hop; the **route length** (the cleartext `hop_count`, §2.7.1)                                                                                                                          | Source, destination, payload, the identity of the hops beyond the next hop |
 | Exit Relay   | Its own hop record; the previous hop; the destination gateway id; the destination layer's ephemeral public key; the **route length** (the cleartext `hop_count`, §2.7.1)                                                              | The payload, the destination's identity keys, the source, the earlier hops |
-| Destination  | The payload; the layered route root; the descriptor's copies of the header's fields                                                                                                                                                   | The source (if anonymous), the route, the relay identities                 |
+| Destination  | The payload; the layered route root; the descriptor's copies of the header's fields; the **route length** (the cleartext `hop_count`, §2.7.1)                                                                                         | The source (if anonymous), the route, the relay identities                 |
 
 **Invariant, stated precisely.** No relay is handed **both** the source's transport peer
 address **and** the destination's gateway id. The source's _onion-level_ identity is never
@@ -390,7 +390,7 @@ the assumptions audit (A13). A deployment that needs unlinkability against a pas
 observer who knows both identities MUST use a route-selection input set with a secret
 component; this revision does not specify one.
 
-**What is public, stated once.** Two things in the onion are public by construction and the
+**What is public, stated once.** Three things in the onion are public by construction and the
 tables above say so rather than implying otherwise:
 
 - **The relay's position.** `hop_index` is a cleartext field of the hop record (§2.7.2), so
@@ -496,7 +496,11 @@ hop_leaf[i] = BLAKE3-256(
 
 Layered route root — a Merkle tree over the ordered hop leaves:
 
-- Level 0 is the list `hop_leaf[0..hop_count-1]`, in route order.
+- Level 0 is the list `hop_leaf[0..hop_count]`, in route order — the route's `hop_count`
+  leaves, in route order. (v1.4.3 wrote `hop_leaf[0..hop_count-1]`, which in Rust's range
+  notation is **exclusive** of the upper bound and therefore selected one leaf fewer than the
+  specification's own prose. The inclusive enumeration `hop_leaf[0]`, `hop_leaf[1]`, …,
+  `hop_leaf[hop_count-1]` is the same list and is used elsewhere in this section.)
 - **Tree shape rule (revised in v1.3.0).** If a level holds an **odd** number of nodes, the
   **last node is duplicated** and the level continues with `n + 1` nodes. Nothing else is
   padded: a level is **not** padded to a power of two. The v1.2.0 wording ("so that every level
@@ -568,7 +572,11 @@ own `transport_vector_root`, never the other hops', so the route-level transport
 not verifiable by any single participant. v1.3.x carried a copy of it in the outer header at
 offset 132; that field was **sent, parsed and never used**, and v1.4.0 removes it. The
 offset now carries the `route_nonce` (§2.1), which **is** used — it is the field that makes
-the route id recomputable and unique per source.
+the route id **unique per source** and **not recomputable by anyone but the source**. (v1.4.3
+said the route id was "recomputable", which contradicts §2.1: the route id's `mission_id`,
+`route_epoch` and `construction_timestamp` are neither on the wire nor published, so an
+outsider cannot recompute the route id at all. It is the **commitment**, not the route id, that
+"any node can recompute and audit".)
 
 **Verification — who checks, where, and what a mismatch does.** The commitment MUST be
 verified by the following parties, at the following points. A relay MUST NOT forward an
@@ -688,8 +696,9 @@ at that revision — and to `0x0105` across v1.4.2 and v1.4.3 (§Compatibility)
   and nowhere else.
 - The **hop index** is not a header field. It lives in the hop record (§2.7.2) and nowhere else.
 
-**The protocol version is at offset 96, not at offset 0.** The version is the fifth field of
-the header, and a peer reads it at a fixed offset (§2.7.6). A peer MUST check that the
+**The protocol version is at offset 96, not at offset 0.** The version is the **fourth** field
+of the header (`route_id`, `message_id`, `layered_route_root`, `protocol_version`), and a peer
+reads it at a fixed offset (§2.7.6). A peer MUST check that the
 envelope is at least 100 bytes long before it reads the version and the hop count.
 
 **The destination layer's ephemeral public key is on the wire (revised in v1.3.0).** The v1.2.0
@@ -948,7 +957,8 @@ envelope length at hop 0
 ```
 
 For the maximum route (`H = 8`) and the maximum payload (65536 bytes) the envelope is
-**68816 bytes**, which exceeds the largest carrier ceiling RFC-0850 defines. §2.7.7 states
+**68816 bytes**, which exceeds every **finite** carrier ceiling RFC-0850 defines (Webhook and
+QUIC are listed as "Unlimited" — §2.7.7). §2.7.7 states
 the bound that keeps an envelope inside its carrier's ceiling and what a source does when the
 bound is exceeded.
 
@@ -979,9 +989,12 @@ The encoding is `(major << 8) | minor`.
 
 #### 2.7.7 Carrier ceiling, the oversize rule, and fragmentation
 
-RFC-0850 §3.3 defines a per-carrier maximum payload (`max_payload_bytes`), from 512 bytes
-(IRC, BLE) through 4096 (Telegram) to 65536 (Matrix, Nostr, Signal, WhatsApp, WebRTC). The
-DOT envelope itself occupies a fixed **282 bytes** of that budget (the serialized RFC-0850
+RFC-0850 **§8.5** ("Carrier-Specific Fragmentation") defines a per-carrier maximum payload
+(`max_payload_bytes`), from **244 bytes (BLE)** through 256 (LoRa), 512 (IRC) and 4096
+(Telegram) to 65536 (Matrix, Nostr, Signal, WhatsApp, WebRTC). **Two carriers have no finite
+ceiling**: Webhook and QUIC are listed as "Unlimited". (RFC-0850 §3.3 is the Deterministic
+Envelope, not the carrier table — the citation in v1.4.3 was wrong and is corrected here.)
+The DOT envelope itself occupies a fixed **282 bytes** of that budget (the serialized RFC-0850
 `DeterministicEnvelope` without its payload).
 
 **The bound.**
@@ -995,8 +1008,15 @@ MAX_PLAINTEXT(route) = min over the route's hops i of
 ```
 
 `carrier_max_payload(i)` is the ceiling of the transport named by hop `i`'s transport vector,
-from the RFC-0850 §3.3 table. For the largest carrier RFC-0850 defines (65536 bytes) and the
-longest permitted route (`H = 8`), `MAX_PLAINTEXT` is **61974 bytes**.
+from the RFC-0850 **§8.5** table. For the largest **finite** carrier ceiling RFC-0850 defines
+(65536 bytes) and the longest permitted route (`H = 8`), `MAX_PLAINTEXT` is **61974 bytes**.
+
+**Two rules about the `min`.** A carrier with **no finite ceiling** (Webhook, QUIC) imposes no
+bound, so the `min` is taken over the route's **finite** ceilings only; if every hop on the
+route is unbounded, the source's own payload limit governs and `MAX_PLAINTEXT` is that limit.
+And `MAX_PLAINTEXT` is **never negative**: a hop whose ceiling is below the route's overhead
+makes the route unusable, and the exclusion rule below removes such a hop **before** the route
+is committed. A source MUST NOT compute a `MAX_PLAINTEXT` of zero or less and proceed.
 
 **What a source MUST do (drop, never truncate, never fragment silently).**
 
@@ -1005,10 +1025,14 @@ longest permitted route (`H = 8`), `MAX_PLAINTEXT` is **61974 bytes**.
   truncate the payload, MUST NOT emit a partial onion, MUST NOT shorten the route to make it
   fit without the route being re-selected and re-committed, and MUST NOT fragment the onion
   itself.
-- A source MUST NOT select a hop whose carrier cannot carry the onion at all: a carrier whose
-  ceiling is below `DOT_OVERHEAD + ONION_OVERHEAD(2) = 282 + 1060 = 1342` bytes cannot carry a
-  two-hop onion, and such a transport MUST be excluded from onion routes by route selection
-  (RFC-0856).
+- A source MUST NOT select a hop whose carrier cannot carry the onion at all. **The threshold
+  depends on the route's own hop count**: a carrier whose ceiling is below
+  `DOT_OVERHEAD + ONION_OVERHEAD(H) = 282 + (320 + 370 * H)` bytes cannot carry an `H`-hop
+  onion, and such a transport MUST be excluded from onion routes by route selection
+  (RFC-0856). For the minimum permitted route (`H = 2`) the threshold is **1342 bytes**; for
+  the maximum (`H = 8`) it is **3562 bytes**. A source MUST apply the threshold **for the route
+  it is building**, and MUST NOT select a hop whose ceiling is below it — otherwise that route's
+  `MAX_PLAINTEXT` is negative or zero and the source has no admissible payload at all.
 
 **What a relay MUST do.**
 
@@ -1315,8 +1339,11 @@ Each relay peels one layer:
 
     - At a **relay** hop (this hop's index is not the exit), the plaintext is the next hop's
       hop record followed by the next hop's payload blob. The relay MUST check that the
-      plaintext is at least 354 bytes plus 16 bytes — a whole hop record and a minimal blob —
-      and MUST DROP the envelope otherwise. The blob's length is the remainder of the
+      plaintext is at least 354 bytes plus 164 bytes — a whole hop record and the smallest
+      blob a conforming envelope can contain, which is the exit's 148-byte destination layer
+      plus its 16-byte tag — and MUST DROP the envelope otherwise. (v1.4.3 said "354 bytes
+      plus 16 bytes"; a 370-byte plaintext cannot occur in a conforming envelope, and the
+      looser bound let a malformed one be forwarded rather than dropped here.) The blob's length is the remainder of the
       plaintext; the relay MUST NOT need to parse the blob itself, because the next hop
       parses it.
     - At the **exit** hop (this hop's index is the exit), the plaintext is the
@@ -1700,6 +1727,17 @@ zero-padded to 32 bytes when shorter; the info string is used exactly as given.
 | Hop leaf              | `ocrypt:onion:v2:hop_leaf`           | 24     | —                       | —                          | see §2.6 Route Commitment                                   | 32           |
 | Replay key            | `ocrypt:onion:v2:replay`             | 22     | —                       | —                          | see §10 Replay Protection                                   | 32           |
 | AEAD AAD prefix       | `ocrypt:onion:v2:aad`                | 19     | —                       | —                          | label ‖ `hop_index` ‖ `route_id` ‖ `message_id` ‖ `purpose` | 19 + 67 = 86 |
+| Message id            | `ocrypt:onion:v2:message_id`         | 26     | —                       | —                          | see the note below                                          | 32           |
+
+**The message id is the one member of the family that is not an extract-and-expand
+derivation.** It is a single keyed BLAKE3 digest —
+`BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:message_id" || route_id || counter(u64 BE))`
+(§10.1) — in which the label is a **prefix of the message**, not a salt and an info string. It
+is listed here so that the family is **exhaustive**: §4.1's conformance obligation is that
+every derivation in this RFC uses a label from this table and no other, and the message-id
+derivation is a derivation like any other. An implementation MUST NOT mistake it for a family
+derivation and MUST NOT run it through the extract-and-expand primitive. The
+`source_onion_secret` is its key and MUST NOT be used for any other derivation.
 
 The hop MAC key MUST be **separate** from the AEAD key: `mac_key ≠ session_key`, and the MAC
 key MUST NOT be used for any AEAD operation and vice versa.
@@ -1768,6 +1806,15 @@ Example path:
 
 Each hop uses a different transport carrier, preventing single-carrier observation of the full path.
 
+**The `TransportVector` of §5.2 is this RFC's own type, and it is not RFC-0856 §5.2's.**
+RFC-0856 §5.2 defines `{ transport_type: u16, transport_class: u16, reliability_score: u32,
+censorship_score: u32, cost_class: u32 }` — **no `domain_id`, no `priority`, no
+`bandwidth_class`**, and a `u32` `censorship_score` where §5.2 has a `u8`. §2.7.2's
+`transport_vector_root` is computed over **this RFC's** shape, so an implementation that
+reads RFC-0856 §5.2 computes a different root. The divergence is named here because §2.7.2's
+comment already distinguishes this RFC's per-hop root from RFC-0856 §5.3's route-level root of
+the same name, and the underlying type divergence is the more fundamental of the two.
+
 #### 5.2 Transport Selection
 
 Transport vectors are selected during route construction:
@@ -1822,8 +1869,7 @@ struct CoverEnvelope {
     hop_records: Vec<[u8; 354]>,
     /// The nested payload blobs, innermost first (§2.7.5).
     payload_blobs: Vec<Vec<u8>>,
-    // Note: cover flag is encrypted in the innermost layer, visible only to the
-    // destination. A cover envelope is an ordinary envelope on a COVER ROUTE —
+    // Note: a cover envelope is an ordinary envelope on a COVER ROUTE —
     // one whose route_nonce is disjoint from the live route's — and it MUST NOT
     // be emitted on the live route's id (§6.1). Its length follows the same
     // formula as a real envelope's, `320 + 370 x hop_count + payload`, and a
@@ -1831,6 +1877,18 @@ struct CoverEnvelope {
     // (§Security Considerations, Traffic Analysis).
 }
 ```
+
+**The cover envelope carries no cover-specific field in this revision (stated in v1.4.5).**
+v1.4.0's `CoverEnvelope` carried the comment "cover flag is encrypted in the innermost layer,
+visible only to the destination", and that comment described a field this RFC **never
+specified**: "cover flag" occurred exactly once in the whole document, and the flag was not a
+field of the destination descriptor (§2.7.4), of the outer header (§2.7.1) or of the hop
+record (§2.7.2). Two conforming implementations could have encoded it differently and no
+published value could have caught it, because there is no cover-envelope vector at all. The
+comment is **withdrawn** and the field is **not** part of the format. **How the destination
+distinguishes a cover envelope from a real one — if it must — is not specified by this RFC**
+and is carried to §Future Work as F12. Until it is specified, a cover envelope is an ordinary
+envelope on a cover route, and the destination MUST treat it as an ordinary message.
 
 **The cover traffic's identifier namespace (added in v1.4.0, corrected in the same
 revision's review).** A cover envelope is an **ordinary envelope**: it MUST satisfy the same
@@ -1931,6 +1989,13 @@ and the exit, and §2.3's invariant would not hold. Route selection maximizes di
 | Trust source   | Distinct trust authorities       | 0.20   |
 | Organizational | Distinct gateway operators       | 0.15   |
 | Temporal       | Distinct gateway creation epochs | 0.10   |
+
+**These weights are this RFC's own diversity objective, not RFC-0856's canonical scoring
+function.** RFC-0856 §6.1's `ScoringWeights` scores five **different** dimensions — trust,
+bandwidth, latency, censorship resistance and cost — and RFC-0856 does not define the five
+diversity dimensions above. The two weight sets are separate: RFC-0856's chooses a route, and
+the table above ranks the routes this RFC accepts by how well they spread the observer's
+viewpoint. An implementation MUST NOT read RFC-0856 §6.1 as the source of these weights.
 
 **Forbidden dependencies:** local randomness, wall-clock jitter, OS scheduler behavior, transport timing.
 
@@ -2075,7 +2140,11 @@ unimplementable — the alternative could not emit a conforming envelope at all;
 contradicted the verifier rule, because a CSPRNG `message_id` is not the digest the rule
 computes, so the RFC simultaneously permitted and forbade the same construction. The
 counter-based construction above is the **only** one, it supplies the freshness witness
-directly, and it is checkable by any verifier that holds the header.
+directly. **It is not checkable by any verifier that holds the header** — the digest is keyed,
+so a verifier that does not hold `source_onion_secret` can neither recompute it nor confirm
+that the header's `message_id` and `freshness_witness` correspond. (v1.4.3 still said "it is
+checkable by any verifier that holds the header", a residual sentence from the withdrawn
+v1.4.1 rule; the withdrawal is stated above.)
 
 **On a suspected collision — refuse, do not re-derive.** If the source detects that the
 `message_id` it has generated has already been used on that route — by the counter having
@@ -2195,9 +2264,16 @@ cache.
   witness is covered by the hop MAC (§3.1 step 2k), so a rewritten witness fails the MAC and
   the mark is left alone.
 - The mark is **per (route, hop)**: at most one 8-byte counter plus the 32-byte `route_id`
-  and the 2-byte hop index per known route and hop. A relay MUST bound the number of routes it remembers (at most 65536 routes, i.e. at
-  most 2 MiB of high-water state) and MUST evict the least recently used route's mark when
-  the bound is reached. Evicting a route's mark lowers the relay back to the cache-only
+  and the 2-byte hop index per known route and hop — **42 bytes per (route, hop) entry**. A
+  relay MUST bound the number of routes it remembers (at most 65536 routes) and MUST evict the
+  least recently used route's mark when the bound is reached. **The state bound is therefore
+  42 bytes per (route, hop) entry, not per route**: a relay that remembers a route's mark for
+  each of that route's hops holds up to 8 entries per route, so 65536 routes is at most
+  **21 MiB** of high-water state in the worst case and **2.75 MiB** for a single-hop-per-route
+  relay. (v1.4.3 stated "at most 2 MiB of high-water state" for 65536 routes, which is the
+  _replay cache_ figure from the paragraph below and is wrong for the mark: 65536 routes times
+  42 bytes is 2.75 MiB, and the mark is per (route, hop). The bound is corrected here and the
+  number of routes a relay remembers is the normative limit; the byte figure is derived.) Evicting a route's mark lowers the relay back to the cache-only
   defence for that route, which is why the two are used together.
 - **The mark's key is the route id, and the route id is per source (changed in v1.4.0).** A
   route id binds a per-source, per-route-instance `route_nonce` (§2.1), so two sources on the
@@ -2311,14 +2387,14 @@ knowledge isolation, and it is stated once, here, rather than being re-derived p
 
 ### Role/Authority Coverage Table
 
-| Role                   | Identifier                                                                    | What it MAY do                                                                                                    | What it MUST learn                                                                          | What it MUST NOT learn                                                     | Lifecycle                                                        | Source/Ref          |
-| ---------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------- |
-| **Source**             | the holder of the source onion secret and the source's long-term identity key | construct a route, derive the per-hop keys, emit one envelope per message, maintain the durable per-route counter | the whole payload it sends                                                                  | — (it knows everything by construction)                                    | per route: created, used, rotated, invalidated on epoch rotation | §2.1, §3.1, §10.1   |
-| **Entry relay**        | the first hop, identified by its own gateway id and X25519 key                | peel one layer, verify the hop MAC, check the replay witness, forward the inner envelope                          | its own hop, the next hop, and the source's envelope identity from the cleartext header     | the payload, the destination's key material, the route beyond its next hop | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §3.2      |
-| **Intermediate relay** | a middle hop                                                                  | peel one layer, verify the hop MAC, check the replay witness, forward the inner envelope                          | its own hop, the previous hop and the next hop                                              | the payload, the source's identity, the destination's key material         | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §3.2      |
-| **Exit relay**         | the last hop before the destination                                           | peel one layer, verify the hop MAC, check the replay witness, forward the destination layer                       | its own hop, the previous hop, and the **destination's gateway id** (it must forward to it) | the payload, the destination's key material                                | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §2.7.1    |
-| **Destination**        | the holder of the destination's static X25519 key                             | open the destination layer with the descriptor it receives                                                        | the payload, the route id and the message id                                                | the hop descriptors and the inclusion paths, which it is never sent        | per envelope: stateless                                          | §2.7.1, §3.1 step 1 |
-| **Route**              | the route id                                                                  | — (it is an identifier, not a participant)                                                                        | —                                                                                           | —                                                                          | created, used, rotated, invalidated on epoch rotation            | §2.1, §9, §10.1     |
+| Role                   | Identifier                                                                    | What it MAY do                                                                                                    | What it MUST learn                                                                                                                  | What it MUST NOT learn                                                     | Lifecycle                                                        | Source/Ref          |
+| ---------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------- |
+| **Source**             | the holder of the source onion secret and the source's long-term identity key | construct a route, derive the per-hop keys, emit one envelope per message, maintain the durable per-route counter | the whole payload it sends                                                                                                          | — (it knows everything by construction)                                    | per route: created, used, rotated, invalidated on epoch rotation | §2.1, §3.1, §10.1   |
+| **Entry relay**        | the first hop, identified by its own gateway id and X25519 key                | peel one layer, verify the hop MAC, check the replay witness, forward the inner envelope                          | its own hop, the next hop, and the cleartext header's values (§2.7.1)                                                               | the payload, the destination's key material, the route beyond its next hop | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §3.2      |
+| **Intermediate relay** | a middle hop                                                                  | peel one layer, verify the hop MAC, check the replay witness, forward the inner envelope                          | its own hop, the previous hop, the next hop, and the cleartext header's values (§2.7.1)                                             | the payload, the source's identity, the destination's key material         | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §3.2      |
+| **Exit relay**         | the last hop before the destination                                           | peel one layer, verify the hop MAC, check the replay witness, forward the destination layer                       | its own hop, the previous hop, the cleartext header's values (§2.7.1), and the **destination's gateway id** (it must forward to it) | the payload, the destination's key material                                | per envelope: stateless, except the per-route high-water mark    | §1, §2.3, §2.7.1    |
+| **Destination**        | the holder of the destination's static X25519 key                             | open the destination layer with the descriptor it receives                                                        | the payload, the route id, the message id and the **route length** (the cleartext `hop_count`)                                      | the hop descriptors and the inclusion paths, which it is never sent        | per envelope: stateless                                          | §2.7.1, §3.1 step 1 |
+| **Route**              | the route id                                                                  | — (it is an identifier, not a participant)                                                                        | —                                                                                                                                   | —                                                                          | created, used, rotated, invalidated on epoch rotation            | §2.1, §9, §10.1     |
 
 **What no role may do.** No role may open a layer that is not addressed to it. No relay may
 forward an envelope whose hop MAC does not verify, whose replay witness is stale, or whose
@@ -2333,21 +2409,21 @@ envelope, they do not open it, and this document says nothing about who they tru
 An empty audit is acceptable only for trivial RFCs. These are the assumptions this protocol
 rests on, the blast radius if each is false, and where each is tracked to closure.
 
-| #   | Assumption                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Blast radius                                                                                                                                                                     | Tracked to closure                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1  | The source can obtain the destination's advertised static X25519 public key (gateway discovery, RFC-0851)                                                                                                                                                                                                                                                                                                                                                          | high — without it there is no destination layer, and the exit sees the payload                                                                                                   | §3.1 step 1; the destination-key advertisement is an implementation obligation in §Implementation Phases                                                                                                                                                                                                                                                                                                                  |
-| A2  | The `transport_vector_root` in a hop's **own record** is the root of the vector that hop actually uses, so the relay's leaf (§2.6) and the transport it forwards over agree                                                                                                                                                                                                                                                                                        | **critical** — if it is not, the hop leaf, the route root, the route id and therefore **every derived key** differ between peers, and no envelope survives the first hop         | §2.7.2 **pins the encoding byte for byte** — `BLAKE3-256(transport_type(u16 BE) ‖ domain_id ‖ priority(u16 BE) ‖ bandwidth_class(u8) ‖ censorship_score(u8))` — and the shipped `compute_transport_vector_root` computes exactly that. RFC-0856 §5.3's route-level root is a **different object with the same name**: it is what §2.6's `transport_hash` commits to, and it is neither on the wire nor checked by any hop |
-| A3  | The carrier (RFC-0850) is honest about the envelope size and does not fragment silently                                                                                                                                                                                                                                                                                                                                                                            | medium — an envelope above the carrier ceiling is dropped by the source (§2.7.7)                                                                                                 | §2.7.3; onion-level fragmentation is explicitly out of scope                                                                                                                                                                                                                                                                                                                                                              |
-| A4  | The source's durable per-route counter survives restarts and is persisted **before** the envelope is emitted                                                                                                                                                                                                                                                                                                                                                       | high — a reset repeats every (key, nonce) pair for that route                                                                                                                    | §10.1; the persistence is an implementation obligation                                                                                                                                                                                                                                                                                                                                                                    |
-| A5  | Epoch rotation invalidates a route and its derived keys                                                                                                                                                                                                                                                                                                                                                                                                            | high — a route used across two epochs would derive keys under two route ids                                                                                                      | §9, §10.1                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| A6  | The relay's per-route high-water mark tolerates **no reordering** on a route                                                                                                                                                                                                                                                                                                                                                                                       | medium — out-of-order delivery causes a drop, not a mis-delivery                                                                                                                 | §10.2; stated as a cost of the mechanism                                                                                                                                                                                                                                                                                                                                                                                  |
-| A7  | A relay's replay cache is bounded and evicted deterministically, and the high-water mark — not the cache — is what rejects a replay                                                                                                                                                                                                                                                                                                                                | medium — if the cache is the only defence, eviction reopens the replay hole                                                                                                      | §10.2                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| A8  | The BLAKE3 keyed-mode extract/expand construction is acceptable as the session KDF, and RFC-0853 §1.1's "RFC 5869 with HMAC-BLAKE3" wording is to be corrected rather than implemented                                                                                                                                                                                                                                                                             | medium — two implementations claiming conformance would derive different keys                                                                                                    | §4.1; the conformance obligation on RFC-0853 is stated in §4.1 and tracked in §Future Work                                                                                                                                                                                                                                                                                                                                |
-| A9  | The destination contributes no per-message ephemeral, so the destination layer gives **no forward secrecy against the destination's own static key**                                                                                                                                                                                                                                                                                                               | medium — compromise of that key exposes every past destination layer                                                                                                             | §3.3 states the limitation explicitly; the ephemeral-ephemeral alternative is §Future Work                                                                                                                                                                                                                                                                                                                                |
-| A10 | The cleartext header's `message_id`, `hop_count` and `dest_ephemeral_public` leak volume, route length and the existence of a destination layer, and the **hop record's** cleartext `hop_index` leaks each hop's position in the route                                                                                                                                                                                                                             | low — the leak is inherent to a route-length-limited protocol; the `hop_index` is a field of the hop record (§2.7.2), not of the header                                          |
-| A11 | The source's per-route-instance `route_nonce` is drawn from a CSPRNG, is never reused by that source, and its record of used nonces survives restarts — the whole `message_id` namespace rests on it (§2.1). The `message_id` itself is a **keyed** digest under `source_onion_secret` (§10.1), so the namespace is unforgeable by a third party; if it were unkeyed, the relay's high-water mark could be poisoned and the destination's duplicate set pre-empted |                                                                                                                                                                                  | **critical** — a reused nonce reproduces a route id, and with it a `message_id`, an ephemeral key and a `(key, nonce)` pair. The blast radius is every message on the reused route                                                                                                                                                                                                                                        | §2.1; §10.1's counter rules; mission `0858b` |
-| A12 | The source's durable counter **high-water mark** survives restarts, so a counter rewind after a restore from backup is detected (§10.1)                                                                                                                                                                                                                                                                                                                            | **critical** — an undetected rewind repeats a `message_id` and a `(key, nonce)` pair. The blast radius is every message emitted after the rewind                                 | §10.1; mission `0858b`                                                                                                                                                                                                                                                                                                                                                                                                    |
-| A13 | The DRS route-selection inputs of §8 are **not** derivable by an outsider who knows the source's and the destination's identities — otherwise the relay set is computable by anyone, and the route leaks even though its contents do not (§2.3)                                                                                                                                                                                                                    | **high** — a passive observer who knows both identities derives the route and unlinks the source from the destination. The blast radius is every message on every affected route | §2.3; §8. This revision does not specify the DRS input set, so the assumption cannot be discharged here                                                                                                                                                                                                                                                                                                                   |
+| #   | Assumption                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Blast radius                                                                                                                                                                       | Tracked to closure                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | The source can obtain the destination's advertised static X25519 public key (gateway discovery, RFC-0851)                                                                                                                                                                                                                                                                                                                                                          | high — without it there is no destination layer, and the exit sees the payload                                                                                                     | §3.1 step 1; the destination-key advertisement is an implementation obligation in §Implementation Phases                                                                                                                                                                                                                                                                                                                  |
+| A2  | The `transport_vector_root` in a hop's **own record** is the root of the vector that hop actually uses, so the relay's leaf (§2.6) and the transport it forwards over agree                                                                                                                                                                                                                                                                                        | **critical** — if it is not, the hop leaf, the route root, the route id and therefore **every derived key** differ between peers, and no envelope survives the first hop           | §2.7.2 **pins the encoding byte for byte** — `BLAKE3-256(transport_type(u16 BE) ‖ domain_id ‖ priority(u16 BE) ‖ bandwidth_class(u8) ‖ censorship_score(u8))` — and the shipped `compute_transport_vector_root` computes exactly that. RFC-0856 §5.3's route-level root is a **different object with the same name**: it is what §2.6's `transport_hash` commits to, and it is neither on the wire nor checked by any hop |
+| A3  | The carrier (RFC-0850) is honest about the envelope size and does not fragment silently                                                                                                                                                                                                                                                                                                                                                                            | medium — an envelope above the carrier ceiling is dropped by the source (§2.7.7)                                                                                                   | §2.7.7; onion-level fragmentation is explicitly out of scope                                                                                                                                                                                                                                                                                                                                                              |
+| A4  | The source's durable per-route counter survives restarts and is persisted **before** the envelope is emitted                                                                                                                                                                                                                                                                                                                                                       | high — a reset repeats every (key, nonce) pair for that route                                                                                                                      | §10.1; the persistence is an implementation obligation                                                                                                                                                                                                                                                                                                                                                                    |
+| A5  | Epoch rotation invalidates a route and its derived keys                                                                                                                                                                                                                                                                                                                                                                                                            | high — a route used across two epochs would derive keys under two route ids                                                                                                        | §9, §10.1                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| A6  | The relay's per-route high-water mark tolerates **no reordering** on a route                                                                                                                                                                                                                                                                                                                                                                                       | medium — out-of-order delivery causes a drop, not a mis-delivery                                                                                                                   | §10.2; stated as a cost of the mechanism                                                                                                                                                                                                                                                                                                                                                                                  |
+| A7  | A relay's replay cache is bounded and evicted deterministically, and the high-water mark — not the cache — is what rejects a replay                                                                                                                                                                                                                                                                                                                                | medium — if the cache is the only defence, eviction reopens the replay hole                                                                                                        | §10.2                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| A8  | The BLAKE3 keyed-mode extract/expand construction is acceptable as the session KDF, and RFC-0853 §1.1's "RFC 5869 with HMAC-BLAKE3" wording is to be corrected rather than implemented                                                                                                                                                                                                                                                                             | medium — two implementations claiming conformance would derive different keys                                                                                                      | §4.1; the conformance obligation on RFC-0853 is stated in §4.1 and tracked in §Future Work                                                                                                                                                                                                                                                                                                                                |
+| A9  | The destination contributes no per-message ephemeral, so the destination layer gives **no forward secrecy against the destination's own static key**                                                                                                                                                                                                                                                                                                               | medium — compromise of that key exposes every past destination layer                                                                                                               | §3.3 states the limitation explicitly; the ephemeral-ephemeral alternative is §Future Work                                                                                                                                                                                                                                                                                                                                |
+| A10 | The cleartext header's `message_id`, `hop_count` and `dest_ephemeral_public` leak volume, route length and the existence of a destination layer, and the **hop record's** cleartext `hop_index` leaks each hop's position in the route                                                                                                                                                                                                                             | low — the leak is inherent to a route-length-limited protocol; the `hop_index` is a field of the hop record (§2.7.2), not of the header                                            | §2.7.1; §2.7.2; §Security Considerations → Traffic Analysis                                                                                                                                                                                                                                                                                                                                                               |
+| A11 | The source's per-route-instance `route_nonce` is drawn from a CSPRNG, is never reused by that source, and its record of used nonces survives restarts — the whole `message_id` namespace rests on it (§2.1). The `message_id` itself is a **keyed** digest under `source_onion_secret` (§10.1), so the namespace is unforgeable by a third party; if it were unkeyed, the relay's high-water mark could be poisoned and the destination's duplicate set pre-empted | **critical** — a reused nonce reproduces a route id, and with it a `message_id`, an ephemeral key and a `(key, nonce)` pair. The blast radius is every message on the reused route | §2.1; §10.1's counter rules; mission `0858b`                                                                                                                                                                                                                                                                                                                                                                              |
+| A12 | The source's durable counter **high-water mark** survives restarts, so a counter rewind after a restore from backup is detected (§10.1)                                                                                                                                                                                                                                                                                                                            | **critical** — an undetected rewind repeats a `message_id` and a `(key, nonce)` pair. The blast radius is every message emitted after the rewind                                   | §10.1; mission `0858b`                                                                                                                                                                                                                                                                                                                                                                                                    |
+| A13 | The DRS route-selection inputs of §8 are **not** derivable by an outsider who knows the source's and the destination's identities — otherwise the relay set is computable by anyone, and the route leaks even though its contents do not (§2.3)                                                                                                                                                                                                                    | **high** — a passive observer who knows both identities derives the route and unlinks the source from the destination. The blast radius is every message on every affected route   | §2.3; §8. This revision does not specify the DRS input set, so the assumption cannot be discharged here                                                                                                                                                                                                                                                                                                                   |
 
 ## Lifecycle Requirements
 
@@ -2358,8 +2434,8 @@ high-water mark and replay cache. Everything else is derived and stateless.
 | ----------- | -------------------------------- | ---------------------------------------- | ------------------------------------------ | ------------- | ---------------------------------- |
 | Source      | per-route counter                | increment and persist                    | before emitting an envelope                | yes           | one durable write per message      |
 | Source      | route                            | created → used → rotated → invalidated   | route construction, rotation, epoch change | yes           | new route id and new derived keys  |
-| Relay       | per-(route, hop) high-water mark | advance                                  | after the hop MAC verifies                 | yes           | one 8-byte store per route and hop |
-| Relay       | replay cache entry               | insert                                   | after the hop MAC verifies                 | yes           | bounded by the §10.2 entry bound   |
+| Relay       | per-(route, hop) high-water mark | advance                                  | after the **layer opens** (§3.2 step 15)   | yes           | one 8-byte store per route and hop |
+| Relay       | replay cache entry               | insert                                   | after the **layer opens** (§3.2 step 15)   | yes           | bounded by the §10.2 entry bound   |
 | Relay       | replay cache entry               | evict                                    | when the cache is full                     | yes           | deterministic eviction order       |
 | Relay       | envelope                         | received → verified → peeled → forwarded | per inbound envelope                       | yes           | one forwarding action              |
 | Destination | destination layer                | received → opened                        | per inbound destination layer              | yes           | the payload is released            |
@@ -2374,22 +2450,24 @@ forwarded, §3.2), delivered (the destination opens the destination layer, §2.7
 that is dropped at any hop is dropped, never retried by the protocol.
 
 **Replay-state lifecycle.** The high-water mark for a route is created at the first envelope
-seen for that route and advanced only after the hop MAC verifies (§10.2). It is evicted when
-the route ages out of the relay's route set. The replay cache is bounded and evicted
-deterministically (§10.2).
+seen for that route and advanced only **after the layer has opened** (§3.2 step 15, §10.2) —
+that is, after the hop MAC has verified (step 10) _and_ the layer has decrypted (step 14). A
+relay that advanced the mark on the MAC alone would let a forged blob poison the mark and
+lock out the real envelope. It is evicted when the route ages out of the relay's route set.
+The replay cache is bounded and evicted deterministically (§10.2).
 
 ## Determinism Requirements
 
-| Property                                  | Reproducible from the stated inputs? | Rule                                                                                                                                                                                                                                                             |
-| ----------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The route id                              | yes                                  | a pure function of the route's preimage (§2.1) **and of the source's `route_nonce`**, so it is deterministic per (source, route instance) and is **not** a function of the route alone (§2.1)                                                                    |
-| The layered route root                    | yes                                  | a pure function of the ordered hop leaves (§2.6)                                                                                                                                                                                                                 |
-| The inclusion paths                       | yes                                  | a pure function of the hop count and the leaf index (§2.6)                                                                                                                                                                                                       |
-| The session keys, the nonces, the MAC key | yes, given the shared secrets        | a pure function of the shared secret and the labelled info (§4.1, §4.2)                                                                                                                                                                                          |
-| The wire format                           | yes                                  | fixed offsets and lengths (§2.7)                                                                                                                                                                                                                                 |
-| The ephemeral private keys                | **yes, given the source's secret**   | they are **deterministic** functions of the source's secret, the route id and the `message_id` (§3.1 step 2a), so they are reproducible by the source and by anyone who holds the source's secret; what makes them fresh per message is the `message_id` (§10.1) |
-| The `message_id`                          | **yes, given the source's counter**  | it is a pure function of the route id and the source's durable per-route counter (§10.1)                                                                                                                                                                         |
-| The cover traffic                         | **no**                               | it is jitter by design (§6). "Deterministic?" here means _reproducible from the stated inputs_: the cover traffic is deliberately not reproducible, and the two rows above are reproducible only by a party that holds the stated secret                         |
+| Property                                  | Reproducible from the stated inputs?                        | Rule                                                                                                                                                                                                                                                              |
+| ----------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The route id                              | yes                                                         | a pure function of the route's preimage (§2.1) **and of the source's `route_nonce`**, so it is deterministic per (source, route instance) and is **not** a function of the route alone (§2.1)                                                                     |
+| The layered route root                    | yes                                                         | a pure function of the ordered hop leaves (§2.6)                                                                                                                                                                                                                  |
+| The inclusion paths                       | yes                                                         | a pure function of the hop count and the leaf index (§2.6)                                                                                                                                                                                                        |
+| The session keys, the nonces, the MAC key | yes, given the shared secrets                               | a pure function of the shared secret and the labelled info (§4.1, §4.2)                                                                                                                                                                                           |
+| The wire format                           | yes                                                         | fixed offsets and lengths (§2.7)                                                                                                                                                                                                                                  |
+| The ephemeral private keys                | **yes, given the source's secret**                          | they are **deterministic** functions of the source's secret, the route id and the `message_id` (§3.1 step 2a), so they are reproducible by the source and by anyone who holds the source's secret; what makes them fresh per message is the `message_id` (§10.1)  |
+| The `message_id`                          | **yes, given the source's secret and the source's counter** | it is a pure function of the source's secret, the route id and the source's durable per-route counter (§10.1) — it is a **keyed** digest, so it is computable only by a party that holds the source's secret, and **not** by a party that merely holds the header |
+| The cover traffic                         | **no**                                                      | it is jitter by design (§6). "Deterministic?" here means _reproducible from the stated inputs_: the cover traffic is deliberately not reproducible, and the two rows above are reproducible only by a party that holds the stated secret                          |
 
 Two nodes holding the same envelope and the same inputs reach the same verdict: every check is
 a comparison, a set membership or a derivation, and none of them reads a clock. **No
@@ -2405,9 +2483,12 @@ The _verdicts_ on the envelope agree; the _cached state_ need not.
 the X25519 agreements are **Class B**: deterministic in their output but cost-bearing. The
 protocol as a whole is therefore Class A for its decisions and Class B for its cryptography, and
 the shipped code's class annotations in `crates/octo-network/src/orr/` are reconciled to that
-in §Implementation Phases. Note that the randomisation (the ephemeral keys, the `message_id`,
-the cover traffic) is confined to the **source** and to the **transport**, never to a
-verification step: a relay's decision depends only on values it was given.
+in §Implementation Phases. Note that the **freshness sources** (the per-message `message_id`,
+the ephemeral keys that are derived from it, and the cover traffic) are confined to the
+**source** and to the **transport**, never to a verification step: a relay's decision depends
+only on values it was given. The `message_id` is not random — it is a counter-derived keyed
+digest — but it is the single point at which a source introduces freshness, and no other party
+can influence it.
 
 ## Error Handling
 
@@ -2461,56 +2542,69 @@ The 5-Question Adversary Test, answered for **the specification as corrected by 
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
 
-| Question                             | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Who benefits?**                    | The peers that hold a name and not a key: a source that knows a destination's gateway id but not its key material; a destination that receives a payload no relay can read; and a network operator whose relays learn nothing about the payload's contents. The beneficiaries are exactly the parties the protocol's isolation rules name.                                                                                                                                                                                                                                                                        |
-| **What does it cost them?**          | One AEAD per hop per message purpose, one X25519 agreement per hop, one keyed MAC per hop, and a durable counter write per message at the source.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| **What do they gain if successful?** | Against a relay: the payload — unless the relay is the exit, which can substitute a well-formed destination layer of its own and thus replace the payload without reading it (§3.3). Against an observer: the payload's contents, the route beyond the next hop, and the destination's key material. Against the source: nothing — the source chose the route. The defenses that make those gains unavailable are the per-purpose nonces (§4.2), the per-hop MAC over the whole inner payload (§3.1 step 2k), the destination layer as the innermost layer (§2.7.1), and the fresh per-message ephemerals (§3.1). |
-| **What's our defense?**              | The corrected construction: one AEAD per purpose with domain-separated nonces and no shared (key, nonce); fresh per-message ephemeral keys that are not derivable from public data; a route id that binds the ordered hop list; a Merkle-bound route root with specified verification; a destination layer that gives the payload confidentiality against the relays but **no source                                                                                                                                                                                                                              |
+| Question                             | Answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Who benefits?**                    | The peers that hold a name and not a key: a source that knows a destination's gateway id but not its key material; a destination that receives a payload no relay can read; and a network operator whose relays learn nothing about the payload's contents. The beneficiaries are exactly the parties the protocol's isolation rules name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **What does it cost them?**          | One AEAD per hop per message purpose, one X25519 agreement per hop, one keyed MAC per hop, and a durable counter write per message at the source.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **What do they gain if successful?** | Against a relay: the payload — unless the relay is the exit, which can substitute a well-formed destination layer of its own and thus replace the payload without reading it (§3.3). Against an observer: the payload's contents, the route beyond the next hop, and the destination's key material. Against the source: nothing — the source chose the route. The defenses that make those gains unavailable are the per-purpose nonces (§4.2), the per-hop MAC over the whole inner payload (§3.1 step 2k), the destination layer as the innermost layer (§2.7.1), and the fresh per-message ephemerals (§3.1).                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **What's our defense?**              | The corrected construction: one AEAD per purpose with domain-separated nonces and no shared (key, nonce); fresh per-message ephemeral keys that are not derivable from public data; a route id that binds the ordered hop list; a Merkle-bound route root with specified verification; a destination layer that gives the payload confidentiality against the relays but **no source authentication** — any holder of the destination's static public key can mint one (§2.7.4, §3.1 step 1, §3.3); a durable per-route message-id uniqueness rule with a relay-side freshness witness; a separated MAC key compared in constant time; and explicit bounds on hops, payload and state. **What the construction does _not_ give:** the destination layer carries **no source authentication**, so the exit relay can substitute the payload (§3.3); the hop agreement is ephemeral-**static**, so a relay's static key exposes its past and future hop layers (§3.3); and the relay's replay state is bounded and flushable by an authenticated flood (§10.2). |
+| **What's the residual risk?**        | The destination layer gives no forward secrecy against the destination's own static key (§3.3). The cleartext header leaks per-route volume, the route length and the existence of a destination layer (§Security Considerations → Traffic Analysis). The route commitment is a self-consistency check, not an authentication of the route (§2.6). The destination layer is a static-key agreement: the destination contributes no per-message entropy. The only contributory element is the mandatory all-zero shared-secret rejection (§3.3), which rejects the degenerate small-order points and nothing more — it is not contributory behaviour in the sense of the destination influencing the session key. **And the hop agreement has no forward secrecy at all against a relay's key compromise** (§3.3), which the v1.3.x text claimed otherwise. And until mission `0858b` lands, the code implements none of the corrected protocol, so the onion **MUST NOT** be advertised as providing relay-resistant confidentiality.                         |
 
-      authentication** — any holder of the destination's static public key can mint one, and
-      the exit relay can therefore substitute the payload (§2.7.4, §3.1 step 1, §3.3); a durable per-route message-id uniqueness rule with a relay-side freshness witness; a separated MAC key compared in constant time; and explicit bounds on hops, payload and state. **What the construction does **not** give:** the destination layer carries **no source
+### In the CODE today: none of these is implemented
 
-authentication**, so the exit relay can substitute the payload (§3.3); the hop agreement is
-ephemeral-**static**, so a relay's static key exposes its past and future hop layers
-(§3.3); and the relay's replay state is bounded and flushable by an authenticated flood
-(§10.2).
+**The live defects are thirteen.** They are not the five the round-2 review counted (corrected
+in v1.4.0, after the round-5 crypto lens checked the shipped derivations field by field), and
+not the eight the round-7 count gave: the count has grown twice, and it has grown because each
+round read the shipped code more carefully than the last. **The enumeration is a floor, not a
+count, and the mission must not treat it as one.**
 
-**In the CODE today: none of these is implemented** — and the live defects are **five**, not the four the round-2 review counted (corrected in v1.4.0, after the round-5 crypto lens checked the shipped derivations field by field): |
+1. **One nonce for two purposes** in one layer — the instruction block and the payload blob
+   share a `(key, nonce)`.
+2. **No `message_id` in the session-key derivation** (`derive_hop_session_key`,
+   `crates/octo-network/src/orr/session.rs`).
+3. **No `message_id` in the nonce derivation** (`derive_hop_nonce`, the same file) — so the
+   `(key, nonce)` pair is **identical for every message on a route**, not merely shared between
+   two purposes inside one message. The round-2 C1 row described only the within-message
+   variant; this is the cross-message variant and it is at least as severe.
+4. **Unkeyed BLAKE3 hop MAC** over the session key, compared with a non-constant-time `!=` —
+   the _unkeyed_ form is in `compute_hop_mac` (`crates/octo-network/src/orr/session.rs`) and
+   the _non-constant-time comparison_ is at its call site in `construct_onion`
+   (`crates/octo-network/src/orr/onion.rs`); the two defects are in different places.
+5. **The ephemeral private key derived from the public `route_id`** (`derive_ephemeral_private`,
+   `crates/octo-network/src/orr/onion.rs`).
+6. **No AAD at all.** Every AEAD call in the shipped code passes an **empty** AAD
+   (`crates/octo-network/src/orr/onion.rs`, the calls at `construct_onion` and `peel_layer`).
+   The RFC's AAD binds the hop index, the route id, the message id and the purpose into every
+   ciphertext; the shipped code binds **none** of them, so the ciphertexts are malleable across
+   hops and across messages in a way the specification forbids. **This is the most severe of
+   the thirteen.**
+7. **No destination layer.** The shipped code encrypts the **bare payload** — there is no
+   `DestinationLayer` descriptor, no `dest_key`, no `dest_ephemeral_public` on the wire — so
+   the exit relay recovers the plaintext directly. The specification's destination layer is
+   entirely absent, and with it the exit relay's isolation.
+8. **The hop MAC preimage lacks the fields the specification requires.** The shipped MAC covers
+   neither the outer header's `layered_route_root` and `hop_count` nor the payload blob, which
+   is the omission the specification calls exploitable.
+9. **`derive_route_id` omits the layered route root, the `route_nonce` and the domain label**
+   (`crates/octo-network/src/orr/types.rs`). The shipped route id is therefore not the §2.1
+   route id at all: it does not bind the middle hops (C3, unclosed) and it is not
+   domain-separated.
+10. **`compute_layered_route_root` is a flat hash, not the §2.6 Merkle tree**
+    (`crates/octo-network/src/orr/types.rs`). The shipped route root binds the hop leaves in a
+    concatenation, not in the tree the specification defines, so the inclusion path of §2.6 has
+    nothing to verify against it.
+11. **No all-zero shared-secret check** anywhere in the onion path, though §3.3 makes it a MUST
+    on both sides of every agreement.
+12. **No replay state in the onion path at all** — neither the freshness mark nor the replay
+    cache of §10.2 exists in the shipped code, so the replay defence is entirely absent.
+13. **`OnionHop` has no `inclusion_path` field** (`crates/octo-network/src/orr/types.rs`), so
+    the 354-byte hop record of §2.7.2 — and therefore the hop MAC's coverage of the path — does
+    not exist in the code either.
 
-1. **One nonce for two purposes** in one layer — the instruction block and the payload blob share a `(key, nonce)`.
-2. **No `message_id` in the session-key derivation** (`derive_hop_session_key`, `crates/octo-network/src/orr/session.rs`).
-3. **No `message_id` in the nonce derivation** (`derive_hop_nonce`, the same file) — so the `(key, nonce)` pair is **identical for every message on a route**, not merely shared between two purposes inside one message. The round-2 C1 row described only the within-message variant; this is the cross-message variant and it is at least as severe.
-4. **Unkeyed BLAKE3 hop MAC** over the session key, compared with a non-constant-time `!=` — the _unkeyed_ form is in `compute_hop_mac` (`crates/octo-network/src/orr/session.rs`) and the _non-constant-time comparison_ is at its call site in `construct_onion` (`crates/octo-network/src/orr/onion.rs`); the two defects are in different places.
-5. **The ephemeral private key derived from the public `route_id`** (`derive_ephemeral_private`, `crates/octo-network/src/orr/onion.rs`).
-
-All five are live in `crates/octo-network/src/orr/`, and the round-7 review found three
-more that the enumeration had missed — the **most severe of them is the AAD omission**: 6. **No AAD at all.** Every AEAD call in the shipped code passes an **empty** AAD
-(`crates/octo-network/src/orr/onion.rs`, the calls at `construct_onion` and `peel_layer`).
-The RFC's AAD binds the hop index, the route id, the message id and the purpose into every
-ciphertext; the shipped code binds **none** of them, so the ciphertexts are malleable across
-hops and across messages in a way the specification forbids. 7. **No destination layer.** The shipped code encrypts the **bare payload** — there is no
-`DestinationLayer` descriptor, no `dest_key`, no `dest_ephemeral_public` on the wire — so
-the exit relay recovers the plaintext directly. The specification's destination layer is
-entirely absent, and with it the exit relay's isolation. 8. **The hop MAC preimage lacks the fields the specification requires.** The shipped MAC
-covers neither the outer header's `layered_route_root` and `hop_count` nor the payload
-blob, which is the omission the specification calls exploitable. 9. **`derive_route_id` omits the layered route root, the `route_nonce` and the domain
-label** (`crates/octo-network/src/orr/types.rs`). The shipped route id is therefore not
-the §2.1 route id at all: it does not bind the middle hops (C3, unclosed) and it is not
-domain-separated. 10. **`compute_layered_route_root` is a flat hash, not the §2.6 Merkle tree**
-(`crates/octo-network/src/orr/types.rs`). The shipped route root binds the hop leaves in
-a concatenation, not in the tree the specification defines, so the inclusion path of
-§2.6 has nothing to verify against it. 11. **No all-zero shared-secret check** anywhere in the onion path, though §3.3 makes it a
-MUST on both sides of every agreement. 12. **No replay state in the onion path at all** — neither the freshness mark nor the replay
-cache of §10.2 exists in the shipped code, so the replay defence is entirely absent. 13. **`OnionHop` has no `inclusion_path` field** (`crates/octo-network/src/orr/types.rs`),
-so the 354-byte hop record of §2.7.2 — and therefore the hop MAC's coverage of the path
-— does not exist in the code either.
-
-So the live defects are **thirteen**, not the five the round-6 count gave, and not the eight
-the round-7 count gave: the count has grown twice, and it has grown because each round read
-the shipped code more carefully than the last. The enumeration is a floor, not a count, and
-the mission must not treat it as one. |
-| **What's the residual risk?** | The destination layer gives no forward secrecy against the destination's own static key (§3.3). The cleartext header leaks per-route volume, the route length and the existence of a destination layer (§Security Considerations → Traffic Analysis). The route commitment is a self-consistency check, not an authentication of the route (§2.6). The destination layer is a static-key agreement: the destination contributes no per-message entropy. The only contributory element is the mandatory all-zero shared-secret rejection (§3.3), which rejects the degenerate small-order points and nothing more — it is not contributory behaviour in the sense of the destination influencing the session key. **And the hop agreement has no forward secrecy at all against a relay's key compromise** (§3.3), which the v1.3.x text claimed otherwise. And until mission `0858b` lands, the code implements none of the corrected protocol, so the onion **MUST NOT** be advertised as providing relay-resistant confidentiality. |
+All thirteen are live in `crates/octo-network/src/orr/`. Defects 1 to 5 were found by the
+round-2 review and re-confirmed by the round-5 crypto lens; defect 6 was found by the round-7
+review and is the most severe of the thirteen; defects 7 to 13 were added by the round-7 and
+round-8 reviews as each read the shipped code more carefully than the last.
 
 ## Performance Targets
 
@@ -2566,18 +2660,19 @@ records round 3.
 
 ### Review rounds
 
-| Round                                                   | Date       | Artifacts                                                                                                                                                                         | Findings                                                                                                                                                                                                   |
-| ------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rounds 1–4                                              | 2026-05-27 | `docs/reviews/rfc-0858-adversarial-review-final.md`, `docs/reviews/code-review-r1-ocrypt-dps-pce.md`, `docs/reviews/code-review-r1-mon-drs-dom-orr-porelay.md`                    | 35 findings, reported as "fixed"                                                                                                                                                                           |
-| Round 2 (layered onion)                                 | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r2-crypto.md`, `docs/reviews/orr-layered-onion-review-r2-routing.md`, `docs/reviews/rfc-0858-conformance-and-acceptance-review-r2.md`      | 67 raw findings across three lenses, **57 distinct** after de-duplication                                                                                                                                  |
-| Round 3 (spec completeness, gap and acceptance, crypto) | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r3-consistency.md`, `docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md`, `docs/reviews/orr-layered-onion-review-r3-crypto.md` | **64 findings** across three lenses: consistency 19 (1C/5H/9M/4L), gap and acceptance 34 (4C/10H/16M/4L), crypto 11 (2C/5H/3M/1L) — **7 CRITICAL, 20 HIGH, 28 MEDIUM, 9 LOW**                              |
-| Round 4 (bounded verification of v1.3.1)                | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r4-verification.md`                                                                                                                        | **5 findings**: 1 HIGH, 3 MEDIUM, 1 LOW — five bounded checks over the wire-format arithmetic, the instruction layout, the destination layer and the published vectors                                     |
-| Round 5 (full re-derivation of v1.3.2)                  | 2026-11-21 | this section                                                                                                                                                                      | The re-derivation that produced v1.3.2: it rebuilt every vector from the text with an independent implementation and found **four structural defects** that round 4's bounded checks could not reach       |
-| Round 5 (two independent lenses over v1.3.2)            | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r5-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r5-crypto.md`                                                             | **36 findings** — wire 16 (1C/7H/5M/3L), crypto 20 (2C/4H/7M/7L): **3 CRITICAL, 11 HIGH, 12 MEDIUM, 10 LOW**. The three CRITICALs were claims the document made about itself                               |
-| Round 6 (two independent lenses over v1.4.0)            | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r6-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r6-crypto.md`                                                             | **43 findings** — wire 22 (2C/4H/7M/9L), crypto 21 (0C/5H/9M/9L): **2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW**. The two CRITICALs were stale restatements of the v1.3.x text                                  |
-| Round 7 (two independent lenses over v1.4.1)            | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r7-wire-and-layering.md`                                                                                                                   | **10 findings** — wire 10 (0C/2H/4M/4L): **0 CRITICAL, 2 HIGH, 4 MEDIUM, 4 LOW**. The count halves from round 6, and the two HIGHs are both places where a procedure restated a specification incompletely |
-| Round 8 (two independent lenses over v1.4.2)            | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r8-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r8-crypto.md`                                                             | **19 findings** — wire 10 (0C/3H/3M/4L), crypto 9 (2C/4H/2M/1L): **2 CRITICAL, 7 HIGH, 5 MEDIUM, 5 LOW**. Both CRITICALs were a construction the document pinned and its own vectors contradicted          |
-| Round 9 (re-derivation plus a direct pass over v1.4.3)  | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r9-vectors.md`                                                                                                                             | **10 findings** — **2 CRITICAL, 1 HIGH, 5 MEDIUM, 2 LOW**. Both CRITICALs were the v1.4.3 amendment's own changes, printed in one place and not in another                                                 |
+| Round                                                                                                | Date       | Artifacts                                                                                                                                                                         | Findings                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rounds 1–4                                                                                           | 2026-05-27 | `docs/reviews/rfc-0858-adversarial-review-final.md`, `docs/reviews/code-review-r1-ocrypt-dps-pce.md`, `docs/reviews/code-review-r1-mon-drs-dom-orr-porelay.md`                    | 35 findings, reported as "fixed"                                                                                                                                                                                                  |
+| Round 2 (layered onion)                                                                              | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r2-crypto.md`, `docs/reviews/orr-layered-onion-review-r2-routing.md`, `docs/reviews/rfc-0858-conformance-and-acceptance-review-r2.md`      | 67 raw findings across three lenses, **57 distinct** after de-duplication                                                                                                                                                         |
+| Round 3 (spec completeness, gap and acceptance, crypto)                                              | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r3-consistency.md`, `docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md`, `docs/reviews/orr-layered-onion-review-r3-crypto.md` | **64 findings** across three lenses: consistency 19 (1C/5H/9M/4L), gap and acceptance 34 (4C/10H/16M/4L), crypto 11 (2C/5H/3M/1L) — **7 CRITICAL, 20 HIGH, 28 MEDIUM, 9 LOW**                                                     |
+| Round 4 (bounded verification of v1.3.1)                                                             | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r4-verification.md`                                                                                                                        | **5 findings**: 1 HIGH, 3 MEDIUM, 1 LOW — five bounded checks over the wire-format arithmetic, the instruction layout, the destination layer and the published vectors                                                            |
+| Round 5 (full re-derivation of v1.3.2)                                                               | 2026-11-21 | this section                                                                                                                                                                      | The re-derivation that produced v1.3.2: it rebuilt every vector from the text with an independent implementation and found **four structural defects** that round 4's bounded checks could not reach                              |
+| Round 5 (two independent lenses over v1.3.2)                                                         | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r5-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r5-crypto.md`                                                             | **36 findings** — wire 16 (1C/7H/5M/3L), crypto 20 (2C/4H/7M/7L): **3 CRITICAL, 11 HIGH, 12 MEDIUM, 10 LOW**. The three CRITICALs were claims the document made about itself                                                      |
+| Round 6 (two independent lenses over v1.4.0)                                                         | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r6-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r6-crypto.md`                                                             | **43 findings** — wire 22 (2C/4H/7M/9L), crypto 21 (0C/5H/9M/9L): **2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW**. The two CRITICALs were stale restatements of the v1.3.x text                                                         |
+| Round 7 (two independent lenses over v1.4.1)                                                         | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r7-wire-and-layering.md`                                                                                                                   | **10 findings** — wire 10 (0C/2H/4M/4L): **0 CRITICAL, 2 HIGH, 4 MEDIUM, 4 LOW**. The count halves from round 6, and the two HIGHs are both places where a procedure restated a specification incompletely                        |
+| Round 8 (two independent lenses over v1.4.2)                                                         | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r8-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r8-crypto.md`                                                             | **19 findings** — wire 10 (0C/3H/3M/4L), crypto 9 (2C/4H/2M/1L): **2 CRITICAL, 7 HIGH, 5 MEDIUM, 5 LOW**. Both CRITICALs were a construction the document pinned and its own vectors contradicted                                 |
+| Round 9 (re-derivation plus a direct pass over v1.4.3)                                               | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r9-vectors.md`                                                                                                                             | **10 findings** — **2 CRITICAL, 1 HIGH, 5 MEDIUM, 2 LOW**. Both CRITICALs were the v1.4.3 amendment's own changes, printed in one place and not in another                                                                        |
+| Round 10 (the vector suite as a conformance suite; internal numeric and cross-reference consistency) | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r10-vectors.md`, `docs/reviews/orr-layered-onion-review-r10-numeric.md`                                                                    | **40 findings** — **1 CRITICAL, 1 HIGH, 26 MEDIUM, 12 LOW**. Every published byte reproduced; the findings were a broken section, a broken table, three cross-RFC mis-citations, an undefined field and the suite's coverage gaps |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -3099,6 +3194,16 @@ infer it: **no relay and no destination can verify the header's `message_id`.**
   §3.3 withdrew. The name is retained for code compatibility; the RFC now says what the variant
   actually guards — key **scoping**, not key **erasure**.
 
+**Two more, found while closing the round: the audit table's own rows were malformed.** A
+mechanical sweep — every markdown table in the document, checked so that each row carries the
+same cell count as its header — found two rows of the **§Implicit Assumptions Audit** that
+have been malformed since the table was written. **A10 had no "Tracked to closure" cell at
+all**, so the assumption that the cleartext header leaks volume and route length was the one
+row of the table whose closure nothing tracked. **A11 had a spurious empty cell**, which
+pushed its blast radius and its closure one column out and left the rendered row misaligned
+with every other row. Both are corrected, and the cell count of every table in the document
+now matches its header.
+
 **What the round adds to the loop's central point.** This is the **third** round in a row in
 which the defect was introduced by the previous round's own amendment, and the **third** time
 the catch came from a re-derivation rather than a reading:
@@ -3119,6 +3224,139 @@ v1.4.4 is the one the loop has used since round 5: **every closure is accompanie
 that reproduces from the text**, and the vector set is regenerated by an implementation written
 against the text alone. The round-9 re-derivation worker did exactly that, and caught both
 CRITICALs without being told to look for them.
+
+### Round 10 — the vector suite as a conformance suite, and the internal consistency sweep
+
+Round 10 ran as **two lenses**: one that treated the twelve published vectors as an
+**executable conformance suite** (are the inputs complete, do the vectors agree with each
+other, what does the suite _not_ cover), and one that swept **every number, size, offset,
+bound and internal cross-reference** in the document, plus every claim it makes about the
+repository and about other RFCs. A direct pass over the BLUEPRINT-mandated sections ran
+alongside them. **40 findings: 1 CRITICAL, 1 HIGH, 26 MEDIUM, 12 LOW.** v1.4.5 closes all of
+them.
+
+**The headline result is negative, and it is the most useful thing the round produced.**
+Both lenses re-derived the published bytes **from the text alone** — independently of the
+implementation that generated them — and **every published value reproduced**, in all twelve
+vectors, including both negative halves. The suite is not wrong. It is **incomplete**, and
+in one place its own prose contradicts its own bytes.
+
+**The CRITICAL: §Adversary Analysis was structurally broken.** The section's
+five-question table had an **unterminated row** — the "What's our defense?" cell ran off the
+end of its line mid-sentence, with an unclosed bold — and the material that followed spilled
+out of the table as loose prose. Inside that spill, the enumeration of the **thirteen live
+code defects** — the most consequential content the section carries — had items 6 through 13
+run together in a single paragraph, mid-sentence, and the section repeated one statement
+verbatim. The table did not render. A reader met a broken table where the document makes its
+central argument about the adversary, and the code-defect list — the thing a mission is
+built from — was unreadable as a list. v1.4.5 terminates the table properly, moves the code
+enumeration out of it into its own subsection, and gives the thirteen defects thirteen
+lines.
+
+**The HIGH: §10.2's high-water-state bound contradicted its own per-entry size.** The
+document said "at most 65536 routes, i.e. at most 2 MiB of high-water state", while stating
+in the same sentence that the mark is **per (route, hop)** at 8 + 32 + 2 = **42 bytes** per
+entry. 65536 routes is 2.75 MiB for a single-hop-per-route relay and up to **21 MiB** for one
+that remembers every hop. The "2 MiB" figure was the **replay cache**'s, quoted from two
+paragraphs later — a different structure with a different per-entry size. The bound is
+normative ("MUST bound"), and an implementer sizing relay state from it would have
+under-allocated by 1.3× or by 10×.
+
+**Three cross-RFC mis-citations, all verified against the other RFCs.** RFC-0850's
+per-carrier `max_payload_bytes` table is **§8.5**, not §3.3 (§3.3 is the Deterministic
+Envelope) — and the table's own values were wrong, with **BLE at 244 bytes**, not 512. RFC-0850
+lists **Webhook and QUIC as "Unlimited"**, so "the largest carrier ceiling RFC-0850 defines"
+was false and the `min` in `MAX_PLAINTEXT` was undefined for a route over those carriers.
+RFC-0860's **§6** is the Trust Registry, not the forwarding proof (§3.1) or the recursive
+aggregation (§5). And RFC-0856's §5.2 `TransportVector` has **no `domain_id`, no
+`priority`, no `bandwidth_class`**, and a `u32` `censorship_score` where §5.2 of this RFC has
+a `u8` — a divergence §2.7.2 names only at the level of the _root_, not of the _type_.
+
+**The carrier-exclusion rule was computed for the wrong hop count.** §2.7.7 excluded a
+carrier whose ceiling was below the **two-hop** overhead (1342 bytes) regardless of the
+route's length. An eight-hop route needs 3562 bytes, so Discord's 2000-byte ceiling passed
+the rule and then produced a **negative** `MAX_PLAINTEXT** — with no rule for what a source
+does with a negative budget. v1.4.5 states the threshold as a function of the route's own
+`H`, states that `MAX_PLAINTEXT` is never negative because the hop is excluded first, and
+publishes the whole table as **Vector 13**.
+
+**The suite's coverage gaps, all now either closed or stated.** **Hop 1's key material was
+never published** — the suite published hop 0's and hop 2's and skipped the middle one, even
+though `blob_1` and `hop_record_1` are functions of it — so a defect that manifested only at
+odd hop indices would have passed the whole suite. **The `mission_id` was 32 zero bytes**,
+the one unexercised field of the route id preimage: an implementation that omitted it from
+the preimage entirely would have computed the published route id and passed every value. v1.4.5
+publishes hop 1's material (Vector 2c) and the route id of the same route with
+`mission_id = AA x 32`, which MUST differ. **Vector 4's rejection assertions never asserted
+what the vector is titled for** — they tested the corrected construction against its own
+swapped nonce and AAD, and never the legacy rejection, even though the legacy nonce and
+ciphertexts were published precisely to make it executable. The two legacy assertions are
+added. **Vector 6 published one replay key and never showed the per-hop scoping**, so a
+relay that dropped the hop index from the preimage would have passed; the `hop_index = 1`
+value is now published and is different.
+
+**One vector's prose contradicted its own bytes.** Vector 4 described the hop MAC's preimage
+as covering "the header's `route_id`, `message_id` and `freshness_witness`, the hop record's
+cleartext fields, this hop's payload blob and the whole 128-byte `encrypted_next_hop`" —
+omitting three fields that §3.1 step 2k has included since v1.4.0: the header's
+`layered_route_root` and `hop_count`, and the payload blob's 4-byte length delimiter. The
+published MAC reproduces **only** under the full preimage. The enumeration is now the full
+one, field for field and in the same order.
+
+**One field did not exist.** §6.1's `CoverEnvelope` carried the comment "cover flag is
+encrypted in the innermost layer, visible only to the destination", and "cover flag" occurred
+**exactly once in the whole document**: it was not a field of the descriptor, the header or
+the hop record. Two conforming implementations could have encoded it differently and no
+published value could have caught it. The comment is **withdrawn**, the field is **not** part
+of the format, and the question it raised — how the destination tells a cover envelope from a
+real one — is carried to §Future Work as **F12** rather than answered on the spot, because
+either answer changes the protocol's observable behaviour and needs its own review.
+
+**The document's own housekeeping, which the numeric lens found.** §2.6's Merkle level 0
+selected `hop_leaf[0..hop_count-1]` — in Rust's notation that is **exclusive**, one leaf
+fewer than the specification's own prose and than the inclusive enumeration three lines
+below. §3.2's minimum relay-hop plaintext was 370 bytes, a size no conforming envelope can
+have (the true minimum is 518). §2.7.1 called the protocol version the header's "fifth
+field" when it is the **fourth**. §2.6 called the route id "recomputable" while §2.1 says
+nobody but the source can recompute it. §10.1 still said the message id "is checkable by any
+verifier that holds the header" — the withdrawn v1.4.1 rule, in the section that withdraws
+it. §4.1's family table, presented as the exhaustive registry of the KDF's labels, was
+**missing the `message_id` label** — the one derivation that is a keyed digest rather than an
+extract-and-expand, and therefore the one an implementer was most likely to mistake for a
+family derivation.
+
+**And the sections the numeric lenses do not read.** The §Lifecycle Requirements table still
+said the relay's high-water mark advances "after the hop MAC verifies", which v1.4.3 had
+already changed to "**after the layer opens**" — a stale rule that would have let a forged
+blob poison the mark. The §Roles and Authorities table described the entry relay as learning
+"the source's envelope identity", which claims an attribution the relay cannot verify.
+§Determinism Requirements described the `message_id` as reproducible "given the source's
+counter", omitting the secret that the keyed construction requires. §2.3 said "two things in
+the onion are public by construction" and then listed three. And §Implementation Phases had
+**no task at all** for the source's durable counter, the relay's high-water mark and replay
+cache, the keyed `message_id`, the `route_nonce`, or the two-hop minimum — five normative
+requirements with nowhere to live in the plan the mission is built from.
+
+**Two more, found while closing the round: the audit table's own rows were malformed.** A
+mechanical sweep — every markdown table in the document, checked so that each row carries the
+same cell count as its header — found two rows of the **§Implicit Assumptions Audit** that
+have been malformed since the table was written. **A10 had no "Tracked to closure" cell at
+all**, so the assumption that the cleartext header leaks volume and route length was the one
+row of the table whose closure nothing tracked. **A11 had a spurious empty cell**, which
+pushed its blast radius and its closure one column out and left the rendered row misaligned
+with every other row. Both are corrected, and the cell count of every table in the document
+now matches its header.
+
+**What the round adds to the loop's central point.** Rounds 7, 8 and 9 each found the
+previous round's own amendment printed in one place and not in another. Round 10 found
+**the same class of defect in the parts of the document the earlier lenses had never read**:
+the knowledge tables, the lifecycle table, the determinism table, the roles table, the
+implementation plan, the future-work list. The four lenses of rounds 5 to 9 read the
+**protocol** — the wire format, the layering, the cryptography, the vectors. This round read
+the **document**. The generalised lesson is the same one, one level up: **an amendment must
+change every place the thing is printed, and a review must cover every place the document
+is printed.** A spec that is correct in its protocol sections and wrong in its summary
+tables is not a spec an implementer can work from.
 
 ### Threat coverage
 
@@ -3175,7 +3413,9 @@ Where `cover_traffic_ratio` is the percentage of decoy traffic (default 20%).
 
 ## Proof-of-Relay Integration
 
-Relay forwarding proofs (RFC-0860) are attached as the innermost authenticated data in each onion layer. Relay proof generation and verification follow RFC-0860 Section 6. Detailed specification of the `RelayForwardProof` struct and its integration with onion envelopes is defined in RFC-0860.
+Relay forwarding proofs (RFC-0860) are attached as the innermost authenticated data in each onion layer. Relay proof generation and verification follow RFC-0860 **§3.1** (the forwarding proof) and
+**§5** (recursive proof aggregation). (v1.4.3 cited "RFC-0860 Section 6", which is that
+RFC's Trust Registry.) Detailed specification of the `RelayForwardProof` struct and its integration with onion envelopes is defined in RFC-0860.
 
 ## Compatibility
 
@@ -3199,6 +3439,35 @@ ORR is NOT Tor-compatible but borrows concepts:
 - Multi-hop routing (like Tor circuits)
 
 Differences: multi-transport (Tor is TCP-only), deterministic route selection (Tor uses path selection algorithms), mission-scoped domains (Tor has no concept).
+
+### v1.4.5 is not a wire change either, but it changes two rules a peer enforces
+
+**Added in v1.4.5.** v1.4.5 changed **published values, validation rules and routing rules**, not
+the format: the wire version stays `0x0105` and **no migration entry is required**. What it
+changed that a peer must notice:
+
+- **The minimum relay-hop plaintext.** §3.2 step 14's floor moves from "354 bytes plus 16
+  bytes" to "354 bytes plus 164 bytes" — 518 bytes, the smallest plaintext a conforming
+  envelope can have (a hop record plus the exit's 148-byte destination layer and its 16-byte
+  tag). A peer that accepted the looser floor was accepting plaintexts no conforming
+  envelope contains; it MUST drop them, and it now has a rule that says so. **This is a
+  validation change, not a format change**: no conforming envelope is affected, because no
+  conforming envelope was ever shorter.
+- **The carrier-ceiling exclusion is now per hop count.** §2.7.7's threshold is
+  `282 + (320 + 370 * H)` for the route's own `H` — 1342 bytes at `H = 2`, 3562 bytes at
+  `H = 8` — instead of the two-hop figure regardless of the route's length. A **source**
+  that selected hops against the old rule MUST re-evaluate: a carrier that was admissible
+  for a two-hop route is not admissible for an eight-hop one, and `MAX_PLAINTEXT` for such a
+  route is now defined to be excluded rather than negative. A **relay** is unaffected.
+- **The `min` in `MAX_PLAINTEXT` is taken over finite carrier ceilings only.** RFC-0850
+  §8.5 lists Webhook and QUIC as "Unlimited", so a route over those carriers had no defined
+  `MAX_PLAINTEXT` before; it now has the source's own payload limit.
+
+The **published values** also grew: Vector 2c (hop 1's key material), the `mission_id`-bound
+route id in Vector 1, the `hop_index = 1` replay key in Vector 6, the two legacy rejection
+assertions in Vector 4, and Vector 13 (the carrier-ceiling table). An implementation that
+built its conformance suite from the v1.4.3 or v1.4.4 published vectors should extend it
+with those, but nothing it already had becomes wrong.
 
 ### v1.4.4 is not a wire change
 
@@ -3373,11 +3642,24 @@ of the intent; the operative rule is the v1.3.0 section above.
 
 ## Test Vectors
 
-**Revised through v1.4.1.** The vectors below are **byte-exact**: every value is the exact
-byte string a conforming implementation MUST produce, computed with the HKDF-BLAKE3
-instantiation of §Key Derivation Function. `hop_index` and `epoch` are big-endian. The
-vectors were last rebuilt by an independent implementation written against the text alone,
-and every value below reproduces from the text.
+**Revised through v1.4.5.** The vectors below are **byte-exact**: every value is the exact
+byte string a conforming implementation MUST produce, computed with the BLAKE3 keyed
+extract-and-expand instantiation of §Key Derivation Function. `hop_index` and `epoch` are
+big-endian. The vectors were last rebuilt by an independent implementation written against
+the text alone, and every value below reproduces from the text.
+
+**What this suite does NOT cover (stated in v1.4.5).** The suite is a conformance suite for
+the constructions it publishes, not for the whole protocol, and the gaps are listed here so
+that no implementer mistakes "every published value reproduces" for "the protocol is fully
+exercised". The gaps, and what closes each:
+
+| Gap                                                                                                                                                                                                                                                                             | Closed by                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| The two byte-level "MUST be zero" rules — the instruction block's 26 reserved bytes (§2.7.3) and the 16-byte padding of `encrypted_next_hop` — have **no negative control**: no published envelope with a non-zero byte in either, and no published expected-rejection outcome. | **Open.** A negative vector per rule would close it. This is a suite gap, not a contradiction. |
+| The **cover envelope** (§6.1) has no vector, and the field that would distinguish it is **not part of the format** (v1.4.5, F12).                                                                                                                                               | **Deferred** to F12.                                                                           |
+| **§7's mission-scoped onion domain** — the `domain_key` of `OnionDomain` — is not an input to any derivation the vectors exercise, and has no published value.                                                                                                                  | **Open.** Vector 1's `mission_id` binding is now published; the `domain_key` is not.           |
+| The **freshness witness's** scoping of the high-water mark, and the **replay window**'s eviction order (§10.2), have no vector.                                                                                                                                                 | **Open.** The replay key's per-hop scoping is now published (Vector 6).                        |
+| The **exit relay's** wire form — the exit's hop record as **transmitted**, as against the exit's **peeled** layer — has no vector.                                                                                                                                              | **Open.**                                                                                      |
 
 **What changed between v1.3.1 and v1.4.1, and why.** The reader who wants the current values
 needs this list only to understand why they differ from an earlier copy of this document.
@@ -3537,6 +3819,23 @@ layered_route_root    = 87fda88bfb5e71d2d87a2146b7036649a6fc08473dcf79401367d158
 route_id              = 1a4c6bd7ec61e56a35415713ffa14c663bdda450f146f187d011f5b97933f5e6
 ```
 
+**The `mission_id` is bound, and this is the value that shows it.** The common inputs publish
+`mission_id` as **32 zero bytes**, and every other preimage field is exercised with a
+non-trivial value, so a conforming implementation that omitted `mission_id` from the preimage
+entirely, or that read it as 16 bytes, or that placed it after `route_epoch`, would compute
+the **same** route id — and with it the same `message_id`, the same session keys, the same
+nonces and the same MACs — and would pass every published value in this suite. The
+`mission_id` was therefore the one unexercised field of the route id preimage. This value
+closes that gap: it is the route id of the **same** route with **every other input
+unchanged** and `mission_id` set to `AA x 32`:
+
+```text
+route_id (mission_id = AA x 32) = 89e68a3af676c5d453f665b08c777b2a2110d8184f06999dbfe5d14b4dc43c22
+```
+
+It MUST differ from the route id above. An implementation that does not bind `mission_id`
+into the route id produces the published value in both cases and fails this check.
+
 The route id MUST differ from the one above. A route id that ignores the middle hops is the
 defect this vector exists to pin down.
 
@@ -3581,6 +3880,36 @@ aad_instructions      = 6f63727970743a6f6e696f6e3a76323a616164000297cc2f5f0fc715
 `nonce_payload` and `nonce_instructions` at hop 2 differ from hop 0's, and `session_key` at
 hop 2 differs from hop 0's: the hop index is in the derivation's info string, so two hops
 never share a key or a nonce.
+
+### Vector 2c — hop 1 key material
+
+> **v1.4.5.** The suite published hop 0's key material (Vector 2) and hop 2's (Vector 2b) but
+> **not hop 1's**, even though `blob_1`, `hop_record_1` and hop 2's `hop_mac` are all
+> functions of it. A peer had no published value against which to compare its own derivation
+> of hop 1, and a defect that only manifests at odd hop indices — an index-parity error in
+> §4.1's info string, a `hop_index` truncation — would pass the whole suite. Hop 1's material
+> is published here.
+
+```text
+hop_index               = 1
+ephemeral_private       = 9f6157b4090f3c95f7e58d4ac199c83bd68771fe0e2bfcc92108ab54ea6deb6f
+ephemeral_public        = a321a5eb8a19555ca59190cf2c7722c4cc3f68c5f64bcf777080916e500e035a
+shared_secret           = d03f7593cb4e68a48018f8278240f447beb67b4e6873c9aed5d4d3cb558c8647
+session_key             = 5e43a934c641bd38883d223b564458f6bb70d0504ea0fd55400df7355c65811b
+nonce_payload           = a8e3f148c22e86973a9a7b31
+nonce_instructions      = bb8211347747aecd7f24fe08
+mac_key                 = 9dfd1a21f2ca93ed38fcae669a7e35fe895f64411cd7fa38e06bdcfcc0310f4d
+aad_payload             = 6f63727970743a6f6e696f6e3a76323a616164000197cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00
+aad_instructions        = 6f63727970743a6f6e696f6e3a76323a616164000197cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b01
+```
+
+The hop 1 instruction block, whose `next_gateway` is `04 x 32` and whose transport fields are
+the published `type 4 / D2 x 32 / priority 5 / bandwidth 3 / censorship 3`:
+
+```text
+instructions_plaintext (hop 1) =
+  04040404040404040404040404040404040404040404040404040404040404040004d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2000503030000000000000000000000000000000000000000000000000000
+```
 
 ### Vector 3 — destination layer
 
@@ -3636,10 +3965,18 @@ destination layer[0..24] XOR instructions plaintext[0..24]
 
 The two values are **different**: the keystreams are not shared.
 
-**The hop MAC** (BLAKE3-keyed, §3.1 step 2k; the PREIMAGE covers the header's `route_id`,
-`message_id` and `freshness_witness`, the hop record's cleartext fields, this hop's payload
-blob as received — ciphertext **and** tag — and the whole 128-byte `encrypted_next_hop`
-field):
+**The hop MAC** (BLAKE3-keyed, §3.1 step 2k; the PREIMAGE covers, in this order: the
+header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`;
+the hop record's cleartext fields `relay_gateway`, `transport_vector_root`,
+`ephemeral_public_key` and `inclusion_path`; this hop's payload blob as received —
+ciphertext **and** tag — preceded by its 4-byte length; and the whole 128-byte
+`encrypted_next_hop` field, padding included):
+
+> **v1.4.5.** v1.4.3's description of this preimage omitted three fields that §3.1 step 2k
+> has included since v1.4.0 — the header's `layered_route_root` and `hop_count`, and the
+> payload blob's 4-byte length delimiter. The published `hop_mac` reproduces **only** under
+> the full §3.1 step 2k preimage, not under the shortened enumeration v1.4.3 printed. The
+> enumeration above is now the full one, field for field and in the same order.
 
 ```text
 hop_mac = 251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9
@@ -3666,12 +4003,23 @@ destination layer[0..24] XOR instructions plaintext[0..24]
 The two values are **equal**: the legacy construction leaks the XOR of the two plaintexts to
 any party holding both ciphertexts — the relay holds both. This is the defect v1.2.0 removes.
 
-**Rejection assertions.** A conforming implementation MUST reject both of these:
+**Rejection assertions.** A conforming implementation MUST reject all of these:
 
 ```text
 AEAD-open(session_key, nonce_instructions, corrected_ct_payload,     aad_payload)      -> FAIL
 AEAD-open(session_key, nonce_payload,      corrected_ct_instructions, aad_instructions) -> FAIL
+AEAD-open(session_key, legacy_nonce,        legacy_ct_payload,       aad_payload)      -> FAIL
+legacy_nonce != nonce_payload                                                                 -> TRUE
 ```
+
+> **v1.4.5.** v1.4.3's two assertions only tested the **corrected** construction against its
+> own swapped nonce and AAD. They never asserted the rejection the vector is **titled** for —
+> that the **legacy** construction fails to open under the current construction. The legacy
+> values are published precisely so that the negative half is executable, and v1.4.3 then
+> never used them in an assertion; the negative half was a demonstration (the XOR equality)
+> rather than a rejection test. The two legacy assertions above are added here: the legacy
+> ciphertext does not open under the current payload nonce and AAD, and the legacy nonce is
+> not the current payload nonce.
 
 ### Vector 5 — route commitment
 
@@ -3700,10 +4048,17 @@ The commitment does not depend on the `message_id` and is **unchanged** by v1.3.
 
 ```text
 replay_key = db15436ab41a2875e70a0c9e912903c3fe61cba321500caa10ea7998fe66223a
+replay_key (hop_index = 1) = debfbcacd60009e882bd79fc28e6df24a4209d637a4e18057e526acc5934c160
 ```
 
-computed over `route_id`, `message_id` and `hop_index = 0` as specified in
+computed over `route_id`, `message_id` and `hop_index` as specified in
 §10.2 What a relay keeps, and when it checks.
+
+> **v1.4.5.** v1.4.3 published only the `hop_index = 0` value, so the **per-(route, hop)**
+> scoping of §10.2 was not pinned by any published value: an implementation that dropped the
+> hop index from the preimage would compute one key for every hop and a relay at hop 1 would
+> treat a hop 0 envelope as its own replay. The `hop_index = 1` value is published here and
+> is different, which is what makes the scoping testable.
 
 ### Vector 7 — the outer header on the wire (172 bytes)
 
@@ -3719,7 +4074,7 @@ which decodes as:
 97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a   route_id
 7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b   message_id
 d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815   layered_route_root
-0105                                   protocol_version = 0x0105 (v1.4.2/v1.4.3)
+0105                                   protocol_version = 0x0105 (v1.4.2 onward)
 0003                                   hop_count = 3
 4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605   dest_ephemeral_public
 7e3c1a95d24f608b35c9e14a7d8b26f0c4513a7e9d2b60c8f4a15e37b90d62c8   route_nonce (the source's per-route-instance nonce, §2.1)
@@ -3847,6 +4202,17 @@ The tree shape of §2.6 Route Commitment is pinned for the hop counts where the 
 "power of two" wording was false. The leaves are `hop_leaf[i]` for a route whose gateways are
 `02 x 32`, `03 x 32`, ... and whose transport vector roots are `A0 x 32`, `A1 x 32`, ...:
 
+> **v1.4.5.** The `X x 32` shorthand of this section means **one byte repeated 32 times**:
+> `A0 x 32` is `0xA0` repeated 32 times, `02 x 32` is `0x02` repeated 32 times, and so on.
+> (v1.4.3 gave the shorthand only by example, for values that also appear in hex elsewhere,
+> so `A0 x 32` was never defined. The reading above is the one the published roots were
+> computed under, and it is now stated rather than inferred.)
+
+The transport vector roots here are **given**, as they are in no other vector: this vector
+pins the **tree shape**, not the §2.7.2 encoding. A source that applies §2.7.2 to the
+transport vectors of this route computes different roots, and therefore a different root and
+a different route id — which is exactly the padding-rule hazard this vector exists to pin.
+
 ```text
 hop_count = 5
   layered_route_root = 3eb54823fae6012ef18135905374f7e9651c103c00f0f19d817339fd8fa27d2f
@@ -3867,6 +4233,37 @@ The two roots differ, and so does the third path slot: a tree built with a diffe
 rule produces a different root, a different `route_id` and different keys, with no internal
 consistency check able to detect it.
 
+### Vector 13 — the carrier ceiling and `MAX_PLAINTEXT`
+
+> **v1.4.5.** v1.4.3 published `MAX_PLAINTEXT` as the single number 61974, with no derivation
+> and no vector, and the suite exercised `hop_count = 3` only. `MAX_PLAINTEXT` is a source-side
+> **MUST** (§2.7.7) computed from another RFC's table, so it is now published as a table, for
+> three carriers and three route lengths.
+
+`MAX_PLAINTEXT(route) = min over the route's hops i of ( carrier_max_payload(i) - 282 - (320 + 370 * H) )`
+(§2.7.7), with `DOT_OVERHEAD = 282`. The carriers are RFC-0850 §8.5's. **A negative value
+means the route is inadmissible** and the hop MUST be excluded by route selection before the
+route is committed — the rule is stated in §2.7.7 and the exclusion is per hop count.
+
+```text
+carrier ceiling   H = 2      H = 3      H = 8
+    2000 (Discord)     658        288       -1562   (inadmissible at H = 8)
+    4096 (Telegram)   2754       2384        534
+   65536 (Matrix)    64194      63824      61974
+```
+
+**Two rows in this table are negative, and that is the point.** v1.4.3's exclusion rule
+compared a carrier's ceiling against the **two-hop** overhead (1342 bytes) regardless of the
+route's length, so Discord's 2000-byte ceiling passed the rule and then produced a negative
+`MAX_PLAINTEXT` for an eight-hop route, with no rule for what a source does with a negative
+budget. §2.7.7 now states the threshold as a function of the route's own `H` — 1342 bytes at
+`H = 2`, **3562 bytes at `H = 8`** — and states that `MAX_PLAINTEXT` is never negative
+because the hop is excluded first.
+
+A carrier with **no finite ceiling** (RFC-0850 §8.5 lists Webhook and QUIC as "Unlimited")
+imposes no bound and is omitted from the `min`; if every hop on a route is unbounded, the
+source's own payload limit governs.
+
 ## Alternatives Considered
 
 | Approach                 | Pros                               | Cons                             | Decision                          |
@@ -3884,32 +4281,36 @@ consistency check able to detect it.
 
 ### Phase 1: Core Onion Construction (Months 1-3)
 
-| Task | Description                                           | RFC Dependency |
-| ---- | ----------------------------------------------------- | -------------- |
-| 1.1  | Implement `OnionRoute` struct with DCS serialization  | RFC-0850       |
-| 1.2  | Implement `OnionHop` struct with encrypted fields     | RFC-0853       |
-| 1.3  | Implement layered encryption (ChaCha20-Poly1305)      | RFC-0853       |
-| 1.4  | Implement session key derivation (HKDF-BLAKE3)        | RFC-0853       |
-| 1.5  | Implement nonce construction (deterministic)          | —              |
-| 1.6  | Implement onion construction (source side)            | —              |
-| 1.7  | Implement onion peeling (relay side)                  | —              |
-| 1.8  | Write unit tests for encryption/decryption round-trip | —              |
-| 1.9  | Write integration tests for 3-hop onion               | —              |
+| Task | Description                                                                                                                                                                          | RFC Dependency |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| 1.1  | Implement `OnionRoute` struct with DCS serialization                                                                                                                                 | RFC-0850       |
+| 1.2  | Implement `OnionHop` struct with encrypted fields                                                                                                                                    | RFC-0853       |
+| 1.3  | Implement layered encryption (ChaCha20-Poly1305)                                                                                                                                     | RFC-0853       |
+| 1.4  | Implement session key derivation (BLAKE3 keyed extract-and-expand, §4.1)                                                                                                             | RFC-0853       |
+| 1.5  | Implement nonce construction (deterministic)                                                                                                                                         | —              |
+| 1.6  | Implement onion construction (source side)                                                                                                                                           | —              |
+| 1.7  | Implement onion peeling (relay side)                                                                                                                                                 | —              |
+| 1.8  | Write unit tests for encryption/decryption round-trip                                                                                                                                | —              |
+| 1.9  | Write integration tests for 3-hop onion                                                                                                                                              | —              |
+| 1.10 | Implement the **keyed `message_id`** and the per-route-instance `route_nonce` (§2.1, §10.1)                                                                                          | —              |
+| 1.11 | Implement the source's **durable per-route message counter** and its high-water mark, persisted **before** the envelope is emitted (§10.1, A4, A12)                                  | —              |
+| 1.12 | Implement the relay's **per-(route, hop) high-water mark** and its bounded, deterministically evicted **replay cache**, written only **after the layer opens** (§3.2 step 15, §10.2) | —              |
 
 **Deliverables:** Core onion construction, encryption/decryption, unit tests.
 
 ### Phase 2: Route Construction and Transport (Months 3-6)
 
-| Task | Description                                         | RFC Dependency |
-| ---- | --------------------------------------------------- | -------------- |
-| 2.1  | Implement DRS-based onion route construction        | RFC-0856       |
-| 2.2  | Implement diversity maximization in route selection | RFC-0856       |
-| 2.3  | Implement `RouteCommitment` generation/verification | —              |
-| 2.4  | Implement multi-transport onion forwarding          | RFC-0850       |
-| 2.5  | Implement transport fallback logic                  | —              |
-| 2.6  | Implement mission-scoped `OnionDomain`              | —              |
-| 2.7  | Write route construction tests                      | —              |
-| 2.8  | Write multi-transport forwarding tests              | —              |
+| Task | Description                                                                                                      | RFC Dependency |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
+| 2.1  | Implement DRS-based onion route construction                                                                     | RFC-0856       |
+| 2.2  | Implement diversity maximization in route selection                                                              | RFC-0856       |
+| 2.3  | Implement `RouteCommitment` generation/verification                                                              | —              |
+| 2.4  | Implement multi-transport onion forwarding                                                                       | RFC-0850       |
+| 2.5  | Implement transport fallback logic                                                                               | —              |
+| 2.6  | Implement mission-scoped `OnionDomain`                                                                           | —              |
+| 2.7  | Write route construction tests                                                                                   | —              |
+| 2.8  | Write multi-transport forwarding tests                                                                           | —              |
+| 2.9  | Enforce the **two-hop minimum** and the **carrier-ceiling exclusion** for the route's own hop count (§2.7.7, §8) | RFC-0856       |
 
 **Deliverables:** Route construction, multi-transport forwarding, mission domains.
 
@@ -3960,10 +4361,10 @@ only callers are the two integration test files named below.
 | `crates/octo-network/src/orr/cover_traffic.rs`    | Cover traffic must be an onion of the same shape, not a bare payload; the replay helper must use the §10.2 replay key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `crates/octo-network/src/orr/error.rs`            | Add the two v1.3.0 variants `UnsupportedProtocolVersion` and `MessageIdCollision` (§2.4 Error Types) and wire them to the drop paths                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `crates/octo-network/src/orr/mod.rs`              | Module root: export the wire-format types and the version constant `0x0105`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `crates/octo-network/src/ocrypt/onion.rs`         | **Remove.** A dead, incompatible parallel onion implementation with zero call sites, using the forbidden `"ocrypt:onion:v1"` / `"ocrypt:onion:nonce:v1"` domains and a 32-byte nonce derivation. It is the source of the "two different protocols" finding                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `crates/octo-network/src/ocrypt/onion.rs`         | **Remove.** A dead, incompatible parallel onion implementation with zero call sites, using the forbidden `"ocrypt:onion:v1"` / `"ocrypt:onion:nonce:v1"` domains and a 32-byte HKDF output buffer truncated to a 12-byte nonce (the nonce width is right; the **domain labels** are not). It is the source of the "two different protocols" finding                                                                                                                                                                                                                                                                                                               |
 | `crates/octo-network/src/ocrypt/mod.rs`           | `hkdf_blake3`: replace the `assert!` panic path with a fallible return, and document the construction as BLAKE3 keyed extract-and-expand rather than RFC 5869 HKDF (§4.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `crates/octo-network/src/drs/mission_routing.rs`  | The duplicated `orr:hop_session:v1` session-key derivation must be replaced by the RFC's own family                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `crates/octo-network/Cargo.toml`                  | Dependency rationale comments for the Layer A primitives, and the `zeroize` dependency that §3.3 Key Freshness requires                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `crates/octo-network/Cargo.toml`                  | Dependency rationale comments for the Layer A primitives, and the **`zeroize` dependency that §3.3 Key Freshness requires and that the crate does not yet have** — this is an **addition** of a Layer A dependency, not a rationale fix for an existing one                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `crates/octo-network/tests/orr_onion.rs`          | Transcribe §Test Vectors as an executable suite, and add the wire-format and instruction-block vectors (Vectors 7 to 10) and the exit-hop vectors (Vectors 2b and 4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `crates/octo-network/tests/e2e_live_scenarios.rs` | The ORR end-to-end scenario must construct and peel the v1.3.0 envelope, including the destination layer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
@@ -3987,6 +4388,12 @@ only callers are the two integration test files named below.
   directory — yields "forward secrecy up to the relay's next epoch rotation". Either
   changes the hop record's layout and therefore the wire version, and either must come
   with its own adversarial review.
+- **F10: Envelope length hiding** (added in v1.4.0, with the correction of the §Security
+  Considerations row that had claimed a padding mechanism this RFC never specified). The
+  envelope's length is `320 + 370 × hop_count + payload` and is visible on the wire, so
+  the payload length is public. A fixed-size envelope class — the payload rounded up to a
+  bucket, with the padding inside the encrypted descriptor — would close it, at the cost of
+  bandwidth.
 - **F11: Source authentication of the destination layer** (added in v1.4.2, after the round-7
   crypto lens established that the destination layer gives the payload confidentiality but
   **no authenticity at all** — §3.3). The exit relay holds the destination's static public
@@ -3997,12 +4404,17 @@ only callers are the two integration test files named below.
   verifies against a key it trusts. That changes the descriptor's format and therefore the
   wire version, and it needs its own adversarial review — in particular, a review of what
   the destination is allowed to accept when it has no prior relationship with the source.
-- **F10: Envelope length hiding** (added in v1.4.0, with the correction of the §Security
-  Considerations row that had claimed a padding mechanism this RFC never specified). The
-  envelope's length is `320 + 370 × hop_count + payload` and is visible on the wire, so
-  the payload length is public. A fixed-size envelope class — the payload rounded up to a
-  bucket, with the padding inside the encrypted descriptor — would close it, at the cost of
-  bandwidth.
+- **F12: The destination's recognition of a cover envelope** (added in v1.4.5, after the
+  round-10 vectors lens found that v1.4.0's `CoverEnvelope` comment described a "cover flag"
+  that this RFC never specified). A cover envelope is, in this revision, an ordinary envelope
+  on a cover route (§6.1) with **no cover-specific field**; the destination therefore cannot
+  tell a cover envelope from a real one. Two mechanisms are possible and this RFC does not
+  choose between them: the destination is told which route ids are cover routes (which tells
+  the destination about the source's traffic volume, and so trades cover traffic's
+  unlinkability against the destination's ability to discard covers), or the destination
+  simply **delivers cover envelopes as if they were real messages** (which preserves
+  unlinkability and costs the destination the work). The choice changes the protocol's
+  observable behaviour, so it needs its own adversarial review and a wire-version bump.
 
 ## Rationale
 
@@ -4067,6 +4479,8 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.4.3   | 2026-11-21 | **Round 8 — two independent lenses over v1.4.2 (wire and layering; cryptographic soundness): 19 findings, 2 CRITICAL / 7 HIGH / 5 MEDIUM / 5 LOW, all closed here.** **The CRITICAL the review introduced and the review caught.** v1.4.2 pinned the `transport_vector_root` encoding in §2.7.2, but the test vectors still took the roots as given inputs (`A1`/`A2`/`A3 x 32`) — so the pinned encoding and the vectors contradicted each other, a source using the vectors' own transport vectors would compute different roots, and **no conforming implementation could reproduce a single published value**. v1.4.3 derives the three roots from the vectors' transport vectors and republishes every value that depends on them, and the wire version is `0x0105` — the move to `0x0105` happened in v1.4.2, and v1.4.3's keyed `message_id` is the third wire change under that version (§Compatibility). **The CRITICAL the review found: the anti-replay namespace was forgeable.** The `message_id` was an unkeyed digest of two public values, so anyone who had seen one envelope could compute the message id of any counter, derive the hop's session key from the relay's **public** key, and build an envelope whose hop **MAC verifies** while its payload blob is garbage. Under the v1.3.x ordering — which advanced the relay's high-water mark as soon as the MAC verified — that envelope poisoned the victim's mark and dropped every later envelope on that route: **one forged envelope, a permanent denial of service**. The same forgery pre-empted the destination's duplicate set. v1.4.3 makes the `message_id` a **keyed** digest under `source_onion_secret`, so the namespace cannot be minted by an outsider, and moves the replay-key insert and the mark advance to **after the layer check**, so a forged blob never writes the relay's state. The peer-side recomputation rule is **withdrawn** — a keyed digest cannot be recomputed — and the document says so. **§3.2's peel procedure is renumbered** and the two MAC-preimage enumerations are checked against each other field for field. **The minimum `hop_count` of 2 is propagated** to §2.6, §2.7.7, §8 and the error table, and §2.3's invariant is stated precisely — what the protocol hands a relay, and what a gateway-directory lookup does and does not reveal. **The live code defects are thirteen, not eight**: the route id derivation omits the layered route root, the `route_nonce` and the label, the layered route root is a flat hash rather than the Merkle tree, there is no all-zero shared-secret check, there is no replay state in the onion path at all, and the hop record has no inclusion path. **The exit relay's payload substitution is now in §Summary and §Adversary Analysis**, and the §Threat coverage's stale version labels, the destination rows' parentheticals, the unkeyed-MAC citation, the assumptions audit's A11 and the transport-root table row are corrected. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 | 1.4.4 | 2026-11-21 | **Round 9 — the re-derivation and direct pass over v1.4.3: 10 findings, 2 CRITICAL / 1 HIGH / 5 MEDIUM / 2 LOW, all closed here.** **Both CRITICALs were the v1.4.3 amendment's own changes, printed in one place and not in another.** **Vector 7's published outer header carried `protocol_version = 0x0104`** — the v1.4.0 byte — while §2.7.1 and §2.7.6 have mandated `0x0105` since v1.4.2; the vector is regenerated at `0x0105` and its decode listing corrected. **The `message_id` construction was restated as an UNKEYED digest in three places** (§3.1 step 1c, §10's Identifiers bullet, Vector 11's caption) while §10.1's normative rule — the fix that closed the forgeable anti-replay namespace in v1.4.3 — is a **keyed** digest under `source_onion_secret`; all three restatements now print the keyed form, and Vector 11 records the unkeyed value that matches nothing. **§Error Handling loses the row that mandated the withdrawn peer-side message-id recomputation rule** and states the consequence — no relay and no destination can verify the header's `message_id`. **§6.1's cover-traffic text** no longer refers to a peer-side recomputation that does not exist. **Thirteen stale §3.2 step cross-references** left by the v1.4.3 renumbering are corrected (the route-commitment check is step 13, not 14; the next-gateway read is step 12, not 13; the layer check is step 14, not 15; the replay-state write is step 15, not 11; the freshness and replay-cache checks are steps 6a and 6b, not 6b and 6c). **The move to `0x0105` is attributed to v1.4.2 and v1.4.3 together**, in §2.7.1, in the version history and in §Compatibility, instead of to one or the other. **§10.1's own revision labels** are corrected (the keyed digest and the withdrawal of the peer-side recomputation rule both landed in **v1.4.3**, not v1.4.2), and **two paragraphs in §10.1 that had lost their opening** are given their lead-in back. **The stale version labels** — the one in §Adversary Analysis ("revision 1.4.0"), the threat coverage's ("as of v1.4.2") and its preamble's ("this RFC (v1.3.0)") — are corrected, and **§2.4's `ForwardSecrecyViolation` variant** now says what it guards (key **scoping**, not key **erasure**), so its name is not read as a claim of the forward secrecy §3.3 withdrew. **The wire version does NOT move**: v1.4.4 changes published values and prose, not the protocol, so `protocol_version` stays `0x0105` and no migration entry is required. Status remains **Draft**. |
+
+| 1.4.5 | 2026-11-21 | **Round 10 — the vector suite as an executable conformance suite, and the internal numeric and cross-reference sweep: 40 findings, 1 CRITICAL / 1 HIGH / 26 MEDIUM / 12 LOW, all closed here.** **The CRITICAL was structural, not cryptographic: the section Adversary Analysis was a broken table** — its five-question row was unterminated mid-sentence, the code-defect enumeration of the thirteen live defects spilled out of the table as loose prose with items 6 to 13 run together mid-sentence, and one statement was repeated verbatim. The table is terminated properly, the enumeration is moved into its own subsection with one line per defect, and the repetition is removed. **The HIGH was a bound that contradicted itself: section 10.2 said 65536 routes is at most 2 MiB of high-water state while stating the mark is per (route, hop) at 42 bytes per entry** — 2.75 MiB for a single-hop-per-route relay and up to 21 MiB in the worst case. The 2 MiB figure was the replay cache's, quoted from two paragraphs later. The bound is corrected and the number of routes is now the normative limit, with the byte figure derived. **Three cross-RFC mis-citations are corrected against the other RFCs:** RFC-0850's per-carrier ceiling table is **section 8.5**, not 3.3, and BLE is **244** bytes rather than 512, and **Webhook and QUIC are Unlimited**, so the largest _finite_ ceiling is 65536 and the min in MAX_PLAINTEXT is taken over finite ceilings only. **RFC-0860's section 6 is the Trust Registry**, not the forwarding proof (3.1) or the recursive aggregation (5). **RFC-0856's section 5.2 TransportVector has no domain_id, no priority and no bandwidth_class**, and a u32 censorship_score where this RFC has a u8 — a type divergence the document named only at the level of the root. **The carrier-exclusion rule is computed for the route's own hop count** (1342 bytes at H=2, **3562 at H=8**) and MAX_PLAINTEXT is stated never to be negative; the whole table is published as **Vector 13**. **The suite's coverage gaps are closed or stated:** hop 1's key material is published (Vector 2c), the all-zero **mission_id** is exercised by publishing the route id of the same route with mission_id = AA x 32, the **replay key's per-hop scoping** is published (Vector 6), and **Vector 4's rejection assertions now assert the legacy rejection** the vector is titled for. **Vector 4's prose contradicted its own bytes** — it omitted three fields the hop MAC preimage has carried since v1.4.0 — and the enumeration is now the full one. **The undefined cover flag is withdrawn**: it occurred once in the whole document and was never a field of any structure, so it is not part of the format and the question it raised is carried to Future Work as **F12**. The document's housekeeping is corrected too: the Merkle level-0 range is exclusive of hop_count, the minimum relay-hop plaintext is 518 bytes, the protocol version is the header's fourth field, the route id is not recomputable by an outsider, the withdrawn message-id rule has no residual sentence, and the KDF family table is exhaustive again. **The BLUEPRINT sections the earlier lenses never read are corrected**: the lifecycle table's replay trigger, the roles table's relay knowledge, the determinism table's message-id row, section 2.3's count of what is public, the architecture diagram, and the **implementation plan, which had no task for the source's durable counter, the relay's high-water mark and replay cache, the keyed message_id, the route_nonce or the two-hop minimum.** Every published byte reproduces from the text under an independent implementation, and the new values were verified the same way. **The wire version does NOT move**: v1.4.5 changes published values, validation rules and routing rules, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

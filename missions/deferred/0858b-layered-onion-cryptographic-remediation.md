@@ -313,6 +313,39 @@ RFC, the code half is here):
   produce different `message_id`s and different replay keys, and that neither annihilates
   the other's traffic.
 
+### Phase 3 addendum — the round-10 validation and routing rules
+
+Round 10 of the RFC's review changed two rules a peer or a source enforces, and the code
+must implement them as the specification now states them. Neither is a wire-format change.
+
+- **The minimum relay-hop plaintext is 518 bytes**, not 370 (§3.2 step 14). The floor is a
+  whole hop record (354) plus the smallest blob a conforming envelope can contain — the
+  exit's 148-byte destination layer plus its 16-byte tag. A relay MUST drop a shorter
+  plaintext. The shipped code has no such check, and the floor it uses (if any) is the
+  looser one.
+- **The carrier-ceiling exclusion is per hop count** (§2.7.7). The threshold is
+  `282 + (320 + 370 * H)` for the route's own `H` — 1342 bytes at `H = 2`, 3562 bytes at
+  `H = 8` — not the two-hop figure regardless of the route's length. The `min` in
+  `MAX_PLAINTEXT` is taken over the route's **finite** carrier ceilings only, because
+  RFC-0850 §8.5 lists Webhook and QUIC as "Unlimited". `MAX_PLAINTEXT` is never negative:
+  a hop below the threshold is excluded before the route is committed.
+- **The route id's `mission_id` is a live field** (§2.1). The published vectors had it as 32
+  zero bytes, the one unexercised field of the preimage; v1.4.5 publishes the route id of
+  the same route with `mission_id = AA x 32` and requires it to differ. The shipped
+  `derive_route_id` omits the field entirely.
+- **The KDF family table is exhaustive** (§4.1). The `message_id` label is a member of the
+  family, and the message-id derivation is the one member that is a single keyed BLAKE3
+  digest rather than an extract-and-expand. It MUST NOT be run through the family primitive,
+  and the `source_onion_secret` MUST NOT be used for any other derivation.
+- **The hop MAC preimage is the full one** (§3.1 step 2k): the header's `layered_route_root`
+  and `hop_count`, the hop record's cleartext fields, the payload blob as received with its
+  4-byte length delimiter, and the whole 128-byte `encrypted_next_hop` field. Vector 4's
+  description of this preimage was short by three fields until v1.4.5.
+- **The cover envelope carries no cover-specific field** (§6.1, F12). The "cover flag" that
+  v1.4.0's `CoverEnvelope` comment described never existed as a field of any structure; it
+  is withdrawn, and the question of how the destination recognises a cover envelope is
+  deferred to F12. The code MUST NOT invent a flag.
+
 ## Acceptance criteria
 
 - `cargo clippy -p octo-network --all-targets -- -D warnings` passes with zero warnings.

@@ -1,9 +1,9 @@
 ---
 title: "RFC-0855: Mission Overlay Networks (MON)"
 status: Accepted
-version: 1.0.0
+version: 1.1.0
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-22
 authors:
   - CipherOcto Core Team
 related:
@@ -1123,7 +1123,10 @@ Future MONs MAY conceal:
 - Mission existence (encrypted advertisements)
 - Membership (anonymous credentials)
 - Topology (onion-routed internal traffic)
-- Traffic volume (cover traffic)
+- Traffic volume — **not by ORR's cover traffic**: RFC-0858's cover traffic is a rate with no
+  timing model and no volume equality, it is off by default, and it does not hide the presence
+  of real traffic (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). A MON that
+  needs volume concealment needs a mechanism RFC-0858 does not provide
 
 #### 18.2 Onion Mission Routing
 
@@ -1470,6 +1473,7 @@ One governance model cannot serve all use cases.
 | Version | Date       | Changes                                                              |
 | ------- | ---------- | -------------------------------------------------------------------- |
 | 1.0.0   | 2026-05-25 | Initial draft — identity, lifecycle, membership, topology, execution |
+| 1.1.0 | 2026-11-22 | **Amendment — §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not hide the presence of real traffic (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No MON identity, lifecycle or membership rule changed** |
 
 ## Related RFCs
 

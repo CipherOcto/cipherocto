@@ -1,9 +1,9 @@
 ---
 title: "RFC-0860: Proof-of-Relay (PoRelay)"
 status: Draft
-version: 1.1.0
+version: 1.2.0
 created: 2026-05-25
-updated: 2026-05-26
+updated: 2026-11-22
 authors:
   - CipherOcto Core Team
 related:
@@ -694,7 +694,7 @@ struct GatewayAdvertisementWithPoR {
 |---------|-----------|
 | Payload leakage | Proofs contain only hashes, never content |
 | Topology leakage | Proofs are scoped, not globally linked |
-| Traffic analysis | Cover traffic integration (RFC-0858 ORR) |
+| Traffic analysis | **Not mitigated by ORR.** RFC-0858's cover traffic is a **rate** with no timing model and no volume equality, it is **off by default**, and it does **not** resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). A deployment that needs traffic-analysis resistance needs a mechanism RFC-0858 does not provide |
 
 ## Adversarial Review
 
@@ -808,9 +808,9 @@ Input:
 
 ### Phase 1: Core Proofs (Months 1-3)
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 1.1 | Implement `ForwardingProof` generation and verification | RFC-0850 |
+| Task | Description                                             | RFC Dependency |
+| ---- | ------------------------------------------------------- | -------------- |
+| 1.1  | Implement `ForwardingProof` generation and verification | RFC-0850 |
 | 1.2 | Implement `GatewayHeartbeat` generation and broadcasting | RFC-0850 |
 | 1.3 | Implement `AvailabilityProof` window computation | — |
 | 1.4 | Implement `BandwidthProof` accounting | — |
@@ -900,6 +900,7 @@ A Sybil attacker creating 1000 gateways that all forward to the same destination
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft — proof types, trust scoring, aggregation, economics |
 | 1.1.0 | 2026-05-26 | Adversarial review fixes: RFC-0008 execution class mapping, OCTO-S proof archival, deterministic numerics |
+| 1.2.0 | 2026-11-22 | **Amendment — the privacy table's traffic-analysis row no longer credits RFC-0858's cover traffic as a mitigation.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No proof, score or aggregation rule changed** |
 
 ## Related RFCs
 

@@ -107,7 +107,7 @@ graph TD
     MON[MON<br/>RFC-0855<br/>1,365 lines]
     DRS[DRS<br/>RFC-0856<br/>1,162 lines]
     DOM[DOM<br/>RFC-0857<br/>1,051 lines]
-    ORR[ORR<br/>RFC-0858<br/>1,048 lines]
+    ORR[ORR<br/>RFC-0858<br/>7,307 lines]
     PoRelay[PoRelay<br/>RFC-0860<br/>1,508 lines]
 
     DOT --> GDP
@@ -146,7 +146,7 @@ graph TD
 | **MON**     | 0855 | 1,365 | 12    | Mission networks: lifecycle, membership, topology, governance    |
 | **DRS**     | 0856 | 1,162 | 7     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | 1,051 | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | 1,048 | 5     | Onion relay: layered encryption, cover traffic, route rotation   |
+| **ORR** | 0858 | 7,307 | 7 | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 ---
 
@@ -474,23 +474,41 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Lines:** 1,048 | **Files:** 5
+**RFC:** 0858 | **Lines:** 7,307 (v1.9.0) | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 
+**Corrected in 2026-11-22 against RFC-0858 v1.9.0.** The structure below was a pre-v1.3
+snapshot: RFC-0858's hop record has since become a **fixed wire structure** of **354 bytes**,
+and the hop index lives in it and nowhere else.
+
 ```rust
-pub struct OnionHop {
-    pub relay_id: [u8; 32],
-    pub ephemeral_public: [u8; 32],
-    pub encrypted_payload: Vec<u8>,
+// RFC-0858 §2.7.2 — the wire layout is normative there; §2.2's OnionHop is the
+// logical view, and its declaration order is NOT the wire order.
+struct OnionHop {
+    hop_index: u16,              // 2 bytes
+    relay_gateway: [u8; 32],     // 32 bytes
+    transport_vector_root: [u8; 32], // 32 bytes
+    ephemeral_public_key: [u8; 32],  // 32 bytes
+    inclusion_path: [u8; 96],    // 96 bytes
+    encrypted_next_hop: [u8; 128], // 128 bytes (96-byte plaintext + 16-byte tag + padding)
+    hop_mac: [u8; 32],           // 32 bytes
 }
+// 354 bytes total. The outer header (RFC-0858 §2.7.1) is 172 bytes.
 ```
 
 ### 11.2 Privacy Properties
 
-- **Per-relay knowledge isolation**: Each relay only knows previous and next hop
-- **Forward secrecy**: Ephemeral keys per route
-- **Cover traffic**: Dummy packets to prevent traffic analysis
+**Corrected in 2026-11-22 against RFC-0858 v1.9.0.** The list below claimed three properties
+RFC-0858 explicitly does **not** provide.
+
+- **Per-relay knowledge isolation**: Each relay knows its own hop record and the next hop's
+  record and gateway id — **not** the previous hop's gateway id, and the route **length** is
+  public in the cleartext header (RFC-0858 §2.3, §2.7.2)
+- **No forward secrecy**: the hop agreement is **ephemeral-static**, so a relay's static key
+  compromise exposes that relay's past and future onion layers (RFC-0858 §3.3)
+- **Cover traffic**: a **rate**, off by default, with no timing model and no volume equality —
+  it does **not** resist traffic analysis (RFC-0858 §6.2, §6.3)
 - **Route rotation**: Periodic route changes
 
 ---

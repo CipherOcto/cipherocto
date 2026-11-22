@@ -1,9 +1,9 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 1.0.0
+version: 1.1.0
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-22
 authors:
   - CipherOcto Core Team
 related:
@@ -268,6 +268,14 @@ struct DeterministicRoute {
 ```
 
 #### 4.2 Route ID Derivation
+
+> **This `route_id` is NOT RFC-0858's `route_id` (noted in v1.1.0).** RFC-0858 §2.1 defines a
+> `route_id` with a **different** preimage — a domain-separating label, the `mission_id`, the
+> `route_epoch`, the `hop_count`, the entry and exit gateway ids, the construction timestamp,
+> the `layered_route_root` and the source's `route_nonce` — and **every** onion key is derived
+> from it. The two share a name and nothing else. An implementation that reaches for **this**
+> `route_id` when building an onion produces a different value and a wholly incompatible key
+> schedule (RFC-0858 §2.1).
 
 ```text
 route_id = BLAKE3-256(
@@ -607,16 +615,26 @@ Built atop OCrypt (RFC-0853).
 
 Routes MAY conceal full topology. Each relay SHOULD know only:
 
-- Previous hop
-- Next hop
+- Its own hop record
+- The **next** hop's record and gateway id
 - Local relay instructions
 
 NOT:
 
 - Origin identity
-- Final destination
-- Full route length
+- The destination's identity — except at the **exit**, which learns the destination's gateway
+  id because it must forward to it
+- The full route
 - Mission topology
+
+**The route length is NOT hidden (corrected in v1.1.0).** RFC-0858 puts `hop_count` in the
+**cleartext outer header** (offset 98, §2.7.1), so every relay and every passive observer reads
+the route length. A DRS/ORR interface designed on the assumption that the route length is
+secret will size buffers, caches and cover-traffic profiles wrongly. This list now states
+RFC-0858 §2.3's partition exactly. A relay also does **not** learn the **previous** hop's
+gateway id: the previous hop's record travels inside the previous hop's payload blob, which
+this relay never sees (RFC-0858 §2.7.2) — it learns only the previous hop's **transport peer
+address**.
 
 #### 11.2 Route Exposure Minimization
 
@@ -629,7 +647,7 @@ DRS SHOULD minimize:
 
 #### 11.3 Onion Route Integration
 
-DRS computes the logical route; OCrypt (RFC-0853) wraps it in onion layers. The route computation is deterministic; the onion encryption is probabilistic (but validation remains deterministic).
+DRS computes the logical route; OCrypt (RFC-0853) wraps it in onion layers. The route computation is deterministic. The onion **encryption** is deterministic **given its inputs** — RFC-0858 §3.1 derives every key and nonce by BLAKE3 extract-and-expand over a per-message ephemeral and the `route_id` and `message_id`, so the same inputs give the same bytes; what varies between two envelopes is the **fresh per-message ephemeral**, which is the source's **only** source of freshness (RFC-0858 §10.1). **Validation remains deterministic.**
 
 ### 12. Multi-Path Routing
 
@@ -780,6 +798,7 @@ lowest score → oldest unseen → highest cost
 Cache capacity is network-configured. When full, entries are evicted in the order above.
 
 **TTL Defaults:**
+
 - Default TTL: 100 epochs
 - Minimum TTL: 1 epoch
 - Maximum TTL: 1000 epochs
@@ -1176,6 +1195,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft — scoring, trust, mission routing, phases |
+| 1.1.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** §11.1's relay-knowledge list now states RFC-0858 §2.3's partition exactly and says that the **route length is not hidden** — `hop_count` is a cleartext outer-header field — and that a relay does not learn the previous hop's gateway id; §11.3 no longer calls the onion encryption "probabilistic" (it is deterministic given its inputs, with the source's per-message ephemeral as the only source of freshness); and §4.2's `route_id` is marked as **a different object from RFC-0858 §2.1's**, with a different preimage and a different purpose. **No DRS scoring, weighting or selection rule changed** |
 
 ## Related RFCs
 

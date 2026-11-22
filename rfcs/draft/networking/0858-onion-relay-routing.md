@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.8.0
+version: 1.9.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -148,8 +148,14 @@ primitives.
 **Optional:**
 
 - RFC-0851 (Networking): GDP — gateway discovery for relay selection
-- RFC-0852 (Networking): DGP — gossip propagation of onion envelopes
-- RFC-0857 (Networking): DOM — onion-wrapped intent submission
+- RFC-0852 (Networking): DGP — gossip propagation. **A future integration point, not an onion
+  mechanism** (corrected in v1.9.0): v1.8.0 described RFC-0852 as "gossip propagation of onion
+  envelopes", and RFC-0852 contains **no** onion mechanism. Carrying an onion over DGP is
+  possible — the onion is an opaque carrier payload — but nothing in RFC-0852 specifies it.
+- RFC-0857 (Networking): DOM — overlay mempool. **A future integration point, not an onion
+  mechanism** (corrected in v1.9.0): v1.8.0 described RFC-0857 as "onion-wrapped intent
+  submission", and RFC-0857 specifies no such thing. Submitting a mission intent over an onion
+  is possible, but nothing in RFC-0857 specifies it.
 - RFC-0854 (Networking): DPS — ZK proof integration for relay verification
 - RFC-0104 (Numeric): DFP — deterministic floating point for consensus-critical arithmetic
 
@@ -899,8 +905,12 @@ parser MUST NOT insert or skip alignment bytes. Byte strings are copied verbatim
 length prefixes: every length is implied by the structure the field appears in. **The onion's
 dependence on the carrier's framing (stated in v1.4.6).** Because the onion carries no length of
 its own, it **MUST occupy the whole payload of the carrier envelope** that carries it: the
-onion is the DOT envelope's payload and nothing else, and the DOT envelope's own length field
-(RFC-0850) delimits it. A carrier message that carries an onion followed by trailing bytes is
+onion is the DOT envelope's payload and nothing else, and the DOT envelope's **transport framing** (RFC-0850 §8.7.2's `frame_len`) delimits it —
+**not a length field inside the envelope**, because RFC-0850's `DeterministicEnvelope` has no
+length field: it is a fixed 282-byte structure, and the length that delimits it is one layer
+up, in the transport frame (and, in the text-mode DOT transport, not even a numeric field at
+all). (Corrected in v1.9.0: v1.8.0 said "the DOT envelope's own length field (RFC-0850)",
+naming a field that does not exist.) A carrier message that carries an onion followed by trailing bytes is
 malformed, and a peer MUST treat the trailing bytes as part of the onion rather than as a
 separate item. This is why the hop MAC's `payload_blob_length` is defined as "the length of the
 byte string that followed this hop's 354-byte record in the received envelope" (§3.1 step 2k):
@@ -1306,15 +1316,20 @@ The encoding is `(major << 8) | minor`.
 - The RFC-0850 carrier envelope has its **own** `version` field, and it is a **different**
   field with a **different** meaning: it versions the DOT envelope, not the onion inside it.
   The onion's version gate MUST NOT key off the carrier's. An implementation MUST NOT use
-  `NodeEnvelope::verify_version` (RFC-0871) for this purpose: that check is over the carrier
-  envelope, and using it as the onion's gate would accept a v1.2.0 onion inside a current
-  carrier envelope and mis-parse it.
+  **RFC-0871's carrier-envelope version check** for this purpose: that check is over the
+  carrier envelope, and using it as the onion's gate would accept a v1.2.0 onion inside a
+  current carrier envelope and mis-parse it. (Corrected in v1.9.0: v1.8.0 cited
+  `NodeEnvelope::verify_version` by name, and **RFC-0871 defines no such symbol** — its version
+  handling is prose, not that entry point.)
 
 #### 2.7.7 Carrier ceiling, the oversize rule, and fragmentation
 
-RFC-0850 **§8.5** ("Carrier-Specific Fragmentation") defines a per-carrier maximum payload
-(`max_payload_bytes`), from **244 bytes (BLE)** through 256 (LoRa), 512 (IRC) and 4096
-(Telegram) to 65536 (Matrix, Nostr, Signal, WhatsApp, WebRTC). **Four carriers have no finite
+RFC-0850 defines a per-carrier maximum payload (`max_payload_bytes`) in **two** tables: its
+**§8.5** ("Carrier-Specific Fragmentation"), which lists **244 bytes (BLE)**, 256 (LoRa), 512
+(IRC), 4096 (Telegram) and 65536 (Matrix, Nostr, Signal, WhatsApp, WebRTC), and its
+**platform table**, which is where **NativeP2P** and **TCP** live. **This RFC uses §8.5's
+values where the two tables differ** — the two disagree about **BLE**, which §8.5 gives as
+244 bytes and the platform table as 512. **Four carriers have no finite
 ceiling**: **Webhook, NativeP2P, QUIC and TCP** are listed as "Unlimited". (RFC-0850 §3.3 is the Deterministic
 Envelope, not the carrier table — the citation in v1.4.3 was wrong and is corrected here.
 **The counts and the carrier list are corrected in v1.8.0**: v1.4.9 said "**Two** carriers have
@@ -2586,8 +2601,13 @@ envelope would have been rejected.
 Gateways generate cover traffic based on:
 
 - **Constant rate:** Minimum cover envelopes per time period
-- **Proportional rate:** Cover traffic proportional to real traffic volume
-- **Burst matching:** Cover traffic during detected burst patterns
+- **Proportional rate:** Cover traffic proportional to the source's own real message **rate**
+  (not its volume — the quantity is a rate in messages per second)
+- **Burst matching:** **not in this revision.** §6.3 specifies no burst model and no detection
+  threshold, and the mapping table below gives `Burst { sensitivity }` **no cover traffic at
+  all** in this revision, with `sensitivity` carrying no defined meaning. It is carried to
+  §Future Work as F15. (Corrected in v1.9.0: v1.8.0's list offered burst matching as a
+  supported mechanism, which its own mapping table two paragraphs below denies.)
 
 ```text
 cover_rate = max(
@@ -2811,9 +2831,12 @@ rotation _is_. They are these:
 4. **A counter restart at 0.** The new route id's counter starts at 0 (§10.1), and that is
    safe **only** because the route id is new. A source that rotates onto a route id it has
    used before MUST NOT restart the counter.
-5. **A re-published route commitment.** The commitment is computed over the new hop list
-   (§2.6) and MUST be re-published for it. A commitment carried over from the old route MUST
-   NOT be.
+5. **A recomputed route commitment.** The commitment is computed over the new hop list
+   (§2.6), and a commitment carried over from the old route MUST NOT be. **There is nothing to
+   re-publish**: §2.6 states that the commitment **travels nowhere** and that **no peer
+   recomputes it**, so it exists only inside the source's own route construction.
+   (Corrected in v1.9.0: v1.8.0 said the commitment "MUST be re-published for it", which
+   presumes a publication that the format does not have.)
 6. **Invalidation of the old route's derived keys.** The old route's keys MUST be invalidated
    (§3.3 Key Freshness) when the epoch rotates, and the old route's counter store MUST be
    retained or discarded under the source's own policy, subject to §10.1's rule that a pruned
@@ -3318,15 +3341,15 @@ envelope; it is not innocuous as a denial-of-service vector.
 
 ### RFC-0008 Execution Class Mapping
 
-| Operation              | Class   | Rationale                                                                             |
-| ---------------------- | ------- | ------------------------------------------------------------------------------------- |
-| Route construction     | Class A | Consensus-critical route selection                                                    |
-| Session key derivation | Class A | Must be reproducible for verification                                                 |
-| Nonce construction     | Class A | Prevents reuse across implementations                                                 |
-| Route commitment       | Class A | **Source-local consistency check — travels nowhere and is verified by no one** (§2.6) |
-| Encryption/decryption  | Class A | Deterministic given same keys/nonces                                                  |
-| Cover traffic timing   | Class C | Non-deterministic by design                                                           |
-| Transport selection    | Class B | Configurable timeouts                                                                 |
+| Operation              | Class   | Rationale                                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Route construction     | Class A | Consensus-critical route selection                                                                                                                                                                                                                                                                                               |
+| Session key derivation | Class A | Must be reproducible for verification                                                                                                                                                                                                                                                                                            |
+| Nonce construction     | Class A | Prevents reuse across implementations                                                                                                                                                                                                                                                                                            |
+| Route commitment       | Class A | **Source-local consistency check — travels nowhere and is verified by no one** (§2.6)                                                                                                                                                                                                                                            |
+| Encryption/decryption  | Class A | Deterministic given same keys/nonces                                                                                                                                                                                                                                                                                             |
+| Cover traffic **rate** | Class C | The cover **rate** is a configured value (Class C, non-consensus). **There is no cover-traffic _timing_ model in this RFC** — no jitter, no scheduling discipline, no burst model (§6.3) — so there is nothing to classify (corrected in v1.9.0; v1.8.0 classified a "cover traffic timing" that does not exist)                 |
+| Transport selection    | Class B | Deterministic given the transport's configuration, and the transport's own view of its availability is what the source relies on. **Not** "configurable timeouts" (corrected in v1.9.0): §8 forbids transport timing as a dependency of route construction, and RFC-0008's Class B test is determinism plus proof, not a timeout |
 
 ## Roles and Authorities
 
@@ -4048,6 +4071,7 @@ records round 3.
 | Round 16 (the single-source-of-truth lens, the attacker lens, and the audit of round 15)                    | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r16-sot-and-attacker-lens.md`                                                                                                              | **16 findings** — **1 CRITICAL, 3 HIGH, 10 MEDIUM, 2 LOW** — plus **4 more** from the audit of round 15's closures. The CRITICAL was round 15's own envelope-maximum closure, false on the document's terms: the 68816-byte maximum **is** constructible on an all-unbounded route. Two HIGHs were a preimage restated wrongly in §4.1 and a cover-route construction that handed the observer a length oracle |
 | Round 17 (the wire-byte and crypto-binding audit)                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r17-wire-byte-lens.md`                                                                                                                     | **7 findings** — **1 HIGH, 3 MEDIUM, 3 LOW** — plus **5 more** from the audit of round 16's closures. **The bytes are clean**: every offset and size recomputes, and about sixty published vector values reproduce exactly. The HIGH was the §Security Considerations section's header-tampering row, which contradicted §10.1 on what a rewrite of an uncovered field actually does                           |
 | Round 18 (the quotation sweep: every characterization of another section, checked against the current text) | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r18-quotation-sweep.md`                                                                                                                    | **17 findings** — **0 CRITICAL, 6 HIGH, 7 MEDIUM, 4 LOW** — plus **4 more** from the audit of round 17's closures. The HIGHs were §2.3 claiming a relay learns the previous hop's gateway id (which §2.7.2 denies), §10.1 saying a rewritten route_nonce is dropped (which §10.1 itself denies), and §Error Handling saying three variants are absent from the enum that has carried them since v1.4.7         |
+| Round 19 (the dependent-RFC sweep: the other RFCs' characterizations of ORR)                                | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r19-dependent-rfc-sweep.md`                                                                                                                | **24 findings** — **2 CRITICAL, 9 HIGH, 9 MEDIUM, 4 LOW** — plus **11 more** from the audit of round 19's own closures. Both CRITICALs were prescriptions in other RFCs: RFC-0853's v1-era key derivation, which RFC-0858 forbids, and RFC-0850's onion-hop frame, which RFC-0858 cannot accept. Five documents outside RFC-0858 are amended                                                                   |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -5587,6 +5611,165 @@ this round's findings was a sentence that was true once.** Not one was an error 
 original drafting. Seventeen rounds in, the document's remaining defects are almost entirely
 **drift**: text that was correct and was not revisited when the thing it described moved.
 
+### Round 19 — the dependent-RFC sweep
+
+Round 19 ran as **one lens**: _look outside this document_. Every one of the previous
+eighteen rounds read RFC-0858 and nothing else — implementing it, auditing it, checking its
+bytes, checking its claims, checking its cross-references. **Nothing had ever checked the
+other direction**: whether the RFCs that depend on ORR still describe it correctly. Round 19
+did, across the eight documents that characterize ORR.
+
+**24 findings: 2 CRITICAL, 9 HIGH, 9 MEDIUM, 4 LOW**, plus **11 more** from the audit of
+round 19's own closures. v1.9.0 closes all 35, and **five** of the documents are amended.
+
+**The two CRITICALs were both prescriptions in other RFCs that an implementer would have
+followed, and both would have produced a broken system.**
+
+- **RFC-0853 §10 prescribed the key derivation RFC-0858 forbids.** The accepted substrate's
+  Onion Relay Extension gave the recipe as
+  `session_key = HKDF-BLAKE3(shared_secret, "ocrypt:onion:v1", hop_index || route_id)` and
+  `nonce = HKDF-BLAKE3(session_key, "ocrypt:nonce:v1", layer_index)`. RFC-0858 §4.1 pins the
+  **`v2`** labels and puts the **`message_id`** in the info string of every derivation, and
+  says in terms that the family MUST NOT be run any other way. An implementer of the accepted
+  substrate would have derived **different session keys, nonces and MAC keys** from every
+  other implementation, and **every hop would have failed to open**.
+- **RFC-0850 §8.7.3's onion stream frame was structurally incompatible with the ORR wire
+  format.** The frame carried only `encrypted_layer` plus a **cleartext `hop_index`** — no
+  172-byte outer header, no 354-byte hop record — so a relay built to it could not read the
+  `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC.
+  Its cleartext `hop_index` duplicates a value RFC-0858 says lives in the hop record **and
+  nowhere else**. The per-route bidirectional stream is wrong for ORR as well: every hop of an
+  ORR route is a **different peer**.
+
+**The HIGHs included a false security claim in the accepted substrate, and two collisions of
+name.**
+
+- **RFC-0853 §10 claimed forward secrecy** — "each layer uses a fresh ephemeral X25519 key …
+  compromise of one relay's key does NOT expose other layers or past sessions". ORR's hop
+  agreement is **ephemeral-static**, and RFC-0858 says so in three places. A reader of the
+  accepted substrate alone would conclude ORR gives forward secrecy against a relay
+  compromise. **It does not**, and the claim is withdrawn.
+- **RFC-0853 §1.1 defined `HKDF-BLAKE3` as RFC 5869's HKDF over HMAC-BLAKE3**, the
+  construction RFC-0858 §4.1 says does **not** provide RFC 5869's security argument and
+  MUST NOT be substituted. The accepted substrate and the draft that depends on it defined the
+  primitive differently — and RFC-0858 had already named this as a divergence that must be
+  resolved by amending RFC-0853. **It has now been resolved.**
+- **Two `route_id`s** (RFC-0856 §4.2's and RFC-0858 §2.1's) and **two `RouteCommitment`s**
+  (RFC-0850 §7.3's and RFC-0858 §2.6's) share a name and nothing else — different preimages,
+  different purposes, and, for the commitment, different _auditability_: RFC-0850's is public
+  and recomputable, RFC-0858's is **source-local and recomputable by no one but the source**.
+- **RFC-0858's Proof-of-Relay Integration named a slot that does not exist.** It said the
+  proof rides in "the carrier envelope's authenticated data (RFC-0850)" — and RFC-0850's
+  `DeterministicEnvelope` is a fixed **282-byte** structure with **no** proof field and no
+  authenticated-data region beyond its signature. RFC-0860 §10 puts proof **commitments** in
+  the **GDP advertisement**. The section now names the slot that **exists** and says plainly
+  that the `RelayForwardProof` itself has **no slot** until RFC-0850 defines one, because
+  adding a field would change the 282-byte envelope every size calculation depends on.
+- **RFC-0856 §11.1's "NOT" list claimed the route length is hidden.** It is a cleartext
+  outer-header field, and an implementer sizing buffers and cover-traffic profiles on that
+  assumption would size them wrongly.
+- **RFC-0860's privacy table listed cover traffic as the mitigation for traffic analysis** —
+  the exact control RFC-0858 disclaims in three places.
+
+**The MEDIUMs and LOWs were the ordinary residue, and four of them were RFC-0858's own
+characterizations of other RFCs.**
+
+- **RFC-0858 said RFC-0850's envelope has a "length field".** It has none: the length that
+  delimits it is RFC-0850 §8.7.2's transport-level `frame_len`, and in the text-mode DOT
+  transport not even a numeric field.
+- **RFC-0858's RFC-0008 execution-class table classified a "cover traffic timing"** that does
+  not exist (there is no timing model), and justified a Class B "transport selection" by
+  "configurable timeouts" — which is exactly the transport timing §8 forbids as a dependency.
+- **RFC-0858 attributed all four "Unlimited" carriers to RFC-0850 §8.5**, where **NativeP2P
+  and TCP** are not: they live in RFC-0850's **platform table**. The conclusion was right; the
+  citation was not.
+- **RFC-0858 cited `NodeEnvelope::verify_version` (RFC-0871) twice**, including in a MUST
+  NOT, and **RFC-0871 defines no such symbol**.
+- **RFC-0858 described RFC-0852 as "gossip propagation of onion envelopes"** — RFC-0852
+  contains **no** onion mechanism — and RFC-0857 as "onion-wrapped intent submission", which
+  it does not specify either. Both are now marked as future integration points.
+- **`docs/architecture/octo-network-architecture.md` §11** was a pre-v1.3 snapshot that
+  described a three-field hop struct and claimed **forward secrecy** and **cover traffic** as
+  ORR's privacy properties, and reported ORR's size from an early revision.
+- **`docs/research/networking-rfc-cross-reference-analysis.md`** is a dated snapshot whose
+  cover-traffic and intersection-attack rows asserted the two properties RFC-0858 now
+  disowns; it now carries a superseded banner and the corrected rows.
+
+**And one defect the sweep found in RFC-0858 itself, which it flagged as out of lens:** §9
+required a route rotation to "re-publish" the route commitment — but §2.6 says the commitment
+**travels nowhere** and **no peer recomputes it**. There is nothing to re-publish, and the
+rule now says what it means: the commitment is **recomputed**, and it lives only inside the
+source's own route construction.
+
+**The amendments.** Five documents outside RFC-0858 were amended, each with a version bump
+and a version-history row recording what changed and why:
+
+| Document           | Version | What changed                                                                                                                                                                                                                                                     |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853 (OCrypt)  | 1.2.0   | §1.1's `HKDF-BLAKE3` is the extract-and-expand construction; §10's derivation, layer order and relay knowledge are corrected; the **forward-secrecy claim is withdrawn**; the threat table's two ORR rows no longer credit cover traffic or "prev/next hop only" |
+| RFC-0850 (DOT)     | 1.4.0   | §8.7.3's onion-hop frame is **withdrawn**; the onion travels as the carrier payload; §7.3's `RouteCommitment` is marked a different object; the overlay layer's forward-secrecy column records per-message ephemerals with an ephemeral-static agreement         |
+| RFC-0856 (DRS)     | 1.1.0   | §11.1's knowledge list states RFC-0858 §2.3's partition and says the route length is public; §11.3 no longer calls the onion encryption probabilistic; §4.2's `route_id` is marked a different object                                                            |
+| RFC-0860 (PoRelay) | 1.2.0   | The privacy table's traffic-analysis row no longer credits ORR's cover traffic as a mitigation                                                                                                                                                                   |
+| RFC-0855 (MON)     | 1.1.0   | §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume                                                                                                                                                                   |
+
+**No envelope field, byte count, size, platform identifier or protocol version changed in
+any of them.** The amendments correct _descriptions_ of ORR and one primitive definition.
+
+**The audit of round 19's own closures found eleven more defects in material written in this
+same round**, and they are the round's own lesson applied to itself:
+
+- **The round's count said "four documents amended" while it amended five.** The sweep
+  amended RFC-0853, RFC-0850, RFC-0856, RFC-0860 **and** RFC-0855; three places in the round
+  record said four. The count now says five everywhere, and the two tables that list the
+  amendments list all five.
+- **RFC-0853's amended §10 named `instructions_key` and `payload_key`** — two keys that
+  **do not exist in RFC-0858**. RFC-0858 §3.1 step 3 uses **one** AEAD key per hop,
+  `session_key[i]`, with **two** derived nonces (`nonce_payload[i]`,
+  `nonce_instructions[i]`). An implementer who took the amended RFC-0853 at its word would
+  have derived three keys where the protocol has one, and every hop would have failed to
+  open. The names are now `session_key`, `nonce_payload` and `nonce_instructions`, and the
+  small-order check and the MAC-key separation are stated alongside them.
+- **RFC-0850's §8.7.3 withdrawal left a stale sentence behind** — "The stream stays open for
+  the route's lifetime. Multiple hops on the same route reuse the stream." The paragraph above
+  it had just withdrawn the per-route stream. The sentence is now replaced by what is true:
+  there is **no per-route onion stream**, and each hop's carrier envelope goes to that hop's
+  own peer.
+- **RFC-0850 carried a stray code fence** after the `EnvelopeFlags` note — a fence with no
+  opener, which a Markdown renderer treats as opening a block that then runs to the **next**
+  fence, 1,070 lines later, rendering the "Envelope ID Derivation" heading and everything
+  between it and §Implementation Phases as a code block. The fence is removed; the document's
+  fences now balance.
+- **RFC-0856's amended §11.3 ended with a stray `tic).`** — the tail of the sentence it
+  replaced, left behind by the edit. It now reads "**Validation remains deterministic.**".
+- **RFC-0860's Phase 1 task table carried the amendment note in the "RFC Dependency" cell**
+  of row 1.1, and a blank line that **split the table in two**. The note is in the version
+  history where it belongs, and the table is one table again.
+- **RFC-0858's §Dependencies still described RFC-0852 and RFC-0857 as onion-capable** —
+  "gossip propagation of onion envelopes" and "onion-wrapped intent submission" — which the
+  round's own finding said neither RFC specifies. Both are now marked as **future integration
+  points**, in §Dependencies and in §Related RFCs.
+- **RFC-0858's §6.2 still listed "Burst matching: Cover traffic during detected burst
+  patterns"** as a supported mechanism, two paragraphs above the mapping table that says
+  `Burst { sensitivity }` produces **no cover traffic at all** in this revision. The bullet now
+  says so.
+- **The architecture document's ORR line counts were wrong twice over** — the graph node and
+  the module table said 1,048 lines (an early revision), and the module table's "Files"
+  column said 5 where the module has 7 files. All three are now the current figures.
+- **The neighbour amendments' history rows said they were corrected against RFC-0858 v1.8.0**
+  when the round's own result is v1.9.0. Every such reference now says v1.9.0.
+
+**What the round adds to the loop's central point.** Eighteen rounds in, every finding had
+been **inside** the document: its claims, its rules, its bytes, its cross-references, its
+prose. Round 19 found that the document's **neighbours** had been describing it, and that
+they had been describing it for **eighteen rounds** without either side noticing. RFC-0853
+prescribed a key derivation RFC-0858 forbids; RFC-0850 carried an onion frame RFC-0858 cannot
+accept; RFC-0856 hid a route length that is public; RFC-0853 claimed a forward secrecy RFC-0858
+disclaims in three places. **A specification's real surface is not its own text but the text
+that points at it.** The same lesson the loop had been teaching internally — _one place states
+each thing, and everything else refers to it_ — turns out to be a lesson about the **whole
+repository**, and it is the reason this round's two CRITICALs were not found earlier: they
+were never in the file anyone was reading.
+
 ### Threat coverage
 
 The "Verification" column below states what exists today. "Specified" means the requirement
@@ -5642,17 +5825,35 @@ Where `cover_traffic_ratio` is the percentage of decoy traffic (default 20%).
 
 ## Proof-of-Relay Integration
 
-**Where the proof lives (stated in v1.4.8).** The proof is carried in the **carrier
-envelope's authenticated data** (RFC-0850), **not** inside the onion's layers. v1.4.7 said the
-proofs "are attached as the innermost authenticated data in each onion layer", which cannot be
-true as written: §2.7.5 pins every layer's plaintext to a fixed structure and a fixed size, and
-§3.2's length floors are computed from those sizes. A `RelayForwardProof` of unbounded size
-inside a layer would make the layer's size unbounded, would make the 518-byte floor wrong, and
-would make the onion's header and layer sizes unparseable. The proof is therefore **outside the
+**Where the proof lives (stated in v1.4.8, corrected in v1.9.0).** The proof is **outside the
 onion**, and the onion's layers are unaffected by it. An implementation MUST NOT insert a proof
-into a layer's plaintext. Relay proof generation and verification follow RFC-0860 **§3.1** (the forwarding proof) and
-**§5** (recursive proof aggregation). (v1.4.3 cited "RFC-0860 Section 6", which is that
-RFC's Trust Registry.) Detailed specification of the `RelayForwardProof` struct and its integration with onion envelopes is defined in RFC-0860.
+into a layer's plaintext.
+
+**The slot is named precisely, because RFC-0850's envelope has no proof field of its own.**
+RFC-0850's `DeterministicEnvelope` is a fixed **282-byte** structure whose fields are
+`version`, `network_id`, `message_type`, `envelope_id`, `mission_id`, `source_peer`,
+`origin_gateway`, `logical_timestamp`, `ttl_hops`, `payload_hash`, `route_trace_root`,
+`flags` and `signature` — there is **no** proof field and no authenticated-data region beyond
+the signature. RFC-0860 §10 puts proof **commitments** in the **GDP advertisement** (RFC-0851),
+not in the carrier envelope. So the honest statement of the integration point is:
+
+- The **proof commitments** travel in the **GDP advertisement** (RFC-0860 §10, RFC-0851) — that
+  slot **exists**.
+- The **`RelayForwardProof` itself** has **no slot** in RFC-0850's envelope as it stands, and
+  **this RFC does not add one**: adding a field would change the 282-byte envelope that every
+  size calculation in the stack depends on. **An implementation MUST carry the proof outside
+  the carrier envelope** — in the transport framing that already delimits it (RFC-0850 §8.7.2)
+  or in a side channel — until RFC-0850 defines a proof field.
+
+v1.4.7 said the proofs "are attached as the innermost authenticated data in each onion layer",
+which cannot be true as written: §2.7.5 pins every layer's plaintext to a fixed structure and
+a fixed size, and §3.2's length floors are computed from those sizes. A `RelayForwardProof`
+of unbounded size inside a layer would make the layer's size unbounded, would make the
+518-byte floor wrong, and would make the onion's header and layer sizes unparseable. Relay
+proof generation and verification follow RFC-0860 **§3.1** (the forwarding proof) and **§5**
+(recursive proof aggregation). (v1.4.3 cited "RFC-0860 Section 6", which is that RFC's Trust
+Registry.) Detailed specification of the `RelayForwardProof` struct and its integration with
+onion envelopes is defined in RFC-0860.
 
 ## Compatibility
 
@@ -5676,6 +5877,47 @@ ORR is NOT Tor-compatible but borrows concepts:
 - Multi-hop routing (like Tor circuits)
 
 Differences: multi-transport (Tor is TCP-only), deterministic route selection (Tor uses path selection algorithms), mission-scoped domains (Tor has no concept).
+
+### v1.9.0 is not a wire change, and five neighbouring RFCs are amended to match it
+
+**Added in v1.9.0.** v1.9.0 changed **rules and prose** in this RFC, and **amended five other
+documents** so that they describe ORR as it now stands. The wire version stays `0x0105` and
+**no migration entry is required**; every published byte is unchanged.
+
+**No envelope field, byte count, size, platform identifier or protocol version changed in any
+of the amended documents.** The amendments correct _descriptions_ of ORR, and one primitive
+definition.
+
+| Document           | Version | What changed                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853 (OCrypt)  | 1.2.0   | §1.1's `HKDF-BLAKE3` is now the **extract-and-expand** construction (it was RFC 5869's HKDF over HMAC-BLAKE3, which RFC-0858 §4.1 forbids substituting); §10's derivation uses the **v2** labels and the **`message_id`**; the layer order names the destination layer; the relay-knowledge sentence matches §2.3; the **forward-secrecy claim is withdrawn**; the threat table's two ORR rows no longer credit cover traffic |
+| RFC-0850 (DOT)     | 1.4.0   | §8.7.3's onion-hop frame is **withdrawn** — the onion is carried verbatim as the carrier payload, one carrier envelope per ORR message; §7.3's `RouteCommitment` is marked a different object from RFC-0858 §2.6's; the overlay layer's forward-secrecy column records per-message ephemerals                                                                                                                                 |
+| RFC-0856 (DRS)     | 1.1.0   | §11.1's knowledge list states §2.3's partition and says the **route length is public**; §11.3 no longer calls the onion encryption probabilistic; §4.2's `route_id` is marked a different object                                                                                                                                                                                                                              |
+| RFC-0860 (PoRelay) | 1.2.0   | The privacy table's traffic-analysis row no longer credits ORR's cover traffic as a mitigation                                                                                                                                                                                                                                                                                                                                |
+| RFC-0855 (MON)     | 1.1.0   | §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume                                                                                                                                                                                                                                                                                                                                |
+
+What v1.9.0 changes **in this RFC**:
+
+- **§Proof-of-Relay Integration names the slot that exists.** The proof **commitments** travel
+  in the **GDP advertisement** (RFC-0860 §10, RFC-0851). The `RelayForwardProof` itself has
+  **no slot** in RFC-0850's 282-byte `DeterministicEnvelope`, which has no proof field, and
+  **this RFC does not add one** — an implementation MUST carry it outside the carrier
+  envelope until RFC-0850 defines a field.
+- **§2.7.7 cites both of RFC-0850's ceiling tables**, and says which one this RFC uses where
+  they disagree (BLE: 244 bytes in §8.5, 512 in the platform table).
+- **§2.7.1's length rule names the transport framing**, not a length field inside RFC-0850's
+  envelope — the envelope has none.
+- **§9's rotation rule says the route commitment is recomputed**, not re-published: it travels
+  nowhere and no peer recomputes it.
+- **The RFC-0008 execution-class table** classifies the cover **rate** (a configured value)
+  rather than a cover-traffic timing that does not exist, and justifies transport selection by
+  determinism rather than by "configurable timeouts".
+- **§Dependencies** no longer describes RFC-0852 or RFC-0857 as onion-capable, and the
+  `NodeEnvelope::verify_version` citations are replaced with RFC-0871's carrier-envelope
+  version check, which exists.
+
+None of this changes a byte on the wire. An implementation of v1.8.0 that adopted the rules
+above stays conformant; one that did not must change.
 
 ### v1.8.0 is not a wire change, but four statements that contradicted the body are corrected
 
@@ -6091,7 +6333,7 @@ decryption and MUST drop an envelope whose version it does not implement, counti
 **unsupported-version drop** — an outcome distinct from a MAC failure, a commitment failure
 and an oversize drop. **This field is the onion's version gate and nothing else is**: the
 RFC-0850 carrier envelope has its own `version` field, which versions the DOT envelope and
-not the onion, and `NodeEnvelope::verify_version` (RFC-0871) checks the carrier — it MUST
+not the onion, and **RFC-0871's carrier-envelope version check** checks the carrier — it MUST
 NOT be used as the onion's gate.
 
 The v1.2.0 onion had **no version field on the wire**: the version existed only in prose
@@ -7098,16 +7340,17 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.6.0 | 2026-11-22 | **Round 16 — the single-source-of-truth lens, the attacker lens, and the audit of round 15: 16 findings (1 CRITICAL / 3 HIGH / 10 MEDIUM / 2 LOW), plus 4 more from the audit, all closed here.** **The CRITICAL was a closure of round 15's own that was false on the document's terms**: v1.5.0 published "the largest constructible envelope is 65254 bytes" and said the arithmetic maximum of 68816 bytes "is not constructible", while section 2.7.7 says that when every hop on a route is unbounded the protocol maximum of 65536 bytes applies, so the 68816-byte envelope **is** constructible. There are **two** maxima, one per kind of route, and the document now states both. **The HIGHs**: section 4.1's family table restated the route id's preimage and got it **wrong** — four of the preimage's eight fields, in the wrong order — so an implementer building from the table derived different route ids, keys, nonces and MAC keys, and every envelope was dropped at the peer's hop MAC; the table now gives the label and points at the section that defines the bytes, and carries the rule that a preimage is normative where it is defined and nowhere else. The cover route's construction required a **different `hop_count`**, which guaranteed the difference but made every cover envelope a multiple of 370 bytes away from every real envelope and handed the observer a length oracle; the cover route now has the **same `hop_count`** and is a **separate route instance** with a fresh `route_nonce`. And `min_trust_score` was pinned to a 0-to-1000 scale that does not exist — RFC-0860's composite is `raw_score * stake_multiplier / 1000` and composites to 1188 in RFC-0860's own worked example — so the entire permitted range filtered nothing; it is now in RFC-0860's composite points. **The MEDIUMs and LOWs**: the hop MAC covers five of the header's eight fields and the document said two were uncovered; rewriting the `route_nonce` is a no-op rather than a denial-of-service vector; the relay's hop-count bound violation was bound to the source-side `InvalidRouteCount` and to the reason name `malformed_envelope`, so one name covered two conditions, and it now raises `InvalidHopIndex` with the reason name `invalid_hop_index`; the carrier-exclusion threshold had two inequalities that disagreed at equality, and there is now one rule with one inequality (a ceiling **at or below** `DOT_OVERHEAD + ONION_OVERHEAD(H)` cannot carry an H-hop onion with any payload and MUST be excluded); section 4.1's ephemeral row did not say that the destination's ephemeral uses 0xFFFF in place of the hop index, and an implementer deriving from the registry would have failed every message at the destination's AEAD; the cover-overhead target had two numbers and now has one — at most 30 percent of the total, i.e. `COVER_RATIO` at most 4285 basis points; the Class A mapping called the route commitment a consensus-verifiable proof while section 2.6 says it is verified by no one; the Adversary Analysis pointed at revision 1.4.4 and its five answers were re-checked; section 5.2 and section 5.2.1 disagreed about `domain_id`'s provenance and section 5.2 was corrected; and section 2.1 now says what `entry_gateway` and `exit_gateway` are — the route's endpoint ids, which are not the hop records' `relay_gateway` fields. **The audit of round 15's own closures found four more defects in material written one round earlier**: the section 4.1 closure's restated preimage was wrong; the envelope-maximum closure was false; the registry was right in structure and incomplete in coverage; and the determinism closure did not reach the Operational Requirements section, which still quoted the pre-closure sentence about the replay cache reading a clock. The audit also found that round 14's withdrawal of the cover-traffic claims had still missed the FAQ. **The wire version does NOT move**: v1.6.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.7.0 | 2026-11-22 | **Round 17 — the wire-byte and crypto-binding audit: 7 findings (1 HIGH / 3 MEDIUM / 3 LOW), plus 5 more from the audit of round 16, all closed here.** **The bytes are clean, and the round says so.** Every offset in the header table sums, the header is 172 bytes, the hop record 354, the instruction block 96 and its encrypted form 128, the destination layer 148, and the assembly formula 320 plus 370 times H plus the payload reproduces for every permitted H. About sixty published vector values were recomputed independently — all three hop MACs, the blobs, the instruction ciphertexts, the destination layer, the outer header, the Merkle roots and paths, the route ids, the message ids, the replay keys, the commitment and all nine MAX_PLAINTEXT cells — and every one reproduces exactly. There is no key-and-nonce reuse, and every preimage is unambiguous. **The HIGH was a consequence stated wrongly in the section a security reviewer reads first**: the Security Considerations' header-tampering row said that rewriting an uncovered header field makes the AEAD fail, so the envelope is dropped — true for none of the three fields, since rewriting the route_nonce is a no-op, rewriting the dest_ephemeral_public fails at the destination's AEAD after the whole route is traversed, and rewriting the protocol_version is caught by the version gate. The row contradicted section 10.1 and the Compatibility entry, both of which round 16 had already corrected. **The MEDIUMs**: the protocol_version is bound by no key, no MAC and no AAD, so the version gate is a cleartext gate that an active attacker can trip with two bytes and no key material, and the downgrade it exists to prevent is not protected either — section 2.7.6 now says a peer MUST NOT treat the version field as an authenticated statement; section 3.1's step 2k, which defines the preimage, still named one field as outside the MAC's coverage where section 10.1 names three; and section 3.4's work bound said the source performs at most MAX_HOPS plus one AEAD encryptions, where section 3.1's steps give two times the hop count plus one — 17 at the maximum route, not 9 — and MAX_HOPS was defined nowhere. **The LOWs**: section 3.2's length-floor row gave a 670-byte read floor under a column headed Minimum length, where the smallest conforming envelope is 1060 bytes; the Compatibility entry cited a header analysis that section 3.4 does not contain; and the destination's ephemeral is separated from the hop ephemerals by a reserved value rather than a label, so section 4.1 now carries the rule that hop_count MUST NOT exceed 65534 while that separation is by value. **The audit of round 16's own closures found five more defects in material written one round earlier**: three places still said the route commitment is a function which any node can recompute and audit, after section 2.6 had established that no node but the source can recompute it; section 4.1's family table still restated the destination ephemeral's info string, the very restatement round 16's rule forbids; section 6.1's cover-envelope comment still warned about a length oracle after v1.6.0 had made the cover envelope the same length as a real one; the Operational Requirements still described section 7.2's domain_key rule as a MUST after round 14 had made it a SHOULD; and the cover domain key's preimage was restated in section 4.1. **The wire version does NOT move**: v1.7.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.8.0 | 2026-11-22 | **Round 18 — the quotation sweep: 17 findings (0 CRITICAL / 6 HIGH / 7 MEDIUM / 4 LOW), plus 4 more from the audit of round 17, all closed here.** **The HIGHs were four statements the document's own body contradicted, and one that contradicted the document's own registry.** **Section 2.3 said a relay learns the previous hop's gateway id from the cleartext hop record, and section 2.7.2 says the opposite** — the record of hop i+1 travels inside hop i's payload blob, so a relay sees its own record and, after peeling, the next hop's record, and no other. The false claim was carried in six cells of section 2.3's knowledge table, and section 2.3's knowledge-isolation invariant was resting on a premise the format does not support; the invariant holds for a different reason, and the section now says which. **Section 10.1 said a rewritten route_nonce means the envelope is dropped by the AEAD, while section 10.1's own table twenty lines above said the rewrite is a no-op** — round 17 had already corrected the same claim in Security Considerations, a section that cites 10.1 as its authority. **Section Error Handling asserted that three variants were not in section 2.4's enum at all and that the enum must be extended with them**, but v1.4.7 had added all three, and the bullet also mis-cited the descriptor-failure range as steps 1 to 4 where the enum and the registry say steps 1 to 5; what is outstanding is the implementation, not the specification. **Section Dependencies said RFC-0860 is listed above with the Requires block, and it was in neither block.** **Section 4.1's two-kinds-of-member discriminator did not classify the table it describes** — the two rows whose salt column reads label truncated to 32 B are family derivations, and the AEAD AAD prefix row is not a derivation at all, so the family has four kinds and the discriminator now classifies every row. **And section Capacity planning attributed a measurement basis to section Performance Targets that section Performance Targets does not state**: the per-hop CPU target's 1024-payload-byte basis now sits in the row that states the target. **The MEDIUMs and LOWs**: two places cited section 2.7.1, the outer header, for the destination layer and for the exit's knowledge of the destination's gateway id; item 6 of What This Protocol Does Not Do enumerated three unpublished preimage fields where section 2.1 relied on it for five; section 10.1's heading said the other uncovered field in a document whose own table lists three; the review record's ONION-R4-5 closure quoted the salt-column marker wrongly; the Threat coverage table's verification column was labelled as of v1.4.4; and section Compatibility's two migration subsections still asserted the version-pinning MUST that no longer holds. **The audit of round 17 found four more defects in material written one round earlier**: section 10.1 still said the version gate is what protects it after section 2.7.6 said nothing protects it, and its account of the three uncovered fields is now a table with one row per field; section Capacity planning bounded the high-water store at 65536 route-hop pairs where section 3.4 bounds it at 65536 routes, and called 2752512 bytes 2.75 MiB when it is 2.625 MiB — the same wrong figure appeared in section 10.2 and in the round-10 review record; and RFC-0850 section 8.5 lists **four** carriers with no finite ceiling — Webhook, NativeP2P, QUIC and TCP — where RFC-0858 said two, which matters because a route over NativeP2P or TCP is as unbounded as one over Webhook or QUIC. **The wire version does NOT move**: v1.8.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.9.0 | 2026-11-22 | **Round 19 — the dependent-RFC sweep: 24 findings (2 CRITICAL / 9 HIGH / 9 MEDIUM / 4 LOW), plus 11 more from the audit of round 19's own closures, all 35 closed here.** **The two CRITICALs were both prescriptions in other RFCs that an implementer would have followed, and both would have produced a broken system.** **RFC-0853 §10 prescribed the key derivation RFC-0858 forbids** — the accepted substrate gave the recipe as HKDF-BLAKE3 over the **v1** labels with no message_id in the info string, where RFC-0858 §4.1 pins the **v2** labels and puts the message_id in every info string, so an implementer of the substrate would have derived different session keys, nonces and MAC keys and every hop would have failed to open. **And RFC-0850 §8.7.3's onion stream frame was structurally incompatible with the ORR wire format** — it carried only an encrypted layer plus a cleartext hop_index, with no 172-byte outer header and no 354-byte hop record, so a relay built to it could not read the route_id, the hop_count or the protocol_version, and could not verify the hop MAC, and its per-route bidirectional stream is wrong for a protocol whose hops are all different peers. **The HIGHs included a false security claim in the accepted substrate**: RFC-0853 §10 claimed forward secrecy, which ORR does not have — the hop agreement is ephemeral-static — and the claim is withdrawn. RFC-0853 §1.1's HKDF-BLAKE3 was RFC 5869's HKDF over HMAC-BLAKE3, the construction RFC-0858 says MUST NOT be substituted, and it is now the extract-and-expand construction. Two pairs of names collide across the stack — RFC-0856 §4.2's and RFC-0858 §2.1's route_id, and RFC-0850 §7.3's and RFC-0858 §2.6's RouteCommitment — and both are now marked as different objects. RFC-0858's Proof-of-Relay Integration named a carrier-envelope slot that RFC-0850 does not define, and the section now names the slot that exists (the GDP advertisement) and says plainly that the RelayForwardProof itself has no slot until RFC-0850 defines one. RFC-0856 §11.1's knowledge list hid a route length that is a cleartext header field, and RFC-0860's privacy table credited ORR's cover traffic as a traffic-analysis mitigation that ORR disclaims in three places. **The MEDIUMs and LOWs**: RFC-0858 said RFC-0850's envelope has a length field when the length is the transport frame's frame_len; its execution-class table classified a cover-traffic timing that does not exist and justified a Class B by configurable timeouts; it attributed all four Unlimited carriers to RFC-0850 §8.5 when NativeP2P and TCP live in the platform table; it cited NodeEnvelope::verify_version twice when RFC-0871 defines no such symbol; and it described RFC-0852 and RFC-0857 as onion-capable when neither specifies an onion mechanism. The architecture document's ORR section was a pre-v1.3 snapshot claiming forward secrecy and cover traffic as ORR's privacy properties, and the research snapshot asserted the two properties ORR disowns. **One defect the sweep found in RFC-0858 itself**: §9 required a route rotation to re-publish the route commitment, and §2.6 says the commitment travels nowhere and no peer recomputes it. **Five documents outside RFC-0858 are amended, each with a version bump and a history row**: RFC-0853 to 1.2.0, RFC-0850 to 1.4.0, RFC-0856 to 1.1.0, RFC-0860 to 1.2.0 and RFC-0855 to 1.1.0. **No envelope field, byte count, size, platform identifier or protocol version changed in any of them.** **The audit of round 19's own closures found eleven more defects in material written in the same round**: the round record said four amended documents where it amended five; RFC-0853's amended text named two keys (`instructions_key` and `payload_key`) that RFC-0858 does not have, where the protocol has one AEAD key and two nonces per hop, so an implementer would have derived three keys and every hop would have failed to open; RFC-0850's withdrawal of the per-route onion stream left a stale sentence behind that still described it, and left a stray code fence that rendered 1,070 lines as a code block; RFC-0856's amended sentence ended with a stray `tic).`; RFC-0860's task table carried the amendment note in a dependency cell and a blank line that split the table; RFC-0858's own Dependencies section still described RFC-0852 and RFC-0857 as onion-capable; RFC-0858's §6.2 still offered burst matching as a mechanism its own mapping table denies; the architecture document's line and file counts were wrong twice over; and the neighbour amendments' history rows cited RFC-0858 v1.8.0 where the round's result is v1.9.0. **The wire version does NOT move**: v1.9.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 
 - RFC-0850 (Networking): DOT — deterministic envelope format, transport abstraction
 - RFC-0851 (Networking): GDP — gateway discovery for relay selection
-- RFC-0852 (Networking): DGP — gossip propagation of onion envelopes
+- RFC-0852 (Networking): DGP — gossip propagation (a future integration point; RFC-0852 specifies no onion mechanism)
 - RFC-0853 (Networking): OCrypt — cryptographic primitives (X25519, HKDF-BLAKE3, ChaCha20-Poly1305)
 - RFC-0854 (Networking): DPS — ZK proof integration for relay verification
 - RFC-0856 (Networking): DRS — deterministic route selection for onion construction
-- RFC-0857 (Networking): DOM — onion-wrapped intent submission
+- RFC-0857 (Networking): DOM — overlay mempool (a future integration point; RFC-0857 specifies no onion mechanism)
 - RFC-0860 (Networking): PoRelay — cryptographic relay proof generation
 
 ## Related Use Cases

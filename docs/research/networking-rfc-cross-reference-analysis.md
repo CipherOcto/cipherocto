@@ -2,7 +2,10 @@
 
 **Scope:** 11 networking RFCs (0850-0860), 3 key accepted numeric RFCs (0104, 0105, 126), 3 accepted economics RFCs (0902, 0904, 0905), and the Rust implementation in `crates/octo-network/src/dot/`.
 
-**Date:** 2026-05-26
+**Date:** 2026-05-26 — **snapshot, not a specification.** Rows about RFC-0858 below were
+**corrected on 2026-11-22**, after RFC-0858's own review rounds (v1.8.0) established that
+several of its claims no longer hold; the corrections are marked inline. The authoritative text
+for every ORR claim is RFC-0858 itself, and where the two differ **RFC-0858 governs**.
 
 ---
 
@@ -174,9 +177,9 @@ The networking RFCs depend on **3 external categories**:
 |-------|----------|-------------|
 | Multi-transport onion routing (Telegram, Matrix, QUIC, etc.) is feasible | No existing system does this; Tor is TCP-only | **Most novel claim in the entire set** |
 | 5-hop onion with ChaCha20-Poly1305 per layer achieves <10ms construction | Performance target | Needs benchmarking |
-| Cover traffic at <30% overhead provides meaningful privacy | Tor uses ~3x overhead | Ambitious target |
-| Mission-scoped onion domains resist intersection attacks | Smaller anonymity sets vs global | Privacy/security tradeoff |
-| Route commitment = BLAKE3(relay_hash || transport_hash || diversity_hash || epoch) | Deterministic route attestation | Consistent with DRS |
+| ~~Cover traffic at <30% overhead provides meaningful privacy~~ **SUPERSEDED (2026-11-22):** the cover overhead target is ≤ 30% of the total, but the cover traffic provides **no** privacy against traffic analysis — it is a rate with no timing model and no volume equality, and it is **off by default** (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3) | Tor uses ~3x overhead | The target is real; the privacy claim was not |
+| ~~Mission-scoped onion domains resist intersection attacks~~ **SUPERSEDED (2026-11-22):** ORR does **not** claim resistance to intersection attacks — G5 makes the _selection_ deterministic and the _instance_ deliberately not (RFC-0858 §Design Goals, G5, and §Future Work) | Smaller anonymity sets vs global | Privacy/security tradeoff |
+| Route commitment = BLAKE3("ocrypt:onion:v2:route_commitment" ‖ relay_hash ‖ transport_hash ‖ diversity_hash ‖ layered_route_root ‖ epoch_be) | **Source-local** — it travels nowhere and no peer recomputes it (RFC-0858 §2.6) | Consistent with RFC-0850 §7.3's _different_ object of the same name |
 
 ### RFC-0859 — Proof-Carrying Envelopes
 
@@ -321,6 +324,7 @@ No implementation exists for any RFC beyond 0850. The entire GDP (0851), DGP (08
 **Status:** Resolved by commit `8071534` ("fix: RFC-0852/0856/0857/0860 remaining issues (SHA-256→BLAKE3-256, exec class mapping)")
 
 The earlier versions of several RFCs used SHA-256 in test vectors while the cryptographic rationale mandated BLAKE3-256. This was systematically fixed. The fix is reflected in the latest versions where:
+
 - RFC-0854 test vectors now use BLAKE3-256 (was SHA-256)
 - RFC-0859 test vectors now use BLAKE3-256 (was SHA-256)
 - All RFCs consistently use BLAKE3-256 for commitments
@@ -366,6 +370,7 @@ The original research document (`docs/research/deterministic-overlay-transport.m
 The networking layer specifies **5 token types** (OCTO-A/B/N/O/S) across **6 gateway classes** with **8 proof backends** and **13 transport platforms**. This is a very large surface area for a first implementation.
 
 **Recommendation:** Prioritize a minimal viable subset:
+
 - 2 gateway classes (Edge, Relay)
 - 2-3 transports (NativeP2P, Telegram, Matrix)
 - 1 proof backend (STWO)
@@ -509,6 +514,7 @@ R = Required, o = Optional
 ### Key Risk: RFC-0858
 
 Onion relay routing over heterogeneous social transports is the most novel and highest-risk claim. No existing system combines:
+
 - Multi-hop onion routing (Tor does this, but TCP-only)
 - Multi-transport overlay (Nostr does relay federation, but no onion routing)
 - Deterministic route selection (unique to CipherOcto)

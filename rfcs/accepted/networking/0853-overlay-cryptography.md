@@ -1,9 +1,9 @@
 ---
 title: "RFC-0853: Overlay Cryptography (OCrypt)"
 status: Accepted
-version: 1.1.0
+version: 1.2.0
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-22
 authors:
   - CipherOcto Core Team
 related:
@@ -127,11 +127,24 @@ graph TD
 
 ### 1.1 HKDF-BLAKE3 Definition
 
-HKDF-BLAKE3 = HKDF (RFC 5869) using HMAC-BLAKE3 as the underlying PRF, where HMAC-BLAKE3 uses BLAKE3's keyed hash mode. Parameters:
+HKDF-BLAKE3 = BLAKE3's **extract-and-expand** construction, keyed by BLAKE3's keyed hash mode.
+Parameters:
+
 - **IKM** = input key material
 - **Salt** = context string (domain separation)
 - **Info** = purpose tag (algorithm-specific)
 - **Output length** = requested bytes
+
+**This is NOT RFC 5869's HKDF, and the substitution is forbidden (corrected in v1.2.0).** v1.1.0
+of this RFC defined `HKDF-BLAKE3` as "HKDF (RFC 5869) using HMAC-BLAKE3 as the underlying
+PRF", where HMAC-BLAKE3 uses BLAKE3's keyed hash mode. **That construction does not provide
+RFC 5869's security argument**, and RFC-0858 §4.1 forbids substituting it: it pins
+`HKDF-BLAKE3(salt, ikm, info, length)` as the **BLAKE3 extract-and-expand** primitive, with
+the salt truncated to 32 bytes, the info used exactly as given, and the output taken from the
+concatenated expand blocks. An implementation that uses the RFC-5869 construction here derives
+**different** keys from every other implementation of this RFC and of RFC-0858, and every
+onion layer fails to open. The definition above is now the extract-and-expand construction,
+and it is the one RFC-0858 §4.1 and this RFC's §1.1 share.
 
 **Future Agility:**
 
@@ -208,6 +221,7 @@ aad = envelope_id || sender_ephemeral_public || mission_id || logical_timestamp 
 ```
 
 Where:
+
 - `envelope_id` — binds ciphertext to specific envelope (prevents cross-envelope replay)
 - `sender_ephemeral_public` — binds to sender (prevents sender impersonation)
 - `mission_id` — binds to mission scope (prevents cross-mission injection)
@@ -280,27 +294,65 @@ struct GatewayAttestation {
 Payload → encrypt for relay N → encrypt for relay N-1 → ... → encrypt for relay entry
 ```
 
-Each relay knows ONLY: previous hop, next hop, local instructions. NOT: origin, destination, full route, mission topology.
+Each relay knows ONLY: **its own hop record**, the **next** hop's record and gateway id, and
+its own local instructions. NOT: the origin's identity, the destination's identity (except at
+the **exit**, which learns the destination's gateway id because it must forward to it), the
+full route, or the mission topology. Two further facts are **public** and are not secrets:
+the **route length**, which every relay and every passive observer reads from the cleartext
+`hop_count` in the outer header, and the **previous hop's transport peer address** — which is
+**not** the previous hop's gateway id, since that travels inside the previous hop's payload
+blob and this relay never sees it (RFC-0858 §2.3, §2.7.2).
 
 **Onion Layer Construction:**
 
-The `OnionHop` struct defined in RFC-0858 §2.2 is the canonical onion layer type. OCrypt provides the cryptographic primitives (key derivation, encryption) that ORR uses to construct and process `OnionHop` structures.
+The `OnionHop` struct defined in RFC-0858 §2.2 is the **logical** view of the onion layer.
+Its **field widths** are normative; its **declaration order is not** — the wire order is the
+one in RFC-0858 §2.7.2, which is the only place the order is defined, and the struct MUST NOT
+be serialised field-by-field. OCrypt provides the cryptographic primitives (key derivation, encryption) that ORR uses to construct and process `OnionHop` structures.
 
-**Layer encryption order (inside-out):**
+**Layer encryption order (inside-out)** (RFC-0858 §3.1):
 
-1. Encrypt payload with exit relay's session key → `layer_N`
-2. Wrap `layer_N` with next-hop instructions + middle relay's session key → `layer_N-1`
-3. Continue until entry relay → `layer_1`
+1. Encrypt the **destination layer** — the 132-byte descriptor plus the payload — under
+   `dest_key`, with the destination's AAD → the innermost layer
+2. For each hop, from the exit back to the entry: encrypt that hop's **next-hop instruction
+   block** (96 bytes) under the hop's `session_key` with the hop's `nonce_instructions`, and
+   encrypt the accumulated blob under the same `session_key` with the hop's
+   `nonce_payload`
+3. The result is the onion's **outer header** plus the ordered hop records and payload blobs
 
-**Relay session key derivation:**
+**Relay session key and nonce derivation** (RFC-0858 §4.1 — the labels are `v2` and the
+`message_id` is in the info string; the `v1` recipe that used to stand here was superseded):
 
 ```text
 shared_secret = X25519(ephemeral_secret, relay_public_key)
-session_key = HKDF-BLAKE3(shared_secret, "ocrypt:onion:v1", hop_index || route_id)
-nonce = HKDF-BLAKE3(session_key, "ocrypt:nonce:v1", layer_index)[0..12]
+session_key    = HKDF-BLAKE3(salt="ocrypt:onion:v2:session",
+                             ikm=shared_secret,
+                             info="ocrypt:onion:v2:session" || hop_index(u16 BE) ||
+                                  route_id || message_id, length=32)
+nonce_payload  = HKDF-BLAKE3(salt="ocrypt:onion:v2:nonce:payload",
+                             ikm=session_key,
+                             info="ocrypt:onion:v2:nonce:payload" || hop_index(u16 BE) ||
+                                  route_id || message_id, length=12)
+nonce_instructions = HKDF-BLAKE3(salt="ocrypt:onion:v2:nonce:instructions",
+                                 ikm=session_key,
+                                 info="ocrypt:onion:v2:nonce:instructions" || hop_index(u16 BE) ||
+                                      route_id || message_id, length=12)
 ```
 
-**Forward secrecy:** Each layer uses a fresh ephemeral X25519 key. Compromise of one relay's key does NOT expose other layers or past sessions.
+The source MUST reject a `shared_secret` that is all zero (small-order point check). The
+hop's AEAD key, its two nonces and its MAC key are all derived from `session_key`; the MAC
+key is **separated** from the AEAD key and MUST NOT equal it (RFC-0858 §3.1 step 3).
+
+**Forward secrecy: this protocol has NONE against a relay's key compromise (corrected in
+v1.2.0).** The hop agreement is **ephemeral-static**: the source contributes a fresh
+ephemeral per message and the relay contributes its **static** long-term key, so a relay's
+static key compromise exposes that relay's **past and future** hop layers (RFC-0858 §3.3).
+v1.1.0 of this RFC stated that "each layer uses a fresh ephemeral X25519 key" and that a
+relay's compromise "does NOT expose ... past sessions"; that was **false of ORR**, which has
+no forward secrecy, and it is withdrawn. The remedy is RFC-0858's item F9 (an
+ephemeral–ephemeral hop agreement). **The forward-secrecy property that OCrypt's own
+primitives can provide is unchanged by this correction** — it is the _protocol_ that does not
+use it.
 
 Routing specification in RFC-0858 (Onion Relay Routing). OCrypt defines the cryptographic primitives; ORR defines the routing protocol.
 
@@ -313,6 +365,7 @@ output = HKDF-BLAKE3(ikm=seed, salt=context, info=epoch_bytes.to_be_bytes(), len
 ```
 
 Where:
+
 - `seed` = input key material (IKM)
 - `context` = domain separation string (salt)
 - `epoch_bytes` = 8-byte big-endian epoch value (info)
@@ -431,24 +484,28 @@ enum CryptoError {
 ## Implementation Phases
 
 ### Phase 1: Core Crypto (Months 1-3)
+
 - BLAKE3-256, Ed25519, X25519 integration
 - EncryptedEnvelope with ChaCha20-Poly1305
 - Session key establishment (X25519 → HKDF → AEAD)
 - Replay protection
 
 ### Phase 2: Mission Cryptography (Months 3-5)
+
 - MissionKeyHierarchy
 - Mission rekeying
 - Compartmentalization enforcement
 - Platform binding verification
 
 ### Phase 3: Attestation and Agility (Months 5-8)
+
 - GatewayAttestation
 - CryptoSuiteId algorithm negotiation
 - Key rotation with successor linkage
 - Deterministic randomness derivation
 
 ### Phase 4: Onion and Privacy (Months 8-12)
+
 - Onion layer construction (RFC-0858 integration)
 - Cover traffic generation
 - Stealth mission support
@@ -460,11 +517,11 @@ enum CryptoError {
 |--------|--------|------------|--------------|
 | Key compromise (long-term) | Critical | Forward secrecy via ephemeral session keys | Compromise simulation test |
 | Replay attack | High | `(envelope_id, sequence, logical_timestamp)` in authenticated data | Replay cache exhaustion test |
-| Metadata leakage | Medium | Cover traffic, metadata minimization | Traffic analysis simulation |
+| Metadata leakage | Medium | Metadata minimization. **Cover traffic is NOT a control here**: it is off by default and does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3) | Metadata minimization tests |
 | Forward secrecy violation | Critical | Ephemeral X25519 per session, key rotation with successor linkage | Past-session decryption attempt after key compromise |
 | Consensus isolation breach | Critical | Canonical plaintext hash verification, ciphertext excluded from consensus state | Fuzz test with mutated ciphertext |
 | Sybil via identity forgery | High | Ed25519 signature verification at every gateway, peer_id derivation from public key | Forged identity rejection test |
-| Onion routing de-anonymization | High | Layered encryption, relay knowledge isolation (prev/next hop only), cover traffic | Correlation attack simulation |
+| Onion routing de-anonymization | High | Layered encryption and RFC-0858 §2.3's knowledge partition. **Not** cover traffic (off by default; does not resist traffic analysis), and **not** forward secrecy (the hop agreement is ephemeral-static — a relay's static key compromise exposes its past and future layers, RFC-0858 §3.3) | Correlation attack simulation |
 | Mission cross-contamination | High | Mission-scoped key hierarchy, compartmentalized derivation | Cross-mission key leak test |
 | Platform metadata injection | Medium | Transport isolation rule — platform IDs never in authenticated data | Injection attack test |
 
@@ -699,6 +756,7 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft |
 | 1.1.0 | 2026-05-27 | Round 1 adversarial review fixes — 20 issues (1C, 5H, 5M, 3L) |
+| 1.2.0 | 2026-11-22 | **Amendment — §10's Onion Relay Extension is corrected against RFC-0858 as it now stands (v1.9.0).** The layer construction order now names the destination layer and the per-hop instruction and payload encryptions; the session-key and nonce derivation now uses the **`v2`** labels and includes the **`message_id`** in the info string, where v1.1.0 carried a **`v1`** recipe that omitted it and would have derived incompatible keys; the relay-knowledge sentence no longer claims a relay knows the **previous** hop's gateway id, which RFC-0858 §2.7.2 denies; and the **forward-secrecy claim is withdrawn** — the hop agreement is ephemeral-**static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1, and RFC-0858's item F9 for the remedy). **No OCrypt primitive changed**: this amendment corrects §10's _description_ of RFC-0858, and OCrypt's own API and labels are untouched |
 | 2026-07-20 | **Promoted to Accepted.** 7-day review + 2 maintainer approvals (@mmacedoeu + @cipherocto); no blocking objections. Status header + YAML frontmatter `status` field updated; file moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/` (R100 rename). Pre-acceptance completeness fixes applied (see prior 1.2.0 / 1.2.1 rows). |
 
 ## Related RFCs

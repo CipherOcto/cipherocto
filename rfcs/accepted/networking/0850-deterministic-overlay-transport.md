@@ -1,9 +1,9 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.3.0
+version: 1.4.0
 created: 2026-05-25
-updated: 2026-06-05
+updated: 2026-11-22
 authors:
   - CipherOcto Core Team
 related:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (v1.3.0)
+Accepted (v1.4.0)
 
 ## Authors
 
@@ -357,7 +357,6 @@ enum EnvelopeFlags {
 ```
 
 **Note:** Implementations MAY define additional flags above 0x0010 for platform-specific features.
-```
 
 **Envelope ID Derivation:**
 
@@ -626,6 +625,14 @@ Routes MUST NOT depend on:
 
 #### 7.3 Route Commitment
 
+> **This is NOT RFC-0858's route commitment (noted in v1.4.0).** RFC-0858 §2.6 defines a
+> `RouteCommitment` with a **different** structure, a **different** preimage and a
+> **different** purpose: RFC-0850's commitment here is a **public, recomputable** replay
+> check over the gateway sequence and the weights, while RFC-0858's is **source-local** — it
+> binds source-local diversity scores, it travels nowhere, and **no peer recomputes it**
+> (RFC-0858 §2.6, §What This Protocol Does Not Do item 6). The two share a name and nothing
+> else.
+
 Each route produces a commitment:
 
 ```rust
@@ -808,6 +815,7 @@ RAW/{binary}         → Raw binary mode (envelope + payload as native bytes, se
 ```
 
 **Mode selection** (deterministic: same payload + same capabilities → same mode):
+
 - If `capabilities.supports_raw_binary` → `RAW/{binary}` (raw binary mode — QUIC, WebRTC, NativeP2P, TCP)
 - If `payload.len() <= max_text_bytes` → `DOT/1/{base64}` (text mode)
 - If `payload.len() > max_text_bytes && capabilities.supports_upload` → `DOT/2/{msg_id}` (native mode)
@@ -898,7 +906,7 @@ QUIC connections between gateways follow a two-layer model:
 | Layer | Handles | Key Exchange | Forward Secrecy |
 |-------|---------|-------------|-----------------|
 | QUIC (TLS 1.3) | Transport session, connection migration, congestion control, mutual authentication | TLS 1.3 ECDHE (X25519 or P-256) | Per-connection key rotation |
-| Overlay (RFC-0853) | Mission-scoped encryption, onion hop keys, relay authentication (OPTIONAL — only when mission context exists) | X25519 ephemeral | Per-session ephemeral keys |
+| Overlay (RFC-0853) | Mission-scoped encryption, onion hop keys, relay authentication (OPTIONAL — only when mission context exists) | X25519 ephemeral | **Per-message** ephemeral keys for the onion path (RFC-0858 §3.1 step 2a: the source's per-hop ephemeral MUST be fresh for every message). The hop agreement is nevertheless **ephemeral-static**, so this row's forward-secrecy column is **not** the onion's: a relay's static key compromise exposes that relay's past and future onion layers (RFC-0858 §3.3) |
 
 **Handshake sequence:**
 
@@ -932,7 +940,7 @@ QUIC provides independent, ordered byte streams. DOT uses streams as follows:
 |-------------|---------|-------------|----------|
 | **Control** (stream 0) | Session management, capability negotiation, keep-alive | 1 per connection | Connection lifetime |
 | **Envelope** | DOT envelope transport | 1 per envelope | Envelope delivery |
-| **Onion** | ORR onion relay forwarding | 1 per active route | Route lifetime |
+| **Onion** | ORR onion relay forwarding | **1 carrier envelope per ORR message** (the onion is the carrier payload, verbatim) | Per message |
 
 **Control stream (stream 0):**
 
@@ -976,17 +984,30 @@ After writing, the stream is finished (`FIN`). The receiver reads until `EOF`, d
 
 **Onion streams:**
 
-For ORR relay forwarding (RFC-0858), a dedicated bidirectional stream is opened per active route. Hop frames:
+For ORR relay forwarding (RFC-0858), the **onion envelope is carried verbatim as the
+carrier envelope's payload** — one carrier envelope per ORR message, addressed to the **next
+hop's** gateway id. The carrier MUST NOT parse or alter the onion's bytes: the onion occupies
+the **whole** payload, and the onion's own structure (RFC-0858 §2.7.1's 172-byte outer
+header, §2.7.2's 354-byte hop record and the payload blob) is the only thing the next hop
+reads.
 
-```text
-┌──────────────────┬──────────────────┬──────────────────┬──────────────────┐
-│ frame_len (u32)  │ type (u16=0x0003)│ hop_index (u16)  │ encrypted_layer  │
-└──────────────────┴──────────────────┴──────────────────┴──────────────────┘
-```
+**The v1.3.0 onion-hop frame is withdrawn (corrected in v1.4.0).** v1.3.0 described a
+dedicated bidirectional stream per active route carrying frames of
+`frame_len ‖ type ‖ hop_index ‖ encrypted_layer`. **That frame is structurally incompatible
+with RFC-0858**: it carries only an encrypted layer, with no outer header and no hop record,
+so a relay built to it could not read the `route_id`, the `hop_count` or the
+`protocol_version`, and could not verify the hop MAC — and its cleartext `hop_index` field
+duplicates a value RFC-0858 says lives in the hop record **and nowhere else** (§2.7.2). The
+per-route-stream model is wrong for ORR as well: **every hop of an ORR route is a different
+peer**, and each relay forwards to the next hop's peer, so an onion is a per-message,
+per-peer object rather than a per-route stream frame. The onion envelope is carried as a
+**carrier envelope** like any other payload, and the transport framing (RFC-0850 §8.7.2's
+`frame_len`) delimits it.
 
-- `frame_len`: Big-endian. Number of bytes after `frame_len`. Value = 2 + 2 + `encrypted_layer.len()`.
-
-The stream stays open for the route's lifetime. Multiple hops on the same route reuse the stream. The stream is closed when the route expires or is torn down.
+There is **no per-route onion stream**: each hop of an ORR route is a different peer, so
+each hop's carrier envelope is written to that hop's own carrier stream, addressed to the
+next hop's gateway id. The stream is opened, used and closed per carrier envelope; it is
+not held open for a route's lifetime.
 
 ##### 8.7.4 Connection Management
 
@@ -1032,6 +1053,7 @@ The stream stays open for the route's lifetime. Multiple hops on the same route 
 ```
 
 `auth_mode` selects the TLS authentication model (see §8.7.2):
+
 - `"raw_public_key"`: Ed25519 key used directly via RFC 7250. `tls_cert_path`/`tls_key_path` are ignored; the gateway's Ed25519 identity key is used.
 - `"self_signed"`: Gateway generates a self-signed X.509 certificate from its Ed25519 key. `tls_cert_path`/`tls_key_path` point to the generated cert/key.
 - `"ca_signed"`: Standard PKI. `tls_cert_path`/`tls_key_path` point to CA-issued certificate and private key.
@@ -1579,6 +1601,7 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.1.0 | 2026-05-30 | Added QUIC Transport Profile (§8.7): stream multiplexing, 0-RTT, connection management, two-layer handshake, `PlatformType::Quic = 0x0015`, `RAW/{binary}` encoding mode, Phase 5 implementation plan |
 | 1.2.0 | 2026-06-28 | Added TCP and UDP Transport Profiles (§8.8, §8.9): `PlatformType::Tcp = 0x0016`, `PlatformType::Udp = 0x0017`, length-prefix framing, RAW/{binary} encoding, security considerations. Rationale: QUIC sits at Layer 1 but has a PlatformType; TCP and UDP are equally valid as direct peer-to-peer transports for infrastructure nodes, quota router meshes, and internal service communication. |
 | 1.3.0 | 2026-06-28 | Fixed payload transport gap: renamed `send_envelope` → `send_message(domain, envelope, payload)` in `PlatformAdapter` trait. Added `payload: &[u8]` parameter so adapters receive the actual data alongside routing metadata. Updated §8.6 encoding mode descriptions to reference payload parameter. This fixes a design gap where `PlatformAdapterBridge` discarded payload bytes after computing `payload_hash`. |
+| 1.4.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** **§8.7.3's onion-hop frame is withdrawn**: it carried only `encrypted_layer` plus a cleartext `hop_index`, with no outer header and no hop record, which is structurally incompatible with RFC-0858 — a relay built to it could not read the `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC — and the per-route bidirectional stream is wrong for ORR, whose hops are all different peers. The onion envelope is carried **verbatim as the carrier envelope's payload**, one carrier envelope per ORR message, addressed to the next hop's gateway id, and §8.7.3's stream table row now says so. **§7.3's `RouteCommitment` is marked as a different object from RFC-0858 §2.6's**, which is source-local and recomputable by no one but the source. And the overlay layer's forward-secrecy column now records that the onion path's ephemerals are **per-message** while the hop agreement remains **ephemeral-static**. **No envelope field, size or platform identifier changed**: the 282-byte `DeterministicEnvelope` and the carrier ceilings are untouched |
 
 ## Related RFCs
 

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.18.0
+version: 1.19.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4122,22 +4122,23 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.18.0** (corrected in v1.18.0: the pointer was still at revision 1.17.0 — it had itself
+1.19.0** (corrected in v1.19.0: the pointer was still at revision 1.18.0 — it had itself
+been corrected in v1.18.0 from revision 1.17.0 — it had itself
 been corrected in v1.17.0 from revision 1.16.0 — it had itself
 been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.15.0 from
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twelve** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirteen** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
 restructure, the cover-route construction, the §2.3 relay-knowledge correction, the v1.12.0
 registry closures, the v1.13.0 AEAD-failure closures, the v1.14.0 Error Handling table
 closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures, the
-v1.17.0 historical-record closures and the v1.18.0 dependent-record closures. The five
-answers below were re-checked against
-the v1.18.0 text).
+v1.17.0 historical-record closures, the v1.18.0 dependent-record closures and the v1.19.0
+record-arithmetic closures. The five answers below were re-checked against
+the v1.19.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4292,13 +4293,13 @@ to match.
 | Round 4 (bounded verification of v1.3.1)                                                                                                                              | 2026-11-20 | `docs/reviews/orr-layered-onion-review-r4-verification.md`                                                                                                                        | **5 findings**: 1 HIGH, 3 MEDIUM, 1 LOW — five bounded checks over the wire-format arithmetic, the instruction layout, the destination layer and the published vectors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Round 5 (full re-derivation of v1.3.2)                                                                                                                                | 2026-11-21 | this section                                                                                                                                                                      | The re-derivation that produced v1.3.2: it rebuilt every vector from the text with an independent implementation and found **four structural defects** that round 4's bounded checks could not reach                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Round 5 (two independent lenses over v1.3.2)                                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r5-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r5-crypto.md`                                                             | **36 findings** — wire 16 (1C/7H/5M/3L), crypto 20 (2C/4H/7M/7L): **3 CRITICAL, 11 HIGH, 12 MEDIUM, 10 LOW**. The three CRITICALs were claims the document made about itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Round 6 (two independent lenses over v1.4.0)                                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r6-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r6-crypto.md`                                                             | **43 findings** — wire 22 (2C/4H/7M/9L), crypto 21 (0C/5H/9M/9L): **2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW**. The two CRITICALs were stale restatements of the v1.3.x text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Round 6 (two independent lenses over v1.4.0)                                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r6-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r6-crypto.md`                                                             | **45 findings** — wire 22 (2C/4H/7M/9L), crypto 23 (0C/5H/9M/9L): **2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW**. The two CRITICALs were stale restatements of the v1.3.x text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 7 (two independent lenses over v1.4.1)                                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r7-wire-and-layering.md`                                                                                                                   | **10 findings** — wire 10 (0C/2H/4M/4L): **0 CRITICAL, 2 HIGH, 4 MEDIUM, 4 LOW**. The count halves from round 6, and the two HIGHs are both places where a procedure restated a specification incompletely                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Round 8 (two independent lenses over v1.4.2)                                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r8-wire-and-layering.md`, `docs/reviews/orr-layered-onion-review-r8-crypto.md`                                                             | **19 findings** — wire 10 (0C/3H/3M/4L), crypto 9 (2C/4H/2M/1L): **2 CRITICAL, 7 HIGH, 5 MEDIUM, 5 LOW**. Both CRITICALs were a construction the document pinned and its own vectors contradicted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Round 9 (re-derivation plus a direct pass over v1.4.3)                                                                                                                | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r9-vectors.md`                                                                                                                             | **10 findings** — **2 CRITICAL, 1 HIGH, 5 MEDIUM, 2 LOW**. Both CRITICALs were the v1.4.3 amendment's own changes, printed in one place and not in another                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Round 10 (the vector suite as a conformance suite; internal numeric and cross-reference consistency)                                                                  | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r10-vectors.md`, `docs/reviews/orr-layered-onion-review-r10-numeric.md`                                                                    | **40 findings** — **1 CRITICAL, 1 HIGH, 26 MEDIUM, 12 LOW**. Every published byte reproduced; the findings were a broken section, a broken table, three cross-RFC mis-citations, an undefined field and the suite's coverage gaps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Round 11 (the implementer's simulation: read the RFC as a specification to be implemented)                                                                            | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r11-implementer.md`                                                                                                                        | **35 findings** — **0 CRITICAL, 6 HIGH, 19 MEDIUM, 10 LOW**. Every finding is a place where the text left an implementer to guess, and six of them were places where two halves of the document disagreed with each other                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Round 12 (the operator's view; the cross-RFC interface pass)                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r12-operator.md`                                                                                                                           | **36 findings** — **1 CRITICAL, 12 HIGH, 19 MEDIUM, 2 LOW**. The CRITICAL was introduced by round 11's own closure, which named a CoverPolicy variant that does not exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Round 12 (the operator's view; the cross-RFC interface pass)                                                                                                          | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r12-operator.md`                                                                                                                           | **34 findings** — **1 CRITICAL, 12 HIGH, 19 MEDIUM, 2 LOW**. The CRITICAL was introduced by round 11's own closure, which named a CoverPolicy variant that does not exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 13 (the relay and the destination, plus the audit of round 12's own closures)                                                                                   | 2026-11-21 | `docs/reviews/orr-layered-onion-review-r13-relay-destination.md`                                                                                                                  | **23 findings** — **2 CRITICAL, 4 HIGH, 15 MEDIUM, 2 LOW**. Both CRITICALs were a rule the document stated in one section and did not perform in the other, and the audit of round 12's closures found four more                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Round 14 (the fresh-eyes lens: does the document deliver what it claims?)                                                                                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r14-fresh-eyes.md`                                                                                                                         | **19 findings** — **1 CRITICAL, 11 HIGH, 5 MEDIUM, 2 LOW**. The CRITICAL was a claim (§10.2's audit hook) that the document's own §2.1 denied and that no third party could perform; six HIGHs were summaries and threat tables asserting properties the body had already disowned                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Round 15 (the conformance-test lens, and the audit of round 14's own closures)                                                                                        | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r15-conformance-lens.md`                                                                                                                   | **18 findings** — **2 CRITICAL, 4 HIGH, 11 MEDIUM, 1 LOW** — plus **3 more** from the audit of round 14's closures. Both CRITICALs gave an implementer two incompatible rules: a cover-rate formula that omitted its own unit's scale, and a duplicate-pair insertion point stated twice with the duplicate check in between                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -4311,10 +4312,11 @@ to match.
 | Round 22 (the registry and operational-text lens: every reason name, every drop, every count)                                                                         | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r22-registry-and-ops-lens.md`                                                                                                              | **12 findings** — **1 HIGH, 9 MEDIUM, 2 LOW**. Round 21's eleven closures all held. The **HIGH** was that **four of §3.2's drops had no reason name and no `OrrError` variant at all** — the gateway-id mismatch, the instruction block's AEAD failure, the instruction block's non-zero padding or reserved bytes, and the transport-vector-root mismatch — so an implementer had to invent a name for each, and the registry forbids inventing one; four variants and four names are added and §3.2 now names them. The **MEDIUMs** were a fifth un-named drop, a registry name (`version_unsupported_source`) that **no rule raises** and that is therefore deleted, the `replay` row's actor and citations, §4.1's family table's exhaustiveness claim (five **unlabelled** BLAKE3 constructions sit outside it), the stale revision pointer in §Adversary Analysis, the replay-window eviction predicate (differing by one between §10.2 and the Operational Requirements), `high_water_state_lost`'s metric identifier (it was counted as a **drop**, and it is not one), and the `freshness_witness`'s **unaccounted leakage**. The **LOWs** were two truncated sentences and the registry's own actor tally                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Round 23 (the dry check: every round-22 closure verified, and every registry **citation** checked against the section it names)                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r23-dry-check.md`                                                                                                                          | **2 findings** — **1 HIGH, 1 MEDIUM**. Round 22's twelve closures **all held** — the second consecutive round whose closures all verified — and every derived claim recomputes correctly (eighteen names, twenty-three variants, seven exception rows, the actor tally, and every dropping step naming its variant at the step). The **HIGH** was that **§3.2 step 14 — the payload blob's AEAD open — named no variant and no reason name**, so the procedure carried no instruction for the protocol's most likely rejection, while the registry **cited step 14** as the home of `decryption_failure`. The **MEDIUM** was that the **destination's own AEAD open had no name at all**: the document describes **three** AEAD opens (the payload blob's `0x00`, the instruction block's `0x01` and the destination layer's `0x02`) and named the failure of **one**. A new variant, a new reason name and a new registry row are added, and the registry now has **eighteen** names                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Round 24 (the citations, one level deeper: every registry in the document, and the Error Handling table audited against the registry and against §2.4)                | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r24-error-handling-table.md`                                                                                                               | **2 findings** — **1 MEDIUM, 1 LOW**. Round 23's two closures **both held**, and every derived claim recomputes correctly. The **wider sweep found no other defect**: every `§3.2 step N` citation resolves, every registry citation resolves, every cross-RFC reference is correctly attributed, all fourteen KDF labels are in §4.1's family table, and the carrier and wire-format arithmetic is exact. The **MEDIUM** was that the Error Handling table's **first row** — the relay's own hop index not below the header's `hop_count` — named `InvalidHopIndex` but **not** the reason name `invalid_hop_index`, which §2.4 assigns to it explicitly, while the table's **other** `InvalidHopIndex` row (the header's `hop_count` out of range) does carry it. The **LOW** was that the registry's `oversize` row's actor was "relay" while the Error Handling table has a **source-side** `oversize` row, and the registry's own citation (§2.7.7) is where that source-side rule lives. The registry now has **eighteen** names, `OrrError` has **twenty-three** variants, and the actor tally is recomputed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Round 25 (the code lens: every claim the RFC makes about the shipped code, checked against the tree)                                                                  | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r25-code-lens.md`                                                                                                                          | **8 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**. **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** — the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: Vector 2c's published instruction block is **95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted — the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of §2.7.3. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob (it does — what is missing is the blob's length); that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree. The **LOWs** were the AEAD's contradictory execution class (§4.1 says Class B, the §RFC-0008 table says Class A) and §4.1's claim that §Implementation Phases reconciles the code's class annotations, which it does not                                                                                                                                                                                                                                                                                                               |
+| Round 25 (the code lens: every claim the RFC makes about the shipped code, checked against the tree)                                                                  | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r25-code-lens.md`                                                                                                                          | **8 findings** — **1 HIGH, 5 MEDIUM, 2 LOW**. **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** — the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: Vector 2c's published instruction block is **95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted — the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of §2.7.3. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob (it does — what is missing is the blob's length); that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree. The **LOWs** were the AEAD's contradictory execution class (§4.1 says Class B, the §RFC-0008 table says Class A) and §4.1's claim that §Implementation Phases reconciles the code's class annotations, which it does not                                                                                                                                                                                                                                                                                                               |
 | Round 26 (the vectors re-derived: every published value recomputed from the text alone, with no reference to the published value)                                     | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r26-vector-rederivation.md`                                                                                                                | **1 finding** — **1 MEDIUM**. **Every published value reproduces.** The whole chain was re-derived from the document's own text — BLAKE3, the section 4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 — and every value matches: the three transport vector roots, the three hop leaves, the Merkle root, all three inclusion paths and the root recomputed from each, both halves of Vector 1, the keyed message id, the ephemeral publics and all three shared secrets, all three session keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes, the route commitment, **the three instruction blocks decrypted from the published ciphertexts**, **the destination descriptor decrypted**, both XOR assertions in the corrected construction and both in the legacy one, and all nine cells of Vector 13's carrier table. The **MEDIUM** was about the RFC's **honesty**, not its protocol: section Test Vectors claimed that "every value below reproduces from the text", and rounds 21 and 22 both recorded that claim as a **positive result** — but it was **false for one vector for at least three revisions**, and the claim was asserted as verified. Round 26 also **proved** round 25's correction is the right one rather than a guess: hop 1's published `encrypted_next_hop` **decrypts** to exactly the corrected 96-byte value, and the old 95-byte value does not decrypt to anything                                                                                                                                                                                                                                                                                                          |
 | Round 27 (the historical-record lens: the version numbering, the round numbering, the per-round counts, and every statement the document makes about its own history) | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r27-historical-record-lens.md`                                                                                                             | **7 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**. Rounds 19 to 26 audited the protocol's rules, its registries, its citations, its claims about the shipped code and its published vectors. **None of them audited the record** — and a statement about the document's own history has no internal referent to keep it honest, so it rots silently. The **HIGH** was that the Version History table carried **two** `1.15.0` rows that **contradict each other**: an earlier draft of round 25's entry saying "3 findings (1 MEDIUM / 2 LOW)" — written before the HIGH was merged in and never removed — beside the completed entry saying "8 findings (1 HIGH / 4 MEDIUM / 2 LOW)", which is the count the Adversary Review table and the mission both carry. A reader of the version history got two accounts of the same round, one of which omits the HIGH entirely. The **MEDIUMs**: the table was **not ascending** — rounds 19 and 20 appended their rows at the bottom instead of inserting them, so `1.9.0` and `1.10.0` sat after `1.16.0`, while the mission asserted as a closed gap that "the version history is ascending and complete"; the record said there were **fifteen** KDF labels in §4.1's family table when the table has **fourteen** (the fifteenth string a scan finds is the family wildcard itself); the mission's four round counts were stale by one round; and the document's own rounds were **counted two ways** — the 2026-05-27 series in the `1.1.0` row and the 2026-11-20-onward series in the table share the word "round", and the section now says which is which. The **LOWs**: round 14's narrative gave two different counts for the same set of prior rounds in one sentence, and the "the wire format is confirmed sound for the twenty-seventh time" ordinal was literally false for the rounds that found wire defects |
 | Round 28 (the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject)                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r28-dependent-record-lens.md`                                                                                                              | **3 findings** — **3 MEDIUM**. Round 19 amended the neighbour RFCs against RFC-0858 v1.9.0; **eight revisions later**, three of their statements about ORR had gone stale. The **first** was RFC-0853 §10's claim that "RFC-0858 §4.1's family table **is exhaustive**" — RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so the Accepted substrate asserted an exhaustiveness the subject had withdrawn. The **second** was RFC-0853 §10 and RFC-0856 §11.1, which both said they stated RFC-0858 §2.3's partition **exactly** — and RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, which neither listed; RFC-0853's threat table's de-anonymization row did not account for it either. The **third** was the architecture document's module table, which pinned **four stale versions** of the RFCs it describes — RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind — none of them updated when the ORR loop's own amendments moved them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Round 29 (the record's arithmetic: every per-round total checked against its own severity breakdown and against the round's own artifact)                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r29-record-arithmetic-lens.md`                                                                                                             | **5 findings** — **3 HIGH, 2 MEDIUM**. The review record's own numbers did not add up. The **HIGHs**: round 6's total was **43** where the two lenses had **22** and **23** findings — the crypto artifact's own counts are 0 CRITICAL / 5 HIGH / 9 MEDIUM / 9 LOW, which is **23**, and the RFC's own combined breakdown, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, is **45** — so the record contradicted itself and the artifact, and had done since v1.4.1, **twenty-three revisions**; and round 12's total was **36** where its artifact's own summary reads "**34 findings: 1C/12H/19M/2L**", so the breakdown was right and the total wrong. The **third HIGH** was structural: the narrative carried a **duplicated, empty heading** — `### Round 25 — the code lens` appeared **twice, consecutively** — and the narrative rounds were **not in order** at all: 3 to 18 ascending, then 26, 27, 28, 25, 25, 24, 23, 22, 21, 20, 19. The **MEDIUMs**: round 25's breakdown summed to **7** while its total said **8** — the artifact's eight findings are F1 HIGH, F2 to F6 MEDIUM, F7 and F8 LOW, so the breakdown is 1 HIGH / 5 MEDIUM / 2 LOW                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -4565,7 +4567,7 @@ else.
 
 Round 6 ran **two independent lenses** over v1.4.0, in parallel and without sight of each
 other's work: a **wire-format and layering** lens (22 findings — 2C/4H/7M/9L) and a
-**cryptographic soundness** lens (21 findings — 0C/5H/9M/9L). **43 findings between them:
+**cryptographic soundness** lens (23 findings — 0C/5H/9M/9L). **45 findings between them:
 2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW.** v1.4.1 closes all of them.
 
 **What the round confirmed first, by execution rather than by reading.** Both lenses rebuilt
@@ -5127,7 +5129,7 @@ place.
 Round 12 ran as **one lens** — _you have been asked to RUN this network: what does this RFC
 leave an operator to figure out?_ — and as a **direct cross-RFC interface pass** over the
 interfaces RFC-0858 consumes: RFC-0851's gateway directory, RFC-0856's route selection,
-RFC-0850's carrier envelope, RFC-0860's relay scores and RFC-0853's KDF family. **36
+RFC-0850's carrier envelope, RFC-0860's relay scores and RFC-0853's KDF family. **34
 findings: 1 CRITICAL, 12 HIGH, 19 MEDIUM, 2 LOW.** v1.4.7 closes them.
 
 **The CRITICAL was one I introduced.** Round 11 added a mapping table from `CoverPolicy`
@@ -5854,600 +5856,6 @@ this round's findings was a sentence that was true once.** Not one was an error 
 original drafting. Seventeen rounds in, the document's remaining defects are almost entirely
 **drift**: text that was correct and was not revisited when the thing it described moved.
 
-### Round 26 — every published vector, re-derived
-
-Round 25's HIGH was a **published test vector that was wrong by one byte**, and it survived
-twenty-four rounds of review because every earlier round checked the vectors against
-**themselves**. Round 26 applies the lesson one level deeper: **re-derive every published
-value from the text alone, with no reference to the published value, and compare.**
-
-**1 finding: 1 MEDIUM.** v1.16.0 closes it.
-
-**Every published value reproduces.** The whole chain was re-derived from this document's own
-text — BLAKE3, the §4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 — and
-every value matches: the three transport vector roots, the three hop leaves, the Merkle root,
-all three inclusion paths and the root recomputed from each, both halves of Vector 1, the
-keyed `message_id`, the ephemeral publics and all three shared secrets, all three session
-keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop
-MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes,
-the route commitment, **the three instruction blocks (decrypted from the published
-`encrypted_next_hop` fields)**, **the destination descriptor (decrypted)**, both XOR
-assertions in the corrected construction and both in the legacy one, and all nine cells of
-Vector 13's carrier table.
-
-**Two positive results worth recording.** The **legacy** construction's negative half holds:
-the legacy payload and instruction ciphertexts XOR to the same value as the destination layer
-and the instructions plaintext, because the shared `(key, nonce)` makes the keystream cancel
-— the defect v1.2.0 removes, demonstrated executably. And the **corrected** construction's
-two XORs **differ**, which is the same fact from the other side.
-
-**The MEDIUM was about the RFC's honesty, not its protocol.** §Test Vectors opened with the
-claim that "every value below reproduces from the text", and rounds 21 and 22 both recorded
-that claim as a **positive result**. **It was false for one vector for at least three
-revisions**, and the claim was asserted as verified. Round 26 also **proved** that round 25's
-correction is the right one rather than a guess: hop 1's published `encrypted_next_hop`
-**decrypts** under hop 1's published key, nonce and AAD to exactly the corrected 96-byte
-value, and the old 95-byte value does not decrypt to anything. The ciphertext was always
-right; the published plaintext was a transcription typo.
-
-**The lesson.** **A claim that a suite was verified is itself a claim about the suite, and it
-goes stale exactly like any other.** The RFC recorded the suite's coverage claim as a
-positive result and did not re-check it when the vectors changed around it — the same
-defect the loop has been closing in the registry, in the citations, and in the code claims,
-now caught in the suite's own claim.
-
-**The wire format is confirmed sound again, and now on stronger
-evidence than ever**: the suite is not merely internally consistent, it is **reproducible
-from the text alone**.
-
-### Round 27 — the historical record
-
-Rounds 19 to 26 audited the protocol's **rules**, its **registries**, its **citations**, its
-**claims about the shipped code**, and its **published vectors**. None of them audited the
-**record** — the version numbering, the round numbering, the per-round finding counts, the
-artifact references, and the sentences in which the document says how much review it has
-had.
-
-**Why the record is different from everything else the loop has audited.** A rule is checked
-against the protocol. A registry is checked against the rules that raise its entries. A
-citation is checked against the section it names. But a statement about the document's own
-history has **no referent inside the document** — nothing checks it, so it rots silently.
-Round 21's lesson was that a registry is a document like any other. Round 27's lesson is
-one level further out: **so is the review record**.
-
-**7 findings: 1 HIGH, 4 MEDIUM, 2 LOW.** v1.17.0 closes them.
-
-**The HIGH was two rows for one version, saying different things.** The Version History
-table carried **two** `1.15.0` rows. The first was an **earlier draft** of round 25's entry,
-written before the HIGH (the 95-byte published instruction block) was merged in, saying
-"**3 findings (1 MEDIUM / 2 LOW)**" — and it was never removed when the completed entry was
-added beside it saying "**8 findings (1 HIGH / 4 MEDIUM / 2 LOW)**". The completed entry's
-count is the one the Adversary Review table and the mission both carry, so the stale row was
-simply wrong; but it was **wrong in the direction that hides the round's worst finding**, and
-a reader of the version history — the canonical place to ask "what happened in each round" —
-would have read it.
-
-**The MEDIUMs were the record disagreeing with itself in four places.** The table was **not
-ascending**: rounds 19 and 20 **appended** their rows at the bottom instead of inserting them,
-so `1.9.0` and `1.10.0` sat _after_ `1.16.0` — while the mission asserted, as a **closed**
-gap, that "the version history is ascending and complete". The record said there were
-**fifteen** `ocrypt:onion:v2:*` labels in §4.1's family table; the table has **fourteen**
-(the fifteenth string a scan finds is the family wildcard itself). The mission's four
-round-count statements were stale by one round. And the document's rounds were counted **two
-ways**: the 2026-05-27 series (the `1.1.0` row's "Round 1", 35 findings "across rounds 1–4")
-and the 2026-11-20-onward series in the table share the word "round", so "how many rounds
-does this RFC record?" had no single answer — which is why the section now says which is
-which, and why the mission's counts state their subject.
-
-**The LOWs were a sentence that contradicted itself and an ordinal that was not true.** Round
-14's narrative gave two counts for the same set of prior rounds in one sentence ("the
-fourteen rounds of context behind it … because the previous thirteen rounds"), and the four
-"the wire format is confirmed sound for the twenty-seventh time" ordinals were literally
-false for the rounds that found wire defects — the convention was really "the Nth round in
-the series", so the ordinals are dropped and the substantive claim kept.
-
-**What the sweep found sound.** The Adversary Review rounds table is ascending and covers
-rounds 2 through 27 with no gap (round 5 has two rows because it ran two lenses). Every
-per-round finding count in that table agrees with the same round's Version History row and
-with the mission's table, for every round from 5 to 27 — the single exception being the
-stale `1.15.0` row above. Every review artifact path the RFC and the mission cite **exists
-on disk**. The enum has **twenty-three** variants, the registry **eighteen** names and the
-Error Handling table **26** rows, matching every count the record asserts about them.
-
-**The lesson.** **Every document needs a lint pass over its own record** — the version
-numbering ascending and unique, the counts matching what they count, and every "how much has
-been done" sentence naming its subject. Until round 27, this document had none, and its
-record had been wrong in seven places for up to twenty-six rounds.
-
-### Round 28 — the neighbours' own records
-
-Round 27 audited **this** document's record. Round 28 applies the same lens to the
-**documents that describe ORR**: the neighbour RFCs and the architecture document. Round 19
-amended five of them against RFC-0858 v1.9.0; **eight revisions later**, three of their
-statements about ORR had gone stale — and every one of them had gone stale **because this
-RFC changed**, not because the neighbour was wrong when it was written.
-
-**3 findings: 3 MEDIUM.** v1.18.0 closes them, and **two neighbour RFCs are amended**.
-
-**The first was an Accepted substrate asserting an exhaustiveness the subject had withdrawn.**
-RFC-0853 §10 says: "RFC-0858 §4.1's family table is exhaustive, and every derivation in it
-uses a label from that table and no other." RFC-0858 **v1.12.0** scoped that obligation —
-five **unlabelled** `BLAKE3-256` constructions (`transport_vector_root`, the Merkle tree's
-internal node, `relay_hash`, `transport_hash`, `diversity_hash`) sit outside the table — and
-the correct scope is "every derivation that **carries a label** uses a label from that table
-and no other". RFC-0853 is **Accepted**, and it was still claiming the withdrawn form.
-
-**The second was two documents claiming to state §2.3's partition "exactly".** RFC-0853 §10
-and RFC-0856 §11.1 both say it. RFC-0858 **v1.12.0** added a **third public fact** — the
-source's **per-route message ordering**, because the `freshness_witness` is a cleartext
-outer-header field — and **neither** listed it. RFC-0853's threat table's "Onion routing
-de-anonymization" row did not account for it either. A relay's knowledge list that omits a
-cleartext counter is a knowledge list that understates what an observer learns.
-
-**The third was the architecture document's version pins.** Its module table and its diagram
-pinned RFC-0858 at **v1.10.0** — seven revisions behind — and RFC-0850, RFC-0853 and RFC-0856
-each one behind. Every one of those versions moved **because of this loop's own amendments**,
-and the pins were never moved with them. The document's other columns — the file counts and
-the line counts — were checked and **hold**.
-
-**The lesson.** **A neighbour's description of the subject is a claim about the subject, and
-it decays every time the subject is revised.** Round 19 fixed the neighbours against
-v1.9.0; nothing re-checked them against v1.17.0. The loop's rule that "the whole repository
-is the specification's surface" is not satisfied by a **one-time** sweep: a sweep is a
-snapshot, and the subject moves. **What makes the difference is that the sweep is cheap when
-the subject's changes are recorded** — and this RFC records them.
-
-### Round 25 — the code lens
-
-### Round 25 — the code lens
-
-Round 25 is the first round in a while to look **outward** — at the shipped code the RFC
-describes, rather than at the RFC's own prose. The question it asked is narrow and useful:
-**are the RFC's statements about the code accurate?**
-
-**8 findings: 1 HIGH, 4 MEDIUM, 2 LOW, 1 further MEDIUM** — seven distinct defects from
-eight lenses' worth of findings, with one of the eight folding into a closure already made in
-this revision. v1.15.0 closes all of them.
-
-**The code is in the state the RFC says it is in.** All **thirteen** live code defects the RFC
-enumerates are live, and the majority of the RFC's forty code claims were checked and
-**hold**: the 96/128/112 widths, `peel_layer` ignoring the 16 padding bytes, the unverified
-reserved region, the empty AAD everywhere, the shared `(key, nonce)`, the absent `message_id`
-in both KDFs, the public-`route_id` ephemeral, the flat route root, the absent small-order
-check, the absent `inclusion_path`, the two-test-file-only consumer set, the dead
-`ocrypt/onion.rs`, and all three published `transport_vector_root` values.
-
-**The HIGH was in the test vectors, not the code: Vector 2c's published instruction block is
-95 bytes, not 96.** The suite's headline claim is that "every value below reproduces from the
-text", and §Key Files to Modify requires the suite to be transcribed as an executable test.
-The published block was:
-
-> `instructions_plaintext (hop 1) = 0404…04040004d2…d2000503030000…`
-
-**One `d2` byte pair is missing from the `domain_id`.** The block is therefore 95 bytes, its
-`domain_id` field is 31 bytes where the layout makes it 32, and every field after it is
-shifted by one: the block parses as `priority = 0x0503` (1283, not 5), `censorship_score = 0`
-(not 3), and 25 reserved bytes (not 26). The RFC's own prose one line above the value says
-"the published `type 4 / D2 x 32 / priority 5 / bandwidth 3 / censorship 3`", and the
-normative layout of §2.7.3 — which the RFC declares to be the shipped code's layout — makes
-the block 96 bytes. An implementer transcribing the published value would have built a
-**95-byte instruction block**, and Vector 8's 96-byte block, which does match the code
-exactly, would not have reproduced beside it.
-
-**The four MEDIUMs.**
-
-- **The RFC's list of what the code's error enum lacks named five variants; it lacks
-  thirteen.** §2.4's enum has twenty-three variants, `error.rs` has ten, and the list was
-  last written for v1.4.7 — so the four variants v1.12.0 added and the one v1.13.0 added were
-  never listed. The document's own statement of the outstanding implementation work was
-  **seven rounds out of date**.
-- **The RFC's own account of the shipped hop MAC was wrong.** Defect 8 said the MAC covers
-  "neither the outer header's `layered_route_root` and `hop_count` nor the payload blob". It
-  **does** cover the blob — `compute_hop_mac` takes it as its second argument. What is
-  missing is the blob's **4-byte length prefix**, which is what §3.1 step 2k binds and what
-  makes the omission exploitable.
-- **The RFC put the non-constant-time MAC comparison in the wrong function.** Defect 4 said
-  it is "at its call site in `construct_onion`"; `construct_onion` performs **no comparison**
-  at all — it is the construction side and computes the MAC. The comparison is in the
-  relay-side `peel_layer`.
-- **The RFC pointed at the wrong file for the RFC-canonical derivation.** The KDF-alignment
-  row said the `ocrypt:onion:v2:*` derivation "lives in `crates/octo-network/src/ocrypt/onion.rs`" —
-  which is the **dead, forbidden** parallel implementation using the `"ocrypt:onion:v1"` and
-  `"ocrypt:onion:nonce:v1"` domains that §Key Files to Modify orders **deleted**. The v2
-  family exists nowhere in the tree: it has to be **written**, not found.
-
-**The two LOWs** were that §4.1 claimed the shipped code's class annotations "are reconciled
-to that in the Implementation Phases section", a section that mentions **no** execution class at all,
-while the code's own `ORR_EXECUTION_CLASS_TABLE` has **two** entries that contradict this RFC
-("Onion construction" as Class C, where route construction is Class A, and "Cover traffic
-generation" as Class C, where the RFC states there is no cover-traffic timing model to
-classify); and that the RFC says the AEAD is **Class B** in §4.1 while the §RFC-0008
-Execution Class Mapping table says **Class A**.
-
-**And one more code claim the RFC makes is now corrected**: §2.7.3's "verified against the
-tree" list did not record that `peel_layer` **never performs the transport-vector-root check**
-at all — it parses the transport vector out of the instruction block and never compares it
-against the relay's own hop record.
-
-**The lesson.** The loop's characteristic defect, at its largest scale yet: a section that
-states a fact about **something outside itself** is not re-checked when the other thing
-changes — and this RFC's own review rounds are what changed it.
-
-**The wire format is confirmed sound again.** Round 25 changed no byte:
-the one value it corrected, Vector 2c's published instruction block, is a **test vector**,
-not a wire field.
-
-### Round 24 — the citations, one level deeper
-
-Round 23's lesson was that **a registry's "Where" column is a claim about another section,
-and it must be checked against that section's text**. Round 24 applies that lesson to **every**
-registry in the document rather than to the reason registry alone, and to the **Error Handling
-table** — the document's second table of normative drop conditions, which rounds 22 and 23
-both amended without ever auditing its rows against the registry.
-
-**2 findings: 1 MEDIUM, 1 LOW.** v1.14.0 closes both.
-
-**Round 23's two closures both held**, and every derived claim recomputes correctly:
-**eighteen** reason names, **twenty-three** `OrrError` variants, **seven** exception rows,
-the actor tally, every dropping step of §3.2 naming its variant and its reason name at the
-step, and every `§3.2 step N` citation resolving.
-
-**The wider sweep found no other defect.** Every `§3.2 step N` citation in the document
-resolves; every registry row's "Where" cell resolves and names the variant and reason name
-the row claims; every cross-RFC `§X.Y` reference is correctly attributed to a neighbour; all
-fourteen `ocrypt:onion:v2:*` labels are in §4.1's family table and every table entry is used;
-and the carrier arithmetic (the 1342- and 3562-byte thresholds, the five excluded carriers, the
-61974-byte `MAX_PLAINTEXT`, UDP's 65535 against Matrix's 65536) and the wire-format figures
-(the 172-byte header, the 354-byte hop record, the 96 + 16 + 16 instruction field, the
-132-byte descriptor, `320 + 370·H`) all recompute exactly.
-
-**The MEDIUM was that the Error Handling table's first row named the variant but not the
-reason name.** The row is the relay's own hop index not below the header's `hop_count`
-(§3.2 step 5), and it read:
-
-> `InvalidHopIndex { index, max }`
-
-with no reason name. §2.4's `InvalidHopIndex` doc comment assigns one explicitly — "The
-operator-visible reason name is `invalid_hop_index`" — and the **second** `InvalidHopIndex`
-row in the same table, the other of §2.4's two ways, does carry it. So the table had two rows
-for one variant and **the two rows disagreed**. The registry's `invalid_hop_index` row cites
-**both** conditions, so an implementer coding from the table alone had a name for one and none
-for the other. §3.2 step 5 names the reason, so the procedure was right and the table was the
-odd one out.
-
-**The LOW was that the registry's `oversize` row's actor did not match the table.** The
-registry says "relay"; the Error Handling table has a **source-side** `oversize` row ("the
-source refuses to construct it, nothing is emitted"), and the registry's own citation —
-§2.7.7 — is where the source-side rule lives ("If the payload exceeds `MAX_PLAINTEXT`, the
-source **MUST drop the message**"). The registry's actor is now "relay and source", its Notes
-say which is which, and the **actor tally** is recomputed: **ten relay-only, two
-relay-and-destination, one relay-and-source, one all-three, two source-only, two
-destination-only** — still eighteen names.
-
-**The lesson extends round 23's.** Round 22 built the registry; round 23 found that a
-registry row's citation could point at nothing; round 24 found that **a table can disagree
-with the registry about a row it shares with it**. The check is the same in both rounds:
-**take every normative row and ask what the other normative sections say about it.**
-
-**The wire format is confirmed sound again.** Round 24 changed no byte.
-
-### Round 23 — the dry check, and the registry's citations
-
-Round 23's job was a **dry check**: verify that every closure round 22 recorded is actually
-applied in the text, and look for anything new. **It is not dry.**
-
-**2 findings: 1 HIGH, 1 MEDIUM.** v1.13.0 closes both.
-
-**Round 22's twelve closures all held** — the second consecutive round whose closures all
-verified — and every derived claim recomputes correctly from the text: **eighteen** reason
-names, **twenty-three** enum variants, **seven** exception rows, the actor tally, and every
-dropping step of §3.2 naming its variant and its reason name **at the step**.
-
-**The HIGH was that §3.2 step 14 — the payload blob's AEAD open — named no variant and no
-reason name.** The step read:
-
-> 14. Decrypt this hop's payload blob with nonce_payload → the plaintext of this hop's layer
->     (§3.1 step 2j).
-
-and went straight on to the length checks. It never said what happens if the decryption
-fails. `DecryptionFailed` does not appear in §3.2 at all. Yet the registry **cited step 14 as
-its home** — `decryption_failure | relay | §3.2 step 14` — and the Error Handling table had
-the row. So the registry pointed at a step that did not contain the failure it claimed to
-locate, and an implementer reading §3.2 as the procedure — which is what §3.2 is — had **no
-instruction at all** for the protocol's most likely rejection.
-
-**Why round 22 missed it.** Round 22's HIGH was "four of §3.2's drops have no reason name and
-no variant", and it was found by reading the **dropping** steps. Step 14's failure is not a
-**drop** — it is the **absence of a drop instruction**. The lens looked for steps that said
-"DROP" and did not name a variant; step 14 says nothing at all, which is invisible to that
-search. Round 23 found it by checking the registry's **"Where" citations against what each
-cited step actually contains** — the check round 22 did not perform, because round 22 was
-verifying that names existed, not that the citations resolved.
-
-**The MEDIUM was that the destination's own AEAD open had no name at all.** The destination's
-procedure opens the destination layer with its AAD's purpose byte `0x02`, and nothing in
-§3.2 says what the destination does if that open fails — its numbered steps 1 to 5 all begin
-"Check that the descriptor's …", which presupposes an open descriptor. The Error Handling
-table's `DecryptionFailed` row has the actor **relay**. So the document describes **three**
-AEAD opens and named the failure of **one** (§3.2 step 11, `instruction_decryption_failure`):
-the relay's payload blob's (now closed) and the destination layer's were both unnamed.
-
-**The lesson is a sharper version of round 22's.** A registry's **"Where" column is a claim
-about another section**, and it must be checked against that section's text. Round 22 checked
-that every name had a row; round 23 checked that every row's **citation resolved** — and two
-citations pointed at steps that do not contain what the registry says they contain. **A drop
-that is not written as a drop is invisible to a search for unnamed drops**, and there are two
-of them.
-
-**The wire format is confirmed sound again.** Round 23 changed no byte:
-the new variant carries no wire field, the new reason name is a metric label, and the
-protocol version stays `0x0105`.
-
-### Round 22 — the registry and operational-text lens
-
-Round 22 read the document's **two registries** and the **operational text around them** as a
-single object: every reason name, every `OrrError` variant, every drop §3.2 performs, every
-count the document states, and every sentence the operational sections make about the two.
-
-**12 findings: 1 HIGH, 9 MEDIUM, 2 LOW.** v1.12.0 closes all 12. Ten came from the
-registry lens; two more — the `freshness_witness`'s unaccounted leakage and the exception
-table's count — were found by a further read of the operational text while closing the
-first ten.
-
-**Round 21's eleven closures all held.** The registry grew to fourteen names, the
-name-formation rule was corrected, the exception table enumerated, `unsupported_version`'s
-actor was fixed, §6.2's emitter, §2.7.4's header-value count and §3.2 step 4's bound all
-landed. None of them left a residue.
-
-**The HIGH was that four of §3.2's drops had no name and no variant at all.** §3.2's
-sixteen steps name a variant at every point where an envelope is discarded — and four points
-named none:
-
-1. **step 5**, the hop record's `relay_gateway` naming none of this relay's configured
-   gateway ids — a drop with no `OrrError` variant and no reason name;
-2. **step 11**, the **instruction block's** AEAD failing to open — a drop with no variant, and
-   one that an implementer would most plausibly have conflated with the payload blob's
-   `decryption_failure`, although the two are **different AEAD opens**, distinguished by their
-   AAD's purpose byte (`0x01` against `0x00`);
-3. **step 11**, the instruction block's 16 padding bytes or its 26 reserved bytes being
-   non-zero — a protocol violation, not a cryptographic failure, and so a distinct condition
-   from step 11's first;
-4. **step 12**, the transport vector the relay just read not hashing to the
-   `transport_vector_root` in its **own** hop record — distinct from `commitment_failure`,
-   which compares the hop **leaf** against the **header's** root.
-
-The registry forbids inventing a name, so an implementer reading §3.2 as written had **no
-compliant way** to count these four drops at all — the same shape as round 21's
-`HighWaterStateLost` finding, in the same registry, and the lesson is the same one: **a
-registry that is declared exhaustive has two failure modes, and only one of them is a name
-that should not be there.** A name no rule raises is a defect; a drop no name reaches is a
-defect; and this round found the second kind in a registry that round 21 had just corrected
-in the first.
-
-**The closure went further than the finding, and had to.** Naming the four drops was not
-enough: the other twelve steps of §3.2 that drop an envelope named their variant in the
-**Error Handling** table but not **at the step** — "DROP the envelope", "DROP it", "drop the
-envelope and do not forward" — so an implementer coding the procedure as written had to look
-the variant up somewhere else, and the procedure was the thing being implemented. **Every
-drop in §3.2 now names its variant and its reason name at the step that raises it**, the
-destination's steps included, and the three Error Handling rows that carried a variant but no
-reason name now carry both.
-
-**The eight MEDIUMs.**
-
-- **A fifth un-named drop**: §3.2 step 12's transport-vector-root mismatch, separated from
-  the HIGH's fourth item once the two were seen to be one drop with two names in the making.
-  It now has its own variant, `TransportVectorMismatch`, and its own reason name.
-- **A registry name that no rule raises.** `version_unsupported_source` was in the registry,
-  in the exception table and in round 21's compatibility entry — and **no rule in the document
-  ever raised it**. §2.7.6's version gate is one check, counted by a relay and by the
-  destination, and §3.2's step 2 raises `unsupported_version`. A name with no rule behind it
-  is a name an operator will eventually see on a dashboard and cannot explain. **It is
-  deleted**, and the registry is now **seventeen** names: fourteen from round 21, plus the
-  four new ones, less the deleted one.
-- **The `replay` row's actor and citations.** The row said the actor was the relay alone, but
-  §10.1 gives the destination two duplicate checks that raise the same name, and §10.2 and
-  §3.2 step 6 raise it at the relay. The actor is now "relay and destination", and the row's
-  citations name all three sites.
-- **§4.1's family table claimed an exhaustiveness it did not have.** The obligation read
-  "every derivation in this RFC uses a label from this table and no other", but **five
-  unlabelled `BLAKE3-256` constructions** sit outside the table: the `transport_vector_root`,
-  the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and
-  `diversity_hash`. They are single digests with no label, no salt and no info string, and
-  they are not run through the extract-and-expand primitive at all. The obligation's true
-  scope is **every derivation that carries a label**, and it now says so.
-- **The revision pointer in §Adversary Analysis was stale.** The 5-Question test was answered "for
-  the specification as corrected by revision **1.6.0**" — a pointer that was already one
-  revision stale when it was written and is now six rounds out. It points at 1.12.0, and the
-  answers were re-checked against this text.
-- **The replay-window eviction predicate differed by one.** §10.2 said an entry becomes
-  evictable when the mark has advanced **more than** `ORR_REPLAY_WINDOW` messages past it;
-  the Operational Requirements said the window is the number by which the mark must advance
-  **at least** that many messages. Two implementers would have built two relays that evict
-  on different schedules. The predicate is now exact and stated once: `m >= e +
-ORR_REPLAY_WINDOW`.
-- **`high_water_state_lost` was counted as a drop, and it is not one.** The registry's metric
-  identifier was `orr_drop_total{reason="high_water_state_lost"}`, so a relay that lost its
-  high-water store — a **security event** — reported it as a discarded envelope. It has its
-  own counter, `orr_high_water_state_lost_total`, and the row says why.
-- **The exception table's count was five, and it is six.** `instruction_decryption_failure` is
-  also not the `snake_case` of `InstructionDecryptionFailed` — it is named for **what failed**
-  (the instruction block) rather than for the class of failure, because the payload blob's
-  AEAD failure is `decryption_failure` and the two must be distinguishable. The table was
-  missing a member of a set it declared exhaustive, and the count was wrong in the sentence
-  and in the table. The table gains the sixth row, the count reads **six** wherever it is
-  stated, and the row says why the name differs — which is also where the two AEAD failures'
-  distinction is now made in the registry itself.
-- **The `freshness_witness`'s leakage was unaccounted for.** The source's per-route counter
-  is on the wire in the cleartext, but no leakage account named it: the Traffic Analysis
-  section's per-route-volume row named only the `message_id`, and assumption **A10** listed
-  only `message_id`, `hop_count` and `dest_ephemeral_public`. This is the round's own
-  finding, made while auditing the operational text. The witness leaks **more** than the
-  keyed `message_id` does: it leaks the **order and the spacing** of a route's messages, not
-  just the count. The account now says so — in §2.3's list of what is public, in the Traffic
-  Analysis row, in A10 and in §What This Protocol Does Not Do.
-
-**The two LOWs** were two truncated sentences — "no single relay holds both" without its
-object, in two places — and `high_water_state_lost`, which was counted on `orr_drop_total` as
-though a relay that lost its high-water store had discarded an envelope, and whose "Where"
-cell was not a § reference. The former has its own counter now, and the latter is a §
-reference. The registry's own **actor tally** was also wrong — it counted the relay-only
-names wrongly once round 21's `unsupported_version` correction landed — and it is now derived
-from the table: **eleven relay-only, two relay-and-destination, one all-three, two
-source-only, two destination-only**.
-
-**A positive result.** The registry's arithmetic was checked end to end: **seventeen** names,
-**twenty-two** enum variants, **six** exception rows, every one of §3.2's sixteen steps
-naming a variant or a reason name that exists, and every capacity and threshold figure
-recomputed from its inputs. The registry now agrees with the prose everywhere it is read from.
-
-### Round 21 — the propagation lens and a fresh-eyes correctness pass
-
-Round 21 did two things. It **re-verified round 20's fifteen closures** — did they land, in the
-text, everywhere? — and it ran a **fresh-eyes correctness pass** over the document as a
-specification, reading it as an implementer who must build it.
-
-**11 findings: 2 HIGH, 5 MEDIUM, 4 LOW.** v1.11.0 closes all 11.
-
-**Round 20's closures held.** All fifteen of round 20's corrections are in the text where they
-were put, and none of them introduced a new contradiction. The §2.3 relay-knowledge correction
-propagated to its two companion tables and to the three neighbours that had been made to
-contradict it; the Proof-of-Relay correction reached the exclusion list; the RFC-0853
-conformance obligation is closed; RFC-0850's onion-stream withdrawal reached all five of the
-places it had to reach. **That is the first round in twenty-one whose closures were all
-verified as applied** — and it is worth saying plainly, because round 20 found fifteen that
-were not.
-
-**The two HIGHs were in the reason-name registry, and they are the registry's own fault.**
-
-- **The rule that forms a reason name invalidated six of the registry's own thirteen
-  normative names.** The registry said a reason name **is** the §2.4 variant's name in
-  `snake_case`, and that "a name that is not the snake_case of a variant is not a reason
-  name". But `replay` is not the snake_case of `ReplayDetected`, `mac_failure` is not that of
-  `MacVerificationFailed`, `decryption_failure` is not that of `DecryptionFailed`,
-  `unsupported_version` is not that of `UnsupportedProtocolVersion`, and neither
-  `counter_rewind` nor `version_unsupported_source` is the snake_case of anything. Read
-  literally, the rule said that **a third of the registry's normative names did not exist**.
-  An implementer had to choose between the table and the rule. The rule is now stated
-  correctly: the **registry governs**, the snake_case derivation is the usual case, and the
-  seven exceptions are enumerated with the variant each is raised by.
-- **`HighWaterStateLost` carried a MUST to be exposed "as a distinct signal", and the
-  exhaustive registry had no name for it.** §2.4 says "the relay MUST expose it as a distinct
-  signal"; the loss procedure in §Operational Requirements says a relay that loses its
-  high-water store MUST "**count and expose** the loss as a distinct event (below)"; and the registry
-  below had thirteen names, none of them for this. The registry also forbids inventing a name
-  that is not in it. There was therefore **no compliant way** to comply. The registry now has
-  **fourteen** names, and the fourteenth is `high_water_state_lost`.
-
-**The three MEDIUMs besides those are one actor, one count, and one procedure step.**
-
-- **§6.2 said "Gateways generate cover traffic"** while §6.1, the rest of §6.2 and the
-  Operational Requirements all make the **source** the emitter and the holder of the cover
-  route's keys and counter. The section's first sentence named the wrong party.
-- **§2.7.4 said the destination receives "exactly **four** header values"** — but the
-  destination is handed the whole **172-byte outer header**, and `hop_count` is a fifth value
-  it uses. §2.3's and §3.2's tables already gave it the route length; §2.7.4 did not.
-- **§3.2 step 4 said "reject the envelope if it exceeds the protocol bounds"** without naming
-  the range or the variant — while the reason-name registry and §Error Handling both cite
-  _that step_ as where the `hop_count` bound is enforced. The step now states the range
-  (**2 to 8 inclusive**), the variant (`InvalidHopIndex { index: hop_count, max: 8 }`) and the
-  reason name, and distinguishes it from the carrier-ceiling drop.
-
-**The LOWs.** Vector 4 called a 132-byte descriptor plus a 24-byte payload a "**156-byte
-descriptor**"; the operational values table cited §3.2 for the in-flight bound that only
-§Capacity planning states; the registry's `Actor` column called `unsupported_version`
-relay-only although the destination runs the same version gate and counts it — which also made
-the registry's own "nine of the thirteen are relay-side … and one is the destination's" wrong.
-
-**And the propagation lens found three more, all of them the same failure mode as round 20's.**
-§2.7.7's new carrier-coverage correction named **three** carriers excluded at every hop count
-(**Twitter, Bluesky, BLE**) when **five** are — **LoRa** at 256 bytes and **IRC** at 512 are
-also below the 1342-byte threshold at `H = 2`. One citation still attributed all four
-"Unlimited" carriers to RFC-0850 §8.5, which lists two of them. And four references named a
-neighbour's version that the same round had moved on (**RFC-0853 v1.2.0** and **RFC-0850
-v1.4.0**).
-
-**What the round adds to the loop's central point.** Twenty-one rounds in, the loop has now
-found defects at every level it can reach — the document's claims, rules, bytes,
-cross-references and prose, its neighbours' prose, and **its own closures**. Round 21 found
-the third of those last: **the closure-verification lens is itself only a lens**, and a round
-that verifies closures still has to verify the document independently. The fresh-eyes pass
-did, and it found two HIGHs in a registry that nineteen earlier rounds had treated as settled.
-**A registry is a document like any other, and it has to be read as carefully as the prose
-that depends on it.**
-
-**A positive result worth recording.** The fresh-eyes pass **re-implemented BLAKE3, §4.1's
-extract-and-expand HKDF-BLAKE3, X25519 and ChaCha20-Poly1305 from this RFC's text alone** and
-re-derived Vectors 1, 2, 2b, 2c, 3, 4, 6, 7, 8, 9, 10, 11, 12 and 13 — the route id, the hop
-leaves, the layered route root, every session key, nonce and MAC value, the destination
-layer's ciphertext, both published `hop_mac`s, all three blobs and records, the Merkle roots
-and paths for `H = 5` and `H = 6`, and the whole `MAX_PLAINTEXT` table with the 1454-byte
-envelope. **Every published value reproduced byte-exactly.** The wire format and the vector
-suite are sound; every defect this round found is in the prose and in the registry, not in the
-bytes.
-
-### Round 20 — the closure-verification lens
-
-Round 20 asked one question of every one of round 19's 35 closures: **is this actually
-closed?** Not "was the defect described correctly" and not "does the round record say it is
-closed" — but **is the text in the state the closure claims**.
-
-**15 findings: 0 CRITICAL, 5 HIGH, 5 MEDIUM, 5 LOW.** v1.10.0 closes all 15.
-
-**Every one of them has the same shape: a closure written in one section and left standing
-elsewhere.** Round 19 amended five documents and closed 35 findings, and applied each closure
-as a **local edit**. Nothing in the process asked whether the edit propagated. It did not, in
-fifteen places, and in two of them the closure was not merely incomplete but **newly wrong** —
-it replaced a defect with a different defect.
-
-**The most consequential finding was older than round 19.** Round 18's §2.3 closure was a
-HIGH finding — "a relay learns the previous hop's gateway id from the cleartext hop record",
-which §2.7.2 denies — and round 18's round record says it was corrected. **§2.3 was
-byte-identical in v1.7.0, v1.8.0 and v1.9.0.** The sentence stayed; the six table cells
-stayed; only the round record said otherwise. Round 19 then amended RFC-0853, RFC-0856 and
-the architecture document to state the **opposite** of what §2.3 said — which is the only
-reason the contradiction was ever noticed. A closure that is written in the record and not in
-the text is not a closure; and it is invisible to the round that writes it, and to the next
-round, and to the one after that, until something downstream contradicts it.
-
-**The five HIGHs.**
-
-- **§2.3's previous-hop sentence was false on the wire format**, and its table cells, §3.2's
-  per-hop-knowledge table and §Roles and Authorities all repeated it. §2.7.2's hop record
-  carries **no previous-hop field**, and §3.1's layering means a relay at hop `i` receives
-  `record[i]` and, after peeling, `record[i+1]` — it never sees `record[i-1]`, which was
-  inside `payload_blob[i-1]`. What a relay observes of the hop before it is the **transport
-  peer address** it was handed the envelope by. The privacy conclusion the paragraph was
-  making survives; its stated mechanism did not, and the real property is **stronger**.
-- **§What This Protocol Does Not Do item 8** still said the Proof-of-Relay "is carried in the
-  carrier envelope's authenticated data" — the exact slot §Proof-of-Relay Integration had just
-  denied — in a section that declares itself **governing over every other section**.
-- **§4.1's conformance obligation** still said RFC-0853 §1.1 "still describes its HKDF as RFC
-  5869" and that "RFC-0858 does not amend RFC-0853 itself", contradicted by round 19's own
-  amendment of RFC-0853 to v1.2.0.
-- **RFC-0850's withdrawal of the per-route onion stream** left the stream in its normative
-  stream table, its framing sentence, its §8.7.5 integration row and its **Phase 5
-  implementation task** — so an implementer working from RFC-0850's task table would build
-  the protocol round 19 withdrew.
-- **The three neighbours' "previous hop's gateway id" claims**, which contradicted §2.3 and
-  had to be re-checked once §2.3 itself was corrected.
-
-**The two newly-wrong closures.** Round 19's Proof-of-Relay closure prescribed carrying the
-proof "in the transport framing that already delimits it (RFC-0850 §8.7.2) or in a side
-channel" — but RFC-0850's frame is `[u32 frame_len][u16 type][envelope_bytes]`, which has no
-proof field, no proof type code and no proof framing, so the MUST was unsatisfiable without
-extending RFC-0850. And the architecture document's replacement `struct OnionHop` was
-presented in **wire order** under the RFC's own type name, with §2.2's "MUST NOT be
-serialised field-by-field" warning dropped — re-creating in a new form the very defect
-RFC-0853's round-19 amendment had been written to prevent.
-
-**What the round adds to the loop's central point.** Twenty rounds in, the loop has found
-defects at every level of the document — its claims, its rules, its bytes, its cross-references,
-its prose, and its neighbours' prose. **Round 20 found a new level: the closures
-themselves.** A review that verifies only the _finding_ is verifying half the work; the other
-half is whether the _fix_ landed, everywhere it needs to, and whether it landed correctly. That
-half had never been audited — not in round 19, and, as §2.3 shows, **not in round 18 either**.
-
 ### Round 19 — the dependent-RFC sweep
 
 Round 19 ran as **one lens**: _look outside this document_. Every one of the previous
@@ -6606,6 +6014,647 @@ that points at it.** The same lesson the loop had been teaching internally — _
 each thing, and everything else refers to it_ — turns out to be a lesson about the **whole
 repository**, and it is the reason this round's two CRITICALs were not found earlier: they
 were never in the file anyone was reading.
+
+### Round 20 — the closure-verification lens
+
+Round 20 asked one question of every one of round 19's 35 closures: **is this actually
+closed?** Not "was the defect described correctly" and not "does the round record say it is
+closed" — but **is the text in the state the closure claims**.
+
+**15 findings: 0 CRITICAL, 5 HIGH, 5 MEDIUM, 5 LOW.** v1.10.0 closes all 15.
+
+**Every one of them has the same shape: a closure written in one section and left standing
+elsewhere.** Round 19 amended five documents and closed 35 findings, and applied each closure
+as a **local edit**. Nothing in the process asked whether the edit propagated. It did not, in
+fifteen places, and in two of them the closure was not merely incomplete but **newly wrong** —
+it replaced a defect with a different defect.
+
+**The most consequential finding was older than round 19.** Round 18's §2.3 closure was a
+HIGH finding — "a relay learns the previous hop's gateway id from the cleartext hop record",
+which §2.7.2 denies — and round 18's round record says it was corrected. **§2.3 was
+byte-identical in v1.7.0, v1.8.0 and v1.9.0.** The sentence stayed; the six table cells
+stayed; only the round record said otherwise. Round 19 then amended RFC-0853, RFC-0856 and
+the architecture document to state the **opposite** of what §2.3 said — which is the only
+reason the contradiction was ever noticed. A closure that is written in the record and not in
+the text is not a closure; and it is invisible to the round that writes it, and to the next
+round, and to the one after that, until something downstream contradicts it.
+
+**The five HIGHs.**
+
+- **§2.3's previous-hop sentence was false on the wire format**, and its table cells, §3.2's
+  per-hop-knowledge table and §Roles and Authorities all repeated it. §2.7.2's hop record
+  carries **no previous-hop field**, and §3.1's layering means a relay at hop `i` receives
+  `record[i]` and, after peeling, `record[i+1]` — it never sees `record[i-1]`, which was
+  inside `payload_blob[i-1]`. What a relay observes of the hop before it is the **transport
+  peer address** it was handed the envelope by. The privacy conclusion the paragraph was
+  making survives; its stated mechanism did not, and the real property is **stronger**.
+- **§What This Protocol Does Not Do item 8** still said the Proof-of-Relay "is carried in the
+  carrier envelope's authenticated data" — the exact slot §Proof-of-Relay Integration had just
+  denied — in a section that declares itself **governing over every other section**.
+- **§4.1's conformance obligation** still said RFC-0853 §1.1 "still describes its HKDF as RFC
+  5869" and that "RFC-0858 does not amend RFC-0853 itself", contradicted by round 19's own
+  amendment of RFC-0853 to v1.2.0.
+- **RFC-0850's withdrawal of the per-route onion stream** left the stream in its normative
+  stream table, its framing sentence, its §8.7.5 integration row and its **Phase 5
+  implementation task** — so an implementer working from RFC-0850's task table would build
+  the protocol round 19 withdrew.
+- **The three neighbours' "previous hop's gateway id" claims**, which contradicted §2.3 and
+  had to be re-checked once §2.3 itself was corrected.
+
+**The two newly-wrong closures.** Round 19's Proof-of-Relay closure prescribed carrying the
+proof "in the transport framing that already delimits it (RFC-0850 §8.7.2) or in a side
+channel" — but RFC-0850's frame is `[u32 frame_len][u16 type][envelope_bytes]`, which has no
+proof field, no proof type code and no proof framing, so the MUST was unsatisfiable without
+extending RFC-0850. And the architecture document's replacement `struct OnionHop` was
+presented in **wire order** under the RFC's own type name, with §2.2's "MUST NOT be
+serialised field-by-field" warning dropped — re-creating in a new form the very defect
+RFC-0853's round-19 amendment had been written to prevent.
+
+**What the round adds to the loop's central point.** Twenty rounds in, the loop has found
+defects at every level of the document — its claims, its rules, its bytes, its cross-references,
+its prose, and its neighbours' prose. **Round 20 found a new level: the closures
+themselves.** A review that verifies only the _finding_ is verifying half the work; the other
+half is whether the _fix_ landed, everywhere it needs to, and whether it landed correctly. That
+half had never been audited — not in round 19, and, as §2.3 shows, **not in round 18 either**.
+
+### Round 21 — the propagation lens and a fresh-eyes correctness pass
+
+Round 21 did two things. It **re-verified round 20's fifteen closures** — did they land, in the
+text, everywhere? — and it ran a **fresh-eyes correctness pass** over the document as a
+specification, reading it as an implementer who must build it.
+
+**11 findings: 2 HIGH, 5 MEDIUM, 4 LOW.** v1.11.0 closes all 11.
+
+**Round 20's closures held.** All fifteen of round 20's corrections are in the text where they
+were put, and none of them introduced a new contradiction. The §2.3 relay-knowledge correction
+propagated to its two companion tables and to the three neighbours that had been made to
+contradict it; the Proof-of-Relay correction reached the exclusion list; the RFC-0853
+conformance obligation is closed; RFC-0850's onion-stream withdrawal reached all five of the
+places it had to reach. **That is the first round in twenty-one whose closures were all
+verified as applied** — and it is worth saying plainly, because round 20 found fifteen that
+were not.
+
+**The two HIGHs were in the reason-name registry, and they are the registry's own fault.**
+
+- **The rule that forms a reason name invalidated six of the registry's own thirteen
+  normative names.** The registry said a reason name **is** the §2.4 variant's name in
+  `snake_case`, and that "a name that is not the snake_case of a variant is not a reason
+  name". But `replay` is not the snake_case of `ReplayDetected`, `mac_failure` is not that of
+  `MacVerificationFailed`, `decryption_failure` is not that of `DecryptionFailed`,
+  `unsupported_version` is not that of `UnsupportedProtocolVersion`, and neither
+  `counter_rewind` nor `version_unsupported_source` is the snake_case of anything. Read
+  literally, the rule said that **a third of the registry's normative names did not exist**.
+  An implementer had to choose between the table and the rule. The rule is now stated
+  correctly: the **registry governs**, the snake_case derivation is the usual case, and the
+  seven exceptions are enumerated with the variant each is raised by.
+- **`HighWaterStateLost` carried a MUST to be exposed "as a distinct signal", and the
+  exhaustive registry had no name for it.** §2.4 says "the relay MUST expose it as a distinct
+  signal"; the loss procedure in §Operational Requirements says a relay that loses its
+  high-water store MUST "**count and expose** the loss as a distinct event (below)"; and the registry
+  below had thirteen names, none of them for this. The registry also forbids inventing a name
+  that is not in it. There was therefore **no compliant way** to comply. The registry now has
+  **fourteen** names, and the fourteenth is `high_water_state_lost`.
+
+**The three MEDIUMs besides those are one actor, one count, and one procedure step.**
+
+- **§6.2 said "Gateways generate cover traffic"** while §6.1, the rest of §6.2 and the
+  Operational Requirements all make the **source** the emitter and the holder of the cover
+  route's keys and counter. The section's first sentence named the wrong party.
+- **§2.7.4 said the destination receives "exactly **four** header values"** — but the
+  destination is handed the whole **172-byte outer header**, and `hop_count` is a fifth value
+  it uses. §2.3's and §3.2's tables already gave it the route length; §2.7.4 did not.
+- **§3.2 step 4 said "reject the envelope if it exceeds the protocol bounds"** without naming
+  the range or the variant — while the reason-name registry and §Error Handling both cite
+  _that step_ as where the `hop_count` bound is enforced. The step now states the range
+  (**2 to 8 inclusive**), the variant (`InvalidHopIndex { index: hop_count, max: 8 }`) and the
+  reason name, and distinguishes it from the carrier-ceiling drop.
+
+**The LOWs.** Vector 4 called a 132-byte descriptor plus a 24-byte payload a "**156-byte
+descriptor**"; the operational values table cited §3.2 for the in-flight bound that only
+§Capacity planning states; the registry's `Actor` column called `unsupported_version`
+relay-only although the destination runs the same version gate and counts it — which also made
+the registry's own "nine of the thirteen are relay-side … and one is the destination's" wrong.
+
+**And the propagation lens found three more, all of them the same failure mode as round 20's.**
+§2.7.7's new carrier-coverage correction named **three** carriers excluded at every hop count
+(**Twitter, Bluesky, BLE**) when **five** are — **LoRa** at 256 bytes and **IRC** at 512 are
+also below the 1342-byte threshold at `H = 2`. One citation still attributed all four
+"Unlimited" carriers to RFC-0850 §8.5, which lists two of them. And four references named a
+neighbour's version that the same round had moved on (**RFC-0853 v1.2.0** and **RFC-0850
+v1.4.0**).
+
+**What the round adds to the loop's central point.** Twenty-one rounds in, the loop has now
+found defects at every level it can reach — the document's claims, rules, bytes,
+cross-references and prose, its neighbours' prose, and **its own closures**. Round 21 found
+the third of those last: **the closure-verification lens is itself only a lens**, and a round
+that verifies closures still has to verify the document independently. The fresh-eyes pass
+did, and it found two HIGHs in a registry that nineteen earlier rounds had treated as settled.
+**A registry is a document like any other, and it has to be read as carefully as the prose
+that depends on it.**
+
+**A positive result worth recording.** The fresh-eyes pass **re-implemented BLAKE3, §4.1's
+extract-and-expand HKDF-BLAKE3, X25519 and ChaCha20-Poly1305 from this RFC's text alone** and
+re-derived Vectors 1, 2, 2b, 2c, 3, 4, 6, 7, 8, 9, 10, 11, 12 and 13 — the route id, the hop
+leaves, the layered route root, every session key, nonce and MAC value, the destination
+layer's ciphertext, both published `hop_mac`s, all three blobs and records, the Merkle roots
+and paths for `H = 5` and `H = 6`, and the whole `MAX_PLAINTEXT` table with the 1454-byte
+envelope. **Every published value reproduced byte-exactly.** The wire format and the vector
+suite are sound; every defect this round found is in the prose and in the registry, not in the
+bytes.
+
+### Round 22 — the registry and operational-text lens
+
+Round 22 read the document's **two registries** and the **operational text around them** as a
+single object: every reason name, every `OrrError` variant, every drop §3.2 performs, every
+count the document states, and every sentence the operational sections make about the two.
+
+**12 findings: 1 HIGH, 9 MEDIUM, 2 LOW.** v1.12.0 closes all 12. Ten came from the
+registry lens; two more — the `freshness_witness`'s unaccounted leakage and the exception
+table's count — were found by a further read of the operational text while closing the
+first ten.
+
+**Round 21's eleven closures all held.** The registry grew to fourteen names, the
+name-formation rule was corrected, the exception table enumerated, `unsupported_version`'s
+actor was fixed, §6.2's emitter, §2.7.4's header-value count and §3.2 step 4's bound all
+landed. None of them left a residue.
+
+**The HIGH was that four of §3.2's drops had no name and no variant at all.** §3.2's
+sixteen steps name a variant at every point where an envelope is discarded — and four points
+named none:
+
+1. **step 5**, the hop record's `relay_gateway` naming none of this relay's configured
+   gateway ids — a drop with no `OrrError` variant and no reason name;
+2. **step 11**, the **instruction block's** AEAD failing to open — a drop with no variant, and
+   one that an implementer would most plausibly have conflated with the payload blob's
+   `decryption_failure`, although the two are **different AEAD opens**, distinguished by their
+   AAD's purpose byte (`0x01` against `0x00`);
+3. **step 11**, the instruction block's 16 padding bytes or its 26 reserved bytes being
+   non-zero — a protocol violation, not a cryptographic failure, and so a distinct condition
+   from step 11's first;
+4. **step 12**, the transport vector the relay just read not hashing to the
+   `transport_vector_root` in its **own** hop record — distinct from `commitment_failure`,
+   which compares the hop **leaf** against the **header's** root.
+
+The registry forbids inventing a name, so an implementer reading §3.2 as written had **no
+compliant way** to count these four drops at all — the same shape as round 21's
+`HighWaterStateLost` finding, in the same registry, and the lesson is the same one: **a
+registry that is declared exhaustive has two failure modes, and only one of them is a name
+that should not be there.** A name no rule raises is a defect; a drop no name reaches is a
+defect; and this round found the second kind in a registry that round 21 had just corrected
+in the first.
+
+**The closure went further than the finding, and had to.** Naming the four drops was not
+enough: the other twelve steps of §3.2 that drop an envelope named their variant in the
+**Error Handling** table but not **at the step** — "DROP the envelope", "DROP it", "drop the
+envelope and do not forward" — so an implementer coding the procedure as written had to look
+the variant up somewhere else, and the procedure was the thing being implemented. **Every
+drop in §3.2 now names its variant and its reason name at the step that raises it**, the
+destination's steps included, and the three Error Handling rows that carried a variant but no
+reason name now carry both.
+
+**The eight MEDIUMs.**
+
+- **A fifth un-named drop**: §3.2 step 12's transport-vector-root mismatch, separated from
+  the HIGH's fourth item once the two were seen to be one drop with two names in the making.
+  It now has its own variant, `TransportVectorMismatch`, and its own reason name.
+- **A registry name that no rule raises.** `version_unsupported_source` was in the registry,
+  in the exception table and in round 21's compatibility entry — and **no rule in the document
+  ever raised it**. §2.7.6's version gate is one check, counted by a relay and by the
+  destination, and §3.2's step 2 raises `unsupported_version`. A name with no rule behind it
+  is a name an operator will eventually see on a dashboard and cannot explain. **It is
+  deleted**, and the registry is now **seventeen** names: fourteen from round 21, plus the
+  four new ones, less the deleted one.
+- **The `replay` row's actor and citations.** The row said the actor was the relay alone, but
+  §10.1 gives the destination two duplicate checks that raise the same name, and §10.2 and
+  §3.2 step 6 raise it at the relay. The actor is now "relay and destination", and the row's
+  citations name all three sites.
+- **§4.1's family table claimed an exhaustiveness it did not have.** The obligation read
+  "every derivation in this RFC uses a label from this table and no other", but **five
+  unlabelled `BLAKE3-256` constructions** sit outside the table: the `transport_vector_root`,
+  the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and
+  `diversity_hash`. They are single digests with no label, no salt and no info string, and
+  they are not run through the extract-and-expand primitive at all. The obligation's true
+  scope is **every derivation that carries a label**, and it now says so.
+- **The revision pointer in §Adversary Analysis was stale.** The 5-Question test was answered "for
+  the specification as corrected by revision **1.6.0**" — a pointer that was already one
+  revision stale when it was written and is now six rounds out. It points at 1.12.0, and the
+  answers were re-checked against this text.
+- **The replay-window eviction predicate differed by one.** §10.2 said an entry becomes
+  evictable when the mark has advanced **more than** `ORR_REPLAY_WINDOW` messages past it;
+  the Operational Requirements said the window is the number by which the mark must advance
+  **at least** that many messages. Two implementers would have built two relays that evict
+  on different schedules. The predicate is now exact and stated once: `m >= e +
+ORR_REPLAY_WINDOW`.
+- **`high_water_state_lost` was counted as a drop, and it is not one.** The registry's metric
+  identifier was `orr_drop_total{reason="high_water_state_lost"}`, so a relay that lost its
+  high-water store — a **security event** — reported it as a discarded envelope. It has its
+  own counter, `orr_high_water_state_lost_total`, and the row says why.
+- **The exception table's count was five, and it is six.** `instruction_decryption_failure` is
+  also not the `snake_case` of `InstructionDecryptionFailed` — it is named for **what failed**
+  (the instruction block) rather than for the class of failure, because the payload blob's
+  AEAD failure is `decryption_failure` and the two must be distinguishable. The table was
+  missing a member of a set it declared exhaustive, and the count was wrong in the sentence
+  and in the table. The table gains the sixth row, the count reads **six** wherever it is
+  stated, and the row says why the name differs — which is also where the two AEAD failures'
+  distinction is now made in the registry itself.
+- **The `freshness_witness`'s leakage was unaccounted for.** The source's per-route counter
+  is on the wire in the cleartext, but no leakage account named it: the Traffic Analysis
+  section's per-route-volume row named only the `message_id`, and assumption **A10** listed
+  only `message_id`, `hop_count` and `dest_ephemeral_public`. This is the round's own
+  finding, made while auditing the operational text. The witness leaks **more** than the
+  keyed `message_id` does: it leaks the **order and the spacing** of a route's messages, not
+  just the count. The account now says so — in §2.3's list of what is public, in the Traffic
+  Analysis row, in A10 and in §What This Protocol Does Not Do.
+
+**The two LOWs** were two truncated sentences — "no single relay holds both" without its
+object, in two places — and `high_water_state_lost`, which was counted on `orr_drop_total` as
+though a relay that lost its high-water store had discarded an envelope, and whose "Where"
+cell was not a § reference. The former has its own counter now, and the latter is a §
+reference. The registry's own **actor tally** was also wrong — it counted the relay-only
+names wrongly once round 21's `unsupported_version` correction landed — and it is now derived
+from the table: **eleven relay-only, two relay-and-destination, one all-three, two
+source-only, two destination-only**.
+
+**A positive result.** The registry's arithmetic was checked end to end: **seventeen** names,
+**twenty-two** enum variants, **six** exception rows, every one of §3.2's sixteen steps
+naming a variant or a reason name that exists, and every capacity and threshold figure
+recomputed from its inputs. The registry now agrees with the prose everywhere it is read from.
+
+### Round 23 — the dry check, and the registry's citations
+
+Round 23's job was a **dry check**: verify that every closure round 22 recorded is actually
+applied in the text, and look for anything new. **It is not dry.**
+
+**2 findings: 1 HIGH, 1 MEDIUM.** v1.13.0 closes both.
+
+**Round 22's twelve closures all held** — the second consecutive round whose closures all
+verified — and every derived claim recomputes correctly from the text: **eighteen** reason
+names, **twenty-three** enum variants, **seven** exception rows, the actor tally, and every
+dropping step of §3.2 naming its variant and its reason name **at the step**.
+
+**The HIGH was that §3.2 step 14 — the payload blob's AEAD open — named no variant and no
+reason name.** The step read:
+
+> 14. Decrypt this hop's payload blob with nonce_payload → the plaintext of this hop's layer
+>     (§3.1 step 2j).
+
+and went straight on to the length checks. It never said what happens if the decryption
+fails. `DecryptionFailed` does not appear in §3.2 at all. Yet the registry **cited step 14 as
+its home** — `decryption_failure | relay | §3.2 step 14` — and the Error Handling table had
+the row. So the registry pointed at a step that did not contain the failure it claimed to
+locate, and an implementer reading §3.2 as the procedure — which is what §3.2 is — had **no
+instruction at all** for the protocol's most likely rejection.
+
+**Why round 22 missed it.** Round 22's HIGH was "four of §3.2's drops have no reason name and
+no variant", and it was found by reading the **dropping** steps. Step 14's failure is not a
+**drop** — it is the **absence of a drop instruction**. The lens looked for steps that said
+"DROP" and did not name a variant; step 14 says nothing at all, which is invisible to that
+search. Round 23 found it by checking the registry's **"Where" citations against what each
+cited step actually contains** — the check round 22 did not perform, because round 22 was
+verifying that names existed, not that the citations resolved.
+
+**The MEDIUM was that the destination's own AEAD open had no name at all.** The destination's
+procedure opens the destination layer with its AAD's purpose byte `0x02`, and nothing in
+§3.2 says what the destination does if that open fails — its numbered steps 1 to 5 all begin
+"Check that the descriptor's …", which presupposes an open descriptor. The Error Handling
+table's `DecryptionFailed` row has the actor **relay**. So the document describes **three**
+AEAD opens and named the failure of **one** (§3.2 step 11, `instruction_decryption_failure`):
+the relay's payload blob's (now closed) and the destination layer's were both unnamed.
+
+**The lesson is a sharper version of round 22's.** A registry's **"Where" column is a claim
+about another section**, and it must be checked against that section's text. Round 22 checked
+that every name had a row; round 23 checked that every row's **citation resolved** — and two
+citations pointed at steps that do not contain what the registry says they contain. **A drop
+that is not written as a drop is invisible to a search for unnamed drops**, and there are two
+of them.
+
+**The wire format is confirmed sound again.** Round 23 changed no byte:
+the new variant carries no wire field, the new reason name is a metric label, and the
+protocol version stays `0x0105`.
+
+### Round 24 — the citations, one level deeper
+
+Round 23's lesson was that **a registry's "Where" column is a claim about another section,
+and it must be checked against that section's text**. Round 24 applies that lesson to **every**
+registry in the document rather than to the reason registry alone, and to the **Error Handling
+table** — the document's second table of normative drop conditions, which rounds 22 and 23
+both amended without ever auditing its rows against the registry.
+
+**2 findings: 1 MEDIUM, 1 LOW.** v1.14.0 closes both.
+
+**Round 23's two closures both held**, and every derived claim recomputes correctly:
+**eighteen** reason names, **twenty-three** `OrrError` variants, **seven** exception rows,
+the actor tally, every dropping step of §3.2 naming its variant and its reason name at the
+step, and every `§3.2 step N` citation resolving.
+
+**The wider sweep found no other defect.** Every `§3.2 step N` citation in the document
+resolves; every registry row's "Where" cell resolves and names the variant and reason name
+the row claims; every cross-RFC `§X.Y` reference is correctly attributed to a neighbour; all
+fourteen `ocrypt:onion:v2:*` labels are in §4.1's family table and every table entry is used;
+and the carrier arithmetic (the 1342- and 3562-byte thresholds, the five excluded carriers, the
+61974-byte `MAX_PLAINTEXT`, UDP's 65535 against Matrix's 65536) and the wire-format figures
+(the 172-byte header, the 354-byte hop record, the 96 + 16 + 16 instruction field, the
+132-byte descriptor, `320 + 370·H`) all recompute exactly.
+
+**The MEDIUM was that the Error Handling table's first row named the variant but not the
+reason name.** The row is the relay's own hop index not below the header's `hop_count`
+(§3.2 step 5), and it read:
+
+> `InvalidHopIndex { index, max }`
+
+with no reason name. §2.4's `InvalidHopIndex` doc comment assigns one explicitly — "The
+operator-visible reason name is `invalid_hop_index`" — and the **second** `InvalidHopIndex`
+row in the same table, the other of §2.4's two ways, does carry it. So the table had two rows
+for one variant and **the two rows disagreed**. The registry's `invalid_hop_index` row cites
+**both** conditions, so an implementer coding from the table alone had a name for one and none
+for the other. §3.2 step 5 names the reason, so the procedure was right and the table was the
+odd one out.
+
+**The LOW was that the registry's `oversize` row's actor did not match the table.** The
+registry says "relay"; the Error Handling table has a **source-side** `oversize` row ("the
+source refuses to construct it, nothing is emitted"), and the registry's own citation —
+§2.7.7 — is where the source-side rule lives ("If the payload exceeds `MAX_PLAINTEXT`, the
+source **MUST drop the message**"). The registry's actor is now "relay and source", its Notes
+say which is which, and the **actor tally** is recomputed: **ten relay-only, two
+relay-and-destination, one relay-and-source, one all-three, two source-only, two
+destination-only** — still eighteen names.
+
+**The lesson extends round 23's.** Round 22 built the registry; round 23 found that a
+registry row's citation could point at nothing; round 24 found that **a table can disagree
+with the registry about a row it shares with it**. The check is the same in both rounds:
+**take every normative row and ask what the other normative sections say about it.**
+
+**The wire format is confirmed sound again.** Round 24 changed no byte.
+
+### Round 25 — the code lens
+
+Round 25 is the first round in a while to look **outward** — at the shipped code the RFC
+describes, rather than at the RFC's own prose. The question it asked is narrow and useful:
+**are the RFC's statements about the code accurate?**
+
+**8 findings: 1 HIGH, 5 MEDIUM, 2 LOW** — seven distinct defects, with one of the eight
+folding into a closure already made in this revision. v1.15.0 closes all of them.
+
+**The code is in the state the RFC says it is in.** All **thirteen** live code defects the RFC
+enumerates are live, and the majority of the RFC's forty code claims were checked and
+**hold**: the 96/128/112 widths, `peel_layer` ignoring the 16 padding bytes, the unverified
+reserved region, the empty AAD everywhere, the shared `(key, nonce)`, the absent `message_id`
+in both KDFs, the public-`route_id` ephemeral, the flat route root, the absent small-order
+check, the absent `inclusion_path`, the two-test-file-only consumer set, the dead
+`ocrypt/onion.rs`, and all three published `transport_vector_root` values.
+
+**The HIGH was in the test vectors, not the code: Vector 2c's published instruction block is
+95 bytes, not 96.** The suite's headline claim is that "every value below reproduces from the
+text", and §Key Files to Modify requires the suite to be transcribed as an executable test.
+The published block was:
+
+> `instructions_plaintext (hop 1) = 0404…04040004d2…d2000503030000…`
+
+**One `d2` byte pair is missing from the `domain_id`.** The block is therefore 95 bytes, its
+`domain_id` field is 31 bytes where the layout makes it 32, and every field after it is
+shifted by one: the block parses as `priority = 0x0503` (1283, not 5), `censorship_score = 0`
+(not 3), and 25 reserved bytes (not 26). The RFC's own prose one line above the value says
+"the published `type 4 / D2 x 32 / priority 5 / bandwidth 3 / censorship 3`", and the
+normative layout of §2.7.3 — which the RFC declares to be the shipped code's layout — makes
+the block 96 bytes. An implementer transcribing the published value would have built a
+**95-byte instruction block**, and Vector 8's 96-byte block, which does match the code
+exactly, would not have reproduced beside it.
+
+**The four MEDIUMs.**
+
+- **The RFC's list of what the code's error enum lacks named five variants; it lacks
+  thirteen.** §2.4's enum has twenty-three variants, `error.rs` has ten, and the list was
+  last written for v1.4.7 — so the four variants v1.12.0 added and the one v1.13.0 added were
+  never listed. The document's own statement of the outstanding implementation work was
+  **seven rounds out of date**.
+- **The RFC's own account of the shipped hop MAC was wrong.** Defect 8 said the MAC covers
+  "neither the outer header's `layered_route_root` and `hop_count` nor the payload blob". It
+  **does** cover the blob — `compute_hop_mac` takes it as its second argument. What is
+  missing is the blob's **4-byte length prefix**, which is what §3.1 step 2k binds and what
+  makes the omission exploitable.
+- **The RFC put the non-constant-time MAC comparison in the wrong function.** Defect 4 said
+  it is "at its call site in `construct_onion`"; `construct_onion` performs **no comparison**
+  at all — it is the construction side and computes the MAC. The comparison is in the
+  relay-side `peel_layer`.
+- **The RFC pointed at the wrong file for the RFC-canonical derivation.** The KDF-alignment
+  row said the `ocrypt:onion:v2:*` derivation "lives in `crates/octo-network/src/ocrypt/onion.rs`" —
+  which is the **dead, forbidden** parallel implementation using the `"ocrypt:onion:v1"` and
+  `"ocrypt:onion:nonce:v1"` domains that §Key Files to Modify orders **deleted**. The v2
+  family exists nowhere in the tree: it has to be **written**, not found.
+
+**The two LOWs** were that §4.1 claimed the shipped code's class annotations "are reconciled
+to that in the Implementation Phases section", a section that mentions **no** execution class at all,
+while the code's own `ORR_EXECUTION_CLASS_TABLE` has **two** entries that contradict this RFC
+("Onion construction" as Class C, where route construction is Class A, and "Cover traffic
+generation" as Class C, where the RFC states there is no cover-traffic timing model to
+classify); and that the RFC says the AEAD is **Class B** in §4.1 while the §RFC-0008
+Execution Class Mapping table says **Class A**.
+
+**And one more code claim the RFC makes is now corrected**: §2.7.3's "verified against the
+tree" list did not record that `peel_layer` **never performs the transport-vector-root check**
+at all — it parses the transport vector out of the instruction block and never compares it
+against the relay's own hop record.
+
+**The lesson.** The loop's characteristic defect, at its largest scale yet: a section that
+states a fact about **something outside itself** is not re-checked when the other thing
+changes — and this RFC's own review rounds are what changed it.
+
+**The wire format is confirmed sound again.** Round 25 changed no byte:
+the one value it corrected, Vector 2c's published instruction block, is a **test vector**,
+not a wire field.
+
+### Round 26 — every published vector, re-derived
+
+Round 25's HIGH was a **published test vector that was wrong by one byte**, and it survived
+twenty-four rounds of review because every earlier round checked the vectors against
+**themselves**. Round 26 applies the lesson one level deeper: **re-derive every published
+value from the text alone, with no reference to the published value, and compare.**
+
+**1 finding: 1 MEDIUM.** v1.16.0 closes it.
+
+**Every published value reproduces.** The whole chain was re-derived from this document's own
+text — BLAKE3, the §4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 — and
+every value matches: the three transport vector roots, the three hop leaves, the Merkle root,
+all three inclusion paths and the root recomputed from each, both halves of Vector 1, the
+keyed `message_id`, the ephemeral publics and all three shared secrets, all three session
+keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop
+MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes,
+the route commitment, **the three instruction blocks (decrypted from the published
+`encrypted_next_hop` fields)**, **the destination descriptor (decrypted)**, both XOR
+assertions in the corrected construction and both in the legacy one, and all nine cells of
+Vector 13's carrier table.
+
+**Two positive results worth recording.** The **legacy** construction's negative half holds:
+the legacy payload and instruction ciphertexts XOR to the same value as the destination layer
+and the instructions plaintext, because the shared `(key, nonce)` makes the keystream cancel
+— the defect v1.2.0 removes, demonstrated executably. And the **corrected** construction's
+two XORs **differ**, which is the same fact from the other side.
+
+**The MEDIUM was about the RFC's honesty, not its protocol.** §Test Vectors opened with the
+claim that "every value below reproduces from the text", and rounds 21 and 22 both recorded
+that claim as a **positive result**. **It was false for one vector for at least three
+revisions**, and the claim was asserted as verified. Round 26 also **proved** that round 25's
+correction is the right one rather than a guess: hop 1's published `encrypted_next_hop`
+**decrypts** under hop 1's published key, nonce and AAD to exactly the corrected 96-byte
+value, and the old 95-byte value does not decrypt to anything. The ciphertext was always
+right; the published plaintext was a transcription typo.
+
+**The lesson.** **A claim that a suite was verified is itself a claim about the suite, and it
+goes stale exactly like any other.** The RFC recorded the suite's coverage claim as a
+positive result and did not re-check it when the vectors changed around it — the same
+defect the loop has been closing in the registry, in the citations, and in the code claims,
+now caught in the suite's own claim.
+
+**The wire format is confirmed sound again, and now on stronger
+evidence than ever**: the suite is not merely internally consistent, it is **reproducible
+from the text alone**.
+
+### Round 27 — the historical record
+
+Rounds 19 to 26 audited the protocol's **rules**, its **registries**, its **citations**, its
+**claims about the shipped code**, and its **published vectors**. None of them audited the
+**record** — the version numbering, the round numbering, the per-round finding counts, the
+artifact references, and the sentences in which the document says how much review it has
+had.
+
+**Why the record is different from everything else the loop has audited.** A rule is checked
+against the protocol. A registry is checked against the rules that raise its entries. A
+citation is checked against the section it names. But a statement about the document's own
+history has **no referent inside the document** — nothing checks it, so it rots silently.
+Round 21's lesson was that a registry is a document like any other. Round 27's lesson is
+one level further out: **so is the review record**.
+
+**7 findings: 1 HIGH, 4 MEDIUM, 2 LOW.** v1.17.0 closes them.
+
+**The HIGH was two rows for one version, saying different things.** The Version History
+table carried **two** `1.15.0` rows. The first was an **earlier draft** of round 25's entry,
+written before the HIGH (the 95-byte published instruction block) was merged in, saying
+"**3 findings (1 MEDIUM / 2 LOW)**" — and it was never removed when the completed entry was
+added beside it saying "**8 findings (1 HIGH / 4 MEDIUM / 2 LOW)**". The completed entry's
+count is the one the Adversary Review table and the mission both carry, so the stale row was
+simply wrong; but it was **wrong in the direction that hides the round's worst finding**, and
+a reader of the version history — the canonical place to ask "what happened in each round" —
+would have read it.
+
+**The MEDIUMs were the record disagreeing with itself in four places.** The table was **not
+ascending**: rounds 19 and 20 **appended** their rows at the bottom instead of inserting them,
+so `1.9.0` and `1.10.0` sat _after_ `1.16.0` — while the mission asserted, as a **closed**
+gap, that "the version history is ascending and complete". The record said there were
+**fifteen** `ocrypt:onion:v2:*` labels in §4.1's family table; the table has **fourteen**
+(the fifteenth string a scan finds is the family wildcard itself). The mission's four
+round-count statements were stale by one round. And the document's rounds were counted **two
+ways**: the 2026-05-27 series (the `1.1.0` row's "Round 1", 35 findings "across rounds 1–4")
+and the 2026-11-20-onward series in the table share the word "round", so "how many rounds
+does this RFC record?" had no single answer — which is why the section now says which is
+which, and why the mission's counts state their subject.
+
+**The LOWs were a sentence that contradicted itself and an ordinal that was not true.** Round
+14's narrative gave two counts for the same set of prior rounds in one sentence ("the
+fourteen rounds of context behind it … because the previous thirteen rounds"), and the four
+"the wire format is confirmed sound for the twenty-seventh time" ordinals were literally
+false for the rounds that found wire defects — the convention was really "the Nth round in
+the series", so the ordinals are dropped and the substantive claim kept.
+
+**What the sweep found sound.** The Adversary Review rounds table is ascending and covers
+rounds 2 through 27 with no gap (round 5 has two rows because it ran two lenses). Every
+per-round finding count in that table agrees with the same round's Version History row and
+with the mission's table, for every round from 5 to 27 — the single exception being the
+stale `1.15.0` row above. Every review artifact path the RFC and the mission cite **exists
+on disk**. The enum has **twenty-three** variants, the registry **eighteen** names and the
+Error Handling table **26** rows, matching every count the record asserts about them.
+
+**The lesson.** **Every document needs a lint pass over its own record** — the version
+numbering ascending and unique, the counts matching what they count, and every "how much has
+been done" sentence naming its subject. Until round 27, this document had none, and its
+record had been wrong in seven places for up to twenty-six rounds.
+
+### Round 28 — the neighbours' own records
+
+Round 27 audited **this** document's record. Round 28 applies the same lens to the
+**documents that describe ORR**: the neighbour RFCs and the architecture document. Round 19
+amended five of them against RFC-0858 v1.9.0; **eight revisions later**, three of their
+statements about ORR had gone stale — and every one of them had gone stale **because this
+RFC changed**, not because the neighbour was wrong when it was written.
+
+**3 findings: 3 MEDIUM.** v1.18.0 closes them, and **two neighbour RFCs are amended**.
+
+**The first was an Accepted substrate asserting an exhaustiveness the subject had withdrawn.**
+RFC-0853 §10 says: "RFC-0858 §4.1's family table is exhaustive, and every derivation in it
+uses a label from that table and no other." RFC-0858 **v1.12.0** scoped that obligation —
+five **unlabelled** `BLAKE3-256` constructions (`transport_vector_root`, the Merkle tree's
+internal node, `relay_hash`, `transport_hash`, `diversity_hash`) sit outside the table — and
+the correct scope is "every derivation that **carries a label** uses a label from that table
+and no other". RFC-0853 is **Accepted**, and it was still claiming the withdrawn form.
+
+**The second was two documents claiming to state §2.3's partition "exactly".** RFC-0853 §10
+and RFC-0856 §11.1 both say it. RFC-0858 **v1.12.0** added a **third public fact** — the
+source's **per-route message ordering**, because the `freshness_witness` is a cleartext
+outer-header field — and **neither** listed it. RFC-0853's threat table's "Onion routing
+de-anonymization" row did not account for it either. A relay's knowledge list that omits a
+cleartext counter is a knowledge list that understates what an observer learns.
+
+**The third was the architecture document's version pins.** Its module table and its diagram
+pinned RFC-0858 at **v1.10.0** — seven revisions behind — and RFC-0850, RFC-0853 and RFC-0856
+each one behind. Every one of those versions moved **because of this loop's own amendments**,
+and the pins were never moved with them. The document's other columns — the file counts and
+the line counts — were checked and **hold**.
+
+**The lesson.** **A neighbour's description of the subject is a claim about the subject, and
+it decays every time the subject is revised.** Round 19 fixed the neighbours against
+v1.9.0; nothing re-checked them against v1.17.0. The loop's rule that "the whole repository
+is the specification's surface" is not satisfied by a **one-time** sweep: a sweep is a
+snapshot, and the subject moves. **What makes the difference is that the sweep is cheap when
+the subject's changes are recorded** — and this RFC records them.
+
+### Round 29 — the record's arithmetic
+
+Round 27 found the record wrong in seven places. Round 28 found the neighbours' records
+wrong in three. Round 29 turns the lens on **the numbers themselves**: every per-round
+finding total, its severity breakdown, and the sub-breakdowns of a multi-lens round — each
+checked against **the other** and against **the round's own artifact**, which is the only
+witness that survives.
+
+**5 findings: 3 HIGH, 2 MEDIUM.** v1.19.0 closes them.
+
+**The numbers did not add up, and they had been wrong for a long time.** Round 6 was
+recorded as "**43 findings** — wire 22 (2C/4H/7M/9L), crypto 21 (0C/5H/9M/9L): **2
+CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW**". The crypto lens's own artifact opens with "**Counts:
+0 CRITICAL, 5 HIGH, 9 MEDIUM, 9 LOW**" — which is **23** findings, not 21. And the RFC's
+own combined breakdown, 2C + 9H + 16M + 18L, is **45**. So the record stated a total
+(43) that contradicted its own breakdown (45), and a lens count (21) that contradicted its
+own artifact (23). **The truth is 45**: 22 wire findings and 23 crypto findings, and the
+breakdown was always right. Round 12 was the same shape: "**36 findings** — **1 CRITICAL,
+12 HIGH, 19 MEDIUM, 2 LOW**", where the breakdown sums to **34** and the artifact's own
+summary reads "**34 findings: 1C/12H/19M/2L**". The breakdown was right; the total was
+wrong. **Both errors have been carried since v1.4.1 and v1.4.7 respectively — twenty-three
+and twenty-two revisions** — and no round checked the totals against the artifacts, because
+the artifacts live in a gitignored directory that the tracked record never looks at.
+
+**The third HIGH was structural.** The narrative under §Adversarial Review carried a
+**duplicated heading**: `### Round 25 — the code lens` appeared **twice, consecutively**,
+the first with nothing under it. **The same defect was present for round 28 — twice — and
+round 28 introduced it itself**: the round-28 closure inserted a narrative section under a
+heading it had already written, and nobody looked. The defect class is **easy to
+reintroduce**, which is the argument for a mechanical check rather than a careful read. And the narrative's rounds were **not in order**: rounds 3
+to 18 ascend, and then the section runs 26, 27, 28, 25, 25, 24, 23, 22, 21, 20, 19 — neither
+ascending nor descending, because each new round's narrative was inserted where the author
+was editing. A reader arriving at "Round 24" to check a closure, and finding "Round 26"
+first, learns that the section cannot be trusted as a sequence.
+
+**The MEDIUM was round 25's own breakdown.** "**8 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**"
+sums to **7**. The artifact's eight findings are F1 (HIGH), F2 to F6 (MEDIUM) and F7, F8
+(LOW), so the breakdown is **1 HIGH, 5 MEDIUM, 2 LOW**, and the round-25 narrative's own
+phrasing — "1 HIGH, 4 MEDIUM, 2 LOW, 1 further MEDIUM" — was the same count wearing a
+disguise.
+
+**The lesson.** **A record is arithmetic, and arithmetic is checkable by machine.** Every
+total in this document's review record is now consistent with its own breakdown, with the
+lens sub-counts, and with the round's artifact. The check costs a script; the failures had
+cost twenty-three revisions. **A summary that cannot be checked is not a summary — it is a
+story**, and the story was wrong. And a second lesson, learned the hard way in this very
+round: **the defect class this round was closing was reintroduced by the round before it**,
+which is the strongest possible argument for making the check mechanical rather than
+editorial.
 
 ### Threat coverage
 
@@ -6858,6 +6907,22 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.19.0 is not a wire change, and the record's arithmetic is made to add up
+
+**Added in v1.19.0.** v1.19.0 changed **the document's own record** in this RFC and in the
+mission. The wire version stays `0x0105` and **no migration entry is required**; every
+published byte is unchanged.
+
+**What an implementation must follow (v1.19.0).**
+
+- **Nothing changes for an implementation.** v1.19.0 corrects the _record_ of the review.
+- **Every per-round total in §Adversarial Review, §Version History and the mission now
+  agrees** with its own severity breakdown, with the lens sub-counts, and with the round's
+  own artifact. Round 6 is **45** findings (22 wire, 23 crypto), round 12 is **34**, and
+  round 25's breakdown is **1 HIGH / 5 MEDIUM / 2 LOW**.
+- **The narrative under §Adversarial Review reads in round order**, and the duplicated
+  `### Round 25 — the code lens` heading is gone.
 
 ### v1.18.0 is not a wire change, and the neighbours' records are re-synchronised
 
@@ -8466,7 +8531,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.3.1   | 2026-11-20 | **The six mandatory BLUEPRINT template sections are added**: §Roles and Authorities with the Role/Authority Coverage Table (the knowledge each role may and may not hold), §Implicit Assumptions Audit (ten entries with their blast radius and closure), §Lifecycle Requirements (the route, message and replay-state transitions), §Determinism Requirements (what is deterministic, what is not, and the RFC-0008 class reconciliation), §Error Handling (every failure on the peel path, who acts, and what the peer learns) and §Adversary Analysis (the 5-Question test, separating what the SPECIFICATION provides from what the CODE provides). This closes ONION-R3-CONS-13 and ONION-R3-GAP-27, the last two specification-level findings of round 3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.3.2   | 2026-11-21 | **Round 4 verification and the round-5 full re-derivation.** **§3.1 step 2j/2k/2l — the layering model now agrees with §2.7.5.** The v1.3.1 text defined every layer's plaintext as `destination_payload`, set the next layer to the previous ciphertext, and named a field `encrypted_payload[i]` that the hop record of §2.7.2 does not contain — under which the hop records of hops 1 to `hop_count - 1` were never transmitted. v1.3.2 states the nesting of §2.7.5: a hop's payload plaintext is the destination layer at the exit and the next hop's record concatenated with the next hop's payload blob everywhere else, the source builds inside out, and the hop MAC covers the payload blob **as received, tag included** (§3.2 steps 10 and 15 aligned). **§10.2 — the freshness high-water mark is absent, not zero**, for a route the relay has not accepted an envelope for; otherwise the rule `witness <= mark` would have dropped the first message on every route, because that message carries witness 0 (§3.2 step 6a aligned). **§2.1, §3.1 step 2a and §3.3 — one formulation of the public-value rule**: a public value MAY be bound into a derivation as context, but the derivation's input keying material MUST be secret, and public values are never sufficient. **§4.1 — the salt truncation is stated**: the salt is truncated to 32 bytes and the info string is not, which matters for the two labels longer than 32 bytes (`ocrypt:onion:v2:nonce:instructions`, 34 bytes, and `ocrypt:onion:v2:nonce:destination`, 33 bytes); their salt column is marked accordingly. **§Test Vectors — rebuilt from the text with an independent implementation.** The vectors now use the **derived** counter-0 message id (`9ca45e7e…`) and witness 0, so the published `(message_id, freshness_witness)` pair is the one a conforming source emits (v1.3.1's `BB x 32` was unreachable); Vector 4 is restated at the **exit** hop, where the payload plaintext is exactly the destination layer, and its instruction block is the 96-byte block of §2.7.3 (v1.3.1's was 98 bytes and labelled 128); the published `hop_mac` values are recomputed **with** the freshness witness in the preimage (v1.3.1's reproduced only without it); Vector 2b publishes the exit hop's key material; Vector 1 publishes all three inclusion paths; Vector 9 publishes all three hop records and all three payload blobs, and the envelope length is shown to be `320 + 370 x 3 + 24 = 1454`. **§Adversarial Review** — the round-4 record (five findings, all closed) and the round-5 record (four structural defects the bounded pass could not reach), and the observation that the round-4 and round-5 defects share one root cause: a document that states a property in prose and publishes a value that does not satisfy it is not self-verifying. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.4.0   | 2026-11-21 | **Round 5 — two independent lenses over v1.3.2 (wire and layering; cryptographic soundness): 36 findings, 3 CRITICAL / 11 HIGH / 12 MEDIUM / 10 LOW, all closed here.** **§2.1 — the route id binds a per-source, per-route-instance `route_nonce`** (32 bytes, CSPRNG, never reused by its source), so a route id is unique per (source, route instance): the counter restart of §10.1 is safe, two sources on the same relay list never collide, and the route id stays recomputable by anyone who knows the route's public inputs. The route id is therefore **no longer** a deterministic function of the route, and §8's DRS determinism is about the hop list, not the route id. **§2.7.1 — the outer header's offset 132 now carries the `route_nonce`** instead of the route-level `transport_vector_root`, which no participant could check and none used; the header stays 172 bytes and every size formula is unchanged. **§2.7.6 and §Compatibility — `protocol_version` moves to `0x0104`**, with a new v1.4.0 wire-incompatibility and migration entry naming the three wire changes. **§3.1 step 2k — the hop MAC's preimage now covers `layered_route_root` and `hop_count`**, which closes the attack in which an attacker rewrote those two cleartext fields and voided the relay's route-commitment check, and carries a **4-byte length delimiter** for the payload blob. **§3.2 — the peel procedure has an exit case**: step 15 distinguishes a relay hop (the next record and the next blob) from the exit hop (the destination layer and nothing else), step 16 gives the two outgoing wire forms, and the exit prose no longer points at the wrong step. **§3.3 — the forward-secrecy claim is withdrawn rather than re-argued.** The hop agreement is **ephemeral-static**, so an adversary with a relay's static private key recovers that relay's past and future hop layers from the cleartext `ephemeral_public_key`. The section is retitled and now states what the construction provides (per-message key freshness, observer confidentiality, per-hop isolation) and what it does not; §Design Goals G2, §Security Considerations, §Rationale and the C2 closure row are corrected to match, and the ephemeral–ephemeral remedy is F9 in §Future Work. **§10.1 — the CSPRNG alternative is removed**, so there is one construction of the `message_id`; the recomputation rule becomes a normative MUST in §10.1 rather than a sentence in §Test Vectors; and the counter's restart is safe because the route id cannot repeat. **§10.2 — the replay defence is stated honestly**: the eviction bounds are flushable by an **authenticated** flood, the attack and its cost are named, and the destination's duplicate rejection is described as **probabilistic, not absolute** under memory pressure; the inner-layer `(envelope_id, payload_hash)` check is removed, because the onion has no inner envelope; and the cache lookup's unauthenticated oracle is stated. **§2.3 — the route length is public for every relay class**; the entry relay's "does not know" list no longer claims otherwise. **§3.4 — the work bound is corrected** to 68290 bytes for the payload blob. **§4.1 — the AAD length is 86.** **§10.2 — the freshness mark's key is the route id, which is now per source.** **§Adversarial Review** — the round-5 record with both lenses' counts, the three CRITICALs, the eleven HIGHs, and the observation that three of the CRITICALs were claims the document made about itself rather than arithmetic errors. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| 1.4.1   | 2026-11-21 | **Round 6 — two independent lenses over v1.4.0 (wire and layering; cryptographic soundness): 43 findings, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, all closed here.** **§10.2 and §Security Considerations — the header-coverage statement is corrected**: the hop MAC covers the header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`, so only the `route_nonce` and the `dest_ephemeral_public` are outside its coverage — v1.3.x's statement, which named four fields, was the v1.3.x text and asserted the exact exploit v1.4.0 closed. **§3.2 step 10 — the hop MAC's preimage is enumerated in full**, in procedure order, because the v1.4.0 text restated only part of it and a peer following the procedure literally would have computed a different MAC and dropped every honest envelope. **§3.2 step 6 gains a third part — the MESSAGE-ID CHECK**: a peer recomputes the `message_id` from the header's `route_id` and `freshness_witness` and drops the envelope if they differ. The binding between the two values is now in the procedure, not only in §10.1, and the destination performs it too. **§3.2 step 15 — the exit's length check is corrected**: the exit can check that the destination layer is at least 148 bytes, and cannot check the exact length, because the payload length is a field of the descriptor the exit cannot open; the destination checks it. **§3.2 step 3 and step 15 — the relay's checks are stated precisely**: the relay reads the whole fixed header but uses only five of its fields; the relay hop's blob length is the remainder of the plaintext. **§3.2 step 11 — the ordering of the mark advance is stated**: the mark is advanced before the commitment and layer checks, and the cost falls only on the sending source, because the route id is bound to one source's route instance. **§Test Vectors — the two stale values are corrected**: the Common inputs' `message_id` was the pre-`route_nonce` value and Vector 1's negative half published the pre-`route_nonce` route id; both are now the values the v1.4.0 preimage produces, and every other vector reproduces byte-for-byte under an independent re-derivation. **§6.1 — the cover traffic's namespace is corrected**: a cover envelope is an ordinary envelope and its `message_id` is the §10.1 digest of its own route id and counter, so the separation comes from the cover route's own `route_nonce`, not from a second digest — the earlier requirement of "its own salt and label" would have made every conforming peer reject every cover envelope. **§10.1 — a counter rewind MUST be detected**: the source keeps a durable high-water mark of the counter and refuses to emit on a route whose restored counter is below it; the counter store's bound and pruning rule are stated. **The claims are corrected where they were still the v1.3.x text**: the summary, the threat model's relay-key row, the threat coverage table's forward-secrecy row, the design goals G1 and G4, the global-passive-adversary row, the route-id row of the determinism requirements, the Tor comparison in the compatibility section, implementation phase 4.4, and the `zeroize` dependency's rationale. **§2.1's `OnionRoute` struct gains the `route_nonce` field**, the §Implicit Assumptions Audit gains A11 and A12 for the nonce and the counter mark, §Error Handling gains the rows for the counter rewind, the message-id mismatch and the commitment failure, and the stale `§2.7.3` cross-reference and the two stale `in v1.3.0` sentences are corrected. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.4.1   | 2026-11-21 | **Round 6 — two independent lenses over v1.4.0 (wire and layering; cryptographic soundness): 45 findings, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, all closed here.** **§10.2 and §Security Considerations — the header-coverage statement is corrected**: the hop MAC covers the header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`, so only the `route_nonce` and the `dest_ephemeral_public` are outside its coverage — v1.3.x's statement, which named four fields, was the v1.3.x text and asserted the exact exploit v1.4.0 closed. **§3.2 step 10 — the hop MAC's preimage is enumerated in full**, in procedure order, because the v1.4.0 text restated only part of it and a peer following the procedure literally would have computed a different MAC and dropped every honest envelope. **§3.2 step 6 gains a third part — the MESSAGE-ID CHECK**: a peer recomputes the `message_id` from the header's `route_id` and `freshness_witness` and drops the envelope if they differ. The binding between the two values is now in the procedure, not only in §10.1, and the destination performs it too. **§3.2 step 15 — the exit's length check is corrected**: the exit can check that the destination layer is at least 148 bytes, and cannot check the exact length, because the payload length is a field of the descriptor the exit cannot open; the destination checks it. **§3.2 step 3 and step 15 — the relay's checks are stated precisely**: the relay reads the whole fixed header but uses only five of its fields; the relay hop's blob length is the remainder of the plaintext. **§3.2 step 11 — the ordering of the mark advance is stated**: the mark is advanced before the commitment and layer checks, and the cost falls only on the sending source, because the route id is bound to one source's route instance. **§Test Vectors — the two stale values are corrected**: the Common inputs' `message_id` was the pre-`route_nonce` value and Vector 1's negative half published the pre-`route_nonce` route id; both are now the values the v1.4.0 preimage produces, and every other vector reproduces byte-for-byte under an independent re-derivation. **§6.1 — the cover traffic's namespace is corrected**: a cover envelope is an ordinary envelope and its `message_id` is the §10.1 digest of its own route id and counter, so the separation comes from the cover route's own `route_nonce`, not from a second digest — the earlier requirement of "its own salt and label" would have made every conforming peer reject every cover envelope. **§10.1 — a counter rewind MUST be detected**: the source keeps a durable high-water mark of the counter and refuses to emit on a route whose restored counter is below it; the counter store's bound and pruning rule are stated. **The claims are corrected where they were still the v1.3.x text**: the summary, the threat model's relay-key row, the threat coverage table's forward-secrecy row, the design goals G1 and G4, the global-passive-adversary row, the route-id row of the determinism requirements, the Tor comparison in the compatibility section, implementation phase 4.4, and the `zeroize` dependency's rationale. **§2.1's `OnionRoute` struct gains the `route_nonce` field**, the §Implicit Assumptions Audit gains A11 and A12 for the nonce and the counter mark, §Error Handling gains the rows for the counter rewind, the message-id mismatch and the commitment failure, and the stale `§2.7.3` cross-reference and the two stale `in v1.3.0` sentences are corrected. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 1.4.2   | 2026-11-21 | **Round 7 — two independent lenses over v1.4.1 (wire and layering; cryptographic soundness): 30 findings, 1 CRITICAL / 10 HIGH / 12 MEDIUM / 7 LOW, all closed here.** **The CRITICAL: the exit relay can replace the payload.** The destination layer is keyed by the destination's static key and the source's ephemeral, so anyone holding the destination's static public key can mint a layer the destination opens; the exit relay holds it, holds `mac_key[exit]`, assembles the final wire form and can rewrite the header's `dest_ephemeral_public` because the hop MAC does not cover it. The round-7 lens demonstrated it with a proof of concept. The construction's real property — **confidentiality against the relays, no authenticity at all** — is now stated in §3.3, and §2.3, the roles table, §Security Considerations, §Threat coverage and §Adversary Analysis are corrected to match; the destination's replay set is recorded as writable by an unauthenticated party; the remedy is F11 in §Future Work. **The exit hop is excepted from the 'header tampering cannot produce an accepted envelope' claim**, which survives in three places — including a closure row this document wrote itself in round 5 — and is corrected in all three. **The `transport_vector_root` encoding is pinned here, byte for byte**, with the divergence from RFC-0856 §5.3's route-level Merkle root named: the two share a name and are not the same object, and leaving the encoding undefined was an interoperability failure, not a degraded check. **The minimum `hop_count` is 2**, because at one hop the single relay is both entry and exit and holds the source's transport peer address and the destination; the header's range, §3.4's bounds and §2.7.7's carrier arithmetic follow. **Deterministic route selection is recorded as an unlinkability cost** in §2.3, in the threat model and as assumption A13. **The relay's mark is keyed by (`route_id`, `hop_index`)**, and a retransmission is stated to be a replay rather than a retry — a source that resends must allocate a new counter, a new `message_id` and a new key set. **§6.3's cover-traffic requirements are rewritten** to the three properties the document delivers, with timing, size distribution and route construction listed as not delivered. **The `route_nonce`'s vacuous 'auditable' claim is deleted**, its MUST is made absolute, the determinism table's column is renamed and its rows answered consistently, and the clock claim is qualified by the replay cache's age-based eviction. **The live code defects are eight, not five**: no AAD at all, no destination layer, and the missing MAC preimage fields join the five already enumerated. **The wire lens's findings are closed too**: the MAC preimage's enumeration now includes the domain label, §3.1 step 0c uses §10.1's `message_id` construction, the replay section's step references follow the procedure's new third part, the review ledger gains the missing rounds, the assumptions are numbered in order, and the route expiry error is scoped to the source, the only party that can know the epoch. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 1.4.3   | 2026-11-21 | **Round 8 — two independent lenses over v1.4.2 (wire and layering; cryptographic soundness): 19 findings, 2 CRITICAL / 7 HIGH / 5 MEDIUM / 5 LOW, all closed here.** **The CRITICAL the review introduced and the review caught.** v1.4.2 pinned the `transport_vector_root` encoding in §2.7.2, but the test vectors still took the roots as given inputs (`A1`/`A2`/`A3 x 32`) — so the pinned encoding and the vectors contradicted each other, a source using the vectors' own transport vectors would compute different roots, and **no conforming implementation could reproduce a single published value**. v1.4.3 derives the three roots from the vectors' transport vectors and republishes every value that depends on them, and the wire version is `0x0105` — the move to `0x0105` happened in v1.4.2, and v1.4.3's keyed `message_id` is the third wire change under that version (§Compatibility). **The CRITICAL the review found: the anti-replay namespace was forgeable.** The `message_id` was an unkeyed digest of two public values, so anyone who had seen one envelope could compute the message id of any counter, derive the hop's session key from the relay's **public** key, and build an envelope whose hop **MAC verifies** while its payload blob is garbage. Under the v1.3.x ordering — which advanced the relay's high-water mark as soon as the MAC verified — that envelope poisoned the victim's mark and dropped every later envelope on that route: **one forged envelope, a permanent denial of service**. The same forgery pre-empted the destination's duplicate set. v1.4.3 makes the `message_id` a **keyed** digest under `source_onion_secret`, so the namespace cannot be minted by an outsider, and moves the replay-key insert and the mark advance to **after the layer check**, so a forged blob never writes the relay's state. The peer-side recomputation rule is **withdrawn** — a keyed digest cannot be recomputed — and the document says so. **§3.2's peel procedure is renumbered** and the two MAC-preimage enumerations are checked against each other field for field. **The minimum `hop_count` of 2 is propagated** to §2.6, §2.7.7, §8 and the error table, and §2.3's invariant is stated precisely — what the protocol hands a relay, and what a gateway-directory lookup does and does not reveal. **The live code defects are thirteen, not eight**: the route id derivation omits the layered route root, the `route_nonce` and the label, the layered route root is a flat hash rather than the Merkle tree, there is no all-zero shared-secret check, there is no replay state in the onion path at all, and the hop record has no inclusion path. **The exit relay's payload substitution is now in §Summary and §Adversary Analysis**, and the §Threat coverage's stale version labels, the destination rows' parentheticals, the unkeyed-MAC citation, the assumptions audit's A11 and the transport-root table row are corrected. Status remains **Draft**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -8476,7 +8541,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 
 | 1.4.6 | 2026-11-21 | **Round 11 — the implementer's simulation: 35 findings, 0 CRITICAL / 6 HIGH / 19 MEDIUM / 10 LOW, all closed here.** **The round read the RFC as a specification to be implemented rather than as a protocol to be analysed**, and found a class none of the earlier rounds had. **All six HIGHs are places where two halves of the document disagreed, or where a rule had no mechanism behind it.** **Section 7's domain requirement had no mechanism**: one sentence, no enforcement, and four struct fields consumed by nothing — and the sentence was too strong, because the protocol stops a domain's traffic being _opened_, not _carried_; v1.4.6 states the three properties actually provided, narrows the claim to them, and carries the stronger requirement to Future Work as **F13**. **Section 10.2 stated the replay-state write point two ways** — its pseudocode and its bullet said after the MAC verifies, while section 3.2 step 15 and the lifecycle table said after the layer opens; the stale copy was the one with the security consequence, and it is corrected. **The persisted counter's meaning was never stated**: v1.4.6 fixes the convention as _the record is the value in use, and a value that is in the record is spent_. **MAX_PLAINTEXT ran its min over the wrong carrier set**: a hop's vector names that hop's _forwarding_ transport, the full onion travels on the source-to-entry link, and no hop's vector names that link — so the formula is conservative rather than exact, and the source is now required to check the envelope against the ceiling of the transport it is about to use to reach the entry relay. **The fallback-transport procedure had nowhere to live**: the RFC has no field for a fallback list, so the procedure is the relay's transport policy, and route reconstruction via DRS is something a relay cannot do at all. **The counter's reservation was not required to be atomic**, so two concurrent emissions could take the same value and repeat the nonce — rule 5 now requires the reservation and the durable write to be one atomic operation. The MEDIUMs and LOWs close the rest: the destination's duplicate-set insertion point, the relay's minimum-length floors, the onion's dependence on the carrier's framing, section 2.6's commitment-verification sentence against its own table, the cover-traffic constants and the CoverPolicy mapping, the epoch's definition and the expiry check's placement, the diversity scores' provenance, domain_id's preimage, the hop_count-to-hop-list binding, the transport-vector-root check, the error enum against the error table, the two undefined error triggers, and the residue — flags, sequence, the section 2.2 struct's order, the zero-length payload, the timestamp's clock and the all-zero route id. **The wire version does NOT move**: v1.4.6 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
-| 1.4.7 | 2026-11-21 | **Round 12 — the operator's view, and the cross-RFC interface pass: 36 findings, 1 CRITICAL / 12 HIGH / 19 MEDIUM / 2 LOW, all closed here.** **The CRITICAL was introduced by round 11's own closure**: the cover-policy mapping table named a variant `Adaptive` while section 2.5's enum says **`Burst`**, so the table covered a variant that does not exist and did not cover the one that does. It is the first defect in the loop that a previous round's _closure_ introduced rather than a previous round's _amendment_, and the lesson is recorded: **a closure may not introduce a name, a variant, a field or a constant the text did not already contain.** **The interface pass found the round's structural finding**: RFC-0858's `TransportVector` — the struct the pinned `transport_vector_root` is computed over — matches neither RFC-0851's `OverlayEndpoint` nor RFC-0856's `TransportVector`, two of its five fields have no published source anywhere, and a third has a width conflict with RFC-0851. **Section 5.2.1 now states the provenance that exists, fixes the width rule, and declares the two unsourced fields source-local**, with the reason that makes it safe: the root is on the wire, the route id is per source, and nothing off the wire depends on a value no peer can check. The operator's HIGHs are the parts of running the protocol that the protocol never mentions: **no key-management procedure at all** — no provenance, no rotation, no compromise runbook, no destruction rule — for a document whose own threat model calls relay-key compromise high and not mitigated; **no way to build a cover route**, because section 6.3 wanted different DRS inputs, section 7.2 made the domain key the sole selection entropy, and section 8 forbids randomness in selection; **no instrumentation**, with six drop outcomes named across four sections and none carrying a counter name, a label set, a severity or an alert condition, and two of them absent from the error enum; **no drain, upgrade or rollback procedure**, which the wire version cannot supply because 0x0105 covers five revisions that differ in rules and not in bytes; **no recovery procedure** for losing the relay's high-water store or the source's counter store, or for the directory changing under a live route; and **no bound** on the route-nonce used-set, the counter store, the destination's duplicate set or the in-flight envelope count. **A new section, Operational Requirements, collects all of it**: the values with their defaults and ranges, the cover route's construction, the key lifecycle for all three kinds of key material, the bounds and their loss procedures, the drop reasons with their normative names and metric identifiers, the upgrade and rollback procedure, and the capacity numbers. **The wire version does NOT move**: v1.4.7 changes rules, prose and the error enum, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.4.7 | 2026-11-21 | **Round 12 — the operator's view, and the cross-RFC interface pass: 34 findings, 1 CRITICAL / 12 HIGH / 19 MEDIUM / 2 LOW, all closed here.** **The CRITICAL was introduced by round 11's own closure**: the cover-policy mapping table named a variant `Adaptive` while section 2.5's enum says **`Burst`**, so the table covered a variant that does not exist and did not cover the one that does. It is the first defect in the loop that a previous round's _closure_ introduced rather than a previous round's _amendment_, and the lesson is recorded: **a closure may not introduce a name, a variant, a field or a constant the text did not already contain.** **The interface pass found the round's structural finding**: RFC-0858's `TransportVector` — the struct the pinned `transport_vector_root` is computed over — matches neither RFC-0851's `OverlayEndpoint` nor RFC-0856's `TransportVector`, two of its five fields have no published source anywhere, and a third has a width conflict with RFC-0851. **Section 5.2.1 now states the provenance that exists, fixes the width rule, and declares the two unsourced fields source-local**, with the reason that makes it safe: the root is on the wire, the route id is per source, and nothing off the wire depends on a value no peer can check. The operator's HIGHs are the parts of running the protocol that the protocol never mentions: **no key-management procedure at all** — no provenance, no rotation, no compromise runbook, no destruction rule — for a document whose own threat model calls relay-key compromise high and not mitigated; **no way to build a cover route**, because section 6.3 wanted different DRS inputs, section 7.2 made the domain key the sole selection entropy, and section 8 forbids randomness in selection; **no instrumentation**, with six drop outcomes named across four sections and none carrying a counter name, a label set, a severity or an alert condition, and two of them absent from the error enum; **no drain, upgrade or rollback procedure**, which the wire version cannot supply because 0x0105 covers five revisions that differ in rules and not in bytes; **no recovery procedure** for losing the relay's high-water store or the source's counter store, or for the directory changing under a live route; and **no bound** on the route-nonce used-set, the counter store, the destination's duplicate set or the in-flight envelope count. **A new section, Operational Requirements, collects all of it**: the values with their defaults and ranges, the cover route's construction, the key lifecycle for all three kinds of key material, the bounds and their loss procedures, the drop reasons with their normative names and metric identifiers, the upgrade and rollback procedure, and the capacity numbers. **The wire version does NOT move**: v1.4.7 changes rules, prose and the error enum, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 | 1.4.8 | 2026-11-21 | **Round 13 — the relay and the destination, and the audit of round 12's own closures: 23 findings, 2 CRITICAL / 4 HIGH / 15 MEDIUM / 2 LOW, all closed here.** **Both CRITICALs are the same species: a rule the document states in one place and does not perform in the other.** **The transport-vector check was in the format section and not in the procedure** — section 2.7.3 requires the relay to hash the instruction block's transport fields and compare them with its own record's transport_vector_root, which is the check that discharges assumption A2 and stops a relay forwarding over a transport the route commitment never bound, and section 3.2's sixteen steps did not perform it. The check is now in step 12, with the hashing pinned. **The relay's length floors contradicted the exit's own minimum**: the floor table said the payload blob's plaintext must be at least 518 bytes, but the exit's blob is the destination layer, whose minimum is 148, so every conforming exit hop dropped every conforming envelope. The table now has two rows. **The HIGHs are the relay's and the destination's missing decisions**: the relay had no hop-index range check (the variant existed, no step raised it, and step 14's exit test had no defined outcome for an out-of-range index), the relay's two AEAD opens had no AAD stated (an implementation could have opened with an empty AAD, which is what the shipped code does), the destination's duplicate set had no eviction rule and no entry format, and the destination never enforced the 65536-byte payload maximum although it is the only party that knows the payload's length. **The MEDIUMs answer what the relay forwards**: bytes, not re-serialized fields, and the relay must not check next_gateway against the next hop's record because that record is encrypted for the next hop. Also: the relay's gateway id is one of the ids it serves as, its mark store is durable, its eviction removes all of a route's marks, the replay cache ages by the witness against the route's mark rather than by a wall clock, and the destination must not reject on an out-of-range hop_count because the destination layer's AAD does not bind it. **The audit of round 12's closures found four defects in material written one round earlier**: a cover-route KDF label that section 4.1's exhaustive family table did not contain, the same label's length stated as 31 bytes when it is 28, a Burst cover-policy variant given a detection threshold that section 6.3 says does not exist, and capacity figures that understated the relay's worst case at 21 MiB rather than 2.75 MiB. **The wire version does NOT move**: v1.4.8 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.4.9 | 2026-11-22 | **Round 14 — the fresh-eyes lens: 19 findings, 1 CRITICAL / 11 HIGH / 5 MEDIUM / 2 LOW, all closed here.** **The CRITICAL was a claim that was false on the document's own terms**: section 10.2 told an implementer that the header's route_nonce was an **audit hook**, while section 2.1 states that three of the route id's preimage fields are never published, so **only the source** can recompute the route id and no auditor can. The two sections used the same word and reached incompatible conclusions, and section 10.2's version would have had an implementer build a key-management and policy surface for a check no third party can perform. Section 10.2 now says the route_nonce is **not** an audit hook. **The HIGHs were the document asserting properties its own body had already disowned, in six places**: the Threat Model's coverage table said cover traffic mitigates traffic analysis (it does not, and section 6.3 says so in terms), the claim that cover traffic hides the presence of real traffic was withdrawn, **jitter** was removed from every place that claimed it (including Implementation Phase task 3.4), the Summary's volume-analysis claim became a per-domain **rate** with no timing or volume equality, the Alternatives' "privacy properties no existing system offers" was replaced by the accurate combination claim, and the **global passive observer** was added to the Threat Model's exclusion list. **Three more HIGHs were the same defect wearing different clothes**: COVER_RATIO's specified range of 0 to 100000 did not fit the **u16** that carries it, so half the range was unrepresentable and an implementer would have clamped silently (the range is now 0 to 65535, in section 6.2, in the Operational Requirements table and in section 2.5's field comment); section 7.2's **MUST** that domain_key be the source's sole entropy input to route selection was unsatisfiable, since this RFC does not specify the DRS input set (A13) and RFC-0856's selection is not required to accept a domain key (it is now a SHOULD); and the cover-route construction had **no terminating case**, because it relied on a domain_key swap the selection may not consume, so its difference assertion could never succeed and its prescribed remedy produced the same list again (the cover route MUST now have a different hop_count, a difference guaranteed by construction). **The MEDIUMs and LOWs**: the drop taxonomy's three lists are reconciled and each is declared normative for a different question, the oversize drop is split into its source-side and relay-side forms, section 6.3's stale cover-route statement points at the Operational Requirements, the replay cache's two incompatible eviction rules are reduced to **one** and ORR_REPLAY_WINDOW is counted in **messages** rather than in time, the cover traffic is stated to be **off by default** (both knobs default to 0), section 2.7.3's topic sentence says "this hop" as the payload does, G6 is marked a **design target** rather than a conformance requirement, and the cover overhead target names **one** quantity with the conversion given once. **The structural closure is a new normative section, What This Protocol Does Not Do**: six of this round's findings were the same shape, and the cause was that there was nowhere to point to. The new section is the **single authoritative statement** of what ORR does not provide and **governs over any summary, goal or threat table elsewhere in the document**. **The wire version does NOT move**: v1.4.9 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
@@ -8490,10 +8555,11 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.12.0 | 2026-11-22 | **Round 22 — the registry and operational-text lens: 12 findings (1 HIGH / 9 MEDIUM / 2 LOW), all closed here.** **Round 21's eleven closures all held.** The **HIGH** was that **four of section 3.2's drops had neither a reason name nor an `OrrError` variant**: the hop record's `relay_gateway` naming none of the relay's configured gateway ids, the **instruction block's** AEAD failing to open, the instruction block's 16 padding or 26 reserved bytes being non-zero, and the transport vector not hashing to the `transport_vector_root` in the relay's **own** hop record. The registry forbids inventing a name, so an implementer had **no compliant way** to count these four drops. Four variants and four names are added, section 3.2 names them at the steps that raise them, and the Error Handling table has a row for each — the instruction block's AEAD failure is a **distinct** condition from the payload blob's `decryption_failure`, distinguished by their AAD's purpose byte (`0x01` against `0x00`), and the transport vector's mismatch is distinct from `commitment_failure`, which compares the hop leaf against the **header's** root. The **MEDIUMs**: a fifth un-named drop (the transport vector's, now `TransportVectorMismatch`); the registry name `version_unsupported_source`, which **no rule raises**, **deleted**; the `replay` row's actor (the destination counts it too, under section 10.1's duplicate checks) and its citations; section 4.1's family table, whose obligation claimed an exhaustiveness it did not have — **five unlabelled BLAKE3-256 constructions** sit outside it — now scoped to the **labelled** derivations; the Adversary Analysis's 5-Question pointer, stale at revision 1.6.0 and now 1.12.0; the replay window's eviction predicate, which differed by **one** between section 10.2 and the Operational Requirements and is now exact (`m >= e + ORR_REPLAY_WINDOW`); `high_water_state_lost`'s metric identifier, which counted a **security event** as a discarded envelope and now has its own counter, `orr_high_water_state_lost_total`; and the **`freshness_witness`'s unaccounted leakage** — the source's per-route counter is in the cleartext and leaks a route's message **ordering**, which the keyed `message_id` does not, and no leakage account named it (section 2.3's public list, the Traffic Analysis row, assumption A10 and the Does-Not-Do list now do). The **LOWs** were two truncated sentences and the registry's own actor tally, now derived from the table. The registry has **seventeen** names and `OrrError` has **twenty-two** variants. **The wire version does NOT move**: v1.12.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.13.0 | 2026-11-22 | **Round 23 — the dry check: every round-22 closure verified and every registry citation checked against the section it names: 2 findings (1 HIGH / 1 MEDIUM), all closed here.** **Round 22's twelve closures all held** — the second consecutive round whose closures all verified — and every derived claim recomputes correctly (eighteen reason names, twenty-three enum variants, seven exception rows, the actor tally, and every dropping step of section 3.2 naming its variant and its reason name at the step). The **HIGH** was that **section 3.2 step 14 — the payload blob's AEAD open — named no variant and no reason name**: the step stated the open and went straight to the length checks, so the procedure carried no instruction for the protocol's most likely rejection, while the registry **cited step 14** as the home of `decryption_failure` and the Error Handling table had the row. The registry pointed at a step that did not contain the failure it claimed to locate. The **MEDIUM** was that the **destination's own AEAD open had no name at all**: the document describes **three** AEAD opens — the payload blob's purpose byte `0x00`, the instruction block's `0x01` and the destination layer's `0x02` — and named the failure of **one**. The destination's numbered steps all presuppose an open descriptor, and the `DecryptionFailed` row's actor is the relay. A new variant `DestinationDecryptionFailed { route_id }` and a new reason name `destination_decryption_failure` are added, the destination's procedure names them, and the registry now has **eighteen** names and `OrrError` has **twenty-three** variants. **The lesson: a registry's Where column is a claim about another section, and it must be checked against that section's text.** Round 22 checked that every name had a row; round 23 checked that every row's citation resolved, and two citations pointed at steps that do not contain what the registry says they contain. A drop that is **not written as a drop** is invisible to a search for unnamed drops. **The wire version does NOT move**: v1.13.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.14.0 | 2026-11-22 | **Round 24 — the citations, one level deeper: every registry in the document, and the Error Handling table audited against the registry and against section 2.4: 2 findings (1 MEDIUM / 1 LOW), all closed here.** **Round 23's two closures both held**, and every derived claim recomputes correctly (eighteen reason names, twenty-three enum variants, seven exception rows, the actor tally, and every section 3.2 step citation resolving). **The wider sweep found no other defect**: every `section 3.2 step N` citation resolves, every registry row's Where cell resolves and names the variant and reason name the row claims, every cross-RFC section reference is correctly attributed to a neighbour, all fourteen `ocrypt:onion:v2:*` labels are in section 4.1's family table and every table entry is used, and the carrier and wire-format arithmetic is exact - the 1342- and 3562-byte thresholds, the five excluded carriers, the 61974-byte MAX_PLAINTEXT, UDP's 65535 against Matrix's 65536, the 172-byte header, the 354-byte hop record, the 96 + 16 + 16 instruction field and the 320 + 370 times H envelope overhead. The **MEDIUM** was that the Error Handling table's **first row** - the relay's own hop index not below the header's `hop_count` - named `InvalidHopIndex` but **not** the reason name `invalid_hop_index`, which section 2.4 assigns to it explicitly, while the table's **other** `InvalidHopIndex` row (the header's `hop_count` out of range) does carry it. The table had two rows for one variant and the two rows disagreed, and the registry's `invalid_hop_index` row cites both conditions. The **LOW** was that the registry's `oversize` row's actor was "relay" while the Error Handling table has a **source-side** `oversize` row, and the registry's own citation - section 2.7.7 - is where that source-side rule lives. The actor is now "relay and source", the row's Notes say which is which, and the actor tally is recomputed: ten relay-only, two relay-and-destination, one relay-and-source, one all-three, two source-only and two destination-only. **The lesson extends round 23's**: round 22 built the registry, round 23 found that a registry row's citation could point at nothing, and round 24 found that a table can disagree with the registry about a row it shares with it. The check is the same in both rounds - take every normative row and ask what the other normative sections say about it. **The wire version does NOT move**: v1.14.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
-| 1.15.0 | 2026-11-22 | **Round 25 — the code lens: every claim the RFC makes about the shipped code, checked against the tree: 8 findings (1 HIGH / 4 MEDIUM / 2 LOW), all closed here.** **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** - the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: **Vector 2c's published instruction block is 95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted - the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of section 2.7.3. An implementer transcribing the published value would have built a 95-byte instruction block, and Vector 8's 96-byte block, which does match the code exactly, would not have reproduced beside it. The suite's headline claim that every published value reproduces from the text was false for it. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob, when it does and what is missing is the blob's 4-byte length prefix; that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in the relay-side `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree and has to be written. The **LOWs** were the AEAD's contradictory execution class - section 4.1 says Class B, the RFC-0008 Execution Class Mapping table says Class A - and section 4.1's claim that section Implementation Phases reconciles the code's class annotations, which mentions no execution class at all while the code's own ORR_EXECUTION_CLASS_TABLE has **two** entries that contradict this RFC. **The lesson**: a section that states a fact about something outside itself is not re-checked when the other thing changes, and this RFC's own review rounds are what changed it. **The wire version does NOT move**: v1.15.0 changes rules and prose, not the format, so protocol_version stays 0x0105. The corrected value is a **test vector**, not a wire field. Status remains **Draft**. |
+| 1.15.0 | 2026-11-22 | **Round 25 — the code lens: every claim the RFC makes about the shipped code, checked against the tree: 8 findings (1 HIGH / 5 MEDIUM / 2 LOW), all closed here.** **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** - the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: **Vector 2c's published instruction block is 95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted - the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of section 2.7.3. An implementer transcribing the published value would have built a 95-byte instruction block, and Vector 8's 96-byte block, which does match the code exactly, would not have reproduced beside it. The suite's headline claim that every published value reproduces from the text was false for it. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob, when it does and what is missing is the blob's 4-byte length prefix; that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in the relay-side `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree and has to be written. The **LOWs** were the AEAD's contradictory execution class - section 4.1 says Class B, the RFC-0008 Execution Class Mapping table says Class A - and section 4.1's claim that section Implementation Phases reconciles the code's class annotations, which mentions no execution class at all while the code's own ORR_EXECUTION_CLASS_TABLE has **two** entries that contradict this RFC. **The lesson**: a section that states a fact about something outside itself is not re-checked when the other thing changes, and this RFC's own review rounds are what changed it. **The wire version does NOT move**: v1.15.0 changes rules and prose, not the format, so protocol_version stays 0x0105. The corrected value is a **test vector**, not a wire field. Status remains **Draft**. |
 | 1.16.0 | 2026-11-22 | **Round 26 — the vectors re-derived: every published value recomputed from the text alone: 1 finding (1 MEDIUM), all closed here.** **Every published value reproduces.** The whole chain was re-derived from the document's own text - BLAKE3, the section 4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 - and every value matches: the three transport vector roots, the three hop leaves, the Merkle root, all three inclusion paths and the root recomputed from each, both halves of Vector 1, the keyed message id, the ephemeral publics and all three shared secrets, all three session keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes, the route commitment, the three instruction blocks decrypted from the published ciphertexts, the destination descriptor decrypted, both XOR assertions in the corrected construction and both in the legacy one, and all nine cells of Vector 13's carrier table. Two positive results worth recording: the **legacy** construction's negative half holds - the legacy payload and instruction ciphertexts XOR to the same value as the destination layer and the instructions plaintext, because the shared key and nonce make the keystream cancel, which is the defect v1.2.0 removes - and the **corrected** construction's two XORs **differ**, which is the same fact from the other side. The **MEDIUM** was about the RFC's **honesty**, not its protocol: section Test Vectors claimed that every value below reproduces from the text, and rounds 21 and 22 both recorded that claim as a **positive result**, yet it was **false for one vector for at least three revisions** while the claim was asserted as verified. Round 26 also **proved** round 25's correction is the right one rather than a guess - hop 1's published `encrypted_next_hop` decrypts to exactly the corrected 96-byte value, and the old 95-byte value does not decrypt to anything. **The lesson**: a claim that a suite was verified is itself a claim about the suite, and it goes stale exactly like any other. **The wire version does NOT move**: v1.16.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.17.0 | 2026-11-22 | **Round 27 — the historical-record lens: the version numbering, the round numbering, the per-round counts, and every statement the document makes about its own history: 7 findings (1 HIGH / 4 MEDIUM / 2 LOW), all closed here.** **The HIGH was that the Version History table carried two `1.15.0` rows that contradict each other** — an earlier draft of round 25's entry, saying "3 findings (1 MEDIUM / 2 LOW)" and written before the HIGH was merged in, left standing beside the completed entry saying "8 findings (1 HIGH / 4 MEDIUM / 2 LOW)"; the stale row understated the round by five findings and hid its worst one, and a reader of the version history would have read it. **The MEDIUMs**: the table was **not ascending**, because rounds 19 and 20 appended their rows at the bottom instead of inserting them, so `1.9.0` and `1.10.0` sat after `1.16.0`, while the mission asserted as a closed gap that the version history is ascending and complete; the record claimed **fifteen** `ocrypt:onion:v2:*` labels in section 4.1's family table where the table has **fourteen** (the fifteenth string a scan finds is the family wildcard itself); the mission's four round counts were stale by one round; and the document's rounds were counted **two ways**, the 2026-05-27 series and the 2026-11-20-onward series sharing the word round, so the section now states which series the table records. **The LOWs**: round 14's narrative gave two counts for the same set of prior rounds in one sentence, and the four "the wire format is confirmed sound for the twenty-seventh time" ordinals were literally false for the rounds that found wire defects. **What the sweep found sound**: the Adversary Review table is ascending with no gap, every per-round finding count agrees with the same round's Version History row and with the mission's table for every round from 5 to 27, every cited review artifact exists on disk, and the enum's twenty-three variants, the registry's eighteen names and the Error Handling table's 26 rows match every count the record asserts about them. **The wire version does NOT move**: v1.17.0 changes the document's own record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.18.0 | 2026-11-22 | **Round 28 — the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject: 3 findings (3 MEDIUM), all closed here.** Round 19 amended five neighbour RFCs against RFC-0858 v1.9.0; eight revisions later three of their statements had gone stale, and every one had gone stale **because this RFC changed**. **RFC-0853 §10** said "RFC-0858 §4.1's family table is exhaustive", flatly — but v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so an **Accepted** substrate asserted an exhaustiveness the subject had withdrawn. **RFC-0853 §10 and RFC-0856 §11.1** both said they stated RFC-0858 §2.3's partition **exactly**, but v1.12.0 added a **third public fact** — the source's per-route message ordering, leaked by the cleartext `freshness_witness` — and neither listed it; RFC-0853's de-anonymization threat row did not account for it either. **The architecture document's** module table and diagram pinned RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind, none moved when this loop's own amendments moved them; the document's file and line counts were checked and hold. **RFC-0853 is amended to v1.4.0 and RFC-0856 to v1.3.0.** **The wire version does NOT move**: v1.18.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.19.0 | 2026-11-22 | **Round 29 — the record's arithmetic: every per-round total checked against its own severity breakdown and against the round's own artifact: 5 findings (3 HIGH / 2 MEDIUM), all closed here.** The review record's own numbers did not add up. **Round 6's total was 43 where the truth is 45**: the crypto lens's artifact opens with "Counts: 0 CRITICAL, 5 HIGH, 9 MEDIUM, 9 LOW", which is 23 findings, not the 21 the record claimed, and the record's own combined breakdown, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, is 45 — so the record contradicted both itself and the artifact, and had done since v1.4.1, twenty-three revisions. **Round 12's total was 36 where its artifact's own summary reads "34 findings: 1C/12H/19M/2L"** — the breakdown was right and the total wrong, wrong since v1.4.7. **The third HIGH was structural**: the narrative carried a duplicated, empty heading, `### Round 25 — the code lens`, appearing twice consecutively, and the narrative's rounds were not in order at all — 3 to 18 ascending, then 26, 27, 28, 25, 25, 24, 23, 22, 21, 20, 19 — because each new round's narrative was inserted where the author happened to be editing; the narrative now reads in round order. **The MEDIUM was round 25's breakdown**, which summed to 7 while its total said 8: the artifact's eight findings are F1 HIGH, F2 to F6 MEDIUM and F7, F8 LOW, so the breakdown is 1 HIGH / 5 MEDIUM / 2 LOW. Every per-round total in the record is now consistent with its own breakdown, with the lens sub-counts, and with the round's artifact. **The wire version does NOT move**: v1.19.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

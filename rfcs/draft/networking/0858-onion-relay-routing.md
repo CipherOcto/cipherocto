@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.20.0
+version: 1.21.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4122,7 +4122,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.20.0** (corrected in v1.20.0: the pointer was still at revision 1.19.0 — it had itself
+1.21.0** (corrected in v1.21.0: the pointer was still at revision 1.20.0 — it had itself
+been corrected in v1.20.0: the pointer was still at revision 1.19.0 — it had itself
 been corrected in v1.19.0: the pointer was still at revision 1.18.0 — it had itself
 been corrected in v1.18.0 from revision 1.17.0 — it had itself
 been corrected in v1.17.0 from revision 1.16.0 — it had itself
@@ -4130,7 +4131,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **fourteen** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **fifteen** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4138,9 +4139,9 @@ restructure, the cover-route construction, the §2.3 relay-knowledge correction,
 registry closures, the v1.13.0 AEAD-failure closures, the v1.14.0 Error Handling table
 closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures, the
 v1.17.0 historical-record closures, the v1.18.0 dependent-record closures, the v1.19.0
-record-arithmetic closures and the v1.20.0 mechanical-check closures. The five answers below
-were re-checked against
-the v1.20.0 text).
+record-arithmetic closures, the v1.20.0 mechanical-check closures and the v1.21.0
+mission-rules closures. The five answers below were re-checked against
+the v1.21.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4320,6 +4321,7 @@ to match.
 | Round 28 (the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject)                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r28-dependent-record-lens.md`                                                                                                              | **3 findings** — **3 MEDIUM**. Round 19 amended the neighbour RFCs against RFC-0858 v1.9.0; **eight revisions later**, three of their statements about ORR had gone stale. The **first** was RFC-0853 §10's claim that "RFC-0858 §4.1's family table **is exhaustive**" — RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so the Accepted substrate asserted an exhaustiveness the subject had withdrawn. The **second** was RFC-0853 §10 and RFC-0856 §11.1, which both said they stated RFC-0858 §2.3's partition **exactly** — and RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, which neither listed; RFC-0853's threat table's de-anonymization row did not account for it either. The **third** was the architecture document's module table, which pinned **four stale versions** of the RFCs it describes — RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind — none of them updated when the ORR loop's own amendments moved them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Round 29 (the record's arithmetic: every per-round total checked against its own severity breakdown and against the round's own artifact)                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r29-record-arithmetic-lens.md`                                                                                                             | **5 findings** — **3 HIGH, 2 MEDIUM**. The review record's own numbers did not add up. The **HIGHs**: round 6's total was **43** where the two lenses had **22** and **23** findings — the crypto artifact's own counts are 0 CRITICAL / 5 HIGH / 9 MEDIUM / 9 LOW, which is **23**, and the RFC's own combined breakdown, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, is **45** — so the record contradicted itself and the artifact, and had done since v1.4.1, **twenty-three revisions**; and round 12's total was **36** where its artifact's own summary reads "**34 findings: 1C/12H/19M/2L**", so the breakdown was right and the total wrong. The **third HIGH** was structural: the narrative carried a **duplicated, empty heading** — `### Round 25 — the code lens` appeared **twice, consecutively** — and the narrative rounds were **not in order** at all: 3 to 18 ascending, then 26, 27, 28, 25, 25, 24, 23, 22, 21, 20, 19. The **MEDIUMs**: round 25's breakdown summed to **7** while its total said **8** — the artifact's eight findings are F1 HIGH, F2 to F6 MEDIUM, F7 and F8 LOW, so the breakdown is 1 HIGH / 5 MEDIUM / 2 LOW                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 30 (the mechanical check: the record's arithmetic, ordering and uniqueness turned into a linter, and the linter's first finding)                                | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r30-mechanical-check-lens.md`                                                                                                              | **1 finding** — **1 HIGH**, plus the linter itself. Round 29's lesson was that the defect class it had just closed was **reintroduced by the round before it**, and the only answer to that is to stop relying on a careful read. **`scripts/lint-orr-review-record.py` now checks the record**: the Version History's ascendingness, uniqueness and frontmatter agreement; the rounds table's ascendingness; the narrative's ordering, its duplicate headings and its empty headings; every per-round total against its own severity breakdown; and the three places the record states each round — the rounds table, the Version History and the mission — against each other. **The linter's first finding was a HIGH it could not have been missed by reading**: the rounds table's row for **round 7** stated the **wire lens's ten findings** as the round's total and omitted the crypto lens's twenty entirely, so the row read "10 findings — wire 10 (0C/2H/4M/4L)" where the round had **30** (1 CRITICAL / 10 HIGH / 12 MEDIUM / 7 LOW) — the round's own narrative, the `1.4.2` Version History row and the mission's table all said 30, and only the rounds table disagreed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Round 31 (the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states)                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r31-mission-rules-lens.md`                                                                                                                 | **4 findings** — **2 HIGH, 2 MEDIUM**. Round 30 made the review record mechanical. Round 31 turns the lens on the **mission**, which is the other half of the specification's surface: the document an implementer actually works from. The **first HIGH** was that the mission stated the reason-name registry's exhaustive set as **seventeen names** and **listed them** — omitting `destination_decryption_failure`, which round 13 of the registry's history (round 23) added — while the same mission says **eighteen** elsewhere: an implementer working from the mission would have implemented seventeen names and exposed none for the destination layer's AEAD failure. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names — the name RFC-0858 v1.12.0 **deleted** because no rule raises it, so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations — the twin of round 28's finding in RFC-0853, missed in the mission — and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry, the enum, the family table, the Error Handling table and the vector suite **once**                                                                                                                                                                                                                                                                                                                                                                  |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -6739,6 +6741,47 @@ neither a requirement nor a test.
 | Small-order shared secret    | High     | All-zero shared-secret rejection                                                                                                                                                                                                                                                                                                                                        | Specified in §3.1, §3.2, §3.3; **not implemented**                                                                   |
 | Envelope tampering           | Medium   | AEAD integrity, hop MAC, header cross-checks                                                                                                                                                                                                                                                                                                                            | Specified; a tampered header is denial of service, not forgery                                                       |
 
+### Round 31 — the mission's own rules
+
+Round 30 made the **review record** mechanical. Round 31 turns the lens on the other half
+of the specification's surface: **the mission** — the document an implementer actually
+works from, and the one that carries the rules the RFC gained in rounds 20 to 30.
+
+**4 findings: 2 HIGH, 2 MEDIUM.** v1.21.0 closes them, and the mission is amended.
+
+**The first HIGH was a registry that is one name short, and it is the registry that
+forbids inventing names.** The mission's round-22 addendum states the reason-name
+registry's **exhaustive set** as **seventeen names** — and **lists them**. The list omits
+`destination_decryption_failure`, which round 23 added when it gave the destination
+layer's own AEAD open a name. The same mission says **eighteen** elsewhere. So the
+mission carried **two contradictory statements of an exhaustive set**, and the one written
+as a list was the wrong one — an implementer working from it would have implemented
+seventeen names and exposed **no** reason name for the destination layer's AEAD failure,
+which is one of the three AEAD opens the protocol has.
+
+**The second HIGH was a name the RFC deleted, still being taught.** The mission's round-21
+addendum lists the registry's exceptions to the snake_case rule and includes
+**`version_unsupported_source`** among them. RFC-0858 **v1.12.0 deleted that name** —
+"no rule in the RFC raised it, and a name with no rule behind it is one an operator will
+see on a dashboard and cannot explain". The mission was therefore instructing an
+implementer to expose a reason name that must **never** appear.
+
+**The MEDIUMs were the same failures the neighbours had.** The mission said "**the KDF
+family table is exhaustive** (§4.1)" — the claim RFC-0858 v1.12.0 scoped to the **labelled**
+derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table.
+That is round 28's finding in RFC-0853, verbatim, in a document round 28 did not read. And
+the mission stated the registry's count in **five places with four different values**
+(fourteen, seventeen, seventeen, eighteen, eighteen) and the enum's count in **two places
+with two values** (twenty-two, twenty-three), with nothing saying which was current.
+
+**The fix is a single authoritative statement.** The mission's addenda are organised **by
+round**, so each states the counts that were true **at that round** — which is right as
+history and wrong as a rule. The mission now states the registry's eighteen names, the
+enum's twenty-three variants, the family table's fourteen labels, the Error Handling
+table's twenty-six rows and the vector suite's thirteen vectors **in one place**, marked as
+governing, with the earlier counts explicitly marked as history. **A mission's counts are
+rules, not history.**
+
 ## Economic Analysis
 
 ### Token Integration
@@ -6967,6 +7010,22 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.21.0 is not a wire change, and the mission's counts are stated once
+
+**Added in v1.21.0.** v1.21.0 changed **the mission's** statement of the rules, and this
+RFC's review record. The wire version stays `0x0105` and **no migration entry is
+required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.21.0).**
+
+- **Nothing changes for an implementation of ORR.** v1.21.0 corrects the _mission's_
+  statement of the rules.
+- **The mission now states the registry, the enum, the family table, the Error Handling
+  table and the vector suite once**, and the statement governs where an addendum states a
+  different count — the addenda's counts are history, marked as such.
+- **`version_unsupported_source` is not a reason name**, and no implementation may expose
+  it.
 
 ### v1.20.0 is not a wire change, and the record's invariants are now a script
 
@@ -8636,6 +8695,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.18.0 | 2026-11-22 | **Round 28 — the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject: 3 findings (3 MEDIUM), all closed here.** Round 19 amended five neighbour RFCs against RFC-0858 v1.9.0; eight revisions later three of their statements had gone stale, and every one had gone stale **because this RFC changed**. **RFC-0853 §10** said "RFC-0858 §4.1's family table is exhaustive", flatly — but v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so an **Accepted** substrate asserted an exhaustiveness the subject had withdrawn. **RFC-0853 §10 and RFC-0856 §11.1** both said they stated RFC-0858 §2.3's partition **exactly**, but v1.12.0 added a **third public fact** — the source's per-route message ordering, leaked by the cleartext `freshness_witness` — and neither listed it; RFC-0853's de-anonymization threat row did not account for it either. **The architecture document's** module table and diagram pinned RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind, none moved when this loop's own amendments moved them; the document's file and line counts were checked and hold. **RFC-0853 is amended to v1.4.0 and RFC-0856 to v1.3.0.** **The wire version does NOT move**: v1.18.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.19.0 | 2026-11-22 | **Round 29 — the record's arithmetic: every per-round total checked against its own severity breakdown and against the round's own artifact: 5 findings (3 HIGH / 2 MEDIUM), all closed here.** The review record's own numbers did not add up. **Round 6's total was 43 where the truth is 45**: the crypto lens's artifact opens with "Counts: 0 CRITICAL, 5 HIGH, 9 MEDIUM, 9 LOW", which is 23 findings, not the 21 the record claimed, and the record's own combined breakdown, 2 CRITICAL / 9 HIGH / 16 MEDIUM / 18 LOW, is 45 — so the record contradicted both itself and the artifact, and had done since v1.4.1, twenty-three revisions. **Round 12's total was 36 where its artifact's own summary reads "34 findings: 1C/12H/19M/2L"** — the breakdown was right and the total wrong, wrong since v1.4.7. **The third HIGH was structural**: the narrative carried a duplicated, empty heading, `### Round 25 — the code lens`, appearing twice consecutively, and the narrative's rounds were not in order at all — 3 to 18 ascending, then 26, 27, 28, 25, 25, 24, 23, 22, 21, 20, 19 — because each new round's narrative was inserted where the author happened to be editing; the narrative now reads in round order. **The MEDIUM was round 25's breakdown**, which summed to 7 while its total said 8: the artifact's eight findings are F1 HIGH, F2 to F6 MEDIUM and F7, F8 LOW, so the breakdown is 1 HIGH / 5 MEDIUM / 2 LOW. Every per-round total in the record is now consistent with its own breakdown, with the lens sub-counts, and with the round's artifact. **The wire version does NOT move**: v1.19.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.20.0 | 2026-11-22 | **Round 30 — the mechanical check: the record's arithmetic, ordering and uniqueness turned into a linter, and the linter's first finding: 1 finding (1 HIGH), all closed here.** Round 29's lesson was that the defect class it had just closed was reintroduced by the round before it, and the only answer to that is to stop relying on a careful read. **`scripts/lint-orr-review-record.py` now checks the record**: the Version History's ascendingness, uniqueness and frontmatter agreement; the rounds table's ascendingness; the narrative's ordering, its duplicate headings and its empty headings; every per-round total against its own severity breakdown; and the three places the record states each round, the rounds table, the Version History and the mission, against each other. It has no baseline, because every finding it can report is a defect an edit introduced, and it is wired into the lint workflow as a **gating** step. **The linter's first finding was a HIGH that reading could not have caught**: the rounds table's row for **round 7** stated the **wire lens's ten findings** as the round's total and omitted the crypto lens's twenty entirely, so the row read "10 findings — wire 10 (0C/2H/4M/4L)" where the round had **30** findings, 1 CRITICAL / 10 HIGH / 12 MEDIUM / 7 LOW; the round's own narrative, the `1.4.2` Version History row and the mission's round table all said 30, and only the rounds table disagreed. The row was internally consistent, which is why no reader found it: the error was visible only by comparing the row with the other three statements of the same round. **The wire version does NOT move**: v1.20.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.21.0 | 2026-11-22 | **Round 31 — the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states: 4 findings (2 HIGH / 2 MEDIUM), all closed here.** The mission is the document an implementer works from, and it is the other half of the specification's surface. The **first HIGH** was that the mission stated the reason-name registry's **exhaustive set** as **seventeen names** and **listed them**, omitting `destination_decryption_failure`, which round 23 added — while the same mission says **eighteen** elsewhere, so the mission carried two contradictory statements of an exhaustive set and the one written as a list was the wrong one; an implementer working from it would have exposed **no** reason name for the destination layer's AEAD open, one of the protocol's three AEAD opens. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names, the name RFC-0858 v1.12.0 **deleted** because no rule raises it — so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations, which is round 28's finding in RFC-0853 verbatim in a document round 28 did not read; and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry's **eighteen** names, the enum's **twenty-three** variants, the family table's **fourteen** labels, the Error Handling table's **twenty-six** rows and the vector suite's **thirteen** vectors **in one place**, marked as governing, with the earlier counts marked as history. **The wire version does NOT move**: v1.21.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

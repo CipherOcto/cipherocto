@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against twenty-nine rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against thirty rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.15"
+  v: "1.16"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -124,6 +124,7 @@ RFC's own §Adversarial Review records all of them.
 | 28    | `orr-layered-onion-review-r28-dependent-record-lens.md`  | the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject                                       | 3 (3 MEDIUM)                                                    |
 | 29    | `orr-layered-onion-review-r29-record-arithmetic-lens.md` | the record's arithmetic: every per-round total checked against its own severity breakdown and against the round's own artifact                             | 5 (3 HIGH, 2 MEDIUM)                                            |
 | 30    | `orr-layered-onion-review-r30-mechanical-check-lens.md`  | the mechanical check: the record's arithmetic, ordering and uniqueness turned into a linter, and the linter's first finding                                | 1 (1 HIGH)                                                      |
+| 31    | `orr-layered-onion-review-r31-mission-rules-lens.md`     | the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states                                           | 4 (2 HIGH, 2 MEDIUM)                                            |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -168,7 +169,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **twenty-nine** rounds (rounds 2 through 30, in its `§Adversarial Review`), and
+  RFC records **thirty** rounds (rounds 2 through 31, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -183,7 +184,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.20.0, across twenty-nine review rounds.** The list below is the original
+**Done through RFC-0858 v1.21.0, across thirty review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -384,7 +385,12 @@ must implement them as the specification now states them. Neither is a wire-form
   zero bytes, the one unexercised field of the preimage; v1.4.5 publishes the route id of
   the same route with `mission_id = AA x 32` and requires it to differ. The shipped
   `derive_route_id` omits the field entirely.
-- **The KDF family table is exhaustive** (§4.1). The `message_id` label is a member of the
+- **The KDF family table is exhaustive over the _labelled_ derivations** (§4.1) — every
+  derivation that carries a label uses a label from that table and no other, and no
+  derivation may be run through the family primitive unless its label is in it. (Corrected in
+  v1.15.0: this said the table "is exhaustive", flatly; RFC-0858 v1.12.0 scoped the
+  obligation to the labelled derivations, because five **unlabelled** `BLAKE3-256`
+  constructions sit outside the table.) The `message_id` label is a member of the
   family, and the message-id derivation is the one member that is a single keyed BLAKE3
   digest rather than an extract-and-expand. It MUST NOT be run through the family primitive,
   and the `source_onion_secret` MUST NOT be used for any other derivation.
@@ -651,11 +657,13 @@ whose closures were all verified as applied) and then read the RFC independently
 specification. Eleven findings, two of them HIGH, **both in the reason-name registry**. The
 registry has been treated as settled since round 15; it is a document like any other.
 
-- **The reason-name registry governs, and it has fourteen names** (seventeen as of v1.12.0 —
-  see the round-22 addendum below). A reason name is _usually_
+- **The reason-name registry governs, and it has fourteen names** (seventeen as of v1.12.0 and
+  **eighteen as of v1.13.0** — see the round-22 addendum below and the statement of the
+  registry in the round-31 addendum, which governs). A reason name is _usually_
   the §2.4 variant's name in `snake_case`, but six are not, and the registry's name is the one
-  that governs: `unsupported_version` and `version_unsupported_source` (both
-  `UnsupportedProtocolVersion`), `replay` (`ReplayDetected`), `mac_failure`
+  that governs: `unsupported_version` (and, **as of v1.11.0 only**,
+  `version_unsupported_source` — the RFC **deleted** that name in v1.12.0 because no rule
+  raises it, and it MUST NOT be exposed), `replay` (`ReplayDetected`), `mac_failure`
   (`MacVerificationFailed`), `decryption_failure` (`DecryptionFailed`) and `counter_rewind`
   (`MessageIdCollision`, the source-side counter condition). An implementation MUST NOT
   derive a name from the variant where the registry names it differently. **(Round 22 deleted
@@ -663,7 +671,8 @@ registry has been treated as settled since round 15; it is a document like any o
   it is one an operator will see on a dashboard and cannot explain.)**
 - **`high_water_state_lost` is a reason name.** The high-water store's loss MUST be counted
   and exposed as a distinct signal (§2.4, §Operational Requirements); the registry now
-  carries the name for it, and the registry's fourteen names are the exhaustive set.
+  carries the name for it, and the registry's fourteen names were the exhaustive set **as of
+  v1.11.0** — the set is **eighteen** today, and the round-31 addendum states it.
 - **`unsupported_version` is counted by the destination too**, not only by a relay — the
   destination runs the same version gate (§2.7.6).
 - **The cover traffic's emitter is the source**, not a gateway (§6.2). An implementation MUST
@@ -688,6 +697,56 @@ published `hop_mac`s, all three blobs and records, the Merkle roots and paths fo
 `H = 6`, and the whole `MAX_PLAINTEXT` table with the 1454-byte envelope. **The wire format
 is confirmed sound for the twenty-second time, and every defect round 21 found is in the
 prose and the registry, not in the bytes.**
+
+### The registry, the enum and the tables — stated once (round 31, v1.15.0)
+
+This mission's addenda are organised **by round**, so each one states the counts that were
+true **at that round**. Round 31 found that this makes the mission's counts read as rules
+when they are history, and that three of them are now **wrong as rules** — most seriously the
+one that lists the registry's exhaustive set. **The statement below governs**; where an
+addendum states a different count, the addendum is describing its own revision.
+
+- **The reason-name registry has EIGHTEEN names**, and it is the exhaustive set:
+  `unsupported_version`, `oversize`, `malformed_envelope`, `invalid_hop_index`, `replay`,
+  `invalid_shared_secret`, `mac_failure`, `commitment_failure`, `decryption_failure`,
+  `descriptor_failure`, `message_id_collision`, `counter_rewind`, `high_water_state_lost`,
+  `gateway_id_mismatch`, `instruction_decryption_failure`, `invalid_instruction_block`,
+  `transport_vector_mismatch` and `destination_decryption_failure`.
+  **`version_unsupported_source` is NOT one of them.** It was a registry name as of v1.11.0
+  only, and RFC-0858 v1.12.0 deleted it because no rule raises it — a name an operator would
+  see on a dashboard and could not explain.
+- **`OrrError` has TWENTY-THREE variants** (RFC-0858 §2.4). The shipped code has **ten**.
+- **§4.1's family table has FOURTEEN labels**, and its obligation covers the **labelled**
+  derivations only: five **unlabelled** `BLAKE3-256` constructions (`transport_vector_root`,
+  the Merkle tree's internal node, `relay_hash`, `transport_hash`, `diversity_hash`) sit
+  outside it and are not members of the family.
+- **§Error Handling has 26 rows**, one per failure on the peel path.
+- **§Test Vectors publishes thirteen vectors**, and every published value re-derives from the
+  RFC's text alone.
+
+### Phase 3 addendum — the round-31 rules, and the mission's own counts are rules too
+
+Round 31 audited **the mission against the RFC's current rules**: every normative
+requirement the RFC gained in rounds 20 to 30, checked for a home in the mission's
+implementation rules, and every count the mission states, checked against what it counts.
+
+- **The mission stated the registry's exhaustive set as SEVENTEEN names and listed them**,
+  omitting `destination_decryption_failure`, which round 23 added. An implementer working
+  from the mission would have implemented seventeen names and exposed none for the
+  destination layer's AEAD failure.
+- **The mission still listed `version_unsupported_source` among the registry's names** — a
+  name RFC-0858 v1.12.0 deleted because no rule raises it. The mission was telling an
+  implementer to expose a reason name that must never appear.
+- **The mission said "The KDF family table is exhaustive"** — the claim RFC-0858 v1.12.0
+  scoped to the labelled derivations. This is the twin of round 28's finding in RFC-0853,
+  in the mission, and it had been missed there.
+- **The mission stated the registry's count in five places with four different values**, and
+  the enum's count in two places with two values, with nothing saying which was current.
+
+**The lesson to carry into the implementation.** **A mission's counts are rules, not
+history.** An addendum organised by round states what was true at that round, and a reader
+implementing from the mission needs to know which numbers are current. The statement above
+is that: one place, stated once, with the earlier counts explicitly marked as history.
 
 ### Phase 3 addendum — the round-30 rules, and the record's invariants are a script
 
@@ -954,7 +1013,9 @@ _formation_ rule, seen this time in its _coverage_.
     The **other** twelve dropping steps of §3.2 named their variant only in the Error Handling
     table, and they now name it at the step as well — the procedure is the thing being coded,
     so an implementation MUST carry the variant and the reason name at each drop.
-- **The registry has seventeen names**, and it is the exhaustive set:
+- **The registry has seventeen names as of v1.12.0** (it has **eighteen** today — round 23
+  added `destination_decryption_failure`; the round-31 addendum states the set), and it was
+  then the exhaustive set:
   `unsupported_version`, `oversize`, `malformed_envelope`, `invalid_hop_index`, `replay`,
   `invalid_shared_secret`, `mac_failure`, `commitment_failure`, `decryption_failure`,
   `descriptor_failure`, `message_id_collision`, `counter_rewind`, `high_water_state_lost`,
@@ -983,7 +1044,9 @@ _formation_ rule, seen this time in its _coverage_.
 **The wire format is confirmed sound for the twenty-third time.** Round 22 changed no byte:
 the registry's arithmetic was checked end to end (seventeen names, twenty-two enum variants,
 six exception rows, every one of §3.2's sixteen steps naming a variant or reason name that
-exists), and every capacity and threshold figure was recomputed from its inputs.
+exists — the set is **eighteen** names and **twenty-three** variants today, and the
+round-31 addendum states it), and every capacity and threshold figure was recomputed from
+its inputs.
 
 ### Phase 3 addendum — the round-20 rules, and the closure-verification discipline
 
@@ -1080,7 +1143,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all twenty-nine** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all thirty** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

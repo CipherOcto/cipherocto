@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against twenty rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against twenty-one rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.8"
+  v: "1.9"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -15,7 +15,7 @@ metadata:
 
 # Mission `0858b-layered-onion-cryptographic-remediation` — DEFERRED 2026-11-20
 
-> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (now at v1.10.0) and Accepted first.**
+> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (now at v1.11.0) and Accepted first.**
 >
 > A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 is still a Draft,
 > and the round-2 review below found four CRITICAL defects **in the shipped code today**. The
@@ -32,7 +32,7 @@ Deferred (2026-11-20) — pending the RFC-0858 revision and its acceptance. Revi
 
 ## RFC
 
-RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.10.0**, to be Accepted as the
+RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.11.0**, to be Accepted as the
 precondition of this mission.
 
 ## Why this is deferred
@@ -114,6 +114,7 @@ RFC's own §Adversarial Review records all of them.
 | 18    | `orr-layered-onion-review-r18-quotation-sweep.md`       | the quotation sweep: every characterization of another section, checked against the current text   | 17 (0 CRITICAL, 6 HIGH, 7 MEDIUM, 4 LOW) plus 4 from the audit  |
 | 19    | `orr-layered-onion-review-r19-dependent-rfc-sweep.md`   | the dependent-RFC sweep: the other RFCs' characterizations of ORR                                  | 24 (2 CRITICAL, 9 HIGH, 9 MEDIUM, 4 LOW) plus 11 from the audit |
 | 20    | `orr-layered-onion-review-r20-closure-verification.md`  | the closure-verification lens: is each round-19 closure actually closed, everywhere it needs to be | 15 (0 CRITICAL, 5 HIGH, 5 MEDIUM, 5 LOW)                        |
+| 21    | `orr-layered-onion-review-r21-fresh-eyes.md`            | the propagation lens and a fresh-eyes correctness pass over the document as a specification        | 11 (2 HIGH, 5 MEDIUM, 4 LOW)                                    |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -148,7 +149,7 @@ from.
 | H19 | `OnionHop.encrypted_payload_fragment` is never populated                                           | ROUTE-18                    | LOW      |
 | H20 | Carrier selection ties resolve by input order, not deterministically                               | ROUTE-17                    | LOW      |
 
-### The RFC's acceptance-readiness gaps — all closed (stated in v1.10.0)
+### The RFC's acceptance-readiness gaps — all closed (stated in v1.11.0)
 
 This list was written against RFC-0858 v1.2.0 and described the RFC's gaps as open. **Every
 item on it has been closed**, and the mission is deferred on the RFC being **accepted**, not on
@@ -158,7 +159,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **twenty** rounds, and the version history is ascending and complete.
+  RFC records **twenty-one** rounds, and the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
   byte-exact, **every** published value reproduces from the text under an independent
@@ -172,7 +173,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.10.0, across twenty review rounds.** The list below is the original
+**Done through RFC-0858 v1.11.0, across twenty-one review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -633,6 +634,48 @@ implementation is the knowledge table.
 - **RFC-0850 §8.5 lists four carriers with no finite ceiling** — Webhook, NativeP2P, QUIC and
   TCP — so the implementation's carrier set MUST include NativeP2P and TCP.
 
+### Phase 3 addendum — the round-21 rules, and the registry is a document too
+
+Round 21 re-verified round 20's fifteen closures (**all held** — the first round in twenty-one
+whose closures were all verified as applied) and then read the RFC independently as a
+specification. Eleven findings, two of them HIGH, **both in the reason-name registry**. The
+registry has been treated as settled since round 15; it is a document like any other.
+
+- **The reason-name registry governs, and it has fourteen names.** A reason name is _usually_
+  the §2.4 variant's name in `snake_case`, but six are not, and the registry's name is the one
+  that governs: `unsupported_version` and `version_unsupported_source` (both
+  `UnsupportedProtocolVersion`), `replay` (`ReplayDetected`), `mac_failure`
+  (`MacVerificationFailed`), `decryption_failure` (`DecryptionFailed`) and `counter_rewind`
+  (`MessageIdCollision`, the source-side counter condition). An implementation MUST NOT
+  derive a name from the variant where the registry names it differently.
+- **`high_water_state_lost` is a reason name.** The high-water store's loss MUST be counted
+  and exposed as a distinct signal (§2.4, §Operational Requirements); the registry now
+  carries the name for it, and the registry's fourteen names are the exhaustive set.
+- **`unsupported_version` is counted by the destination too**, not only by a relay — the
+  destination runs the same version gate (§2.7.6).
+- **The cover traffic's emitter is the source**, not a gateway (§6.2). An implementation MUST
+  NOT attribute cover traffic to the relay.
+- **The destination receives the whole 172-byte outer header** and uses **five** of its
+  values — `route_id`, `message_id`, `dest_ephemeral_public`, `layered_route_root` and
+  `hop_count` (§2.7.4).
+- **A relay's `hop_count` MUST be 2 to 8 inclusive**, and an envelope outside that range is
+  dropped with `InvalidHopIndex { index: hop_count, max: 8 }` and the reason name
+  `invalid_hop_index` (§3.2 step 4). A carrier-ceiling breach is a different condition,
+  dropped as `oversize`.
+- **Five carriers are excluded from onion routes at every permitted hop count** — **Twitter**
+  (~206 bytes), **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512) — all
+  below the 1342-byte threshold at `H = 2` (§2.7.7).
+
+**The result worth carrying: the vector suite is sound.** Round 21 re-implemented BLAKE3,
+§4.1's extract-and-expand HKDF-BLAKE3, X25519 and ChaCha20-Poly1305 **from this RFC's text
+alone** and re-derived Vectors 1, 2, 2b, 2c, 3, 4, 6, 7, 8, 9, 10, 11, 12 and 13. **Every
+published value reproduced byte-exactly** — the route id, the hop leaves, the layered route
+root, every session key, nonce and MAC value, the destination layer's ciphertext, both
+published `hop_mac`s, all three blobs and records, the Merkle roots and paths for `H = 5` and
+`H = 6`, and the whole `MAX_PLAINTEXT` table with the 1454-byte envelope. **The wire format
+is confirmed sound for the twenty-second time, and every defect round 21 found is in the
+prose and the registry, not in the bytes.**
+
 ### Phase 3 addendum — the round-20 rules, and the closure-verification discipline
 
 Round 20 asked one question of every one of round 19's 35 closures: **is this actually
@@ -658,8 +701,9 @@ RFC-0858 v1.10.0. The rules an implementation had to guess, which this addendum 
   the info string, and BLAKE3's extract-and-expand construction. RFC-0853 v1.3.0 now states
   the same, so the substrate and the onion agree.
 - **Carrier ceilings: RFC-0850's platform table counts as well as its §8.5.** **Twitter
-  (~206 bytes)** and **Bluesky (~221 bytes)** are below the 1342-byte threshold at every
-  permitted hop count and are **excluded from onion routes**, on the same grounds as **BLE**;
+  (~206 bytes)**, **Bluesky (~221)**, **BLE (244)**, **LoRa (256)** and **IRC (512)** are all
+  below the 1342-byte threshold at every permitted hop count and are **excluded from onion
+  routes**;
   **UDP's 65535-byte ceiling** leaves Matrix's 65536 the largest finite byte ceiling, so the
   published `MAX_PLAINTEXT` figures are unchanged; and a ceiling RFC-0850 states in
   **characters** is not a byte ceiling and MUST NOT be used by this RFC's bound.
@@ -711,7 +755,7 @@ changed.)
 
 - `cargo clippy -p octo-network --all-targets -- -D warnings` passes with zero warnings.
 - `cargo test -p octo-network` passes, including the three regression tests above **and** the
-  round-10 to round-20 regression tests the addenda in this mission require.
+  round-10 to round-21 regression tests the addenda in this mission require.
 - The RFC's test vectors are executable and pass — **every** vector, including the ones added
   after the original set: Vector 2c (the middle hop's key material), the `mission_id`-bound
   route id in Vector 1, the per-hop replay key in Vector 6, the legacy rejection assertions in
@@ -727,7 +771,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all twenty** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all twenty-one** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

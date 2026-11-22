@@ -1,6 +1,6 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against twenty-two rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against twenty-three rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
@@ -15,7 +15,7 @@ metadata:
 
 # Mission `0858b-layered-onion-cryptographic-remediation` — DEFERRED 2026-11-20
 
-> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (now at v1.12.0) and Accepted first.**
+> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (now at v1.13.0) and Accepted first.**
 >
 > A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 is still a Draft,
 > and the round-2 review below found four CRITICAL defects **in the shipped code today**. The
@@ -32,7 +32,7 @@ Deferred (2026-11-20) — pending the RFC-0858 revision and its acceptance. Revi
 
 ## RFC
 
-RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.12.0**, to be Accepted as the
+RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.13.0**, to be Accepted as the
 precondition of this mission.
 
 ## Why this is deferred
@@ -92,30 +92,31 @@ and it is false.
 §Review artifacts). The rounds below are the ones whose findings this mission carries; the
 RFC's own §Adversarial Review records all of them.
 
-| Round | Artifact                                                | Lens                                                                                               | Findings                                                        |
-| ----- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 2     | `orr-layered-onion-review-r2-crypto.md`                 | the layered onion's cryptography                                                                   | 18 (3 CRITICAL, 5 HIGH, 6 MEDIUM, 4 LOW)                        |
-| 2     | `orr-layered-onion-review-r2-routing.md`                | routing, sessions, cover traffic                                                                   | 18 (3 CRITICAL, 7 HIGH, 5 MEDIUM, 3 LOW)                        |
-| 2     | `rfc-0858-conformance-and-acceptance-review-r2.md`      | the RFC against the code, and acceptance readiness                                                 | 31 (4 CRITICAL, 14 HIGH, 11 MEDIUM, 2 LOW)                      |
-| 3-4   | `orr-layered-onion-review-r4-*.md`                      | wire format and layering                                                                           | the instruction block, the message id mechanism                 |
-| 5     | `orr-layered-onion-review-r5-*.md`                      | two lenses over v1.3.2                                                                             | 36 (3 CRITICAL, 11 HIGH, 12 MEDIUM, 10 LOW)                     |
-| 6     | `orr-layered-onion-review-r6-*.md`                      | two lenses over v1.4.0                                                                             | 43 (2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW)                      |
-| 7     | `orr-layered-onion-review-r7-*.md`                      | two lenses over v1.4.1                                                                             | 30 (1 CRITICAL, 10 HIGH, 12 MEDIUM, 7 LOW)                      |
-| 8     | `orr-layered-onion-review-r8-*.md`                      | two lenses over v1.4.2                                                                             | 19 (2 CRITICAL, 7 HIGH, 5 MEDIUM, 5 LOW)                        |
-| 9     | `orr-layered-onion-review-r9-vectors.md`                | a re-derivation and a direct pass                                                                  | 10 (2 CRITICAL, 1 HIGH, 5 MEDIUM, 2 LOW)                        |
-| 10    | `orr-layered-onion-review-r10-*.md`                     | the vector suite, and internal consistency                                                         | 40 (1 CRITICAL, 1 HIGH, 26 MEDIUM, 12 LOW)                      |
-| 11    | `orr-layered-onion-review-r11-implementer.md`           | the implementer's simulation                                                                       | 35 (0 CRITICAL, 6 HIGH, 19 MEDIUM, 10 LOW)                      |
-| 12    | `orr-layered-onion-review-r12-operator.md`              | the operator's view, and the cross-RFC interfaces                                                  | 36 (1 CRITICAL, 12 HIGH, 19 MEDIUM, 2 LOW)                      |
-| 13    | `orr-layered-onion-review-r13-relay-destination.md`     | the relay and the destination, step by step                                                        | 23 (2 CRITICAL, 4 HIGH, 15 MEDIUM, 2 LOW)                       |
-| 14    | `orr-layered-onion-review-r14-fresh-eyes.md`            | the fresh-eyes lens: does the document deliver what it claims                                      | 19 (1 CRITICAL, 11 HIGH, 5 MEDIUM, 2 LOW)                       |
-| 15    | `orr-layered-onion-review-r15-conformance-lens.md`      | the conformance-test lens, and the audit of round 14's closures                                    | 18 (2 CRITICAL, 4 HIGH, 11 MEDIUM, 1 LOW) plus 3 from the audit |
-| 16    | `orr-layered-onion-review-r16-sot-and-attacker-lens.md` | the single-source-of-truth lens, the attacker lens, and the audit of round 15                      | 16 (1 CRITICAL, 3 HIGH, 10 MEDIUM, 2 LOW) plus 4 from the audit |
-| 17    | `orr-layered-onion-review-r17-wire-byte-lens.md`        | the wire-byte and crypto-binding audit                                                             | 7 (1 HIGH, 3 MEDIUM, 3 LOW) plus 5 from the audit               |
-| 18    | `orr-layered-onion-review-r18-quotation-sweep.md`       | the quotation sweep: every characterization of another section, checked against the current text   | 17 (0 CRITICAL, 6 HIGH, 7 MEDIUM, 4 LOW) plus 4 from the audit  |
-| 19    | `orr-layered-onion-review-r19-dependent-rfc-sweep.md`   | the dependent-RFC sweep: the other RFCs' characterizations of ORR                                  | 24 (2 CRITICAL, 9 HIGH, 9 MEDIUM, 4 LOW) plus 11 from the audit |
-| 20    | `orr-layered-onion-review-r20-closure-verification.md`  | the closure-verification lens: is each round-19 closure actually closed, everywhere it needs to be | 15 (0 CRITICAL, 5 HIGH, 5 MEDIUM, 5 LOW)                        |
-| 21    | `orr-layered-onion-review-r21-fresh-eyes.md`            | the propagation lens and a fresh-eyes correctness pass over the document as a specification        | 11 (2 HIGH, 5 MEDIUM, 4 LOW)                                    |
-| 22    | `orr-layered-onion-review-r22-registry-and-ops-lens.md` | the registry and operational-text lens: every reason name, every drop, every count                 | 11 (1 HIGH, 8 MEDIUM, 2 LOW)                                    |
+| Round | Artifact                                                | Lens                                                                                                                 | Findings                                                        |
+| ----- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 2     | `orr-layered-onion-review-r2-crypto.md`                 | the layered onion's cryptography                                                                                     | 18 (3 CRITICAL, 5 HIGH, 6 MEDIUM, 4 LOW)                        |
+| 2     | `orr-layered-onion-review-r2-routing.md`                | routing, sessions, cover traffic                                                                                     | 18 (3 CRITICAL, 7 HIGH, 5 MEDIUM, 3 LOW)                        |
+| 2     | `rfc-0858-conformance-and-acceptance-review-r2.md`      | the RFC against the code, and acceptance readiness                                                                   | 31 (4 CRITICAL, 14 HIGH, 11 MEDIUM, 2 LOW)                      |
+| 3-4   | `orr-layered-onion-review-r4-*.md`                      | wire format and layering                                                                                             | the instruction block, the message id mechanism                 |
+| 5     | `orr-layered-onion-review-r5-*.md`                      | two lenses over v1.3.2                                                                                               | 36 (3 CRITICAL, 11 HIGH, 12 MEDIUM, 10 LOW)                     |
+| 6     | `orr-layered-onion-review-r6-*.md`                      | two lenses over v1.4.0                                                                                               | 43 (2 CRITICAL, 9 HIGH, 16 MEDIUM, 18 LOW)                      |
+| 7     | `orr-layered-onion-review-r7-*.md`                      | two lenses over v1.4.1                                                                                               | 30 (1 CRITICAL, 10 HIGH, 12 MEDIUM, 7 LOW)                      |
+| 8     | `orr-layered-onion-review-r8-*.md`                      | two lenses over v1.4.2                                                                                               | 19 (2 CRITICAL, 7 HIGH, 5 MEDIUM, 5 LOW)                        |
+| 9     | `orr-layered-onion-review-r9-vectors.md`                | a re-derivation and a direct pass                                                                                    | 10 (2 CRITICAL, 1 HIGH, 5 MEDIUM, 2 LOW)                        |
+| 10    | `orr-layered-onion-review-r10-*.md`                     | the vector suite, and internal consistency                                                                           | 40 (1 CRITICAL, 1 HIGH, 26 MEDIUM, 12 LOW)                      |
+| 11    | `orr-layered-onion-review-r11-implementer.md`           | the implementer's simulation                                                                                         | 35 (0 CRITICAL, 6 HIGH, 19 MEDIUM, 10 LOW)                      |
+| 12    | `orr-layered-onion-review-r12-operator.md`              | the operator's view, and the cross-RFC interfaces                                                                    | 36 (1 CRITICAL, 12 HIGH, 19 MEDIUM, 2 LOW)                      |
+| 13    | `orr-layered-onion-review-r13-relay-destination.md`     | the relay and the destination, step by step                                                                          | 23 (2 CRITICAL, 4 HIGH, 15 MEDIUM, 2 LOW)                       |
+| 14    | `orr-layered-onion-review-r14-fresh-eyes.md`            | the fresh-eyes lens: does the document deliver what it claims                                                        | 19 (1 CRITICAL, 11 HIGH, 5 MEDIUM, 2 LOW)                       |
+| 15    | `orr-layered-onion-review-r15-conformance-lens.md`      | the conformance-test lens, and the audit of round 14's closures                                                      | 18 (2 CRITICAL, 4 HIGH, 11 MEDIUM, 1 LOW) plus 3 from the audit |
+| 16    | `orr-layered-onion-review-r16-sot-and-attacker-lens.md` | the single-source-of-truth lens, the attacker lens, and the audit of round 15                                        | 16 (1 CRITICAL, 3 HIGH, 10 MEDIUM, 2 LOW) plus 4 from the audit |
+| 17    | `orr-layered-onion-review-r17-wire-byte-lens.md`        | the wire-byte and crypto-binding audit                                                                               | 7 (1 HIGH, 3 MEDIUM, 3 LOW) plus 5 from the audit               |
+| 18    | `orr-layered-onion-review-r18-quotation-sweep.md`       | the quotation sweep: every characterization of another section, checked against the current text                     | 17 (0 CRITICAL, 6 HIGH, 7 MEDIUM, 4 LOW) plus 4 from the audit  |
+| 19    | `orr-layered-onion-review-r19-dependent-rfc-sweep.md`   | the dependent-RFC sweep: the other RFCs' characterizations of ORR                                                    | 24 (2 CRITICAL, 9 HIGH, 9 MEDIUM, 4 LOW) plus 11 from the audit |
+| 20    | `orr-layered-onion-review-r20-closure-verification.md`  | the closure-verification lens: is each round-19 closure actually closed, everywhere it needs to be                   | 15 (0 CRITICAL, 5 HIGH, 5 MEDIUM, 5 LOW)                        |
+| 21    | `orr-layered-onion-review-r21-fresh-eyes.md`            | the propagation lens and a fresh-eyes correctness pass over the document as a specification                          | 11 (2 HIGH, 5 MEDIUM, 4 LOW)                                    |
+| 22    | `orr-layered-onion-review-r22-registry-and-ops-lens.md` | the registry and operational-text lens: every reason name, every drop, every count                                   | 12 (1 HIGH, 9 MEDIUM, 2 LOW)                                    |
+| 23    | `orr-layered-onion-review-r23-dry-check.md`             | the dry check: every round-22 closure verified, and every registry **citation** checked against the section it names | 2 (1 HIGH, 1 MEDIUM)                                            |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -150,7 +151,7 @@ from.
 | H19 | `OnionHop.encrypted_payload_fragment` is never populated                                           | ROUTE-18                    | LOW      |
 | H20 | Carrier selection ties resolve by input order, not deterministically                               | ROUTE-17                    | LOW      |
 
-### The RFC's acceptance-readiness gaps — all closed (stated in v1.12.0)
+### The RFC's acceptance-readiness gaps — all closed (stated in v1.13.0)
 
 This list was written against RFC-0858 v1.2.0 and described the RFC's gaps as open. **Every
 item on it has been closed**, and the mission is deferred on the RFC being **accepted**, not on
@@ -160,7 +161,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **twenty-two** rounds, and the version history is ascending and complete.
+  RFC records **twenty-three** rounds, and the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
   byte-exact, **every** published value reproduces from the text under an independent
@@ -174,7 +175,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.12.0, across twenty-two review rounds.** The list below is the original
+**Done through RFC-0858 v1.13.0, across twenty-three review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -680,6 +681,43 @@ published `hop_mac`s, all three blobs and records, the Merkle roots and paths fo
 is confirmed sound for the twenty-second time, and every defect round 21 found is in the
 prose and the registry, not in the bytes.**
 
+### Phase 3 addendum — the round-23 rules, and every AEAD open's failure has a name
+
+Round 23 checked the registry's **citations**, not just its names. Round 22 had closed every
+drop that was **written as a drop**. Round 23 checked each registry row's **"Where" cell
+against the step it names** — and found two steps that did not contain what the registry
+said they contained: **the two AEAD opens whose failures were never written as drops at
+all.**
+
+- **§3.2 step 14 names its failure.** If the payload blob's AEAD does not open, the relay
+  MUST drop the envelope with `DecryptionFailed { hop_index }` and the reason name
+  `decryption_failure`. **An implementation MUST implement this** — before v1.13.0 the step
+  stated the open and went straight to the length checks, so the procedure carried no
+  instruction for the protocol's most likely rejection.
+- **The destination's AEAD failure has a name.** If the destination layer's AEAD does not
+  open, the destination MUST reject the envelope with
+  `DestinationDecryptionFailed { route_id }` and the reason name
+  `destination_decryption_failure`. **This is the third AEAD**, distinguished by its AAD's
+  purpose byte: the payload blob's is `0x00`, the instruction block's is `0x01`, and the
+  destination layer's is `0x02` — and the destination's is the only one a **destination**
+  performs. An implementation MUST distinguish it from `decryption_failure` and from
+  `instruction_decryption_failure`.
+- **The registry has eighteen names** and `OrrError` has **twenty-three** variants. The
+  exception table has **seven** rows.
+- **The actor tally** is eleven relay-only, two relay-and-destination, one all-three, two
+  source-only and **two** destination-only (`descriptor_failure` and
+  `destination_decryption_failure`).
+
+**The lesson to carry into the implementation.** A registry's **"Where" column is a claim
+about another section**, and it must be checked against that section's text. An
+implementation that copies the registry's citations without opening the cited step will
+inherit a citation that points at nothing — and **a drop that is not written as a drop is
+invisible to a search for unnamed drops**.
+
+**The wire format is confirmed sound for the twenty-fourth time.** Round 23 changed no byte:
+the new variant carries no wire field, the new reason name is a metric label, and the
+protocol version stays `0x0105`.
+
 ### Phase 3 addendum — the round-22 rules, and every drop has a name
 
 Round 22 read the **two registries** and the operational text around them as one object.
@@ -833,7 +871,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all twenty-two** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all twenty-three** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

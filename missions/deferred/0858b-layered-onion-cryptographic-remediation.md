@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.10"
+  v: "1.11"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -119,6 +119,7 @@ RFC's own §Adversarial Review records all of them.
 | 23    | `orr-layered-onion-review-r23-dry-check.md`             | the dry check: every round-22 closure verified, and every registry **citation** checked against the section it names                        | 2 (1 HIGH, 1 MEDIUM)                                            |
 | 24    | `orr-layered-onion-review-r24-error-handling-table.md`  | the citations, one level deeper: every registry in the document, and the Error Handling table audited against the registry and against §2.4 | 2 (1 MEDIUM, 1 LOW)                                             |
 | 25    | `orr-layered-onion-review-r25-code-lens.md`             | the code lens: every claim the RFC makes about the shipped code, checked against the tree                                                   | 8 (1 HIGH, 4 MEDIUM, 2 LOW)                                     |
+| 26    | `orr-layered-onion-review-r26-vector-rederivation.md`   | the re-derivation lens: every published test-vector value recomputed from the text alone, with no reference to the published value          | 1 (1 MEDIUM)                                                    |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -682,6 +683,43 @@ published `hop_mac`s, all three blobs and records, the Merkle roots and paths fo
 `H = 6`, and the whole `MAX_PLAINTEXT` table with the 1454-byte envelope. **The wire format
 is confirmed sound for the twenty-second time, and every defect round 21 found is in the
 prose and the registry, not in the bytes.**
+
+### Phase 3 addendum — the round-26 rules, and the vectors are re-derived from the text
+
+Round 26 went one level deeper than round 25: it **re-derived every published test-vector
+value from the RFC's text alone**, with no reference to the published value, and compared.
+Every value reproduces — the transport vector roots, the hop leaves, the Merkle root and all
+three inclusion paths, the keyed `message_id`, the ephemeral publics, the shared secrets,
+the session keys with their nonces and MAC keys, the destination key and nonce, the keyed
+hop MAC, both replay keys, the diversity digest in both widths, the relay and transport
+hashes, the route commitment, **the three instruction blocks** (decrypted from the published
+`encrypted_next_hop` fields), **the destination descriptor** (decrypted), the XOR assertions
+and all nine cells of Vector 13's carrier table.
+
+- **The implementation's conformance tests MUST derive, not transcribe.** Round 25's HIGH
+  was a published vector that was wrong by one byte, and it survived twenty-four rounds
+  because every earlier round checked the vectors against **themselves**. A test that
+  compares the implementation's output against a copied literal only re-checks the copy.
+  The suite MUST be **derived from the RFC's normative rules** — BLAKE3, the §4.1
+  extract-and-expand construction, ChaCha20-Poly1305 and X25519 — with the published values
+  as the expected output, so that a stale literal fails the test instead of being copied
+  into it.
+- **Vector 2c's published instruction block is 96 bytes.** An implementation transcribing
+  the suite MUST use the corrected value; the published plaintext had one `d2` byte pair
+  missing from its `domain_id`, so every field after it was shifted. The **ciphertext was
+  always right**: hop 1's published `encrypted_next_hop` decrypts to exactly the corrected
+  96-byte value, so the defect was a transcription typo in the plaintext, never in the
+  construction.
+- **A claim that a suite was verified is itself a claim about the suite.** §Test Vectors
+  asserted that every published value reproduces from the text, and two rounds recorded
+  that assertion as a positive result — while it had been false for one vector for at least
+  three revisions. The RFC's own coverage claim MUST be **re-checked whenever the vectors
+  change**, and the implementation's own "the suite passes" claim is subject to the same
+  rule.
+
+**The lesson to carry into the implementation.** The verification artifact is not the
+literal; it is the **derivation**. A test that can only fail if someone edits the expected
+value is not a test of the protocol.
 
 ### Phase 3 addendum — the round-25 rules, and the outstanding work is stated in full
 

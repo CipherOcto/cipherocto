@@ -97,6 +97,19 @@ jobs:
       - name: Lint RFC type references
         run: python3 scripts/lint-rfc-type-refs.py
 
+      # The ORR review record is the part of RFC-0858 that nothing else checks: it
+      # states the version numbering, the round numbering and the per-round finding
+      # counts, and no protocol rule has an opinion about any of it. Rounds 27 to 29
+      # of that RFC's adversarial review found ten defects in it by reading, and round
+      # 30 found an eleventh by script in seconds. The script is the check; this step
+      # is what keeps it run.
+      #
+      # It is BASELINED by construction rather than by a baseline file: every finding it
+      # can report is a defect an edit introduced, so it has an empty backlog and fails
+      # only on NEW breakage, like the two lints above.
+      - name: Lint the ORR review record
+        run: python3 scripts/lint-orr-review-record.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

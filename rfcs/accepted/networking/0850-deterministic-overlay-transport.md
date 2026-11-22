@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.4.0
+version: 1.5.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (v1.4.0)
+Accepted (v1.5.0)
 
 ## Authors
 
@@ -630,7 +630,7 @@ Routes MUST NOT depend on:
 > **different** purpose: RFC-0850's commitment here is a **public, recomputable** replay
 > check over the gateway sequence and the weights, while RFC-0858's is **source-local** — it
 > binds source-local diversity scores, it travels nowhere, and **no peer recomputes it**
-> (RFC-0858 §2.6, §What This Protocol Does Not Do item 6). The two share a name and nothing
+> (RFC-0858 §2.6). The two share a name and nothing
 > else.
 
 Each route produces a commitment:
@@ -940,7 +940,7 @@ QUIC provides independent, ordered byte streams. DOT uses streams as follows:
 |-------------|---------|-------------|----------|
 | **Control** (stream 0) | Session management, capability negotiation, keep-alive | 1 per connection | Connection lifetime |
 | **Envelope** | DOT envelope transport | 1 per envelope | Envelope delivery |
-| **Onion** | ORR onion relay forwarding | **1 carrier envelope per ORR message** (the onion is the carrier payload, verbatim) | Per message |
+| **Onion** *(withdrawn in v1.5.0)* | ORR onion relay forwarding — **no per-route onion stream exists** (see §8.7.3); the onion travels as a carrier envelope on the **Envelope** stream | **1 carrier envelope per ORR message** (the onion is the carrier payload, verbatim) | Per message |
 
 **Control stream (stream 0):**
 
@@ -964,7 +964,7 @@ enum ControlMessage {
 }
 ```
 
-Control messages are framed: `[u32 frame_len][u16 type][payload]`. `frame_len` is big-endian, value = 2 + `payload.len()`. Consistent framing with envelope and onion streams.
+Control messages are framed: `[u32 frame_len][u16 type][payload]`. `frame_len` is big-endian, value = 2 + `payload.len()`. Consistent framing with envelope streams.
 
 **Envelope streams:**
 
@@ -982,7 +982,7 @@ Each envelope is sent on its own unidirectional stream (client-initiated). Frame
 
 After writing, the stream is finished (`FIN`). The receiver reads until `EOF`, deserializes, and closes the stream. This gives per-envelope flow control and prevents head-of-line blocking between envelopes.
 
-**Onion streams:**
+**Onion transport:**
 
 For ORR relay forwarding (RFC-0858), the **onion envelope is carried verbatim as the
 carrier envelope's payload** — one carrier envelope per ORR message, addressed to the **next
@@ -1027,7 +1027,7 @@ not held open for a route's lifetime.
 |----------------------|----------------------|
 | GDP discovery (RFC-0851) | QUIC gateways register as `PlatformType::Quic` in GDP. `BootstrapMethod::SeedList` provides initial QUIC peer multiaddrs. |
 | OCrypt sessions (RFC-0853) | Optional overlay session inside QUIC for mission-scoped encryption. QUIC TLS 1.3 provides transport-layer auth. |
-| ORR onion routing (RFC-0858) | QUIC can serve as any hop position in an onion route. Onion streams carry encrypted hop layers. |
+| ORR onion routing (RFC-0858) | QUIC can serve as any hop position in an onion route. The onion travels as a **carrier envelope** on the **Envelope** stream, as the carrier payload verbatim (§8.7.3). |
 | DRS route selection (RFC-0856) | QUIC gateways advertise `bandwidth_class: High` and `censorship_score: Low` (QUIC can be firewalled but is harder to block than TCP). |
 | DGP gossip (RFC-0852) | QUIC carries native binary gossip objects. Multi-transport amplification includes QUIC as carrier. |
 | MON missions (RFC-0855) | Mission key hierarchy derives QUIC-specific transport keys from `transport_keys_root`. |
@@ -1520,7 +1520,7 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 | 5.2 | Implement `QuicAdapter` using `quinn` crate | RFC 9000 |
 | 5.3 | Implement control stream protocol (capabilities, ping/pong, shutdown) | — |
 | 5.4 | Implement envelope stream framing (length-prefixed, unidirectional) | — |
-| 5.5 | Implement onion stream protocol (bidirectional, per-route) | RFC-0858 |
+| 5.5 | Implement ORR carrier-envelope forwarding (per-message, per-hop) | RFC-0858 |
 | 5.6 | Implement overlay session handshake (RFC-0853 §5 over QUIC stream) | RFC-0853 |
 | 5.7 | Implement GDP integration (QUIC peer registration, discovery) | RFC-0851 |
 | 5.8 | Implement 0-RTT with replay protection | RFC-0853 §7 |
@@ -1602,6 +1602,7 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.2.0 | 2026-06-28 | Added TCP and UDP Transport Profiles (§8.8, §8.9): `PlatformType::Tcp = 0x0016`, `PlatformType::Udp = 0x0017`, length-prefix framing, RAW/{binary} encoding, security considerations. Rationale: QUIC sits at Layer 1 but has a PlatformType; TCP and UDP are equally valid as direct peer-to-peer transports for infrastructure nodes, quota router meshes, and internal service communication. |
 | 1.3.0 | 2026-06-28 | Fixed payload transport gap: renamed `send_envelope` → `send_message(domain, envelope, payload)` in `PlatformAdapter` trait. Added `payload: &[u8]` parameter so adapters receive the actual data alongside routing metadata. Updated §8.6 encoding mode descriptions to reference payload parameter. This fixes a design gap where `PlatformAdapterBridge` discarded payload bytes after computing `payload_hash`. |
 | 1.4.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** **§8.7.3's onion-hop frame is withdrawn**: it carried only `encrypted_layer` plus a cleartext `hop_index`, with no outer header and no hop record, which is structurally incompatible with RFC-0858 — a relay built to it could not read the `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC — and the per-route bidirectional stream is wrong for ORR, whose hops are all different peers. The onion envelope is carried **verbatim as the carrier envelope's payload**, one carrier envelope per ORR message, addressed to the next hop's gateway id, and §8.7.3's stream table row now says so. **§7.3's `RouteCommitment` is marked as a different object from RFC-0858 §2.6's**, which is source-local and recomputable by no one but the source. And the overlay layer's forward-secrecy column now records that the onion path's ephemerals are **per-message** while the hop agreement remains **ephemeral-static**. **No envelope field, size or platform identifier changed**: the 282-byte `DeterministicEnvelope` and the carrier ceilings are untouched |
+| 1.5.0 | 2026-11-22 | **Amendment — the per-route onion stream is withdrawn everywhere, not only in §8.7.3.** §8.7.3 withdrew it, but the **Onion** row of the normative stream table, the framing sentence, the §8.7.5 integration row and the **Phase 5 implementation task 5.5** ("Implement onion stream protocol (bidirectional, per-route)") all still prescribed it — so an implementer working from this RFC's task table would build the withdrawn protocol. The **Onion** row is marked withdrawn, the subsection heading is now "**Onion transport:**", the §8.7.5 row says the onion travels as a carrier envelope on the **Envelope** stream, and task 5.5 is now "Implement ORR carrier-envelope forwarding (per-message, per-hop)". §7.3's note no longer cites "§What This Protocol Does Not Do item 6" for the route commitment's non-recomputability — that item is about the route **id**, and §2.6 states the commitment's property directly. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 
 ## Related RFCs
 

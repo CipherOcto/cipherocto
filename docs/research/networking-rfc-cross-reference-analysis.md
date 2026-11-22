@@ -179,7 +179,7 @@ The networking RFCs depend on **3 external categories**:
 | 5-hop onion with ChaCha20-Poly1305 per layer achieves <10ms construction | Performance target | Needs benchmarking |
 | ~~Cover traffic at <30% overhead provides meaningful privacy~~ **SUPERSEDED (2026-11-22):** the cover overhead target is ≤ 30% of the total, but the cover traffic provides **no** privacy against traffic analysis — it is a rate with no timing model and no volume equality, and it is **off by default** (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3) | Tor uses ~3x overhead | The target is real; the privacy claim was not |
 | ~~Mission-scoped onion domains resist intersection attacks~~ **SUPERSEDED (2026-11-22):** ORR does **not** claim resistance to intersection attacks — G5 makes the _selection_ deterministic and the _instance_ deliberately not (RFC-0858 §Design Goals, G5, and §Future Work) | Smaller anonymity sets vs global | Privacy/security tradeoff |
-| Route commitment = BLAKE3("ocrypt:onion:v2:route_commitment" ‖ relay_hash ‖ transport_hash ‖ diversity_hash ‖ layered_route_root ‖ epoch_be) | **Source-local** — it travels nowhere and no peer recomputes it (RFC-0858 §2.6) | Consistent with RFC-0850 §7.3's _different_ object of the same name |
+| Route commitment = BLAKE3("ocrypt:onion:v2:route_commitment" ‖ relay_hash ‖ transport_hash ‖ diversity_hash ‖ layered_route_root ‖ epoch_be) | **Source-local** — it travels nowhere and no peer recomputes it (RFC-0858 §2.6) | **Distinct from** RFC-0850 §7.3's route commitment — the two share a name and nothing else |
 
 ### RFC-0859 — Proof-Carrying Envelopes
 

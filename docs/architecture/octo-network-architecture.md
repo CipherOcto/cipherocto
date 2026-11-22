@@ -4,7 +4,7 @@
 > **Date:** 2026-05-30
 > **Status:** Draft
 > **Crate:** `octo-network`
-> **Lines:** 17,650 across 108 source files
+> **Lines:** 55,316 across 179 source files (`crates/octo-network/src`, `.rs` files)
 > **RFCs:** 0850-0860
 
 ## Table of Contents
@@ -99,16 +99,16 @@ graph TB
 
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>5,175 lines]
-    GDP[GDP<br/>RFC-0851<br/>1,426 lines]
-    DGP[DGP<br/>RFC-0852<br/>1,662 lines]
-    OCrypt[OCrypt<br/>RFC-0853<br/>1,717 lines]
-    DPS[DPS<br/>RFC-0854<br/>1,497 lines]
-    MON[MON<br/>RFC-0855<br/>1,365 lines]
-    DRS[DRS<br/>RFC-0856<br/>1,162 lines]
-    DOM[DOM<br/>RFC-0857<br/>1,051 lines]
-    ORR[ORR<br/>RFC-0858<br/>7,307 lines]
-    PoRelay[PoRelay<br/>RFC-0860<br/>1,508 lines]
+    DOT[DOT<br/>RFC-0850<br/>v1.4.0]
+    GDP[GDP<br/>RFC-0851<br/>v1.1.0]
+    DGP[DGP<br/>RFC-0852<br/>v1.0.0]
+    OCrypt[OCrypt<br/>RFC-0853<br/>v1.2.0]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.0]
+    MON[MON<br/>RFC-0855<br/>v1.1.0]
+    DRS[DRS<br/>RFC-0856<br/>v1.1.0]
+    DOM[DOM<br/>RFC-0857<br/>v1.2.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.10.0]
+    PoRelay[PoRelay<br/>RFC-0860<br/>v1.2.0]
 
     DOT --> GDP
     DOT --> DGP
@@ -135,24 +135,24 @@ graph TD
 
 ### 2.2 Module Summary
 
-| Module      | RFC  | Lines | Files | Purpose                                                          |
-| ----------- | ---- | ----- | ----- | ---------------------------------------------------------------- |
-| **DOT**     | 0850 | 5,175 | 24    | Core transport: envelopes, fragmentation, adapters, gateway      |
-| **DGP**     | 0852 | 1,662 | 11    | Deterministic gossip: flood, incremental, directed, anti-entropy |
-| **OCrypt**  | 0853 | 1,717 | 10    | Encryption: session handshake, onion layers, mission keys        |
-| **GDP**     | 0851 | 1,426 | 10    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
-| **PoRelay** | 0860 | 1,508 | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
-| **DPS**     | 0854 | 1,497 | 7     | Proof substrate: STARK/PLONK backends, recursive aggregation     |
-| **MON**     | 0855 | 1,365 | 12    | Mission networks: lifecycle, membership, topology, governance    |
-| **DRS**     | 0856 | 1,162 | 7     | Route selection: trust scoring, multi-path, domain routing       |
-| **DOM**     | 0857 | 1,051 | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR** | 0858 | 7,307 | 7 | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| Module      | RFC  | Version | Files | Purpose                                                          |
+| ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
+| **DOT**     | 0850 | v1.4.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
+| **DGP**     | 0852 | v1.0.0  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
+| **OCrypt**  | 0853 | v1.2.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
+| **GDP**     | 0851 | v1.1.0  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
+| **PoRelay** | 0860 | v1.2.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
+| **DPS**     | 0854 | v1.1.0  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation     |
+| **MON**     | 0855 | v1.1.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
+| **DRS**     | 0856 | v1.1.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
+| **DOM**     | 0857 | v1.2.0  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
+| **ORR**     | 0858 | v1.10.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 ---
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Lines:** 5,175 | **Files:** 24
+**RFC:** 0850 | **Version:** v1.4.0 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -261,7 +261,7 @@ pub struct RegistryEntry {
 
 ## 4. GDP — Gateway Discovery Protocol
 
-**RFC:** 0851 | **Lines:** 1,426 | **Files:** 10
+**RFC:** 0851 | **Version:** v1.1.0 | **Files:** 11
 
 ### 4.1 Components
 
@@ -288,7 +288,7 @@ pub struct RegistryEntry {
 
 ## 5. DGP — Deterministic Gossip Protocol
 
-**RFC:** 0852 | **Lines:** 1,662 | **Files:** 11
+**RFC:** 0852 | **Version:** v1.0.0 | **Files:** 12
 
 ### 5.1 Propagation Modes
 
@@ -322,7 +322,7 @@ pub struct GossipDomainId {
 
 ## 6. OCrypt — Overlay Cryptography
 
-**RFC:** 0853 | **Lines:** 1,717 | **Files:** 10
+**RFC:** 0853 | **Version:** v1.2.0 | **Files:** 10
 
 ### 6.1 Components
 
@@ -350,7 +350,7 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Lines:** 1,497 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.0 | **Files:** 11
 
 ### 7.1 Proof Backends
 
@@ -379,7 +379,7 @@ pub enum ProofType {
 
 ## 8. MON — Mission Overlay Networks
 
-**RFC:** 0855 | **Lines:** 1,365 | **Files:** 12
+**RFC:** 0855 | **Version:** v1.1.0 | **Files:** 34
 
 ### 8.1 Mission Lifecycle
 
@@ -424,7 +424,7 @@ pub enum MissionType {
 
 ## 9. DRS — Deterministic Route Selection
 
-**RFC:** 0856 | **Lines:** 1,162 | **Files:** 7
+**RFC:** 0856 | **Version:** v1.1.0 | **Files:** 8
 
 ### 9.1 Trust Score Components
 
@@ -446,7 +446,7 @@ Routes are scored using weighted trust components. The scoring function is deter
 
 ## 10. DOM — Deterministic Overlay Mempool
 
-**RFC:** 0857 | **Lines:** 1,051 | **Files:** 9
+**RFC:** 0857 | **Version:** v1.2.0 | **Files:** 9
 
 ### 10.1 Intent Types
 
@@ -474,32 +474,35 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Lines:** 7,307 (v1.9.0) | **Files:** 7
+**RFC:** 0858 | **Version:** v1.10.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 
-**Corrected in 2026-11-22 against RFC-0858 v1.9.0.** The structure below was a pre-v1.3
+**Corrected in 2026-11-22 against RFC-0858 v1.10.0.** The structure below was a pre-v1.3
 snapshot: RFC-0858's hop record has since become a **fixed wire structure** of **354 bytes**,
 and the hop index lives in it and nowhere else.
 
-```rust
-// RFC-0858 §2.7.2 — the wire layout is normative there; §2.2's OnionHop is the
-// logical view, and its declaration order is NOT the wire order.
-struct OnionHop {
-    hop_index: u16,              // 2 bytes
-    relay_gateway: [u8; 32],     // 32 bytes
-    transport_vector_root: [u8; 32], // 32 bytes
-    ephemeral_public_key: [u8; 32],  // 32 bytes
-    inclusion_path: [u8; 96],    // 96 bytes
-    encrypted_next_hop: [u8; 128], // 128 bytes (96-byte plaintext + 16-byte tag + padding)
-    hop_mac: [u8; 32],           // 32 bytes
-}
-// 354 bytes total. The outer header (RFC-0858 §2.7.1) is 172 bytes.
+The **wire** layout is RFC-0858 §2.7.2's, and §2.7.2's field order is normative. This block
+is a **readable rendering of that table**, not a Rust struct to be serialised: RFC-0858 §2.2's
+`OnionHop` is the **logical** view, its declaration order is **not** the wire order, and it
+**MUST NOT** be serialised field-by-field.
+
+```text
+offset  length  field                   (RFC-0858 §2.7.2)
+     0       2  hop_index
+     2      32  relay_gateway           gateway id of THIS hop
+    34      32  transport_vector_root
+    66      32  ephemeral_public_key
+    98      96  inclusion_path          3 slots of 32 bytes
+   194     128  encrypted_next_hop      96-byte ciphertext + 16-byte tag + 16 zero bytes
+   322      32  hop_mac
+            ---
+            354 bytes total. The outer header (RFC-0858 §2.7.1) is 172 bytes.
 ```
 
 ### 11.2 Privacy Properties
 
-**Corrected in 2026-11-22 against RFC-0858 v1.9.0.** The list below claimed three properties
+**Corrected in 2026-11-22 against RFC-0858 v1.10.0.** The list below claimed three properties
 RFC-0858 explicitly does **not** provide.
 
 - **Per-relay knowledge isolation**: Each relay knows its own hop record and the next hop's
@@ -515,7 +518,7 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Lines:** (under DOT) | **Files:** 7
+**RFC:** 0859 | **Version:** (under DOT) | **Files:** 7
 
 ### 12.1 Proof-Carrying Envelope
 
@@ -547,7 +550,7 @@ pub struct MissionProofPolicy {
 
 ## 13. PoRelay — Proof-of-Relay
 
-**RFC:** 0860 | **Lines:** 1,508 | **Files:** 12
+**RFC:** 0860 | **Version:** v1.2.0 | **Files:** 12
 
 ### 13.1 Relay Metrics
 

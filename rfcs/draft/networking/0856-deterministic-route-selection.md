@@ -1,7 +1,7 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 1.1.0
+version: 1.2.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -634,7 +634,10 @@ secret will size buffers, caches and cover-traffic profiles wrongly. This list n
 RFC-0858 §2.3's partition exactly. A relay also does **not** learn the **previous** hop's
 gateway id: the previous hop's record travels inside the previous hop's payload blob, which
 this relay never sees (RFC-0858 §2.7.2) — it learns only the previous hop's **transport peer
-address**.
+address**. (Corrected in v1.1.0: this paragraph said RFC-0858 §2.3 states the same thing, but
+§2.3 said the **opposite** — that a relay learns the previous hop's gateway id from the cleartext
+hop record, which the hop record does not contain. RFC-0858 was amended in v1.10.0 and §2.3 now
+states the property this paragraph describes.)
 
 #### 11.2 Route Exposure Minimization
 
@@ -1196,6 +1199,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft — scoring, trust, mission routing, phases |
 | 1.1.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** §11.1's relay-knowledge list now states RFC-0858 §2.3's partition exactly and says that the **route length is not hidden** — `hop_count` is a cleartext outer-header field — and that a relay does not learn the previous hop's gateway id; §11.3 no longer calls the onion encryption "probabilistic" (it is deterministic given its inputs, with the source's per-message ephemeral as the only source of freshness); and §4.2's `route_id` is marked as **a different object from RFC-0858 §2.1's**, with a different preimage and a different purpose. **No DRS scoring, weighting or selection rule changed** |
+| 1.2.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3.** §11.1 said it "states RFC-0858 §2.3's partition exactly", but §2.3 said the **opposite** — that a relay learns the previous hop's gateway id from the cleartext hop record, which the hop record does not contain. RFC-0858 was amended in v1.9.0/v1.10.0 and §2.3 now states the property §11.1 describes: a relay does not learn the previous hop's gateway id, only the previous hop's **transport peer address**. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 
 ## Related RFCs
 

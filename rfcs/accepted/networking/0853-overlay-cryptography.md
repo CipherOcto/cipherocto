@@ -1,7 +1,7 @@
 ---
 title: "RFC-0853: Overlay Cryptography (OCrypt)"
 status: Accepted
-version: 1.2.0
+version: 1.3.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -342,6 +342,16 @@ nonce_instructions = HKDF-BLAKE3(salt="ocrypt:onion:v2:nonce:instructions",
 The source MUST reject a `shared_secret` that is all zero (small-order point check). The
 hop's AEAD key, its two nonces and its MAC key are all derived from `session_key`; the MAC
 key is **separated** from the AEAD key and MUST NOT equal it (RFC-0858 §3.1 step 3).
+
+**This block covers the per-hop derivations only.** The destination-layer derivations —
+`dest_key` (`ocrypt:onion:v2:destination`), the destination nonce
+(`ocrypt:onion:v2:nonce:destination`), the ephemeral private key
+(`ocrypt:onion:v2:ephemeral`, with `0xFFFF` (u16 BE) for the destination hop) and the
+destination's AAD (`ocrypt:onion:v2:aad` ‖ `0xFFFF` (u16 BE) ‖ `route_id` ‖ `message_id` ‖
+`purpose`) — are derived as **RFC-0858 §4.1 specifies**, and that section is normative for
+them. An implementation MUST NOT invent a derivation for `dest_key` or for the destination's
+AAD: RFC-0858 §4.1's family table is exhaustive, and every derivation in it uses a label from
+that table and no other.
 
 **Forward secrecy: this protocol has NONE against a relay's key compromise (corrected in
 v1.2.0).** The hop agreement is **ephemeral-static**: the source contributes a fresh
@@ -758,6 +768,7 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 | 1.1.0 | 2026-05-27 | Round 1 adversarial review fixes — 20 issues (1C, 5H, 5M, 3L) |
 | 1.2.0 | 2026-11-22 | **Amendment — §10's Onion Relay Extension is corrected against RFC-0858 as it now stands (v1.9.0).** The layer construction order now names the destination layer and the per-hop instruction and payload encryptions; the session-key and nonce derivation now uses the **`v2`** labels and includes the **`message_id`** in the info string, where v1.1.0 carried a **`v1`** recipe that omitted it and would have derived incompatible keys; the relay-knowledge sentence no longer claims a relay knows the **previous** hop's gateway id, which RFC-0858 §2.7.2 denies; and the **forward-secrecy claim is withdrawn** — the hop agreement is ephemeral-**static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1, and RFC-0858's item F9 for the remedy). **No OCrypt primitive changed**: this amendment corrects §10's _description_ of RFC-0858, and OCrypt's own API and labels are untouched |
 | 2026-07-20 | **Promoted to Accepted.** 7-day review + 2 maintainer approvals (@mmacedoeu + @cipherocto); no blocking objections. Status header + YAML frontmatter `status` field updated; file moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/` (R100 rename). Pre-acceptance completeness fixes applied (see prior 1.2.0 / 1.2.1 rows). |
+| 1.3.0 | 2026-11-22 | **Amendment — §10's derivation block now says what it covers and what it does not.** The block derived `shared_secret`, `session_key`, `nonce_payload` and `nonce_instructions`, but step 1 named `dest_key` and "the destination's AAD" and never derived either — and an implementer reading an **accepted** substrate would have had a `dest_key` with no derivation and an AAD with no definition. The block now states that it covers the **per-hop derivations only**, and names the destination-layer derivations — `dest_key`, the destination nonce, the ephemeral private key with its `0xFFFF` destination rule, and the destination's AAD — as **RFC-0858 §4.1's**, which is normative for them. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 
 ## Related RFCs
 

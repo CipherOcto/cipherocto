@@ -1,7 +1,7 @@
 ---
 title: "RFC-0853: Overlay Cryptography (OCrypt)"
 status: Accepted
-version: 1.3.0
+version: 1.4.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -294,14 +294,21 @@ struct GatewayAttestation {
 Payload → encrypt for relay N → encrypt for relay N-1 → ... → encrypt for relay entry
 ```
 
-Each relay knows ONLY: **its own hop record**, the **next** hop's record and gateway id, and
-its own local instructions. NOT: the origin's identity, the destination's identity (except at
+Each relay knows ONLY: **its own hop record** (which carries its own **position** in the
+route), the **next** hop's record and gateway id, its own local instructions, and the
+**source's per-route message counter** — the `freshness_witness`, which is a cleartext field
+of the outer header. NOT: the origin's identity, the destination's identity (except at
 the **exit**, which learns the destination's gateway id because it must forward to it), the
-full route, or the mission topology. Two further facts are **public** and are not secrets:
-the **route length**, which every relay and every passive observer reads from the cleartext
-`hop_count` in the outer header, and the **previous hop's transport peer address** — which is
-**not** the previous hop's gateway id, since that travels inside the previous hop's payload
-blob and this relay never sees it (RFC-0858 §2.3, §2.7.2).
+full route, or the mission topology. **Three** further facts are **public** and are not
+secrets: the **route length**, which every relay and every passive observer reads from the
+cleartext `hop_count` in the outer header; the **previous hop's transport peer address** —
+which is **not** the previous hop's gateway id, since that travels inside the previous hop's
+payload blob and this relay never sees it (RFC-0858 §2.3, §2.7.2); and the **source's
+per-route message ordering** — the `freshness_witness` leaks the **order and the spacing** of
+that route's messages, which is a real traffic-analysis signal (RFC-0858 §2.3's public list,
+§Security Considerations → Traffic Analysis, and assumption A10, all corrected in RFC-0858
+v1.12.0; **corrected in v1.4.0**: this RFC said **two** further facts were public and did not
+name the third).
 
 **Onion Layer Construction:**
 
@@ -350,8 +357,16 @@ key is **separated** from the AEAD key and MUST NOT equal it (RFC-0858 §3.1 ste
 destination's AAD (`ocrypt:onion:v2:aad` ‖ `0xFFFF` (u16 BE) ‖ `route_id` ‖ `message_id` ‖
 `purpose`) — are derived as **RFC-0858 §4.1 specifies**, and that section is normative for
 them. An implementation MUST NOT invent a derivation for `dest_key` or for the destination's
-AAD: RFC-0858 §4.1's family table is exhaustive, and every derivation in it uses a label from
-that table and no other.
+AAD: RFC-0858 §4.1's family table is **exhaustive over the _labelled_ derivations** — every
+derivation that **carries a label** uses a label from that table and no other — and no
+derivation may be run through the extract-and-expand primitive unless its label is in that
+table. (**Corrected in v1.4.0**: this RFC said the table "is exhaustive", flatly. RFC-0858
+v1.12.0 scoped the obligation to the labelled derivations, because five **unlabelled**
+`BLAKE3-256` constructions sit **outside** the table — the `transport_vector_root`
+(RFC-0858 §2.7.2), the Merkle tree's internal node (§2.6), and the `relay_hash`,
+`transport_hash` and `diversity_hash` (§2.6). They are single digests with **no label, no
+salt and no info string**, they are not members of the family, and nothing in this RFC's
+derivations is one of them.)
 
 **Forward secrecy: this protocol has NONE against a relay's key compromise (corrected in
 v1.2.0).** The hop agreement is **ephemeral-static**: the source contributes a fresh
@@ -531,7 +546,7 @@ enum CryptoError {
 | Forward secrecy violation | Critical | Ephemeral X25519 per session, key rotation with successor linkage | Past-session decryption attempt after key compromise |
 | Consensus isolation breach | Critical | Canonical plaintext hash verification, ciphertext excluded from consensus state | Fuzz test with mutated ciphertext |
 | Sybil via identity forgery | High | Ed25519 signature verification at every gateway, peer_id derivation from public key | Forged identity rejection test |
-| Onion routing de-anonymization | High | Layered encryption and RFC-0858 §2.3's knowledge partition. **Not** cover traffic (off by default; does not resist traffic analysis), and **not** forward secrecy (the hop agreement is ephemeral-static — a relay's static key compromise exposes its past and future layers, RFC-0858 §3.3) | Correlation attack simulation |
+| Onion routing de-anonymization | High | Layered encryption and RFC-0858 §2.3's knowledge partition. **Not** cover traffic (off by default; does not resist traffic analysis), and **not** forward secrecy (the hop agreement is ephemeral-static — a relay's static key compromise exposes its past and future layers, RFC-0858 §3.3). **Nor** the per-route message ordering: RFC-0858's `freshness_witness` is cleartext, so an observer learns the order and spacing of a route's messages (RFC-0858 §2.3, §Security Considerations → Traffic Analysis, A10) | Correlation attack simulation |
 | Mission cross-contamination | High | Mission-scoped key hierarchy, compartmentalized derivation | Cross-mission key leak test |
 | Platform metadata injection | Medium | Transport isolation rule — platform IDs never in authenticated data | Injection attack test |
 
@@ -769,6 +784,7 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 | 1.2.0 | 2026-11-22 | **Amendment — §10's Onion Relay Extension is corrected against RFC-0858 as it now stands (v1.9.0).** The layer construction order now names the destination layer and the per-hop instruction and payload encryptions; the session-key and nonce derivation now uses the **`v2`** labels and includes the **`message_id`** in the info string, where v1.1.0 carried a **`v1`** recipe that omitted it and would have derived incompatible keys; the relay-knowledge sentence no longer claims a relay knows the **previous** hop's gateway id, which RFC-0858 §2.7.2 denies; and the **forward-secrecy claim is withdrawn** — the hop agreement is ephemeral-**static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1, and RFC-0858's item F9 for the remedy). **No OCrypt primitive changed**: this amendment corrects §10's _description_ of RFC-0858, and OCrypt's own API and labels are untouched |
 | 2026-07-20 | **Promoted to Accepted.** 7-day review + 2 maintainer approvals (@mmacedoeu + @cipherocto); no blocking objections. Status header + YAML frontmatter `status` field updated; file moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/` (R100 rename). Pre-acceptance completeness fixes applied (see prior 1.2.0 / 1.2.1 rows). |
 | 1.3.0 | 2026-11-22 | **Amendment — §10's derivation block now says what it covers and what it does not.** The block derived `shared_secret`, `session_key`, `nonce_payload` and `nonce_instructions`, but step 1 named `dest_key` and "the destination's AAD" and never derived either — and an implementer reading an **accepted** substrate would have had a `dest_key` with no derivation and an AAD with no definition. The block now states that it covers the **per-hop derivations only**, and names the destination-layer derivations — `dest_key`, the destination nonce, the ephemeral private key with its `0xFFFF` destination rule, and the destination's AAD — as **RFC-0858 §4.1's**, which is normative for them. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
+| 1.4.0 | 2026-11-22 | **Amendment — §10's statements about RFC-0858 are corrected against RFC-0858 as it now stands (v1.17.0).** Two claims had gone stale. **The exhaustiveness claim**: §10 said "RFC-0858 §4.1's family table is exhaustive", but RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations — five **unlabelled** `BLAKE3-256` constructions (the `transport_vector_root`, the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and `diversity_hash`) sit outside the table and are single digests with no label, no salt and no info string — so the claim is now scoped, and the scope is stated. **The public-facts list**: §10 said "Two further facts are public" and named the route length and the previous hop's transport peer address; RFC-0858 v1.12.0 added a **third** — the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field — so the list is completed, the relay-knowledge list is completed with it, and the **Onion routing de-anonymization** row of this RFC's threat table now accounts for it. **No derivation, label, key, nonce, byte count or wire format changed.** |
 
 ## Related RFCs
 

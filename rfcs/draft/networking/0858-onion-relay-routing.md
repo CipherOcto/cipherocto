@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.17.0
+version: 1.18.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4122,20 +4122,22 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.17.0** (corrected in v1.17.0: the pointer was still at revision 1.16.0 — it had itself
+1.18.0** (corrected in v1.18.0: the pointer was still at revision 1.17.0 — it had itself
+been corrected in v1.17.0 from revision 1.16.0 — it had itself
 been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.15.0 from
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **eleven** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twelve** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
 restructure, the cover-route construction, the §2.3 relay-knowledge correction, the v1.12.0
 registry closures, the v1.13.0 AEAD-failure closures, the v1.14.0 Error Handling table
-closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures and
-the v1.17.0 historical-record closures. The five answers below were re-checked against
-the v1.17.0 text).
+closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures, the
+v1.17.0 historical-record closures and the v1.18.0 dependent-record closures. The five
+answers below were re-checked against
+the v1.18.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4312,6 +4314,7 @@ to match.
 | Round 25 (the code lens: every claim the RFC makes about the shipped code, checked against the tree)                                                                  | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r25-code-lens.md`                                                                                                                          | **8 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**. **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** — the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: Vector 2c's published instruction block is **95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted — the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of §2.7.3. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob (it does — what is missing is the blob's length); that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree. The **LOWs** were the AEAD's contradictory execution class (§4.1 says Class B, the §RFC-0008 table says Class A) and §4.1's claim that §Implementation Phases reconciles the code's class annotations, which it does not                                                                                                                                                                                                                                                                                                               |
 | Round 26 (the vectors re-derived: every published value recomputed from the text alone, with no reference to the published value)                                     | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r26-vector-rederivation.md`                                                                                                                | **1 finding** — **1 MEDIUM**. **Every published value reproduces.** The whole chain was re-derived from the document's own text — BLAKE3, the section 4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 — and every value matches: the three transport vector roots, the three hop leaves, the Merkle root, all three inclusion paths and the root recomputed from each, both halves of Vector 1, the keyed message id, the ephemeral publics and all three shared secrets, all three session keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes, the route commitment, **the three instruction blocks decrypted from the published ciphertexts**, **the destination descriptor decrypted**, both XOR assertions in the corrected construction and both in the legacy one, and all nine cells of Vector 13's carrier table. The **MEDIUM** was about the RFC's **honesty**, not its protocol: section Test Vectors claimed that "every value below reproduces from the text", and rounds 21 and 22 both recorded that claim as a **positive result** — but it was **false for one vector for at least three revisions**, and the claim was asserted as verified. Round 26 also **proved** round 25's correction is the right one rather than a guess: hop 1's published `encrypted_next_hop` **decrypts** to exactly the corrected 96-byte value, and the old 95-byte value does not decrypt to anything                                                                                                                                                                                                                                                                                                          |
 | Round 27 (the historical-record lens: the version numbering, the round numbering, the per-round counts, and every statement the document makes about its own history) | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r27-historical-record-lens.md`                                                                                                             | **7 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**. Rounds 19 to 26 audited the protocol's rules, its registries, its citations, its claims about the shipped code and its published vectors. **None of them audited the record** — and a statement about the document's own history has no internal referent to keep it honest, so it rots silently. The **HIGH** was that the Version History table carried **two** `1.15.0` rows that **contradict each other**: an earlier draft of round 25's entry saying "3 findings (1 MEDIUM / 2 LOW)" — written before the HIGH was merged in and never removed — beside the completed entry saying "8 findings (1 HIGH / 4 MEDIUM / 2 LOW)", which is the count the Adversary Review table and the mission both carry. A reader of the version history got two accounts of the same round, one of which omits the HIGH entirely. The **MEDIUMs**: the table was **not ascending** — rounds 19 and 20 appended their rows at the bottom instead of inserting them, so `1.9.0` and `1.10.0` sat after `1.16.0`, while the mission asserted as a closed gap that "the version history is ascending and complete"; the record said there were **fifteen** KDF labels in §4.1's family table when the table has **fourteen** (the fifteenth string a scan finds is the family wildcard itself); the mission's four round counts were stale by one round; and the document's own rounds were **counted two ways** — the 2026-05-27 series in the `1.1.0` row and the 2026-11-20-onward series in the table share the word "round", and the section now says which is which. The **LOWs**: round 14's narrative gave two different counts for the same set of prior rounds in one sentence, and the "the wire format is confirmed sound for the twenty-seventh time" ordinal was literally false for the rounds that found wire defects |
+| Round 28 (the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject)                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r28-dependent-record-lens.md`                                                                                                              | **3 findings** — **3 MEDIUM**. Round 19 amended the neighbour RFCs against RFC-0858 v1.9.0; **eight revisions later**, three of their statements about ORR had gone stale. The **first** was RFC-0853 §10's claim that "RFC-0858 §4.1's family table **is exhaustive**" — RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so the Accepted substrate asserted an exhaustiveness the subject had withdrawn. The **second** was RFC-0853 §10 and RFC-0856 §11.1, which both said they stated RFC-0858 §2.3's partition **exactly** — and RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, which neither listed; RFC-0853's threat table's de-anonymization row did not account for it either. The **third** was the architecture document's module table, which pinned **four stale versions** of the RFCs it describes — RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind — none of them updated when the ORR loop's own amendments moved them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -5956,6 +5959,46 @@ numbering ascending and unique, the counts matching what they count, and every "
 been done" sentence naming its subject. Until round 27, this document had none, and its
 record had been wrong in seven places for up to twenty-six rounds.
 
+### Round 28 — the neighbours' own records
+
+Round 27 audited **this** document's record. Round 28 applies the same lens to the
+**documents that describe ORR**: the neighbour RFCs and the architecture document. Round 19
+amended five of them against RFC-0858 v1.9.0; **eight revisions later**, three of their
+statements about ORR had gone stale — and every one of them had gone stale **because this
+RFC changed**, not because the neighbour was wrong when it was written.
+
+**3 findings: 3 MEDIUM.** v1.18.0 closes them, and **two neighbour RFCs are amended**.
+
+**The first was an Accepted substrate asserting an exhaustiveness the subject had withdrawn.**
+RFC-0853 §10 says: "RFC-0858 §4.1's family table is exhaustive, and every derivation in it
+uses a label from that table and no other." RFC-0858 **v1.12.0** scoped that obligation —
+five **unlabelled** `BLAKE3-256` constructions (`transport_vector_root`, the Merkle tree's
+internal node, `relay_hash`, `transport_hash`, `diversity_hash`) sit outside the table — and
+the correct scope is "every derivation that **carries a label** uses a label from that table
+and no other". RFC-0853 is **Accepted**, and it was still claiming the withdrawn form.
+
+**The second was two documents claiming to state §2.3's partition "exactly".** RFC-0853 §10
+and RFC-0856 §11.1 both say it. RFC-0858 **v1.12.0** added a **third public fact** — the
+source's **per-route message ordering**, because the `freshness_witness` is a cleartext
+outer-header field — and **neither** listed it. RFC-0853's threat table's "Onion routing
+de-anonymization" row did not account for it either. A relay's knowledge list that omits a
+cleartext counter is a knowledge list that understates what an observer learns.
+
+**The third was the architecture document's version pins.** Its module table and its diagram
+pinned RFC-0858 at **v1.10.0** — seven revisions behind — and RFC-0850, RFC-0853 and RFC-0856
+each one behind. Every one of those versions moved **because of this loop's own amendments**,
+and the pins were never moved with them. The document's other columns — the file counts and
+the line counts — were checked and **hold**.
+
+**The lesson.** **A neighbour's description of the subject is a claim about the subject, and
+it decays every time the subject is revised.** Round 19 fixed the neighbours against
+v1.9.0; nothing re-checked them against v1.17.0. The loop's rule that "the whole repository
+is the specification's surface" is not satisfied by a **one-time** sweep: a sweep is a
+snapshot, and the subject moves. **What makes the difference is that the sweep is cheap when
+the subject's changes are recorded** — and this RFC records them.
+
+### Round 25 — the code lens
+
 ### Round 25 — the code lens
 
 Round 25 is the first round in a while to look **outward** — at the shipped code the RFC
@@ -6815,6 +6858,24 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.18.0 is not a wire change, and the neighbours' records are re-synchronised
+
+**Added in v1.18.0.** v1.18.0 changed **rules and prose** in this RFC, and **amended two
+neighbour RFCs**. The wire version stays `0x0105` and **no migration entry is required**;
+every published byte is unchanged.
+
+**What an implementation must follow (v1.18.0).**
+
+- **Nothing changes for an implementation of ORR.** v1.18.0 corrects the _descriptions_ of
+  ORR in other documents.
+- **RFC-0853 is amended to v1.4.0**: its §10 now scopes RFC-0858 §4.1's family-table
+  obligation to the **labelled** derivations, completes the public-facts list with the
+  source's per-route message ordering, and accounts for that ordering in its de-anonymization
+  threat row. No derivation, label, key, nonce, byte count or wire format changed.
+- **RFC-0856 is amended to v1.3.0**: its §11.1 relay-knowledge list names the
+  `freshness_witness` and no longer claims to state §2.3's partition "exactly". No DRS
+  scoring, weighting or selection rule changed.
 
 ### v1.17.0 is not a wire change, and the document's own record is corrected
 
@@ -8432,6 +8493,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.15.0 | 2026-11-22 | **Round 25 — the code lens: every claim the RFC makes about the shipped code, checked against the tree: 8 findings (1 HIGH / 4 MEDIUM / 2 LOW), all closed here.** **All thirteen live code defects the RFC enumerates are live**, and the majority of the RFC's forty code claims were checked and **hold** - the RFC's characterisation of the substrate is sound. The **HIGH** was in the **test vectors**, not the code: **Vector 2c's published instruction block is 95 bytes, not 96**, because one `d2` byte pair is missing from its `domain_id`, so every field after it is shifted - the block parses as `priority = 0x0503`, `censorship_score = 0` and 25 reserved bytes, against the RFC's own prose "D2 x 32 / priority 5 / bandwidth 3 / censorship 3" and the normative layout of section 2.7.3. An implementer transcribing the published value would have built a 95-byte instruction block, and Vector 8's 96-byte block, which does match the code exactly, would not have reproduced beside it. The suite's headline claim that every published value reproduces from the text was false for it. The **MEDIUMs** were that the RFC's list of **what the code's error enum lacks** named **five** variants where **thirteen** are missing, seven rounds out of date; that the RFC's account of the shipped hop MAC wrongly said it does not cover the payload blob, when it does and what is missing is the blob's 4-byte length prefix; that the RFC put the non-constant-time MAC comparison in `construct_onion`, which performs no comparison at all, rather than in the relay-side `peel_layer`; and that the RFC pointed at the **dead, forbidden** `ocrypt/onion.rs` as the home of the RFC-canonical `ocrypt:onion:v2:*` derivation, which exists nowhere in the tree and has to be written. The **LOWs** were the AEAD's contradictory execution class - section 4.1 says Class B, the RFC-0008 Execution Class Mapping table says Class A - and section 4.1's claim that section Implementation Phases reconciles the code's class annotations, which mentions no execution class at all while the code's own ORR_EXECUTION_CLASS_TABLE has **two** entries that contradict this RFC. **The lesson**: a section that states a fact about something outside itself is not re-checked when the other thing changes, and this RFC's own review rounds are what changed it. **The wire version does NOT move**: v1.15.0 changes rules and prose, not the format, so protocol_version stays 0x0105. The corrected value is a **test vector**, not a wire field. Status remains **Draft**. |
 | 1.16.0 | 2026-11-22 | **Round 26 — the vectors re-derived: every published value recomputed from the text alone: 1 finding (1 MEDIUM), all closed here.** **Every published value reproduces.** The whole chain was re-derived from the document's own text - BLAKE3, the section 4.1 extract-and-expand construction, ChaCha20-Poly1305 and X25519 - and every value matches: the three transport vector roots, the three hop leaves, the Merkle root, all three inclusion paths and the root recomputed from each, both halves of Vector 1, the keyed message id, the ephemeral publics and all three shared secrets, all three session keys with their six nonces and three MAC keys, the destination key and nonce, the keyed hop MAC, both replay keys, the diversity digest in both widths, the relay and transport hashes, the route commitment, the three instruction blocks decrypted from the published ciphertexts, the destination descriptor decrypted, both XOR assertions in the corrected construction and both in the legacy one, and all nine cells of Vector 13's carrier table. Two positive results worth recording: the **legacy** construction's negative half holds - the legacy payload and instruction ciphertexts XOR to the same value as the destination layer and the instructions plaintext, because the shared key and nonce make the keystream cancel, which is the defect v1.2.0 removes - and the **corrected** construction's two XORs **differ**, which is the same fact from the other side. The **MEDIUM** was about the RFC's **honesty**, not its protocol: section Test Vectors claimed that every value below reproduces from the text, and rounds 21 and 22 both recorded that claim as a **positive result**, yet it was **false for one vector for at least three revisions** while the claim was asserted as verified. Round 26 also **proved** round 25's correction is the right one rather than a guess - hop 1's published `encrypted_next_hop` decrypts to exactly the corrected 96-byte value, and the old 95-byte value does not decrypt to anything. **The lesson**: a claim that a suite was verified is itself a claim about the suite, and it goes stale exactly like any other. **The wire version does NOT move**: v1.16.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.17.0 | 2026-11-22 | **Round 27 — the historical-record lens: the version numbering, the round numbering, the per-round counts, and every statement the document makes about its own history: 7 findings (1 HIGH / 4 MEDIUM / 2 LOW), all closed here.** **The HIGH was that the Version History table carried two `1.15.0` rows that contradict each other** — an earlier draft of round 25's entry, saying "3 findings (1 MEDIUM / 2 LOW)" and written before the HIGH was merged in, left standing beside the completed entry saying "8 findings (1 HIGH / 4 MEDIUM / 2 LOW)"; the stale row understated the round by five findings and hid its worst one, and a reader of the version history would have read it. **The MEDIUMs**: the table was **not ascending**, because rounds 19 and 20 appended their rows at the bottom instead of inserting them, so `1.9.0` and `1.10.0` sat after `1.16.0`, while the mission asserted as a closed gap that the version history is ascending and complete; the record claimed **fifteen** `ocrypt:onion:v2:*` labels in section 4.1's family table where the table has **fourteen** (the fifteenth string a scan finds is the family wildcard itself); the mission's four round counts were stale by one round; and the document's rounds were counted **two ways**, the 2026-05-27 series and the 2026-11-20-onward series sharing the word round, so the section now states which series the table records. **The LOWs**: round 14's narrative gave two counts for the same set of prior rounds in one sentence, and the four "the wire format is confirmed sound for the twenty-seventh time" ordinals were literally false for the rounds that found wire defects. **What the sweep found sound**: the Adversary Review table is ascending with no gap, every per-round finding count agrees with the same round's Version History row and with the mission's table for every round from 5 to 27, every cited review artifact exists on disk, and the enum's twenty-three variants, the registry's eighteen names and the Error Handling table's 26 rows match every count the record asserts about them. **The wire version does NOT move**: v1.17.0 changes the document's own record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.18.0 | 2026-11-22 | **Round 28 — the dependent-record lens: the neighbours' own statements about ORR, re-checked after eight revisions of the subject: 3 findings (3 MEDIUM), all closed here.** Round 19 amended five neighbour RFCs against RFC-0858 v1.9.0; eight revisions later three of their statements had gone stale, and every one had gone stale **because this RFC changed**. **RFC-0853 §10** said "RFC-0858 §4.1's family table is exhaustive", flatly — but v1.12.0 scoped that obligation to the **labelled** derivations, because five **unlabelled** `BLAKE3-256` constructions sit outside the table, so an **Accepted** substrate asserted an exhaustiveness the subject had withdrawn. **RFC-0853 §10 and RFC-0856 §11.1** both said they stated RFC-0858 §2.3's partition **exactly**, but v1.12.0 added a **third public fact** — the source's per-route message ordering, leaked by the cleartext `freshness_witness` — and neither listed it; RFC-0853's de-anonymization threat row did not account for it either. **The architecture document's** module table and diagram pinned RFC-0858 at v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind, none moved when this loop's own amendments moved them; the document's file and line counts were checked and hold. **RFC-0853 is amended to v1.4.0 and RFC-0856 to v1.3.0.** **The wire version does NOT move**: v1.18.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

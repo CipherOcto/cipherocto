@@ -1,7 +1,7 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 1.2.0
+version: 1.3.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -615,9 +615,11 @@ Built atop OCrypt (RFC-0853).
 
 Routes MAY conceal full topology. Each relay SHOULD know only:
 
-- Its own hop record
+- Its own hop record (which carries its own **position** in the route)
 - The **next** hop's record and gateway id
 - Local relay instructions
+- The **source's per-route message counter** (`freshness_witness`, cleartext — it leaks that
+  route's message **order**; corrected in v1.3.0 against RFC-0858 v1.12.0)
 
 NOT:
 
@@ -631,7 +633,13 @@ NOT:
 **cleartext outer header** (offset 98, §2.7.1), so every relay and every passive observer reads
 the route length. A DRS/ORR interface designed on the assumption that the route length is
 secret will size buffers, caches and cover-traffic profiles wrongly. This list now states
-RFC-0858 §2.3's partition exactly. A relay also does **not** learn the **previous** hop's
+RFC-0858 §2.3's partition, with the **one addition** RFC-0858 v1.12.0 made: a relay also observes
+the **source's per-route message counter**, the `freshness_witness`, which is a cleartext
+field of the outer header (§2.7.1) and leaks that route's message **order** (RFC-0858 §2.3's
+public list, §Security Considerations → Traffic Analysis, assumption A10). (**Corrected in
+v1.3.0**: this paragraph said it "states RFC-0858 §2.3's partition exactly"; §2.3 now lists
+**three** public facts and the third was missing here, so "exactly" was false from RFC-0858
+v1.12.0 onward.) A relay also does **not** learn the **previous** hop's
 gateway id: the previous hop's record travels inside the previous hop's payload blob, which
 this relay never sees (RFC-0858 §2.7.2) — it learns only the previous hop's **transport peer
 address**. (Corrected in v1.1.0: this paragraph said RFC-0858 §2.3 states the same thing, but
@@ -1200,6 +1208,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 | 1.0.0 | 2026-05-25 | Initial draft — scoring, trust, mission routing, phases |
 | 1.1.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** §11.1's relay-knowledge list now states RFC-0858 §2.3's partition exactly and says that the **route length is not hidden** — `hop_count` is a cleartext outer-header field — and that a relay does not learn the previous hop's gateway id; §11.3 no longer calls the onion encryption "probabilistic" (it is deterministic given its inputs, with the source's per-message ephemeral as the only source of freshness); and §4.2's `route_id` is marked as **a different object from RFC-0858 §2.1's**, with a different preimage and a different purpose. **No DRS scoring, weighting or selection rule changed** |
 | 1.2.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3.** §11.1 said it "states RFC-0858 §2.3's partition exactly", but §2.3 said the **opposite** — that a relay learns the previous hop's gateway id from the cleartext hop record, which the hop record does not contain. RFC-0858 was amended in v1.9.0/v1.10.0 and §2.3 now states the property §11.1 describes: a relay does not learn the previous hop's gateway id, only the previous hop's **transport peer address**. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
+| 1.3.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3 as it stands (v1.17.0).** §11.1 said it "states RFC-0858 §2.3's partition exactly", and the v1.2.0 amendment made that true against RFC-0858 v1.10.0 — but RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field and leaks that route's message order. §11.1's relay-knowledge list now names it, the "exactly" claim is scoped, and the correction is attributed to the RFC-0858 revision that made it. **No DRS scoring, weighting or selection rule changed**, and no envelope field, byte count, size, platform identifier or protocol version changed. |
 
 ## Related RFCs
 

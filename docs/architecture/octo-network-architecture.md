@@ -107,7 +107,7 @@ graph TD
     MON[MON<br/>RFC-0855<br/>v1.1.0]
     DRS[DRS<br/>RFC-0856<br/>v1.1.0]
     DOM[DOM<br/>RFC-0857<br/>v1.2.0]
-    ORR[ORR<br/>RFC-0858<br/>v1.10.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.18.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.2.0]
 
     DOT --> GDP
@@ -137,16 +137,24 @@ graph TD
 
 | Module      | RFC  | Version | Files | Purpose                                                          |
 | ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
-| **DOT**     | 0850 | v1.4.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
+| **DOT**     | 0850 | v1.5.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
 | **DGP**     | 0852 | v1.0.0  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
-| **OCrypt**  | 0853 | v1.2.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
+| **OCrypt**  | 0853 | v1.4.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
 | **GDP**     | 0851 | v1.1.0  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
 | **PoRelay** | 0860 | v1.2.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
 | **DPS**     | 0854 | v1.1.0  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation     |
 | **MON**     | 0855 | v1.1.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
-| **DRS**     | 0856 | v1.1.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
+| **DRS**     | 0856 | v1.3.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | v1.2.0  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | v1.10.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.18.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+
+> **The Version column records the version each RFC stood at when this document was last
+> reconciled against it, not a promise about its current version.** The RFCs move — most
+> often because their own adversarial review rounds amend them — and a pin that is not
+> re-checked rots silently. The RFC's own frontmatter `version:` is authoritative; this
+> column is a convenience, and it is corrected whenever the sweep that found it stale runs
+> again (corrected on 2026-11-22, when four of the seven pins were found stale: RFC-0858 at
+> v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind).
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0855: Mission Overlay Networks (MON)"
 status: Accepted
-version: 1.1.0
+version: 1.2.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -1474,6 +1474,7 @@ One governance model cannot serve all use cases.
 | ------- | ---------- | -------------------------------------------------------------------- |
 | 1.0.0   | 2026-05-25 | Initial draft — identity, lifecycle, membership, topology, execution |
 | 1.1.0 | 2026-11-22 | **Amendment — §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not hide the presence of real traffic (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No MON identity, lifecycle or membership rule changed** |
+| 1.2.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -1490,8 +1491,8 @@ One governance model cannot serve all use cases.
 
 ## Related Use Cases
 
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
-- [Agent Marketplace](../../docs/use-cases/agent-marketplace.md)
-- [Hybrid AI-Blockchain Runtime](../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
-- [Compute Provider Network](../../docs/use-cases/compute-provider-network.md)
-- [Verifiable AI Agents DeFi](../../docs/use-cases/verifiable-ai-agents-defi.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md)
+- [Hybrid AI-Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
+- [Compute Provider Network](../../../docs/use-cases/compute-provider-network.md)
+- [Verifiable AI Agents DeFi](../../../docs/use-cases/verifiable-ai-agents-defi.md)

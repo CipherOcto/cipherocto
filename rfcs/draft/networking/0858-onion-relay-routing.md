@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.23.0
+version: 1.24.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4122,7 +4122,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.23.0** (corrected in v1.23.0: the pointer was still at revision 1.22.0 — it had itself
+1.24.0** (corrected in v1.24.0: the pointer was still at revision 1.23.0 — it had itself
+been corrected in v1.23.0: the pointer was still at revision 1.22.0 — it had itself
 been corrected in v1.22.0: the pointer was still at revision 1.21.0 — it had itself
 been corrected in v1.21.0: the pointer was still at revision 1.20.0 — it had itself
 been corrected in v1.20.0: the pointer was still at revision 1.19.0 — it had itself
@@ -4133,7 +4134,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventeen** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **eighteen** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4142,9 +4143,9 @@ registry closures, the v1.13.0 AEAD-failure closures, the v1.14.0 Error Handling
 closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures, the
 v1.17.0 historical-record closures, the v1.18.0 dependent-record closures, the v1.19.0
 record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
-mission-rules closures, the v1.22.0 archived-record closures and the v1.23.0 cost-model
-closures. The five answers below were re-checked against
-the v1.23.0 text).
+mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
+closures and the v1.24.0 link closures. The five answers below were re-checked against
+the v1.24.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4327,6 +4328,7 @@ to match.
 | Round 31 (the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states)                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r31-mission-rules-lens.md`                                                                                                                 | **4 findings** — **2 HIGH, 2 MEDIUM**. Round 30 made the review record mechanical. Round 31 turns the lens on the **mission**, which is the other half of the specification's surface: the document an implementer actually works from. The **first HIGH** was that the mission stated the reason-name registry's exhaustive set as **seventeen names** and **listed them** — omitting `destination_decryption_failure`, which round 13 of the registry's history (round 23) added — while the same mission says **eighteen** elsewhere: an implementer working from the mission would have implemented seventeen names and exposed none for the destination layer's AEAD failure. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names — the name RFC-0858 v1.12.0 **deleted** because no rule raises it, so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations — the twin of round 28's finding in RFC-0853, missed in the mission — and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry, the enum, the family table, the Error Handling table and the vector suite **once**                                                                                                                                                                                                                                                                                                                                                                  |
 | Round 32 (the archived record: the two archived ORR missions, and the statements they still make about this protocol)                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r32-archived-record-lens.md`                                                                                                               | **8 findings** — **2 HIGH, 4 MEDIUM, 2 LOW**. The loop had audited the RFC's own record, the neighbours' records, the mission's rules and the code. What remained was the **archived** record of the work that built the code — and it is where the most damaging falsehoods had been left. **Mission 0858's acceptance criteria still claim "Forward secrecy via ephemeral X25519 keys per session"** — a property this protocol does not have, withdrawn from RFC-0853 in v1.2.0 and denied by §3.3 and by §What This Protocol Does Not Do item 1 — and still name the **`v1` KDF domains** that §4.1 forbids by name, with an info string that has no `message_id`. **Its Implementation Notes still say "Each relay knows ONLY: previous hop, next hop, local relay instructions"**, which is false in both directions: a relay does **not** learn the previous hop's gateway id, and it **does** observe the source's per-route message ordering. They also claim the cover traffic is "indistinguishable from real traffic", describe a replay protection the protocol does not use, and tick "`OrrError` enum with **all** error variants" when the shipped enum has ten of twenty-three. **Mission 0858a's note "Route rotation prevents long-term traffic analysis"** is a security claim this protocol does not make. Both missions are **amended** with a correction block that leaves the original text as the record and states what is no longer true                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Round 33 (the developer-facing record: the networking implementation guide, and the cost model this RFC states about itself)                                          | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r33-developer-guide-lens.md`                                                                                                               | **3 findings** — **1 HIGH, 2 MEDIUM**. The **HIGH** was inside this RFC: **the Cost Model in §Economic Analysis contradicted the protocol's own normative defaults**. It printed `onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)` and said "`cover_traffic_ratio` is the percentage of decoy traffic (**default 20%**)" — while §6.2, §Operational Requirements and §Summary all state that both cover knobs **default to 0** and that a default deployment emits **no** cover traffic at all. The cost model named a constant the protocol does not define (`cover_traffic_ratio`), in the wrong unit (percent, where the protocol's `COVER_RATIO` is basis points), with a default that **switches cover traffic on**. The **MEDIUMs** were in `docs/07-developers/networking-implementation-guide.md`: its ORR module tree named **`construction.rs` and `peeling.rs`** — files that exist in neither the tree nor this RFC's §Key Files to Modify — omitted `onion.rs`, `session.rs` and `types.rs`, and put `OnionHop` in `route.rs` where it lives in `types.rs`; and its config example set `cover_traffic_ratio: 0.20`, propagating the cost model's wrong default into an operational configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Round 34 (the link lens: every relative link in the ORR surface, resolved against the tree)                                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r34-link-lens.md`                                                                                                                          | **2 findings** — **1 HIGH, 1 MEDIUM**. A link is a claim about where something is, and every one of this RFC's **four** `§Related Use Cases` links was broken: they were written repository-root-relative (`docs/use-cases/…`), which from `rfcs/draft/networking/` resolves to `rfcs/draft/networking/docs/use-cases/…` — a directory that does not exist — while all four target files exist at `docs/use-cases/`. **The same defect was in all five neighbour RFCs**: they write `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…`, also broken — **23 broken links** across the six networking RFCs. The correct prefix is `../../../docs/…`. The links are now corrected in all six documents, and each of the five neighbours is amended with a recorded row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -6881,6 +6883,47 @@ economics to the normative defaults — so the two never met. **The fix is the c
 the cost model now names the protocol's own constant, in its own unit, with its own
 default.
 
+### Round 34 — the link lens
+
+Round 33 audited the developer-facing record and found a cost model that contradicted the
+protocol's own defaults. Round 34 follows the cheapest possible thread: **a link is a claim
+about where something is**, and every relative link in the ORR surface is checked against
+the tree.
+
+**2 findings: 1 HIGH, 1 MEDIUM.** v1.24.0 closes them, and five neighbour RFCs are amended.
+
+**The HIGH was that every use-case link in this RFC was broken.** The four links in
+`§Related Use Cases` were written repository-root-relative:
+
+```markdown
+- [Privacy-Preserving Query Routing](docs/use-cases/privacy-preserving-query-routing.md)
+```
+
+Markdown resolves a relative link against **the directory of the file that contains it**,
+so from `rfcs/draft/networking/` that path resolves to
+`rfcs/draft/networking/docs/use-cases/privacy-preserving-query-routing.md` — a directory
+that does not exist. All four target files exist, at `docs/use-cases/`. The links were
+therefore **dead in the rendered document and in any tool that resolves them**, and the
+section a reader consults for "what is this for" pointed nowhere.
+
+**The MEDIUM was the same defect, one directory over, in all five neighbours.** RFC-0850,
+RFC-0853, RFC-0855, RFC-0856 and RFC-0860 write `../../docs/use-cases/…`, which from
+`rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — **also** broken. So
+**23 links** across the six networking RFCs pointed at nothing, and the prefix was wrong by
+exactly one directory level in every one of them: the documents were written as if they
+lived at `rfcs/<category>/`, which is where the RFCs used to live before the status
+directory was added.
+
+**The scale, stated for the record.** The same sweep across **every** RFC in the tree finds
+**244 broken relative links in 91 files**. That is a repository-wide defect of the same
+class, and it is **outside this loop's scope** — the ORR surface is fixed here, and the rest
+is recorded for the maintainers as a separate change.
+
+**The lesson.** **A link is a claim about the tree, and it is a claim that nothing checks.**
+The RFC has a linter for its section anchors and another for its type references, and both
+found nothing here, because both check _within_ `rfcs/`. **A link is only a claim if
+something resolves it**, and the resolution is one `os.path.exists` away.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7117,6 +7160,22 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.24.0 is not a wire change, and the links resolve
+
+**Added in v1.24.0.** v1.24.0 changed **links** in this RFC and in five neighbour RFCs. The
+wire version stays `0x0105` and **no migration entry is required**; every published byte is
+unchanged.
+
+**What an implementation must follow (v1.24.0).**
+
+- **Nothing changes for an implementation.** v1.24.0 corrects **links**.
+- **Every `§Related Use Cases` link in this RFC and in RFC-0850, RFC-0853, RFC-0855,
+  RFC-0856 and RFC-0860 now resolves.** The prefix is `../../../docs/use-cases/…`, which is
+  correct from `rfcs/<status>/<category>/`.
+- **The five neighbours are amended** with a recorded row each: RFC-0850 to v1.6.0,
+  RFC-0853 to v1.5.0, RFC-0855 to v1.2.0, RFC-0856 to v1.4.0, RFC-0860 to v1.3.0. No rule,
+  field, byte or wire format changed in any of them.
 
 ### v1.23.0 is not a wire change, and the cost model is connected to the defaults
 
@@ -8838,6 +8897,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.21.0 | 2026-11-22 | **Round 31 — the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states: 4 findings (2 HIGH / 2 MEDIUM), all closed here.** The mission is the document an implementer works from, and it is the other half of the specification's surface. The **first HIGH** was that the mission stated the reason-name registry's **exhaustive set** as **seventeen names** and **listed them**, omitting `destination_decryption_failure`, which round 23 added — while the same mission says **eighteen** elsewhere, so the mission carried two contradictory statements of an exhaustive set and the one written as a list was the wrong one; an implementer working from it would have exposed **no** reason name for the destination layer's AEAD open, one of the protocol's three AEAD opens. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names, the name RFC-0858 v1.12.0 **deleted** because no rule raises it — so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations, which is round 28's finding in RFC-0853 verbatim in a document round 28 did not read; and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry's **eighteen** names, the enum's **twenty-three** variants, the family table's **fourteen** labels, the Error Handling table's **twenty-six** rows and the vector suite's **thirteen** vectors **in one place**, marked as governing, with the earlier counts marked as history. **The wire version does NOT move**: v1.21.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.22.0 | 2026-11-22 | **Round 32 — the archived record: the two archived ORR missions, and the statements they still make about this protocol: 8 findings (2 HIGH / 4 MEDIUM / 2 LOW), all closed here.** The loop had audited the RFC's own record, the neighbours' records, the mission's rules and the code. What remained was the **archived** record of the work that built the code, and it is where the most damaging falsehoods had been left. **The HIGHs were two claims asserting security properties this protocol does not have.** Mission 0858's acceptance criteria still read "**Forward secrecy via ephemeral X25519 keys per session**" — a property this protocol does not have: the hop agreement is **ephemeral-static**, so a relay's static key compromise exposes that relay's **past and future** hop layers (§3.3, §What This Protocol Does Not Do item 1). The identical claim was withdrawn from RFC-0853 in v1.2.0. And the same criterion still names the **`v1` KDF domains** that §4.1 **forbids by name**, with an info string that has **no `message_id`**. Its Implementation Notes still say "Each relay knows ONLY: previous hop, next hop, local relay instructions", which is false in **both** directions: a relay does **not** learn the previous hop's gateway id (the correction round 20 made) and it **does** observe the source's per-route message ordering through the cleartext `freshness_witness` (the public fact round 22 added). The **MEDIUMs and LOWs**: the cover traffic claimed "indistinguishable from real traffic", a replay protection described as DOT's envelope authenticated data, and "`OrrError` enum with **all** error variants" ticked when the shipped enum carries ten of twenty-three; and mission 0858a's note "**Route rotation prevents long-term traffic analysis**", a security claim this protocol does not make. **Both missions are amended** with a correction block that leaves the original text as the record and states what is no longer true, with citations. **The wire version does NOT move**: v1.22.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.23.0 | 2026-11-22 | **Round 33 — the developer-facing record: the networking implementation guide, and the cost model this RFC states about itself: 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH** was inside this RFC: **the Cost Model in §Economic Analysis contradicted the protocol's own normative defaults**. It printed `onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)` and said "`cover_traffic_ratio` is the percentage of decoy traffic (**default 20%**)" — while §6.2, §Operational Requirements and §Summary all state that both cover knobs **default to 0** and that a default deployment emits **no** cover traffic at all. Three things were wrong in one sentence: the **name** was not the protocol's (`COVER_RATIO` is), the **unit** was wrong (the protocol's ratio is in basis points, not percent), and the **default** was wrong in the way that matters — it **switches cover traffic on**. The cost model now names the protocol's own constant, in its own unit, with its own default. The **MEDIUMs** were in `docs/07-developers/networking-implementation-guide.md`: its ORR module tree named **`construction.rs` and `peeling.rs`**, files that exist in neither the tree nor this RFC's §Key Files to Modify, omitted `onion.rs`, `session.rs` and `types.rs`, and put `OnionHop` in `route.rs` where it lives in `types.rs`; and its config example set `cover_traffic_ratio: 0.20`, propagating the cost model's wrong default into an operational configuration. **The wire version does NOT move**: v1.23.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.24.0 | 2026-11-22 | **Round 34 — the link lens: every relative link in the ORR surface, resolved against the tree: 2 findings (1 HIGH / 1 MEDIUM), all closed here.** A link is a claim about where something is, and nothing in the repository checks it. **The HIGH was that all four of this RFC's `§Related Use Cases` links were broken**: they were written repository-root-relative (`docs/use-cases/…`), which from `rfcs/draft/networking/` resolves to `rfcs/draft/networking/docs/use-cases/…`, a directory that does not exist, while all four target files exist at `docs/use-cases/`. **The MEDIUM was the same defect in all five neighbour RFCs** — RFC-0850, RFC-0853, RFC-0855, RFC-0856 and RFC-0860 write `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…`, also broken — so **23 links** across the six networking RFCs pointed at nothing, the prefix being wrong by exactly one directory level because the documents were written as if the RFCs lived at `rfcs/<category>/`, before the status directory was added. The correct prefix is `../../../docs/…`, and every link now resolves. **The same sweep across every RFC in the tree finds 244 broken relative links in 91 files** — a repository-wide defect of the same class, outside this loop's scope and recorded for the maintainers. **The wire version does NOT move**: v1.24.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 
@@ -8852,7 +8912,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 
 ## Related Use Cases
 
-- [Privacy-Preserving Query Routing](docs/use-cases/privacy-preserving-query-routing.md)
-- [Decentralized Mission Execution](docs/use-cases/decentralized-mission-execution.md)
-- [Agent Marketplace](docs/use-cases/agent-marketplace.md)
-- [Verifiable AI Agents DeFi](docs/use-cases/verifiable-ai-agents-defi.md)
+- [Privacy-Preserving Query Routing](../../../docs/use-cases/privacy-preserving-query-routing.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md)
+- [Verifiable AI Agents DeFi](../../../docs/use-cases/verifiable-ai-agents-defi.md)

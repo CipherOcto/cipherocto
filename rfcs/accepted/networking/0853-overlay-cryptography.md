@@ -1,7 +1,7 @@
 ---
 title: "RFC-0853: Overlay Cryptography (OCrypt)"
 status: Accepted
-version: 1.4.0
+version: 1.5.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -785,6 +785,7 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 | 2026-07-20 | **Promoted to Accepted.** 7-day review + 2 maintainer approvals (@mmacedoeu + @cipherocto); no blocking objections. Status header + YAML frontmatter `status` field updated; file moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/` (R100 rename). Pre-acceptance completeness fixes applied (see prior 1.2.0 / 1.2.1 rows). |
 | 1.3.0 | 2026-11-22 | **Amendment — §10's derivation block now says what it covers and what it does not.** The block derived `shared_secret`, `session_key`, `nonce_payload` and `nonce_instructions`, but step 1 named `dest_key` and "the destination's AAD" and never derived either — and an implementer reading an **accepted** substrate would have had a `dest_key` with no derivation and an AAD with no definition. The block now states that it covers the **per-hop derivations only**, and names the destination-layer derivations — `dest_key`, the destination nonce, the ephemeral private key with its `0xFFFF` destination rule, and the destination's AAD — as **RFC-0858 §4.1's**, which is normative for them. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 | 1.4.0 | 2026-11-22 | **Amendment — §10's statements about RFC-0858 are corrected against RFC-0858 as it now stands (v1.17.0).** Two claims had gone stale. **The exhaustiveness claim**: §10 said "RFC-0858 §4.1's family table is exhaustive", but RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations — five **unlabelled** `BLAKE3-256` constructions (the `transport_vector_root`, the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and `diversity_hash`) sit outside the table and are single digests with no label, no salt and no info string — so the claim is now scoped, and the scope is stated. **The public-facts list**: §10 said "Two further facts are public" and named the route length and the previous hop's transport peer address; RFC-0858 v1.12.0 added a **third** — the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field — so the list is completed, the relay-knowledge list is completed with it, and the **Onion routing de-anonymization** row of this RFC's threat table now accounts for it. **No derivation, label, key, nonce, byte count or wire format changed.** |
+| 1.5.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -799,5 +800,5 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 
 ## Related Use Cases
 
-- [Privacy-Preserving Query Routing](../../docs/use-cases/privacy-preserving-query-routing.md)
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
+- [Privacy-Preserving Query Routing](../../../docs/use-cases/privacy-preserving-query-routing.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)

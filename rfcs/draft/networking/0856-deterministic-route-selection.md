@@ -1,7 +1,7 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 1.3.0
+version: 1.4.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -1209,6 +1209,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 | 1.1.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** §11.1's relay-knowledge list now states RFC-0858 §2.3's partition exactly and says that the **route length is not hidden** — `hop_count` is a cleartext outer-header field — and that a relay does not learn the previous hop's gateway id; §11.3 no longer calls the onion encryption "probabilistic" (it is deterministic given its inputs, with the source's per-message ephemeral as the only source of freshness); and §4.2's `route_id` is marked as **a different object from RFC-0858 §2.1's**, with a different preimage and a different purpose. **No DRS scoring, weighting or selection rule changed** |
 | 1.2.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3.** §11.1 said it "states RFC-0858 §2.3's partition exactly", but §2.3 said the **opposite** — that a relay learns the previous hop's gateway id from the cleartext hop record, which the hop record does not contain. RFC-0858 was amended in v1.9.0/v1.10.0 and §2.3 now states the property §11.1 describes: a relay does not learn the previous hop's gateway id, only the previous hop's **transport peer address**. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 | 1.3.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3 as it stands (v1.17.0).** §11.1 said it "states RFC-0858 §2.3's partition exactly", and the v1.2.0 amendment made that true against RFC-0858 v1.10.0 — but RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field and leaks that route's message order. §11.1's relay-knowledge list now names it, the "exactly" claim is scoped, and the correction is attributed to the RFC-0858 revision that made it. **No DRS scoring, weighting or selection rule changed**, and no envelope field, byte count, size, platform identifier or protocol version changed. |
+| 1.4.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -1225,7 +1226,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 
 ## Related Use Cases
 
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
-- [Privacy-Preserving Query Routing](../../docs/use-cases/privacy-preserving-query-routing.md)
-- [Provable Quality of Service](../../docs/use-cases/provable-quality-of-service.md)
-- [Hybrid AI-Blockchain Runtime](../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Privacy-Preserving Query Routing](../../../docs/use-cases/privacy-preserving-query-routing.md)
+- [Provable Quality of Service](../../../docs/use-cases/provable-quality-of-service.md)
+- [Hybrid AI-Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md)

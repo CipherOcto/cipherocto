@@ -1,7 +1,7 @@
 ---
 title: "RFC-0860: Proof-of-Relay (PoRelay)"
 status: Draft
-version: 1.2.0
+version: 1.3.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -901,6 +901,7 @@ A Sybil attacker creating 1000 gateways that all forward to the same destination
 | 1.0.0 | 2026-05-25 | Initial draft — proof types, trust scoring, aggregation, economics |
 | 1.1.0 | 2026-05-26 | Adversarial review fixes: RFC-0008 execution class mapping, OCTO-S proof archival, deterministic numerics |
 | 1.2.0 | 2026-11-22 | **Amendment — the privacy table's traffic-analysis row no longer credits RFC-0858's cover traffic as a mitigation.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No proof, score or aggregation rule changed** |
+| 1.3.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -914,7 +915,7 @@ A Sybil attacker creating 1000 gateways that all forward to the same destination
 
 ## Related Use Cases
 
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
-- [Agent Marketplace](../../docs/use-cases/agent-marketplace.md)
-- [Provable Quality of Service](../../docs/use-cases/provable-quality-of-service.md)
-- [Node Operations](../../docs/use-cases/node-operations.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md)
+- [Provable Quality of Service](../../../docs/use-cases/provable-quality-of-service.md)
+- [Node Operations](../../../docs/use-cases/node-operations.md)

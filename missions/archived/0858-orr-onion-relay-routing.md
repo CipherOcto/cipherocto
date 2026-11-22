@@ -4,6 +4,61 @@
 
 Implemented (6 files, 30 tests)
 
+## Amendment — 2026-11-22, after RFC-0858's twenty-first review round
+
+**This mission was written against RFC-0858 v1.2.0 and against the code as it stood then.
+The text below is the record of that work and is left as it was written.** Seven of its
+statements are no longer true against RFC-0858 v1.21.0, and they are corrected here, because
+a record that asserts a security property the protocol does not provide is worse than no
+record at all.
+
+**The two that assert security properties the protocol does not have.**
+
+- **"Forward secrecy via ephemeral X25519 keys per session"** is **withdrawn**. RFC-0858 has
+  **no forward secrecy against a relay's key compromise**: the hop agreement is
+  **ephemeral-static** — the source contributes a fresh ephemeral per message and the relay
+  contributes its **static** long-term key — so a relay's static key compromise exposes that
+  relay's **past and future** hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do
+  item 1). The same false claim was withdrawn from RFC-0853 in v1.2.0, and the remedy is
+  RFC-0858's F9.
+- **"Cover traffic generation with configurable ratio (default 20%), indistinguishable from
+  real traffic"** is **withdrawn**. RFC-0858's cover traffic is a **rate** with **no timing
+  model** and **no volume equality**, it is **off by default**, and it **does not resist
+  traffic analysis** (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3).
+
+**The three that state rules the protocol has changed.**
+
+- **"Session key derivation: X25519 → HKDF-BLAKE3(secret, salt="ocrypt:onion:v1",
+  info=hop_index||route_id) per RFC-0853 §10"** names the **`v1` domains**, which RFC-0858
+  §4.1 **forbids by name** — "the `"orr:*"` domains and the `"ocrypt:onion:v1"` /
+  `"ocrypt:nonce:v1"` domains MUST NOT be used by ORR" — and an info string with **no
+  `message_id`**. The canonical derivation is the **`v2`** family with the `message_id` in
+  every info string (RFC-0858 §4.1).
+- **"Replay protection: (route_id, sequence, logical_timestamp) in DOT envelope
+  authenticated data"** is **not** RFC-0858's replay protection. That is the **keyed**
+  `message_id` (§10.1), the **`freshness_witness`** in the cleartext outer header, the
+  relay's **high-water mark** and the destination's **duplicate set** (§10.2). RFC-0858 also
+  **withdrew** the peer-side recomputation rule in v1.4.3.
+- **"Each relay knows ONLY: previous hop, next hop, local relay instructions"** is **false**:
+  RFC-0858 §2.3 states that a relay does **not** learn the previous hop's gateway id — §2.7.2's
+  hop record carries **no previous-hop field** — and that a relay also observes the **source's
+  per-route message ordering** through the cleartext `freshness_witness`, which RFC-0858
+  v1.12.0 added to its list of public facts.
+
+**The two that overstate the implementation.**
+
+- **"`OrrError` enum with all error variants (per RFC §2.4)"** — the shipped enum carries
+  **ten** of RFC-0858's **twenty-three** variants. The thirteen missing ones are listed in
+  `missions/deferred/0858b-layered-onion-cryptographic-remediation.md`, and the code is not
+  conformant.
+- **"Replay protection"** and **"Cover traffic generation"** were implemented against the
+  pre-v1.2.0 rules; the deferred remediation mission carries what the shipped code must
+  change.
+
+**What this amendment does not do.** It does not change the mission's status, its criterion
+checkboxes, or its text. It records that the record is a record **of that revision**, and
+that the protocol it describes moved.
+
 ## RFC
 
 RFC-0858: Onion Relay Routing (ORR)
@@ -49,10 +104,14 @@ Very High
 ## Implementation Notes
 
 - See `docs/07-developers/networking-implementation-guide.md` for concrete Rust code
-- Each relay knows ONLY: previous hop, next hop, local relay instructions
+- Each relay knows ONLY: previous hop, next hop, local relay instructions — **corrected
+  2026-11-22**: a relay does NOT learn the previous hop's gateway id, and it does observe the
+  source's per-route message counter (RFC-0858 §2.3)
 - Route construction via DRS (RFC-0856) for deterministic path selection
 - Multi-transport paths: Telegram → Matrix → QUIC → Bluetooth
-- Cover traffic is indistinguishable from real traffic
+- Cover traffic is indistinguishable from real traffic — **withdrawn 2026-11-22**: the
+  cover traffic is a rate with no timing model, off by default, and it does not resist
+  traffic analysis (RFC-0858 §6.2, §6.3)
 
 ## Reference
 

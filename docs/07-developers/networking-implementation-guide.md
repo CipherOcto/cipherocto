@@ -105,9 +105,10 @@ crates/octo-network/src/
 │
 ├── orr/                            # RFC-0858: Onion Relay Routing
 │   ├── mod.rs                      # ORR module root
-│   ├── route.rs                    # OnionRoute, OnionHop
-│   ├── construction.rs             # Layered encryption construction
-│   ├── peeling.rs                  # Layer peeling (decryption)
+│   ├── onion.rs                    # Construction and peeling: outer header, hop record, instruction block
+│   ├── session.rs                  # The KDF, the separated nonces, the keyed hop MAC
+│   ├── types.rs                    # OnionRoute, OnionHop, TransportVector
+│   ├── route.rs                    # Carrier selection: the ceiling filter and MAX_PLAINTEXT
 │   ├── cover_traffic.rs            # Cover traffic generation
 │   └── error.rs                    # OrrError enum
 │
@@ -788,7 +789,9 @@ dom:
 
 orr:
   default_hop_count: 3
-  cover_traffic_ratio: 0.20
+  # Cover traffic is OFF by default: RFC-0858 §6.2's COVER_RATIO and MIN_COVER_RATE
+  # both default to 0, and a default deployment emits no cover traffic at all.
+  cover_ratio: 0
 ```
 
 ---

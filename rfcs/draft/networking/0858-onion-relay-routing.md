@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.22.0
+version: 1.23.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4122,7 +4122,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.22.0** (corrected in v1.22.0: the pointer was still at revision 1.21.0 — it had itself
+1.23.0** (corrected in v1.23.0: the pointer was still at revision 1.22.0 — it had itself
+been corrected in v1.22.0: the pointer was still at revision 1.21.0 — it had itself
 been corrected in v1.21.0: the pointer was still at revision 1.20.0 — it had itself
 been corrected in v1.20.0: the pointer was still at revision 1.19.0 — it had itself
 been corrected in v1.19.0: the pointer was still at revision 1.18.0 — it had itself
@@ -4132,7 +4133,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **sixteen** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventeen** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4141,9 +4142,9 @@ registry closures, the v1.13.0 AEAD-failure closures, the v1.14.0 Error Handling
 closures, the v1.15.0 code-claim closures, the v1.16.0 test-vector re-derivation closures, the
 v1.17.0 historical-record closures, the v1.18.0 dependent-record closures, the v1.19.0
 record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
-mission-rules closures and the v1.22.0 archived-record closures. The five answers below were
-re-checked against
-the v1.22.0 text).
+mission-rules closures, the v1.22.0 archived-record closures and the v1.23.0 cost-model
+closures. The five answers below were re-checked against
+the v1.23.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4325,6 +4326,7 @@ to match.
 | Round 30 (the mechanical check: the record's arithmetic, ordering and uniqueness turned into a linter, and the linter's first finding)                                | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r30-mechanical-check-lens.md`                                                                                                              | **1 finding** — **1 HIGH**, plus the linter itself. Round 29's lesson was that the defect class it had just closed was **reintroduced by the round before it**, and the only answer to that is to stop relying on a careful read. **`scripts/lint-orr-review-record.py` now checks the record**: the Version History's ascendingness, uniqueness and frontmatter agreement; the rounds table's ascendingness; the narrative's ordering, its duplicate headings and its empty headings; every per-round total against its own severity breakdown; and the three places the record states each round — the rounds table, the Version History and the mission — against each other. **The linter's first finding was a HIGH it could not have been missed by reading**: the rounds table's row for **round 7** stated the **wire lens's ten findings** as the round's total and omitted the crypto lens's twenty entirely, so the row read "10 findings — wire 10 (0C/2H/4M/4L)" where the round had **30** (1 CRITICAL / 10 HIGH / 12 MEDIUM / 7 LOW) — the round's own narrative, the `1.4.2` Version History row and the mission's table all said 30, and only the rounds table disagreed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 31 (the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states)                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r31-mission-rules-lens.md`                                                                                                                 | **4 findings** — **2 HIGH, 2 MEDIUM**. Round 30 made the review record mechanical. Round 31 turns the lens on the **mission**, which is the other half of the specification's surface: the document an implementer actually works from. The **first HIGH** was that the mission stated the reason-name registry's exhaustive set as **seventeen names** and **listed them** — omitting `destination_decryption_failure`, which round 13 of the registry's history (round 23) added — while the same mission says **eighteen** elsewhere: an implementer working from the mission would have implemented seventeen names and exposed none for the destination layer's AEAD failure. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names — the name RFC-0858 v1.12.0 **deleted** because no rule raises it, so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations — the twin of round 28's finding in RFC-0853, missed in the mission — and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry, the enum, the family table, the Error Handling table and the vector suite **once**                                                                                                                                                                                                                                                                                                                                                                  |
 | Round 32 (the archived record: the two archived ORR missions, and the statements they still make about this protocol)                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r32-archived-record-lens.md`                                                                                                               | **8 findings** — **2 HIGH, 4 MEDIUM, 2 LOW**. The loop had audited the RFC's own record, the neighbours' records, the mission's rules and the code. What remained was the **archived** record of the work that built the code — and it is where the most damaging falsehoods had been left. **Mission 0858's acceptance criteria still claim "Forward secrecy via ephemeral X25519 keys per session"** — a property this protocol does not have, withdrawn from RFC-0853 in v1.2.0 and denied by §3.3 and by §What This Protocol Does Not Do item 1 — and still name the **`v1` KDF domains** that §4.1 forbids by name, with an info string that has no `message_id`. **Its Implementation Notes still say "Each relay knows ONLY: previous hop, next hop, local relay instructions"**, which is false in both directions: a relay does **not** learn the previous hop's gateway id, and it **does** observe the source's per-route message ordering. They also claim the cover traffic is "indistinguishable from real traffic", describe a replay protection the protocol does not use, and tick "`OrrError` enum with **all** error variants" when the shipped enum has ten of twenty-three. **Mission 0858a's note "Route rotation prevents long-term traffic analysis"** is a security claim this protocol does not make. Both missions are **amended** with a correction block that leaves the original text as the record and states what is no longer true                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Round 33 (the developer-facing record: the networking implementation guide, and the cost model this RFC states about itself)                                          | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r33-developer-guide-lens.md`                                                                                                               | **3 findings** — **1 HIGH, 2 MEDIUM**. The **HIGH** was inside this RFC: **the Cost Model in §Economic Analysis contradicted the protocol's own normative defaults**. It printed `onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)` and said "`cover_traffic_ratio` is the percentage of decoy traffic (**default 20%**)" — while §6.2, §Operational Requirements and §Summary all state that both cover knobs **default to 0** and that a default deployment emits **no** cover traffic at all. The cost model named a constant the protocol does not define (`cover_traffic_ratio`), in the wrong unit (percent, where the protocol's `COVER_RATIO` is basis points), with a default that **switches cover traffic on**. The **MEDIUMs** were in `docs/07-developers/networking-implementation-guide.md`: its ORR module tree named **`construction.rs` and `peeling.rs`** — files that exist in neither the tree nor this RFC's §Key Files to Modify — omitted `onion.rs`, `session.rs` and `types.rs`, and put `OnionHop` in `route.rs` where it lives in `types.rs`; and its config example set `cover_traffic_ratio: 0.20`, propagating the cost model's wrong default into an operational configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -6831,6 +6833,54 @@ does not exist. The amendment does not rewrite history: it keeps the original te
 what is no longer true, with citations. **That is the only honest way to correct a record
 you did not write.**
 
+### Round 33 — the developer-facing record
+
+Round 32 audited the **archive**. Round 33 audits the document a **developer** reads before
+touching the code — the networking implementation guide — and follows the one thread it
+found into this RFC's own **cost model**.
+
+**3 findings: 1 HIGH, 2 MEDIUM.** v1.23.0 closes them.
+
+**The HIGH was this RFC contradicting itself about its own defaults.** §Economic
+Analysis's Cost Model said:
+
+```text
+onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)
+```
+
+"Where `cover_traffic_ratio` is the percentage of decoy traffic (**default 20%**)."
+
+Three separate things are wrong with that sentence. The **name** is not the protocol's —
+§6.2's constant is **`COVER_RATIO`**, and `cover_traffic_ratio` is defined nowhere in this
+RFC. The **unit** is wrong: the protocol's ratio is in **basis points** (10000 = 1.0×), not
+percent. And the **default** is wrong in the way that matters: §6.2 says `COVER_RATIO`'s
+default is **0**, and the table in §Operational Requirements says the same for both knobs, and
+§Summary says the cover traffic is "**off by default**: both cover knobs default to 0 … so
+a default deployment emits **no** cover traffic at all". A cost model that says the default
+is 20% does not merely misprice — it tells an operator that a fifth of the traffic is
+decoy, and the configuration that follows it **turns cover traffic on** in a protocol whose
+normative text says it is off.
+
+**The MEDIUMs were the guide's picture of the code.** The developer guide's module tree
+lists the ORR module as `mod.rs`, `route.rs`, **`construction.rs`**, **`peeling.rs`**,
+`cover_traffic.rs` and `error.rs`. **Two of those files do not exist**, in the tree or in
+this RFC's §Key Files to Modify — the construction and the peeling are both in
+`orr/onion.rs`, as they have been since the module was written — and three files that do
+exist are **missing** from the tree: `onion.rs`, `session.rs` and `types.rs`. It also puts
+`OnionHop` in `route.rs`, where it has never lived: it is in `types.rs`. A developer
+following the guide looks for files that are not there.
+
+And the guide's config example set `orr: cover_traffic_ratio: 0.20` — the cost model's
+wrong default, propagated into an operational configuration.
+
+**The lesson.** **A cost model is a specification of the deployment's shape, and it goes
+stale when the protocol's defaults move.** The cover traffic's default was settled at 0 in
+v1.4.6 and restated in the operational table and the summary; the cost model was written
+against an earlier shape and never revisited, and nothing in the document connects the
+economics to the normative defaults — so the two never met. **The fix is the connection**:
+the cost model now names the protocol's own constant, in its own unit, with its own
+default.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -6856,10 +6906,18 @@ Onion relay rewards are proportional to:
 ### Cost Model
 
 ```text
-onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)
+onion_relay_cost = base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)
 ```
 
-Where `cover_traffic_ratio` is the percentage of decoy traffic (default 20%).
+Where `COVER_RATIO` is the protocol's **own** constant (§6.2), in **basis points**
+(10000 = 1.0×), and its **default is 0** — the cover traffic is **off by default** (§6.2,
+§Operational Requirements, §Summary), so the default deployment pays for none of it. A
+deployment that configures a ratio pays for it in this term; that is a **deployment**
+parameter, not a protocol default. (Corrected in v1.23.0: this said `cover_traffic_ratio`, a
+name the protocol does not define, in percent, with a **default of 20%** — which
+contradicted §6.2, §Operational Requirements and §Summary, all of which state that both cover
+knobs **default to 0** and that a default deployment emits **no** cover traffic at all. The
+name was also the wrong unit: the protocol's ratio is in basis points, not percent.)
 
 ## Proof-of-Relay Integration
 
@@ -7059,6 +7117,22 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.23.0 is not a wire change, and the cost model is connected to the defaults
+
+**Added in v1.23.0.** v1.23.0 changed **one economic formula**, one developer guide, and this
+RFC's review record. The wire version stays `0x0105` and **no migration entry is required**;
+every published byte is unchanged.
+
+**What an implementation must follow (v1.23.0).**
+
+- **Nothing changes for an implementation of ORR's protocol.** v1.23.0 corrects a **cost
+  model** and a **guide**.
+- **The cost model in §Economic Analysis now names the protocol's own constant** — `COVER_RATIO`
+  (§6.2), in **basis points** — and states its **default of 0**. The cover traffic is off
+  by default, and a deployment that configures a ratio pays for it in the cost term.
+- **The developer guide's ORR module tree now matches the tree** and §Key Files to Modify,
+  and its config example no longer switches cover traffic on.
 
 ### v1.22.0 is not a wire change, and the archived record is corrected
 
@@ -8763,6 +8837,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.20.0 | 2026-11-22 | **Round 30 — the mechanical check: the record's arithmetic, ordering and uniqueness turned into a linter, and the linter's first finding: 1 finding (1 HIGH), all closed here.** Round 29's lesson was that the defect class it had just closed was reintroduced by the round before it, and the only answer to that is to stop relying on a careful read. **`scripts/lint-orr-review-record.py` now checks the record**: the Version History's ascendingness, uniqueness and frontmatter agreement; the rounds table's ascendingness; the narrative's ordering, its duplicate headings and its empty headings; every per-round total against its own severity breakdown; and the three places the record states each round, the rounds table, the Version History and the mission, against each other. It has no baseline, because every finding it can report is a defect an edit introduced, and it is wired into the lint workflow as a **gating** step. **The linter's first finding was a HIGH that reading could not have caught**: the rounds table's row for **round 7** stated the **wire lens's ten findings** as the round's total and omitted the crypto lens's twenty entirely, so the row read "10 findings — wire 10 (0C/2H/4M/4L)" where the round had **30** findings, 1 CRITICAL / 10 HIGH / 12 MEDIUM / 7 LOW; the round's own narrative, the `1.4.2` Version History row and the mission's round table all said 30, and only the rounds table disagreed. The row was internally consistent, which is why no reader found it: the error was visible only by comparing the row with the other three statements of the same round. **The wire version does NOT move**: v1.20.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.21.0 | 2026-11-22 | **Round 31 — the mission's own rules: every requirement the RFC gained in rounds 20 to 30, and every count the mission states: 4 findings (2 HIGH / 2 MEDIUM), all closed here.** The mission is the document an implementer works from, and it is the other half of the specification's surface. The **first HIGH** was that the mission stated the reason-name registry's **exhaustive set** as **seventeen names** and **listed them**, omitting `destination_decryption_failure`, which round 23 added — while the same mission says **eighteen** elsewhere, so the mission carried two contradictory statements of an exhaustive set and the one written as a list was the wrong one; an implementer working from it would have exposed **no** reason name for the destination layer's AEAD open, one of the protocol's three AEAD opens. The **second HIGH** was that the mission still listed **`version_unsupported_source`** among the registry's names, the name RFC-0858 v1.12.0 **deleted** because no rule raises it — so the mission was telling an implementer to expose a reason name that must never appear on a dashboard. The **MEDIUMs**: the mission said "the KDF family table is exhaustive", the claim v1.12.0 scoped to the labelled derivations, which is round 28's finding in RFC-0853 verbatim in a document round 28 did not read; and the mission stated the registry's count in **five places with four different values** and the enum's count in **two places with two values**, with nothing saying which was current. The mission now states the registry's **eighteen** names, the enum's **twenty-three** variants, the family table's **fourteen** labels, the Error Handling table's **twenty-six** rows and the vector suite's **thirteen** vectors **in one place**, marked as governing, with the earlier counts marked as history. **The wire version does NOT move**: v1.21.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.22.0 | 2026-11-22 | **Round 32 — the archived record: the two archived ORR missions, and the statements they still make about this protocol: 8 findings (2 HIGH / 4 MEDIUM / 2 LOW), all closed here.** The loop had audited the RFC's own record, the neighbours' records, the mission's rules and the code. What remained was the **archived** record of the work that built the code, and it is where the most damaging falsehoods had been left. **The HIGHs were two claims asserting security properties this protocol does not have.** Mission 0858's acceptance criteria still read "**Forward secrecy via ephemeral X25519 keys per session**" — a property this protocol does not have: the hop agreement is **ephemeral-static**, so a relay's static key compromise exposes that relay's **past and future** hop layers (§3.3, §What This Protocol Does Not Do item 1). The identical claim was withdrawn from RFC-0853 in v1.2.0. And the same criterion still names the **`v1` KDF domains** that §4.1 **forbids by name**, with an info string that has **no `message_id`**. Its Implementation Notes still say "Each relay knows ONLY: previous hop, next hop, local relay instructions", which is false in **both** directions: a relay does **not** learn the previous hop's gateway id (the correction round 20 made) and it **does** observe the source's per-route message ordering through the cleartext `freshness_witness` (the public fact round 22 added). The **MEDIUMs and LOWs**: the cover traffic claimed "indistinguishable from real traffic", a replay protection described as DOT's envelope authenticated data, and "`OrrError` enum with **all** error variants" ticked when the shipped enum carries ten of twenty-three; and mission 0858a's note "**Route rotation prevents long-term traffic analysis**", a security claim this protocol does not make. **Both missions are amended** with a correction block that leaves the original text as the record and states what is no longer true, with citations. **The wire version does NOT move**: v1.22.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.23.0 | 2026-11-22 | **Round 33 — the developer-facing record: the networking implementation guide, and the cost model this RFC states about itself: 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH** was inside this RFC: **the Cost Model in §Economic Analysis contradicted the protocol's own normative defaults**. It printed `onion_relay_cost = base_relay_cost * hop_count * (1 + cover_traffic_ratio)` and said "`cover_traffic_ratio` is the percentage of decoy traffic (**default 20%**)" — while §6.2, §Operational Requirements and §Summary all state that both cover knobs **default to 0** and that a default deployment emits **no** cover traffic at all. Three things were wrong in one sentence: the **name** was not the protocol's (`COVER_RATIO` is), the **unit** was wrong (the protocol's ratio is in basis points, not percent), and the **default** was wrong in the way that matters — it **switches cover traffic on**. The cost model now names the protocol's own constant, in its own unit, with its own default. The **MEDIUMs** were in `docs/07-developers/networking-implementation-guide.md`: its ORR module tree named **`construction.rs` and `peeling.rs`**, files that exist in neither the tree nor this RFC's §Key Files to Modify, omitted `onion.rs`, `session.rs` and `types.rs`, and put `OnionHop` in `route.rs` where it lives in `types.rs`; and its config example set `cover_traffic_ratio: 0.20`, propagating the cost model's wrong default into an operational configuration. **The wire version does NOT move**: v1.23.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

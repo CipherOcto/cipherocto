@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against forty-two rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against forty-three rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.28"
+  v: "1.29"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -137,6 +137,7 @@ RFC's own §Adversarial Review records all of them.
 | 41    | `orr-layered-onion-review-r41-dependencies-and-targets-lens.md` | the dependencies-and-targets lens: what the protocol needs, and what it promises                                                                           | 4 (1 MEDIUM, 3 LOW)                                             |
 | 42    | `orr-layered-onion-review-r42-security-table-lens.md`           | the security-table lens: the three attack tables and the threat-coverage table, cell by cell                                                               | 6 (4 MEDIUM, 2 LOW)                                             |
 | 43    | `orr-layered-onion-review-r43-bounds-and-targets-lens.md`       | the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets                                         | 3 (1 HIGH, 2 MEDIUM)                                            |
+| 44    | `orr-layered-onion-review-r44-compatibility-record-lens.md`     | the compatibility-record lens: what each revision changed, and in what order it is listed                                                                  | 3 (1 MEDIUM, 2 LOW)                                             |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -181,7 +182,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **forty-two** rounds (rounds 2 through 43, in its `§Adversarial Review`), and
+  RFC records **forty-three** rounds (rounds 2 through 44, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -196,7 +197,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.33.0, across forty-two review rounds.** The list below is the original
+**Done through RFC-0858 v1.34.0, across forty-three review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -770,6 +771,26 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-44 rules, and a record of changes must be findable
+
+Round 44 audited §Compatibility — what each revision changed, and in what order it is
+listed.
+
+- **The MEDIUM was a list in three different orders.** The section ran v1.12.0 to v1.15.0
+  ascending, then eighteen entries newest-first, then the older entries newest-first. It now
+  runs **v1.2.0 → v1.33.0**, and the review-record linter fails on a non-ascending section.
+- **The LOW was an unstated scope**: four revisions — v1.1.0, v1.3.1, v1.3.2 and v1.4.1 —
+  have no entry, and the section did not say so.
+- **The third finding was a stale legacy subsection**: "RFC-0843 Integration" claimed ORR
+  extends RFC-0843 and that gossipsub carries ORR's messages, while ORR's carriers come from
+  RFC-0850 and its envelopes travel **hop by hop** (§2.3). Gossip is RFC-0852's, and this RFC
+  lists it as a future integration point.
+
+**The lesson to carry into the implementation.** **A record of what changed is only useful if
+it can be navigated**, and a list that runs in three different orders is a list nobody
+navigates. The linter now enforces the order, because an ordering that is only stated is an
+ordering that rots.
 
 ### Phase 3 addendum — the round-43 rules, and a closure that was never applied is still a closure that failed
 
@@ -1416,7 +1437,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all forty-two** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all forty-three** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

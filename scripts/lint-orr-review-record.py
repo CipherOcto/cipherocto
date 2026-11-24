@@ -412,6 +412,46 @@ def lint_lens_subcounts(path: Path, lines: list[str], findings: list[Finding]) -
                 )
 
 
+def lint_compatibility_order(rfc_path: Path, rfc_lines: list[str], findings: list[Finding]) -> None:
+    """The Compatibility section's per-version entries must ascend.
+
+    A compatibility entry is a record of what one revision changed, so a reader
+    looks for the revision they care about by scanning the list. The section's
+    order was broken twice (round 44): the entries from v1.16.0 to v1.33.0 ran
+    newest-first, and the older entries ran newest-first too.
+    """
+    start = None
+    end = len(rfc_lines)
+    for index, line in enumerate(rfc_lines):
+        if line.startswith("## Compatibility"):
+            start = index
+        elif start is not None and line.startswith("## "):
+            end = index
+            break
+    if start is None:
+        return
+
+    pattern = re.compile(r"^### v(\d+)\.(\d+)\.(\d+)")
+    previous: tuple[int, int, int] | None = None
+    previous_label = ""
+    for index in range(start, end):
+        match = pattern.match(rfc_lines[index])
+        if not match:
+            continue
+        current = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        if previous is not None and current <= previous:
+            findings.append(
+                Finding(
+                    rfc_path,
+                    index + 1,
+                    f"the Compatibility section is not in ascending version order: "
+                    f"{previous_label} is followed by v{current[0]}.{current[1]}.{current[2]}",
+                )
+            )
+        previous = current
+        previous_label = f"v{current[0]}.{current[1]}.{current[2]}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strict", action="store_true", help="report everything and always exit non-zero")
@@ -431,6 +471,7 @@ def main() -> int:
     stated = lint_review_rounds(rfc_path, rfc_lines, findings)
     lint_version_history_counts(rfc_path, rfc_lines, findings, stated)
     lint_lens_subcounts(rfc_path, rfc_lines, findings)
+    lint_compatibility_order(rfc_path, rfc_lines, findings)
 
     if mission_path.exists():
         lint_mission(mission_path, read_lines(mission_path), findings, stated)

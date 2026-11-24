@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.33.0
+version: 1.34.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4171,7 +4171,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.33.0** (corrected in v1.33.0: the pointer was still at revision 1.32.0 — it had itself
+1.34.0** (corrected in v1.34.0: the pointer was still at revision 1.33.0 — it had itself
+been corrected in v1.33.0: the pointer was still at revision 1.32.0 — it had itself
 been corrected in v1.32.0: the pointer was still at revision 1.31.0 — it had itself
 been corrected in v1.31.0: the pointer was still at revision 1.30.0 — it had itself
 been corrected in v1.30.0: the pointer was still at revision 1.29.0 — it had itself
@@ -4192,7 +4193,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-seven** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-eight** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4204,8 +4205,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures. The five
-answers below were re-checked against the v1.33.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures. The five
+answers below were re-checked against the v1.34.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4407,6 +4408,7 @@ to match.
 | Round 41 (the dependencies-and-targets lens: what the protocol needs, and what it promises)                                                                                                                                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r41-dependencies-and-targets-lens.md`                                                                                                      | **4 findings** — **1 MEDIUM, 3 LOW**. Round 40 compared the structs with the wire; round 41 audits the two lists a reader uses before sizing an implementation — §Dependencies and §Performance Targets. The **MEDIUM was a target whose stated condition does not hold for half the policy variants**: §Performance Targets said the cover overhead is "≤ 30% of the total … **i.e.** `COVER_RATIO ≤ 4285` basis points", but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and `Proportional { ratio }` a `MIN_COVER_RATE` of **0** — so a `Constant` domain satisfies the stated condition **vacuously** while its real overhead is `min_rate / (real + min_rate)`, which the document does not bound: a domain setting `min_rate` above its own real rate sits at **100%** overhead. The **LOWs**: **Optional** list in §Dependencies was **broken in half** by the paragraph "RFC-0860 is REQUIRED, not optional", which sat between the RFC-0104 entry and the RFC-0105 entry, so RFC-0105 read as a **Requires** entry; **RFC-0104 (DFP) and RFC-0105 (DQA) appear nowhere else in the document** — this RFC performs no floating-point and no quant arithmetic — and both now say they are **not used by this revision**; and the §Operational Requirements paragraph deriving the 4285 basis points began with a lower-case "the" after a full stop. **What the sweep found sound**: the **Layer** statement is right — Layer C on a Layer A/B substrate, RFC-0853's Layer A primitives, RFC-0850's Layer B envelope, no new cryptographic primitive — every RFC the document names as a dependency exists in the tree, and RFC-0860's three citations all still require it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 42 (the security-table lens: the three attack tables and the threat-coverage table, cell by cell)                                                                                                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r42-security-table-lens.md`                                                                                                                | **6 findings** — **4 MEDIUM, 2 LOW**. Round 41 audited what the protocol needs and what it promises; round 42 audits the tables a security reviewer reads first. Every cell is a claim, and the pattern in all six findings was the same: a cell named a mechanism and dropped the qualification the body carries. The **first MEDIUM**: "Eclipse attack                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Multi-transport diversity", while item 10 says no route is guaranteed to span three carriers, G3 is a **target**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field**, and §Proof-of-Relay Integration says the proof has **no slot** — within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 says the cover traffic is **not** indistinguishable and does not claim to be — what exists is **structural** identity. The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key is a **SHOULD** RFC-0856 need not accept. The **LOWs**: both Sybil cells name mitigations that are the source's own and **off by default**, and the two DRS cells name determinism without §2.3's limit while the route-poisoning cell names "the destination's own policy", which this RFC does not specify. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had — it says "**Stated, not mitigated**" where the protocol does not mitigate — and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out |
 | Round 43 (the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets)                                                                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r43-bounds-and-targets-lens.md`                                                                                                            | **3 findings** — **1 HIGH, 2 MEDIUM**. Round 42 audited the security tables; round 43 audits the document's **numbers** — §3.4's bounds, §2.7.7's ceiling, §Capacity planning's arithmetic and the CPU targets of §Performance Targets. The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that the capacity section attributed a measurement basis to the targets section "that **§Performance Targets** does not state", and recorded "**The basis is now in the row that states the target**" — it was not; the targets section was, and still is, a bare table whose per-hop row reads "**<2ms**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The **first MEDIUM**: §3.4's work bound stated the relay's cost as "`O(MAX_PAYLOAD)`", a name **defined nowhere** in the RFC — and the same paragraph had already removed `MAX_HOPS` from that sentence for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count. **What the sweep found sound**: §3.4's arithmetic (68816, 68290, 524288 pairs, 21 MiB, 2 MiB, 3 slots), §2.7.7's ceiling rule (1342, 3562, 61974, and Discord at −1562, which is Vector 13's published figure), and §Capacity planning's arithmetic (21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Round 44 (the compatibility-record lens: what each revision changed, and in what order it is listed)                                                                                                                                    | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r44-compatibility-record-lens.md`                                                                                                          | **3 findings** — **1 MEDIUM, 2 LOW**. The **MEDIUM was a list in three different orders**: §Compatibility ran **v1.12.0, v1.13.0, v1.14.0, v1.15.0**, then the eighteen entries from **v1.16.0 to v1.33.0 newest-first**, then **v1.11.0 down to v1.2.0, also newest-first** — so a reader looking for v1.20.0 scanned past thirteen newer entries, while every other version-ordered list in the document is ascending. The section now runs **v1.2.0 → v1.33.0**, and the review-record linter gained a check that fails on a non-ascending Compatibility section (mutation-tested). The **LOW was a scope the section never stated**: it carries every revision from **v1.4.2** onward plus the three earlier wire-format revisions, but **v1.1.0, v1.3.1, v1.3.2 and v1.4.1 have no entry** and the section did not say so; a preamble now does. **What the sweep found sound**: the three wire-format entries agree with the `0x0105` gate, and the Forward Compatibility bullets each name the extensibility that exists. It also found the two legacy subsections above the version entries **stale** — RFC-0843 is not in the dependency list, and the Tor comparison borrows "**Forward secrecy**", which §3.3 says this revision does not provide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7469,6 +7471,51 @@ right end to end: the exclusion thresholds are `282 + 320 + 370 × 2` = **1342**
 13's published figure. §Capacity planning's arithmetic is right too — 21 MiB, 2.625 MiB,
 2 MiB, 4 MiB, and the "more than **sixty**" factor, which is 68816 against 1060 = 64.9.
 
+### Round 44 — the compatibility-record lens
+
+Round 43 audited the numbers. Round 44 audits §Compatibility — the section that tells an
+implementer what each revision changed, and therefore what they must implement against.
+
+**3 findings: 1 MEDIUM, 2 LOW.** v1.34.0 closes them, and the linter now enforces the
+first.
+
+**The MEDIUM was a list in three different orders.** §Compatibility carries one entry per
+revision, and its order was: **v1.12.0, v1.13.0, v1.14.0, v1.15.0**, then the eighteen entries
+from **v1.16.0 to v1.33.0 running newest-first** (v1.33.0 immediately after v1.15.0), then
+**v1.11.0 down to v1.2.0, also newest-first**. So the section was ascending for four entries,
+descending for eighteen, descending again for the rest, and the reader looking for v1.20.0
+had to scan past thirteen newer entries first. Every other version-ordered list in this
+document is ascending — §Version History (machine-enforced since round 30), the §Adversarial
+Review narrative, the F-item list (fixed in round 37) — and this one was not.
+
+The section now runs **v1.2.0 → v1.33.0**, oldest first, and `scripts/lint-orr-review-record.py`
+gained a check that fails on a non-ascending Compatibility section — so the invariant is
+enforced rather than merely stated. The check was mutation-tested: swapping two adjacent
+entries makes the linter report it.
+
+**The LOW was a scope the section never stated.** The entries run from **v1.4.2** onward, plus
+the three earlier revisions that changed the wire format (**v1.2.0**, **v1.3.0** and
+**v1.4.0**). **Four revisions have no entry: v1.1.0, v1.3.1, v1.3.2 and v1.4.1** — and the
+section did not say so, so a reader looking for what changed in v1.3.2 found nothing and no
+rule explaining why. A preamble now states the scope, names the four revisions it does not
+carry, and says where their changes are recorded.
+
+**What the sweep found sound.** The section's **content** is right: the three wire-format
+entries (**v1.2.0**, **v1.3.0**, **v1.4.0**, and **v1.4.2 and v1.4.3**) are the revisions that
+changed the bytes, and the `0x0105` gate in §2.7.6 agrees — it covers every revision from
+v1.4.2 onward, so the first wire-format revision after the gate is v1.4.2 itself. The
+"Forward Compatibility" subsection's five bullets — variable hop count, extensible transport
+vectors, extensible cover policies, extensible proof types and swappable crypto — are claims
+about **extensibility**, and each one is a statement that a future change is possible without
+breaking the wire: the hop count is a field (§2.7.1), the transport vector is a tagged
+struct (§2.7.2), the cover policy is a four-variant enum (§2.5), the proof types are
+outside the onion entirely (§Proof-of-Relay Integration) and the crypto suite is
+**RFC-0853's** (§4.1's family table, whose first family is swappable). The two legacy
+subsections above the version entries were checked too. **"Tor Compatibility" is sound** — it
+already withdraws the forward-secrecy borrowing ("Forward secrecy — **not**: Tor's
+per-circuit ephemerals are erased, and the onion's ephemeral-**static** agreement is not")
+and cites §3.3. **"RFC-0843 Integration" was stale**, and is the third finding.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7548,12 +7595,22 @@ onion envelopes is defined in RFC-0860.
 
 ### RFC-0843 Integration
 
-ORR extends RFC-0843's native P2P with onion privacy:
+**What ORR's carriers are (corrected in v1.34.0).** This subsection originally said "ORR
+extends RFC-0843's native P2P with onion privacy" and that "RFC-0843 provides gossipsub for
+message propagation". Both were stale. **RFC-0843 is not one of this RFC's dependencies** —
+they are RFC-0850 (the carrier envelope), RFC-0853 (the Layer A primitives), RFC-0856 (route
+selection), RFC-0008 (the execution classes) and RFC-0860 (relay proofs) — and **ORR's
+envelopes are not gossiped**: they travel **hop by hop**, each relay forwarding to the next
+hop (§2.3). Gossip propagation is **RFC-0852's**, and this RFC lists it as "**a future
+integration point, not an onion mechanism**".
 
-- RFC-0843 provides gossipsub for message propagation
-- ORR adds layered encryption on top of DOT envelopes
-- Onion envelopes can be transported via any DOT carrier
-- Native P2P (libp2p) is one of many transport options
+What is true:
+
+- ORR adds layered encryption on top of **RFC-0850's** DOT envelopes — one onion envelope per
+  carrier envelope, carried as its payload.
+- An onion envelope can be transported by **any DOT carrier**, and the carrier's ceiling
+  bounds it (§2.7.7).
+- **Native P2P** is one of RFC-0850's carriers, and one of many transport options.
 
 ### Tor Compatibility
 
@@ -7566,6 +7623,645 @@ ORR is NOT Tor-compatible but borrows concepts:
 - Multi-hop routing (like Tor circuits)
 
 Differences: multi-transport (Tor is TCP-only), deterministic route selection (Tor uses path selection algorithms), mission-scoped domains (Tor has no concept).
+
+**The scope of this section (stated in v1.34.0).** It carries one entry for every revision
+from **v1.4.2** onward, and the three revisions before it that changed the wire format —
+**v1.2.0**, **v1.3.0** and **v1.4.0**. **Four revisions have no entry here: v1.1.0, v1.3.1,
+v1.3.2 and v1.4.1.** They predate the wire format's first definition (v1.4.2), and their
+changes are recorded in §Version History. (The entries run in **ascending** version order,
+like §Version History — corrected in v1.34.0, where the eighteen entries from v1.16.0 to
+v1.33.0 ran newest-first, so v1.33.0 sat immediately after v1.15.0 and v1.16.0 immediately
+before v1.11.0.)
+
+### v1.2.0 Wire Incompatibility and Migration
+
+**Revised in v1.2.0.** Three changes in this revision break the wire format of every onion
+built under v1.1.0:
+
+1. **The nonce derivation.** v1.1.0 derived one nonce per hop and used it for both the
+   payload and the instructions. v1.2.0 derives one nonce per purpose, from distinct HKDF
+   info strings, in a new KDF family (`ocrypt:onion:v2:*`). A v1.1.0 peer and a v1.2.0 peer
+   derive different session keys and different nonces from the same inputs.
+2. **The route id preimage.** v1.2.0 binds the ordered hop list through the layered route
+   root. A v1.1.0 route id and a v1.2.0 route id for the same route are different values, so
+   the derived keys differ even before the KDF family is considered.
+3. **The destination layer.** v1.2.0 adds an innermost layer that only the destination can
+   open. A v1.2.0 exit relay forwards a blob that a v1.1.0 exit relay would have decrypted as
+   the payload.
+
+Consequently **existing onions are incompatible** with v1.2.0 peers, and a v1.1.0 onion
+presented to a v1.2.0 relay fails authentication (the hop MAC does not verify) and is dropped.
+
+**Version bump.** The protocol version moves from v1.1.0 to **v1.2.0**. v1.2.0 stated that
+the version "is carried in the cleartext outer header of every onion" and that "a relay MUST
+drop an envelope whose protocol version it does not implement" — but no version field was
+defined on the wire, so there was nothing to gate on. **v1.3.0 defines the field**
+(§2.7.1, §2.7.6) and the gate keys off it. The v1.2.0 paragraph is retained as the history
+of the intent; the operative rule is the v1.3.0 section above.
+
+**Migration story.**
+
+- The v1.2.0 outer header carries the protocol version, the `route_id`, the `message_id`, the
+  `hop_count`, the `layered_route_root` and the route commitment. A v1.2.0 node can read all
+  of them before any decryption, which is what lets a mixed deployment drop v1.1.0 traffic
+  without ambiguity.
+- Deployments MUST NOT run v1.1.0 and v1.2.0 peers on the same route. Route selection
+  (§8 Route Construction via DRS) MUST pin the protocol version of the hops it selects, so that
+  a route is never built from a mix of versions.
+  **This requirement was historical and no longer holds (marked in v1.8.0),** for the same
+  reason as the v1.2.0-to-v1.3.0 requirement above: from v1.4.2 onward every revision speaks
+  `0x0105`.
+- A source upgraded to v1.2.0 constructs v1.2.0 onions only. There is no downgrade path and
+  no dual-format envelope: the format change is deliberate, because the v1.1.0 construction is
+  the defect this revision removes, and carrying it forward "for compatibility" would carry
+  the payload-recovery attack with it.
+- v1.1.0 traffic is expected to drain during the upgrade window; relays drop it and count it
+  as an unsupported-version drop, which is distinguishable from a MAC failure.
+
+### v1.3.0 Wire Incompatibility and Migration
+
+**Revised in v1.3.0.** v1.2.0 onions and v1.3.0 onions are **not** interchangeable. The
+onion's protocol version is a `u16` at **offset 96** of the outer header (§2.7.1,
+§2.7.6). That revision's value was `0x0103`; the current value is `0x0105` (§2.7.6). A peer
+MUST read it before any
+decryption and MUST drop an envelope whose version it does not implement, counting an
+**unsupported-version drop** — an outcome distinct from a MAC failure, a commitment failure
+and an oversize drop. **This field is the onion's version gate and nothing else is**: the
+RFC-0850 carrier envelope has its own `version` field, which versions the DOT envelope and
+not the onion, and **RFC-0871's carrier-envelope version check** checks the carrier — it MUST
+NOT be used as the onion's gate.
+
+The v1.2.0 onion had **no version field on the wire**: the version existed only in prose
+(§Compatibility, v1.2.0, claimed "the version is carried in the cleartext outer header"
+while no such field existed). A v1.2.0 envelope therefore cannot be parsed as a v1.3.0
+envelope at all — the first two bytes of a v1.2.0 envelope are the first two bytes of
+whatever the source happened to put there — which is exactly why the field is now specified,
+specified in one place, and read first.
+
+**What changed on the wire in v1.3.0.**
+
+1. **The outer header is now defined and carries the protocol version** (§2.7.1). It grew
+   from the prose enumeration of §3.1 v1.2.0 ("route_id, message_id, hop_count,
+   layered_route_root, the route commitment, the per-hop inclusion paths" — which wrongly
+   listed the per-hop inclusion paths as header fields) to a fixed 172-byte structure. The
+   route commitment is **not** in it (§2.6); the freshness witness is (§10.1).
+2. **The hop record is now defined** (§2.7.2), 354 bytes, with the `encrypted_payload_fragment`
+   field deleted and the `encrypted_next_hop` field fixed at 128 bytes.
+3. **The next-hop instruction block is pinned at 96 bytes** (§2.7.3), byte for byte the layout
+   the shipped code builds and parses, with the reserved region and the 16 padding bytes
+   after the AEAD tag required to be zero.
+4. **The destination layer is now openable** (§2.7.1, §2.7.4): the destination's ephemeral
+   public key is on the wire, and the destination layer's plaintext is the descriptor of
+   §2.7.4, which carries no hop descriptor and no inclusion path.
+5. **The hop MAC's preimage is now byte-exact** (§3.1 step 2k) and covers the hop record's
+   cleartext fields, the header's message-scoped fields and the whole encrypted-next-hop
+   field.
+
+**Migration.**
+
+- A v1.3.0 node MUST NOT attempt to peel a v1.2.0 onion. There is no downgrade path and no
+  dual-format envelope: the format change is deliberate, and the format was undefined in
+  v1.2.0.
+- Deployments MUST NOT run v1.2.0 and v1.3.0 peers on the same route. Route selection
+  (§8 Route Construction via DRS) MUST pin the protocol version of the hops it selects, so
+  that a route is never built from a mix of versions.
+  **This requirement was historical and no longer holds (marked in v1.8.0).** From v1.4.2
+  onward the wire version is `0x0105` for every revision, so the versions **interoperate**
+  and there is nothing to pin: the version is a **peer** property, not a **route** property.
+  §Operational Requirements says so, and the MUST above is retained here only as the
+  requirement that applied **between v1.2.0 and v1.3.0**.
+- v1.2.0 traffic is expected to drain during the upgrade window; relays drop it and count it
+  as an unsupported-version drop.
+
+### v1.4.0 Wire Incompatibility and Migration
+
+**Added in v1.4.0.** v1.3.x onions and v1.4.0 onions are **not** interchangeable, for three
+reasons, and the onion's protocol version moved to `0x0104` at that revision:
+
+1. **The outer header's offset 132 now carries the `route_nonce`** (§2.1, §2.7.1) instead of
+   the route-level `transport_vector_root`, which no participant could check and which no
+   participant used. The **width** is unchanged, so the header is still 172 bytes and every
+   size formula in §2.7.7 and §3.4 is unchanged; the **contents** changed.
+2. **The route id's preimage now binds the `route_nonce`** (§2.1). A v1.3.x peer that
+   recomputes a route id from public inputs will compute a **different** value, and a v1.4.0
+   envelope's route id is not reproducible by a v1.3.x implementation. Because the route id is
+   an input to every key derivation, a v1.3.x peer cannot derive any key of a v1.4.0 envelope.
+3. **The layering model changed in v1.3.2 and the hop MAC's preimage changed in v1.4.0**: each
+   hop's record is nested inside the previous hop's payload blob (§2.7.5, §3.1 step 2j), and
+   the hop MAC covers the payload blob as received, tag included, together with the outer
+   header's `layered_route_root` and `hop_count` and a 4-byte length delimiter (§3.1 step
+   2k). A v1.3.x peer parses a v1.4.0 envelope into the wrong structures, and a v1.3.2 peer
+   computes a different MAC for the same envelope.
+
+A v1.3.x peer therefore rejects a v1.4.0 envelope at the version gate, and a v1.4.0 peer
+rejects a v1.3.x envelope at the version gate. There is no on-the-wire negotiation and no
+mixed-route mode: a route is either v1.3.x or v1.4.0 from end to end, and a source MUST NOT
+mix the two on one route. Because the route id is derived from the route's construction and
+the source's `route_nonce` (§2.1), a source that changes version draws a new route nonce, so
+the route id and therefore every key on the route change with it; there is no way to run a
+v1.3.x route through a v1.4.0 relay.
+
+### v1.4.2 and v1.4.3 Wire Incompatibility and Migration
+
+**Added in v1.4.2, extended in v1.4.3.** The onion's protocol version moves to `0x0105`.
+Three changes since `0x0104` break the wire:
+
+1. **The hop MAC's preimage grew.** Since v1.4.0 it covers the outer header's
+   `layered_route_root` and `hop_count` and a 4-byte length delimiter for the payload blob,
+   in addition to the domain label, the hop index, the route id, the message id, the
+   freshness witness, the record's cleartext fields, the blob and the `encrypted_next_hop`
+   field (§3.1 step 2k). A `0x0104` peer computes a different MAC for the same envelope and
+   drops it.
+2. **The `transport_vector_root` field acquired a pinned meaning.** It is now, by §2.7.2,
+   `BLAKE3-256(transport_type(u16 BE) ‖ domain_id ‖ priority(u16 BE) ‖ bandwidth_class(u8) ‖
+censorship_score(u8))` over that hop's transport vector — the same value RFC-0856 §5.3's
+   route-level root is **not**. A `0x0104` peer that takes the field as the source published
+   it computes a different hop leaf, and therefore a different route root, a different route
+   id and different keys.
+
+3. **The `message_id` became a keyed digest** (§10.1, v1.4.3). `message_id` is now
+   `BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:message_id" || route_id ||
+counter)`. Every key derivation binds the message id, so every session key, nonce and MAC
+   in an envelope changes with it: a `0x0104` peer derives a different key for the same
+   envelope and drops it.
+
+A `0x0104` peer therefore rejects a `0x0105` envelope at the version gate, and a `0x0105`
+peer rejects a `0x0104` envelope there. As with every version bump, there is no negotiation
+and no mixed-route mode: a route is one version from end to end.
+
+### v1.4.4 is not a wire change
+
+**Added in v1.4.4.** v1.4.4 changed **published values and prose**, not the protocol: the wire
+version stays `0x0105` and **no migration entry is required**. What changed is that the
+document's own published test vector was a v1.4.0-era envelope — Vector 7's outer header
+carried `protocol_version = 0x0104` while §2.7.1 and §2.7.6 mandate `0x0105` — and that three
+restatements printed the `message_id` construction in its pre-v1.4.3 **unkeyed** form. Both are
+now corrected, and every value that depends on them is republished.
+
+An implementation that built its conformance suite from **v1.4.3's published vectors** and
+therefore emitted `0x0104` bytes must correct that suite. It does **not** need to change the
+protocol, and it does **not** need to change `protocol_version`: the bytes it emitted were
+never conformant to §2.7.1, and every conforming peer rejected them at the version gate
+(§Error Handling).
+
+### v1.4.5 is not a wire change either, but it changes two rules a peer enforces
+
+**Added in v1.4.5.** v1.4.5 changed **published values, validation rules and routing rules**, not
+the format: the wire version stays `0x0105` and **no migration entry is required**. What it
+changed that a peer must notice:
+
+- **The minimum relay-hop plaintext.** §3.2 step 14's floor moves from "354 bytes plus 16
+  bytes" to "354 bytes plus 164 bytes" — 518 bytes, the smallest plaintext a conforming
+  envelope can have (a hop record plus the exit's 148-byte destination layer and its 16-byte
+  tag). A peer that accepted the looser floor was accepting plaintexts no conforming
+  envelope contains; it MUST drop them, and it now has a rule that says so. **This is a
+  validation change, not a format change**: no conforming envelope is affected, because no
+  conforming envelope was ever shorter.
+- **The carrier-ceiling exclusion is now per hop count.** §2.7.7's threshold is
+  `282 + (320 + 370 * H)` for the route's own `H` — 1342 bytes at `H = 2`, 3562 bytes at
+  `H = 8` — instead of the two-hop figure regardless of the route's length. A **source**
+  that selected hops against the old rule MUST re-evaluate: a carrier that was admissible
+  for a two-hop route is not admissible for an eight-hop one, and `MAX_PLAINTEXT` for such a
+  route is now defined to be excluded rather than negative. A **relay** is unaffected.
+- **The `min` in `MAX_PLAINTEXT` is taken over finite carrier ceilings only.** RFC-0850
+  two tables list Webhook, NativeP2P, QUIC and TCP as "Unlimited", so a route over those carriers had no defined
+  `MAX_PLAINTEXT` before; it now has the source's own payload limit.
+
+The **published values** also grew: Vector 2c (hop 1's key material), the `mission_id`-bound
+route id in Vector 1, the `hop_index = 1` replay key in Vector 6, the two legacy rejection
+assertions in Vector 4, and Vector 13 (the carrier-ceiling table). An implementation that
+built its conformance suite from the v1.4.3 or v1.4.4 published vectors should extend it
+with those, but nothing it already had becomes wrong.
+
+### v1.4.6 is not a wire change, but it settles several rules an implementation had to guess
+
+**Added in v1.4.6.** v1.4.6 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged — the
+vectors of §Test Vectors reproduce exactly as they did in v1.4.5 — and the envelope a
+conforming source emits is byte-identical to v1.4.5's.
+
+What v1.4.6 settles are the rules a conforming implementation had to **guess**:
+
+- **The replay-state write point** (§10.2). The insert happens **after the hop MAC has
+  verified and the layer has opened** (§3.2 step 15) — not after the MAC alone. An
+  implementation that inserted on MAC validity alone was the pre-v1.4.2 behaviour and was
+  **not conformant**; it must be corrected.
+- **The persisted counter's meaning** (§10.1). The durable record holds the **value in use**,
+  and a value that is in the record is **spent**.
+- **The counter's reservation is atomic** (§10.1 rule 5). Two concurrent emissions MUST NOT
+  take the same counter value.
+- **`MAX_PLAINTEXT`'s carrier set** (§2.7.7). The `min` runs over every hop's forwarding
+  transport and is conservative; the **binding** carrier is the source → entry transport, and
+  a source MUST check the envelope against that ceiling as well.
+- **The relay's "measured size"** (§2.7.7) excludes the DOT envelope's 282 bytes.
+- **The minimum envelope lengths** (§3.2 step 2), and the requirement that the onion occupy
+  the whole carrier payload (§2.7).
+- **The destination's duplicate-set insertion point** (§10.1) — only after every descriptor
+  check has passed.
+- **The relay's transport-vector-root check** (§2.7.3): a relay MUST verify that the
+  instruction block's transport fields hash to its own record's `transport_vector_root`.
+- **The error set** (§2.4): three variants the protocol requires are added, and two rows of
+  the §Error Handling table are reassigned to the transport layer and to the source.
+
+An implementation of v1.4.5 that guessed differently MUST change its behaviour to match
+v1.4.6. An implementation of v1.4.5 that guessed the way v1.4.6 now specifies is unchanged.
+
+### v1.4.7 is not a wire change, but it adds an error enum, an operational section, and a source rule
+
+**Added in v1.4.7.** v1.4.7 changed **rules, prose and the error enum**, not the format: the
+wire version stays `0x0105` and **no migration entry is required**. Every published byte is
+unchanged.
+
+What v1.4.7 changes that an implementation must adopt:
+
+- **§2.4's error enum grows by six variants** — `Oversize`, `MalformedEnvelope`,
+  `CommitmentFailure`, `InvalidSharedSecret`, `DescriptorFailure` and `HighWaterStateLost` —
+  and the protocol acquired the **normative reason names** that §Operational Requirements
+  uses as metric labels. (The **registry** of reason names is the table in §Operational
+  Requirements → Monitoring; it is exhaustive and it was the only place a name was defined.
+  The ten-name list that used to live here was moved there in v1.5.0, because a registry in a
+  changelog is not a registry.) An implementation that counted drops under its own names
+  SHOULD adopt these, so that two implementations' counters are comparable.
+- **A new §Operational Requirements section** states the operational defaults, the cover
+  route's construction, the key lifecycle, the bounds and their loss procedures, the drain and
+  rollback procedure, and the capacity numbers. It is **normative on the operator** and
+  **implementative on the node**, and it is the section a deployment reads.
+- **§5.2.1** states where this RFC's `TransportVector` comes from, and **§7.2**, **§9**,
+  **§10.1** and **§2.7.7** gain the rules the operator lens found missing (the cover route's
+  construction, rotation's requirements, the counter's atomicity and bound, and the carrier
+  set).
+- **§6.2's cover-policy mapping table is corrected** — it named a `CoverPolicy` variant that
+  does not exist — and the two cover constants now have **defaults**.
+
+Nothing that a conforming v1.4.6 implementation emits changes. What changes is what it must
+**count**, what it must **do when its state is lost**, and what an operator must **configure**.
+
+### v1.4.8 is not a wire change, but it adds two checks and settles the relay's procedure
+
+**Added in v1.4.8.** v1.4.8 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+What v1.4.8 changes that an implementation must adopt:
+
+- **The relay performs two new checks.** It checks that the instruction block's transport
+  vector hashes to its own record's `transport_vector_root` (§3.2 step 12), and it checks that
+  its own `hop_index` is not less than the header's `hop_count` (§3.2 step 5). An
+  implementation of v1.4.7 that coded the procedure as written made **neither** check.
+- **The relay's length floors are corrected and split.** The payload blob's plaintext floor is
+  **518 bytes at a relay hop** and **148 bytes at the exit hop** — the exit's blob is the
+  destination layer, whose minimum is the 132-byte descriptor plus its 16-byte tag. v1.4.7's
+  single 518-byte floor meant that **every conforming exit hop dropped every conforming
+  envelope**, and an implementation that adopted it broke the protocol on its first two-hop
+  route.
+- **The relay's two AEAD opens state their AAD**, and the relay forwards **bytes** rather than
+  re-serialized fields.
+- **The destination enforces the 65536-byte payload maximum**, keeps its duplicate set in
+  **insertion order** with a 65536-entry bound, and applies a version gate before anything
+  else.
+
+None of this changes a byte on the wire. An implementation of v1.4.7 that made the two checks
+and adopted the split floors stays conformant; one that did not must change.
+
+### v1.4.9 is not a wire change, but it withdraws claims and fixes three rules
+
+**Added in v1.4.9.** v1.4.9 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+What v1.4.9 changes that an implementation must adopt:
+
+- **`COVER_RATIO`'s range is 0 to 65535**, not 0 to 100000 (§6.2, §Operational Requirements,
+  §2.5's field comment). The ratio is carried in a `u16`, so v1.4.8's upper half was
+  unrepresentable and an implementer would have clamped silently.
+- **`domain_key` is a SHOULD, not a MUST**, as the source's sole entropy input to route
+  selection (§7.2). This RFC does not specify the DRS input set (A13) and RFC-0856's selection
+  is not required to accept a domain key, so v1.4.8's MUST was unsatisfiable.
+- **The cover route MUST have the same `hop_count`** as the live route's and a **fresh
+  `route_nonce`** (§Operational Requirements). v1.4.8's construction relied on a `domain_key`
+  swap that the selection may not consume, so its difference assertion had no terminating
+  case; v1.4.9's replacement — a **different** `hop_count` — terminated but handed the
+  observer a length oracle, and v1.6.0 replaced it.
+- **`ORR_REPLAY_WINDOW` is counted in messages, not in time** (§10.2, §Operational
+  Requirements). v1.4.8 gave two incompatible eviction rules, and the witness-based one could
+  never fire, so the cache grew without bound.
+- **§10.2 no longer claims the `route_nonce` is an audit hook.** No auditor can use it: three
+  of the route id's preimage fields are never published (§2.1).
+
+What v1.4.9 withdraws rather than changes:
+
+- The claim that **cover traffic mitigates traffic analysis**, that it **hides the presence of
+  real traffic**, and that there is **jitter** in this protocol. §6.2 specifies a rate, not a
+  timing model, and §6.3 says in terms that there is no jitter. The **new normative §What
+  This Protocol Does Not Do** section is the single authoritative statement of these limits,
+  and it governs over any summary, goal or threat table elsewhere in this document.
+
+None of this changes a byte on the wire. An implementation of v1.4.8 that adopted the three
+rules above stays conformant; one that did not must change.
+
+### v1.5.0 is not a wire change, but it fixes two rules that were impossible to implement
+
+**Added in v1.5.0.** v1.5.0 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+What v1.5.0 changes that an implementation must adopt:
+
+- **The cover-rate formula divides by 10000** (§6.2). `COVER_RATIO` is in basis points and the
+  formula now says so: `cover_rate = max(MIN_COVER_RATE, real_traffic_rate * COVER_RATIO /
+10000)`, with the division rounded **down**. v1.4.9's formula omitted the division, so a
+  configured ratio of 15000 produced 15000 times the real rate.
+- **The destination's duplicate-pair insertion is step 7 of its own** (§3.2, §10.1). It
+  happens after the duplicate check of step 6 and before the payload is delivered. v1.4.9's
+  placement — "after steps 1 to 5 have all passed, that is, only immediately before the
+  payload is delivered" — put the insertion **before** the duplicate check, so a conforming
+  destination rejected every envelope it accepted.
+- **There is one registry of reason names** (§Operational Requirements → Monitoring): eighteen
+  names, each with its actor, its §2.4 variant and its metric identifier. The ten-name list
+  that lived in this section's v1.4.7 entry has been removed, because a registry in a
+  changelog is not a registry. An implementation that counted drops under its own names SHOULD
+  adopt these.
+- **§4.1 distinguishes the family's two kinds of member.** The route id, the route commitment,
+  the hop leaf, the replay key, the message id and the cover domain key are **prefixed
+  hashes** with no salt and no info string, and MUST NOT be run through the extract-and-expand
+  primitive. v1.4.9's "every derivation uses a label as both the salt and the leading bytes of
+  the info string" said otherwise of six of the derivations it tabulated.
+- **`DescriptorFailure { check }` enumerates its `check` values** as the number of the
+  destination step that failed (§2.4, §3.2), and the length-floor drops raise
+  `MalformedEnvelope { expected_min, actual }` (§3.2 step 2, §Error Handling).
+
+What v1.5.0 withdraws or corrects:
+
+- **`MAX_PLAINTEXT` may be negative** (§2.7.7): a negative value means the route is
+  inadmissible, which is what Vector 13's `-1562` cell has always meant.
+- **The largest constructible envelope is 65254 bytes** on a route with a finite carrier,
+  while the arithmetic 68816 remains constructible on an all-unbounded route (§2.7.5, §3.4),
+  because §2.7.7 caps the payload at `MAX_PLAINTEXT`.
+- **The epoch's duration has a minimum** — at least 1 hour (§Operational Requirements), which
+  §2.1 and §9 now point at rather than contradicting.
+- The Determinism Requirements no longer say the replay cache's eviction **reads a clock**:
+  the window is counted in messages (§10.2).
+
+None of this changes a byte on the wire. An implementation of v1.4.9 that adopted the rules
+above stays conformant; one that did not must change.
+
+### v1.6.0 is not a wire change, but it fixes a restated preimage and a construction that leaked
+
+**Added in v1.6.0.** v1.6.0 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+What v1.6.0 changes that an implementation must adopt:
+
+- **§4.1 gives the label and points at the section that defines the bytes.** v1.5.0's family
+  table restated the route id's preimage and did it **wrongly** — four of its eight fields, in
+  the wrong order — so an implementation that built from the table derived a different route
+  id, different session keys, nonces and MAC keys, and every envelope was dropped at the
+  peer's hop MAC. **A preimage is normative in the section that defines it, and nowhere else.**
+- **The cover route MUST have the same `hop_count`** as the live route's, and MUST be a
+  **separate route instance** with a fresh `route_nonce` (§Operational Requirements).
+  v1.5.0 required a **different** `hop_count`, which terminated the construction but made every
+  cover envelope a multiple of 370 bytes away from every real envelope — a length oracle.
+- **`min_trust_score` is in RFC-0860's composite points**, not on a 0-to-1000 scale
+  (§Operational Requirements, §7.2). On the old scale the whole permitted range sat below
+  every relay's composite, so the threshold filtered nothing.
+- **The relay's hop-count bound violation raises `InvalidHopIndex`** with the reason name
+  `invalid_hop_index` (§Error Handling, §2.4, §Monitoring). It previously raised the
+  **source-side** `InvalidRouteCount` and carried the reason name `malformed_envelope`, so one
+  reason name covered two conditions.
+- **The carrier-exclusion threshold is one inequality**: a ceiling **at or below**
+  `DOT_OVERHEAD + ONION_OVERHEAD(H)` MUST be excluded (§2.7.7).
+- **§4.1 states that the destination's ephemeral uses `0xFFFF` in place of the hop index**
+  (§3.1 step 1a). Deriving it with a hop index fails every message at the destination's AEAD.
+- **The cover-overhead target is at most 30 percent of the total**, i.e. `COVER_RATIO` at most
+  **4285** basis points (§Performance Targets, §Operational Requirements). v1.5.0's 3000 was
+  23 percent of the total, not the maximum that meets the target.
+- **`entry_gateway` and `exit_gateway` are the route's endpoint ids**, not the hop records'
+  `relay_gateway` fields (§2.1).
+
+What v1.6.0 withdraws or corrects:
+
+- **The largest constructible envelope is 65254 bytes on a route with a finite carrier**, and
+  the 68816-byte arithmetic maximum remains constructible on an all-unbounded route
+  (§2.7.5, §3.4). v1.5.0 said 68816 was not constructible at all.
+- **The hop MAC leaves three of the header's eight fields uncovered**, not two: the
+  `route_nonce`, the `dest_ephemeral_public` and the `protocol_version` (§10.1, §Security
+  Considerations). Rewriting the `route_nonce` is a **no-op**, not a denial-of-service
+  vector.
+- **The route commitment is not a "consensus-verifiable proof"** (§RFC-0008 Execution Class
+  Mapping): it travels nowhere and is verified by no one (§2.6).
+
+None of this changes a byte on the wire. An implementation of v1.5.0 that adopted the rules
+above stays conformant; one that did not must change.
+
+### v1.7.0 is not a wire change, and the wire format is confirmed sound
+
+**Added in v1.7.0.** v1.7.0 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+**What v1.7.0 confirms.** A mechanical audit recomputed the whole wire format: every offset
+and size in §2.7 sums, the assembly formula `320 + 370 × H + payload` reproduces for every
+permitted `H`, and about **sixty published vector values** — the hop MACs, the blobs, the
+instruction ciphertexts, the destination layer, the outer header, the Merkle roots and paths,
+the route ids, the message ids, the replay keys, the commitment and all nine
+`MAX_PLAINTEXT` cells — were recomputed independently and **every one reproduces exactly**.
+There is **no** `(key, nonce)` reuse and every preimage is unambiguous. **The wire format of
+RFC-0858 is sound**, and an implementation that follows §2.7, §3.1, §4.1 and §10 produces a
+byte-compatible envelope.
+
+What v1.7.0 changes that an implementation must adopt:
+
+- **The version field is bound by nothing, and §2.7.6 says so.** `protocol_version` is in
+  three of the header's uncovered fields: no AAD contains it, the hop MAC's preimage does
+  not, and the descriptor does not carry it. **The version gate is a cleartext gate**, an
+  active attacker can trip it with two bytes, and the downgrade it exists to prevent is not
+  protected. **A peer MUST NOT treat the version field as an authenticated statement.**
+  (Binding it would change the preimage and every AAD — a wire change — and is a matter for
+  a future revision.)
+- **The source's work bound is `2 × hop_count + 1` AEAD encryptions** (§3.4) — **17** at the
+  maximum route of 8 hops, not the 9 v1.6.0 stated.
+- **`hop_count` MUST NOT exceed 65534** while the destination's ephemeral is separated from
+  the hop ephemerals by the reserved value `0xFFFF` rather than by its own label (§4.1).
+- §3.1's step 2k now names **three** header fields as outside the MAC's coverage, and
+  the §Security Considerations section's header-tampering row now states what a rewrite of each of them
+  actually does.
+
+What v1.7.0 withdraws or corrects:
+
+- **The route commitment is not publicly auditable** (§2.3, §2.1, §Security Considerations):
+  it binds source-local diversity scores and the whole ordered hop list, so **no node but the
+  source can recompute it**.
+- §4.1's family table no longer restates the destination ephemeral's info string, and the
+  cover domain key's preimage is no longer restated there.
+- §3.2's length-floor row states that 670 bytes is the floor for **that read**, and that the
+  smallest **conforming** envelope is 1060 bytes.
+
+None of this changes a byte on the wire. An implementation of v1.6.0 that adopted the rules
+above stays conformant; one that did not must change.
+
+### v1.8.0 is not a wire change, but four statements that contradicted the body are corrected
+
+**Added in v1.8.0.** v1.8.0 changed **rules and prose**, not the format: the wire version stays
+`0x0105` and **no migration entry is required**. Every published byte is unchanged.
+
+What v1.8.0 changes that an implementation must follow:
+
+- **§2.3's knowledge table is corrected.** A relay does **not** learn the previous hop's
+  **gateway id** — §2.7.2 says a relay sees its own record and, after peeling, the next
+  hop's record, and no other. What it learns of the hop before it is the **transport peer
+  address** it was handed the envelope by, which is not the source's address except at the
+  entry relay. The isolation invariant is unchanged and now rests on a premise the format
+  supports.
+  **(This correction was recorded in v1.8.0 but NOT applied to the text: §2.3 was
+  byte-identical in v1.7.0, v1.8.0 and v1.9.0. It is applied in v1.10.0 — see the round-20
+  record. An implementer reading v1.8.0 or v1.9.0 must treat this bullet as a statement of
+  intent, not of the text.)**
+- **§10.1's account of the three uncovered header fields is a table**, one row per field, with
+  the effect of a rewrite stated exactly: the `route_nonce` is a **no-op**, the
+  `dest_ephemeral_public` fails at the **destination's** AEAD, and the `protocol_version` is
+  caught by the **version gate** — which §2.7.6 says protects **nothing**.
+- **the §Error Handling section's outstanding-variants bullet** now says that `Oversize`,
+  `InvalidSharedSecret` and `DescriptorFailure` have been in §2.4's enum since v1.4.7, and
+  that what is outstanding is the **implementation**.
+- **RFC-0860 is in the Dependencies' Requires block**, which it was missing from.
+- **§4.1's family discriminator classifies every row** — a family derivation, a family
+  derivation with a truncated salt, a prefixed hash, and the AEAD AAD prefix, which is not a
+  derivation at all.
+- **the §Performance Targets section's per-hop decryption row states its measurement basis** — an envelope
+  of 1024 payload bytes at the maximum permitted hop count.
+
+What v1.8.0 withdraws or corrects:
+
+- **§Capacity planning's high-water bound** is **65536 routes** (as §3.4's table says), and
+  2752512 bytes is **2.625 MiB**, not the "2.75 MiB" the document had been calling it. The
+  same figure in §10.2 and in the round-10 review record is corrected.
+- **RFC-0850's two tables together list four carriers with no finite ceiling** — Webhook and QUIC in §8.5, NativeP2P and TCP in the platform table — Webhook, NativeP2P, QUIC and
+  TCP — not two, so §2.7.5's second envelope maximum is reachable over two more carriers than
+  the document said.
+- Several cross-references now point at the section that holds the claim (§2.7.3, §2.7.4), the
+  §Threat coverage table's verification column is re-dated, and §Compatibility's two
+  version-pinning MUSTs are marked historical.
+
+None of this changes a byte on the wire. An implementation of v1.7.0 that adopted the rules
+above stays conformant; one that did not must change.
+
+### v1.9.0 is not a wire change, and five neighbouring RFCs are amended to match it
+
+**Added in v1.9.0.** v1.9.0 changed **rules and prose** in this RFC, and **amended five other
+documents** so that they describe ORR as it now stands. The wire version stays `0x0105` and
+**no migration entry is required**; every published byte is unchanged.
+
+**No envelope field, byte count, size, platform identifier or protocol version changed in any
+of the amended documents.** The amendments correct _descriptions_ of ORR, and one primitive
+definition.
+
+| Document           | Version | What changed                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853 (OCrypt)  | 1.2.0   | §1.1's `HKDF-BLAKE3` is now the **extract-and-expand** construction (it was RFC 5869's HKDF over HMAC-BLAKE3, which RFC-0858 §4.1 forbids substituting); §10's derivation uses the **v2** labels and the **`message_id`**; the layer order names the destination layer; the relay-knowledge sentence matches §2.3; the **forward-secrecy claim is withdrawn**; the threat table's two ORR rows no longer credit cover traffic |
+| RFC-0850 (DOT)     | 1.4.0   | §8.7.3's onion-hop frame is **withdrawn** — the onion is carried verbatim as the carrier payload, one carrier envelope per ORR message; §7.3's `RouteCommitment` is marked a different object from RFC-0858 §2.6's; the overlay layer's forward-secrecy column records per-message ephemerals                                                                                                                                 |
+| RFC-0856 (DRS)     | 1.1.0   | §11.1's knowledge list states §2.3's partition and says the **route length is public**; §11.3 no longer calls the onion encryption probabilistic; §4.2's `route_id` is marked a different object                                                                                                                                                                                                                              |
+| RFC-0860 (PoRelay) | 1.2.0   | The privacy table's traffic-analysis row no longer credits ORR's cover traffic as a mitigation                                                                                                                                                                                                                                                                                                                                |
+| RFC-0855 (MON)     | 1.1.0   | §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume                                                                                                                                                                                                                                                                                                                                |
+
+What v1.9.0 changes **in this RFC**:
+
+- **§Proof-of-Relay Integration names the slot that exists.** The proof **commitments** travel
+  in the **GDP advertisement** (RFC-0860 §10, RFC-0851). The `RelayForwardProof` itself has
+  **no slot** in RFC-0850's 282-byte `DeterministicEnvelope`, which has no proof field, and
+  **this RFC does not add one** — an implementation MUST carry it outside the carrier
+  envelope until RFC-0850 defines a field.
+- **§2.7.7 cites both of RFC-0850's ceiling tables**, and says which one this RFC uses where
+  they disagree (BLE: 244 bytes in §8.5, 512 in the platform table).
+- **§2.7.1's length rule names the transport framing**, not a length field inside RFC-0850's
+  envelope — the envelope has none.
+- **§9's rotation rule says the route commitment is recomputed**, not re-published: it travels
+  nowhere and no peer recomputes it.
+- **The RFC-0008 execution-class table** classifies the cover **rate** (a configured value)
+  rather than a cover-traffic timing that does not exist, and justifies transport selection by
+  determinism rather than by "configurable timeouts".
+- **§Dependencies** no longer describes RFC-0852 or RFC-0857 as onion-capable, and the
+  `NodeEnvelope::verify_version` citations are replaced with RFC-0871's carrier-envelope
+  version check, which exists.
+
+None of this changes a byte on the wire. An implementation of v1.8.0 that adopted the rules
+above stays conformant; one that did not must change.
+
+### v1.10.0 is not a wire change, and the round-19 closures are made to propagate
+
+**Added in v1.10.0.** v1.10.0 changed **rules and prose** in this RFC and in the documents
+round 19 amended. The wire version stays `0x0105` and **no migration entry is required**; every
+published byte is unchanged.
+
+**Round 20 was the closure-verification lens.** It asked one question of every one of round
+19's 35 closures: _is this actually closed?_ The answer was **no, in fifteen places**, and the
+shape was uniform — **a closure written in one section and left standing elsewhere**. Two of
+the fifteen were not merely incomplete but **newly wrong**: round 19's Proof-of-Relay closure
+replaced a slot RFC-0850 does not have with another slot RFC-0850 does not have, and the
+architecture document's replacement struct was presented in **wire order** under the name
+`OnionHop`, dropping the warning the same round was written to preserve.
+
+**The most consequential finding was older than round 19.** Round 18's §2.3 closure — the
+HIGH finding that a relay learns the previous hop's gateway id, which §2.7.2 denies — was
+**recorded but never applied**. §2.3 was byte-identical in v1.7.0, v1.8.0 and v1.9.0: the
+sentence stayed, the six table cells stayed, and only the round record said they were
+corrected. Round 19 then amended three neighbours to state the **opposite** of what §2.3
+said, which is how the contradiction became visible. §2.3 is now corrected in this revision,
+and the three neighbours agree with it.
+
+**What an implementation must follow (v1.10.0).**
+
+- **§2.3's relay-knowledge partition is corrected.** A relay does **not** learn the previous
+  hop's gateway id: §2.7.2's hop record carries **no previous-hop field**, and §3.1's
+  layering means a relay at hop `i` receives `record[i]` and, after peeling, `record[i+1]` —
+  it never sees `record[i-1]`. What a relay observes of the hop before it is the **transport
+  peer address** it was handed the envelope by. The privacy conclusion is unchanged and in
+  fact **stronger** without the false premise. This applies to §2.3's table, §3.2's
+  per-hop-knowledge table and §Roles and Authorities.
+- **§What This Protocol Does Not Do item 8 now matches §Proof-of-Relay Integration.** The
+  proof is in **neither** the onion's layers **nor** the carrier envelope: RFC-0850's envelope
+  has no proof field and this RFC does not add one. A proof-carrying deployment must define
+  its own out-of-band channel.
+- **§4.1's conformance obligation on RFC-0853 is closed.** RFC-0853 v1.3.0 carries the
+  extract-and-expand construction and the `v2` domains; the obligation no longer says the
+  divergence is open.
+- **§2.7.7 now covers RFC-0850's platform table as well as §8.5.** **Twitter (~206 bytes)**,
+  **Bluesky (~221)**, **BLE (244)**, **LoRa (256)** and **IRC (512)** are all below the
+  1342-byte threshold at every permitted hop count and are therefore **excluded from onion
+  routes**; **UDP's 65535-byte ceiling** is one byte below Matrix's, so Matrix remains the
+  largest finite byte ceiling and the published `MAX_PLAINTEXT` figures are unchanged; and a
+  ceiling RFC-0850 states in **characters** is not a byte ceiling and is not used by this
+  RFC's bound.
+
+### v1.11.0 is not a wire change, and the reason-name registry is made coherent
+
+**Added in v1.11.0.** v1.11.0 changed **rules and prose** in this RFC only. The wire version
+stays `0x0105` and **no migration entry is required**; every published byte is unchanged.
+
+**Round 21 re-verified round 20's fifteen closures and then read the document independently.**
+All fifteen held. The fresh-eyes pass then found **two HIGHs in the reason-name registry**, and
+the lesson is the one the loop has been teaching for twenty rounds: **a registry is a document
+like any other, and it has to be read as carefully as the prose that depends on it.**
+
+**What an implementation must follow (v1.11.0).**
+
+- **The reason-name registry governs, and it now has fourteen names.** A reason name is
+  _usually_ the §2.4 variant's name in `snake_case`, but six are not, and the registry's name
+  is the one that governs in every case: `unsupported_version` and `version_unsupported_source`
+  (both `UnsupportedProtocolVersion`), `replay` (`ReplayDetected`), `mac_failure`
+  (`MacVerificationFailed`), `decryption_failure` (`DecryptionFailed`) and `counter_rewind`
+  (`MessageIdCollision`, the source-side counter condition). The registry enumerates each
+  exception with its variant.
+- **`high_water_state_lost` is a reason name.** §2.4 and §Operational Requirements both
+  require the high-water store's loss to be counted and exposed as a distinct signal; until
+  v1.11.0 there was no name to expose it under, and the registry forbids inventing one. The
+  registry now has **fourteen** names.
+- **The cover traffic's emitter is the source**, not a gateway (§6.2).
+- **The destination receives the whole 172-byte outer header** and uses **five** of its
+  values — `route_id`, `message_id`, `dest_ephemeral_public`, `layered_route_root` and
+  `hop_count` (§2.7.4).
+- **§3.2 step 4 names the bound and the variant**: a relay's `hop_count` must be **2 to 8
+  inclusive**, and an envelope outside that range is dropped with
+  `InvalidHopIndex { index: hop_count, max: 8 }` and the reason name `invalid_hop_index`. A
+  carrier-ceiling breach is a different condition, dropped as `oversize`.
+- **Five carriers are excluded from onion routes at every permitted hop count** — **Twitter**
+  (~206 bytes), **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512) — all
+  below the 1342-byte threshold at `H = 2` (§2.7.7).
 
 ### v1.12.0 is not a wire change, and every drop in §3.2 has a name
 
@@ -7706,133 +8402,173 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
 
-### v1.33.0 is not a wire change, and the targets state their measurement basis
+### v1.16.0 is not a wire change, and the suite's coverage claim is scoped
 
-**Added in v1.33.0.** v1.33.0 gave §Performance Targets its measurement basis and corrected
-two figures in §3.4's work bound. The wire version stays `0x0105` and **no migration entry is
-required**; every published byte is unchanged.
+**Added in v1.16.0.** v1.16.0 changed **rules and prose** in this RFC only. The wire version
+stays `0x0105` and **no migration entry is required**; every published byte is unchanged.
 
-**What an implementation must follow (v1.33.0).**
+**Round 26 re-derived every published value from the text alone.** Every value reproduces.
 
-- **Nothing changes on the wire.** v1.33.0 corrects what the document measures and promises.
-- **Every CPU target is measured on an envelope of 1024 payload bytes at the maximum
-  permitted hop count.** A per-hop CPU figure without the envelope size is not comparable
-  between operators.
-- **The relay's per-envelope work is proportional to the 65536-byte protocol payload
-  maximum.** The RFC defines no `MAX_PAYLOAD`.
-- **The source performs `2 × hop_count + 1` AEAD encryptions per message**, made up of
-  `hop_count` instruction-block encryptions, `hop_count` payload-blob encryptions and one
-  destination-layer encryption.
+**What an implementation must follow (v1.16.0).**
 
-### v1.32.0 is not a wire change, and the security tables state the real property
+- **The vector suite is reproducible from the text alone**, and the claim is now **scoped**:
+  every published value re-derives, including the three instruction blocks (decrypted from
+  the published `encrypted_next_hop` fields), the destination layer (decrypted), the route
+  commitment, the Merkle tree and all three inclusion paths, all three session keys with
+  their nonces and MAC keys, the keyed hop MAC, both replay keys, the diversity digest in
+  both widths, and all nine cells of Vector 13's carrier table.
+- **Vector 2c's instruction block is 96 bytes.** The published value was **95**, with one `d2`
+  byte pair missing from its `domain_id`, for at least three revisions. The **ciphertext was
+  always right** — hop 1's published `encrypted_next_hop` decrypts to exactly the corrected
+  value — so the published plaintext was a transcription typo.
 
-**Added in v1.32.0.** v1.32.0 corrected eight cells in the three attack tables of
-§Security Considerations, and in the threat-coverage table. The wire version stays `0x0105` and **no migration
-entry is required**; every published byte is unchanged.
+### v1.17.0 is not a wire change, and the document's own record is corrected
 
-**What an implementation must follow (v1.32.0).**
-
-- **Nothing changes on the wire.** v1.32.0 corrects what the document claims it defends.
-- **Multi-transport diversity is a target, not a defence that exists by default.** G3 is a
-  target, `min_transport_diversity` defaults to 0, and no route is guaranteed to span three
-  carriers.
-- **Selective forwarding is not mitigated inside this protocol.** The relay proof is
-  outside the onion and has no slot in the carrier envelope; a deployment that wants it must
-  define its own channel.
-- **Cover traffic is structurally identical to a real envelope, not indistinguishable from
-  one.**
-- **The mission domains give smaller, focused anonymity sets, not separate ones**, and
-  trust scoring and diversity are the source's own and off by default.
-
-### v1.31.0 is not a wire change, and the dependencies and targets are honest
-
-**Added in v1.31.0.** v1.31.0 corrected §Performance Targets, the §Operational
-Requirements' derivation of the cover-overhead cap, and the structure and entries of
-§Dependencies
-entries. The wire version stays `0x0105` and **no migration entry is required**; every
-published byte is unchanged.
-
-**What an implementation must follow (v1.31.0).**
-
-- **Nothing changes on the wire.** v1.31.0 corrects what the document needs and what it
-  promises.
-- **The cover-overhead target constrains the cover fraction of the total**, whichever
-  policy variant sets it. For a `Proportional` domain the condition is
-  `COVER_RATIO ≤ 4285` basis points. A `Constant { min_rate }` domain sets `COVER_RATIO` to
-  0, so the condition is vacuous for it, and the domain must choose `min_rate` so that
-  `min_rate / (real + min_rate)` meets the target.
-- **RFC-0104 and RFC-0105 are not used by this revision.** Nothing in ORR performs
-  floating-point or quant arithmetic.
-
-### v1.30.0 is not a wire change, and the structs agree with the wire
-
-**Added in v1.30.0.** v1.30.0 corrected three doc comments and one note in §2.1 and §2.2.
-The wire version stays `0x0105` and **no migration entry is required**; every published byte
-is unchanged.
-
-**What an implementation must follow (v1.30.0).**
-
-- **Nothing changes on the wire.** v1.30.0 corrects the document's own descriptions of it.
-- **`encrypted_next_hop` holds ciphertext.** Its first 96 bytes are the **ciphertext** of
-  §2.7.3's 96-byte plaintext instruction block, then the 16-byte tag, then 16 zero bytes.
-- **The hop MAC covers the header's fields too**: the record's own fields, the outer
-  header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and
-  `hop_count`, and the hop's own payload blob.
-- **`OnionRoute` is the source's local record, not the wire form.** The wire form is
-  §2.7.1's eight-field outer header.
-
-### v1.29.0 is not a wire change, and round 38's fourth finding is withdrawn
-
-**Added in v1.29.0.** v1.29.0 corrects one task row, withdraws one finding, and corrects
-the round-38 counts wherever they are recorded. The wire version stays `0x0105` and **no
-migration entry is required**; every published byte is unchanged.
-
-**What an implementation must follow (v1.29.0).**
-
-- **Nothing changes on the wire.** v1.29.0 corrects the record and restores a requirement.
-- **Task 4.4 requires zeroization.** §3.3's **Zeroization** bullet is normative: the shared
-  secret, the session key, the MAC key, the destination key and the destination shared
-  secret **MUST be zeroized** after use, on every path including error paths. The ephemeral
-  private key is the separate case §3.3 states: zeroizing the copy protects nothing, and the
-  requirement on it is only that it MUST NOT be **retained** beyond the message that uses it.
-  This is what the `zeroize` dependency in `crates/octo-network/Cargo.toml` is for.
-
-### v1.28.0 is not a wire change, and the task table plans the protocol
-
-**Added in v1.28.0.** v1.28.0 corrected four tasks in §Implementation Phases. The wire
-version stays `0x0105` and **no migration entry is required**; every published byte is
+**Added in v1.17.0.** v1.17.0 changed **the document's own record** in this RFC only. The
+wire version stays `0x0105` and **no migration entry is required**; every published byte is
 unchanged.
 
-**What an implementation must follow (v1.28.0).**
+**What an implementation must follow (v1.17.0).**
 
-- **Nothing changes on the wire.** v1.28.0 corrects what the task table says to build.
-- **Task 1.1 — no DCS encoding.** The route id's preimage (§2.1) is the normative byte
-  layout and the wire layout is §2.7's. RFC-0126's DCS is neither.
-- **Task 2.3 — generate the route commitment; verify the route root.** The commitment is
-  verified by no one (§2.6).
-- **Task 3.8 — structural indistinguishability only.** The three properties §6.3 delivers:
-  the same encryption layers, the same transport vectors and format, and the same length
-  formula.
-- **Task 4.4 — no key destruction is required.** Erasure-based handling is a stricter
-  profile than this revision mandates, and a derived key is recomputable while the source's
-  secret and the `message_id` persist.
+- **Nothing changes for an implementation.** v1.17.0 corrects the RFC's Version History
+  table, its round numbering, and its counts — the record of the review, not the protocol.
+- **The Version History table is strictly ascending and every version appears once.** The
+  duplicate `1.15.0` row is deleted and the `1.9.0` and `1.10.0` rows are moved into
+  place.
+- **The Adversary Review table records rounds 2 through 27 of the 2026-11-20-onward
+  series.** The 2026-05-27 series is recorded in the `1.1.0` Version History row and counts
+  as one round; a count of this document's rounds must state which set it means.
+- **§4.1's family table has fourteen labels**, not fifteen.
 
-### v1.27.0 is not a wire change, and the future-work list is honest
+### v1.18.0 is not a wire change, and the neighbours' records are re-synchronised
 
-**Added in v1.27.0.** v1.27.0 corrected §Future Work — one item's goal, one item's title,
-the list's order, and one ambiguous set of letters in the review narrative — and reordered
-that list. The wire version stays `0x0105` and **no migration entry is required**; every
+**Added in v1.18.0.** v1.18.0 changed **rules and prose** in this RFC, and **amended two
+neighbour RFCs**. The wire version stays `0x0105` and **no migration entry is required**;
+every published byte is unchanged.
+
+**What an implementation must follow (v1.18.0).**
+
+- **Nothing changes for an implementation of ORR.** v1.18.0 corrects the _descriptions_ of
+  ORR in other documents.
+- **RFC-0853 is amended to v1.4.0**: its §10 now scopes RFC-0858 §4.1's family-table
+  obligation to the **labelled** derivations, completes the public-facts list with the
+  source's per-route message ordering, and accounts for that ordering in its de-anonymization
+  threat row. No derivation, label, key, nonce, byte count or wire format changed.
+- **RFC-0856 is amended to v1.3.0**: its §11.1 relay-knowledge list names the
+  `freshness_witness` and no longer claims to state §2.3's partition "exactly". No DRS
+  scoring, weighting or selection rule changed.
+
+### v1.19.0 is not a wire change, and the record's arithmetic is made to add up
+
+**Added in v1.19.0.** v1.19.0 changed **the document's own record** in this RFC and in the
+mission. The wire version stays `0x0105` and **no migration entry is required**; every
 published byte is unchanged.
 
-**What an implementation must follow (v1.27.0).**
+**What an implementation must follow (v1.19.0).**
 
-- **Nothing changes on the wire.** v1.27.0 corrects what the document says it will do later.
-- **F6 is about proving forwarding, not concealing the hop index.** The hop index is a
-  cleartext field of the hop record (§2.7.2) and is public by construction (§2.3, A10).
-- **F1 is about _choosing_ the hop count**, not about making the routes variable-length:
-  `hop_count` is 2 to 8 on the wire today.
-- **The future-work items are F1 to F15, in that order**, and the `F1` to `F8` in the
-  round-29 narrative are the round-25 artifact's finding numbers.
+- **Nothing changes for an implementation.** v1.19.0 corrects the _record_ of the review.
+- **Every per-round total in §Adversarial Review, §Version History and the mission now
+  agrees** with its own severity breakdown, with the lens sub-counts, and with the round's
+  own artifact. Round 6 is **45** findings (22 wire, 23 crypto), round 12 is **34**, and
+  round 25's breakdown is **1 HIGH / 5 MEDIUM / 2 LOW**.
+- **The narrative under §Adversarial Review reads in round order**, and the duplicated
+  `### Round 25 — the code lens` heading is gone.
+
+### v1.20.0 is not a wire change, and the record's invariants are now a script
+
+**Added in v1.20.0.** v1.20.0 changed **the document's own record** in this RFC and in the
+mission, and added **one script**. The wire version stays `0x0105` and **no migration entry
+is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.20.0).**
+
+- **Nothing changes for an implementation.** v1.20.0 corrects the _record_ of the review.
+- **`scripts/lint-orr-review-record.py` is a gating check.** It verifies the record's
+  arithmetic, its ordering and its uniqueness, and it compares the three places the record
+  states each round against each other. An edit that breaks any of them fails the lint
+  rather than waiting for the next review to notice.
+- **Round 7's row in the rounds table now states 30 findings**, with both lenses named.
+
+### v1.21.0 is not a wire change, and the mission's counts are stated once
+
+**Added in v1.21.0.** v1.21.0 changed **the mission's** statement of the rules, and this
+RFC's review record. The wire version stays `0x0105` and **no migration entry is
+required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.21.0).**
+
+- **Nothing changes for an implementation of ORR.** v1.21.0 corrects the _mission's_
+  statement of the rules.
+- **The mission now states the registry, the enum, the family table, the Error Handling
+  table and the vector suite once**, and the statement governs where an addendum states a
+  different count — the addenda's counts are history, marked as such.
+- **`version_unsupported_source` is not a reason name**, and no implementation may expose
+  it.
+
+### v1.22.0 is not a wire change, and the archived record is corrected
+
+**Added in v1.22.0.** v1.22.0 changed **two archived mission records** and this RFC's review
+record. The wire version stays `0x0105` and **no migration entry is required**; every
+published byte is unchanged.
+
+**What an implementation must follow (v1.22.0).**
+
+- **Nothing changes for an implementation of ORR.** v1.22.0 corrects what the **record of
+  the past work** says about the protocol.
+- **The two archived ORR missions carry correction blocks.** The original text is left as
+  it was written — it is the record of that work — and the blocks state what is no longer
+  true against RFC-0858 v1.22.0.
+- **Two claims are withdrawn outright**: that the protocol provides **forward secrecy**
+  against a relay's key compromise, and that **route rotation prevents long-term traffic
+  analysis**. Neither is a property this protocol has.
+
+### v1.23.0 is not a wire change, and the cost model is connected to the defaults
+
+**Added in v1.23.0.** v1.23.0 changed **one economic formula**, one developer guide, and this
+RFC's review record. The wire version stays `0x0105` and **no migration entry is required**;
+every published byte is unchanged.
+
+**What an implementation must follow (v1.23.0).**
+
+- **Nothing changes for an implementation of ORR's protocol.** v1.23.0 corrects a **cost
+  model** and a **guide**.
+- **The cost model in §Economic Analysis now names the protocol's own constant** — `COVER_RATIO`
+  (§6.2), in **basis points** — and states its **default of 0**. The cover traffic is off
+  by default, and a deployment that configures a ratio pays for it in the cost term.
+- **The developer guide's ORR module tree now matches the tree** and §Key Files to Modify,
+  and its config example no longer switches cover traffic on.
+
+### v1.24.0 is not a wire change, and the links resolve
+
+**Added in v1.24.0.** v1.24.0 changed **links** in this RFC and in five neighbour RFCs. The
+wire version stays `0x0105` and **no migration entry is required**; every published byte is
+unchanged.
+
+**What an implementation must follow (v1.24.0).**
+
+- **Nothing changes for an implementation.** v1.24.0 corrects **links**.
+- **Every `§Related Use Cases` link in this RFC and in RFC-0850, RFC-0853, RFC-0855,
+  RFC-0856 and RFC-0860 now resolves.** The prefix is `../../../docs/use-cases/…`, which is
+  correct from `rfcs/<status>/<category>/`.
+- **The five neighbours are amended** with a recorded row each: RFC-0850 to v1.6.0,
+  RFC-0853 to v1.5.0, RFC-0855 to v1.2.0, RFC-0856 to v1.4.0, RFC-0860 to v1.3.0. No rule,
+  field, byte or wire format changed in any of them.
+
+### v1.25.0 is not a wire change, and the summary agrees with the rules
+
+**Added in v1.25.0.** v1.25.0 changed **the document's own summary** and this RFC's review
+record. The wire version stays `0x0105` and **no migration entry is required**; every
+published byte is unchanged.
+
+**What an implementation must follow (v1.25.0).**
+
+- **Nothing changes for an implementation.** v1.25.0 corrects what the document says about
+  itself.
+- **§Summary's relay-knowledge bullet now matches §2.3**: a relay knows its own hop record
+  and the next hop's gateway id, **not** the previous hop's, and it observes the source's
+  per-route message ordering.
+- **§Summary's anonymity-set bullet now matches §7**: **smaller, focused** anonymity sets,
+  not isolated ones.
 
 ### v1.26.0 is not a wire change, and the governing lists agree with the body
 
@@ -7855,803 +8591,150 @@ Protocol Does Not Do — and reordered one subsection. The wire version stays `0
   `dest_ephemeral_public` to compute `dest_shared`; the omission was in the table, not in
   the procedure.
 
-### v1.25.0 is not a wire change, and the summary agrees with the rules
+### v1.27.0 is not a wire change, and the future-work list is honest
 
-**Added in v1.25.0.** v1.25.0 changed **the document's own summary** and this RFC's review
-record. The wire version stays `0x0105` and **no migration entry is required**; every
+**Added in v1.27.0.** v1.27.0 corrected §Future Work — one item's goal, one item's title,
+the list's order, and one ambiguous set of letters in the review narrative — and reordered
+that list. The wire version stays `0x0105` and **no migration entry is required**; every
 published byte is unchanged.
 
-**What an implementation must follow (v1.25.0).**
+**What an implementation must follow (v1.27.0).**
 
-- **Nothing changes for an implementation.** v1.25.0 corrects what the document says about
-  itself.
-- **§Summary's relay-knowledge bullet now matches §2.3**: a relay knows its own hop record
-  and the next hop's gateway id, **not** the previous hop's, and it observes the source's
-  per-route message ordering.
-- **§Summary's anonymity-set bullet now matches §7**: **smaller, focused** anonymity sets,
-  not isolated ones.
+- **Nothing changes on the wire.** v1.27.0 corrects what the document says it will do later.
+- **F6 is about proving forwarding, not concealing the hop index.** The hop index is a
+  cleartext field of the hop record (§2.7.2) and is public by construction (§2.3, A10).
+- **F1 is about _choosing_ the hop count**, not about making the routes variable-length:
+  `hop_count` is 2 to 8 on the wire today.
+- **The future-work items are F1 to F15, in that order**, and the `F1` to `F8` in the
+  round-29 narrative are the round-25 artifact's finding numbers.
 
-### v1.24.0 is not a wire change, and the links resolve
+### v1.28.0 is not a wire change, and the task table plans the protocol
 
-**Added in v1.24.0.** v1.24.0 changed **links** in this RFC and in five neighbour RFCs. The
-wire version stays `0x0105` and **no migration entry is required**; every published byte is
+**Added in v1.28.0.** v1.28.0 corrected four tasks in §Implementation Phases. The wire
+version stays `0x0105` and **no migration entry is required**; every published byte is
 unchanged.
 
-**What an implementation must follow (v1.24.0).**
+**What an implementation must follow (v1.28.0).**
 
-- **Nothing changes for an implementation.** v1.24.0 corrects **links**.
-- **Every `§Related Use Cases` link in this RFC and in RFC-0850, RFC-0853, RFC-0855,
-  RFC-0856 and RFC-0860 now resolves.** The prefix is `../../../docs/use-cases/…`, which is
-  correct from `rfcs/<status>/<category>/`.
-- **The five neighbours are amended** with a recorded row each: RFC-0850 to v1.6.0,
-  RFC-0853 to v1.5.0, RFC-0855 to v1.2.0, RFC-0856 to v1.4.0, RFC-0860 to v1.3.0. No rule,
-  field, byte or wire format changed in any of them.
+- **Nothing changes on the wire.** v1.28.0 corrects what the task table says to build.
+- **Task 1.1 — no DCS encoding.** The route id's preimage (§2.1) is the normative byte
+  layout and the wire layout is §2.7's. RFC-0126's DCS is neither.
+- **Task 2.3 — generate the route commitment; verify the route root.** The commitment is
+  verified by no one (§2.6).
+- **Task 3.8 — structural indistinguishability only.** The three properties §6.3 delivers:
+  the same encryption layers, the same transport vectors and format, and the same length
+  formula.
+- **Task 4.4 — no key destruction is required.** Erasure-based handling is a stricter
+  profile than this revision mandates, and a derived key is recomputable while the source's
+  secret and the `message_id` persist.
 
-### v1.23.0 is not a wire change, and the cost model is connected to the defaults
+### v1.29.0 is not a wire change, and round 38's fourth finding is withdrawn
 
-**Added in v1.23.0.** v1.23.0 changed **one economic formula**, one developer guide, and this
-RFC's review record. The wire version stays `0x0105` and **no migration entry is required**;
-every published byte is unchanged.
+**Added in v1.29.0.** v1.29.0 corrects one task row, withdraws one finding, and corrects
+the round-38 counts wherever they are recorded. The wire version stays `0x0105` and **no
+migration entry is required**; every published byte is unchanged.
 
-**What an implementation must follow (v1.23.0).**
+**What an implementation must follow (v1.29.0).**
 
-- **Nothing changes for an implementation of ORR's protocol.** v1.23.0 corrects a **cost
-  model** and a **guide**.
-- **The cost model in §Economic Analysis now names the protocol's own constant** — `COVER_RATIO`
-  (§6.2), in **basis points** — and states its **default of 0**. The cover traffic is off
-  by default, and a deployment that configures a ratio pays for it in the cost term.
-- **The developer guide's ORR module tree now matches the tree** and §Key Files to Modify,
-  and its config example no longer switches cover traffic on.
+- **Nothing changes on the wire.** v1.29.0 corrects the record and restores a requirement.
+- **Task 4.4 requires zeroization.** §3.3's **Zeroization** bullet is normative: the shared
+  secret, the session key, the MAC key, the destination key and the destination shared
+  secret **MUST be zeroized** after use, on every path including error paths. The ephemeral
+  private key is the separate case §3.3 states: zeroizing the copy protects nothing, and the
+  requirement on it is only that it MUST NOT be **retained** beyond the message that uses it.
+  This is what the `zeroize` dependency in `crates/octo-network/Cargo.toml` is for.
 
-### v1.22.0 is not a wire change, and the archived record is corrected
+### v1.30.0 is not a wire change, and the structs agree with the wire
 
-**Added in v1.22.0.** v1.22.0 changed **two archived mission records** and this RFC's review
-record. The wire version stays `0x0105` and **no migration entry is required**; every
+**Added in v1.30.0.** v1.30.0 corrected three doc comments and one note in §2.1 and §2.2.
+The wire version stays `0x0105` and **no migration entry is required**; every published byte
+is unchanged.
+
+**What an implementation must follow (v1.30.0).**
+
+- **Nothing changes on the wire.** v1.30.0 corrects the document's own descriptions of it.
+- **`encrypted_next_hop` holds ciphertext.** Its first 96 bytes are the **ciphertext** of
+  §2.7.3's 96-byte plaintext instruction block, then the 16-byte tag, then 16 zero bytes.
+- **The hop MAC covers the header's fields too**: the record's own fields, the outer
+  header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and
+  `hop_count`, and the hop's own payload blob.
+- **`OnionRoute` is the source's local record, not the wire form.** The wire form is
+  §2.7.1's eight-field outer header.
+
+### v1.31.0 is not a wire change, and the dependencies and targets are honest
+
+**Added in v1.31.0.** v1.31.0 corrected §Performance Targets, the §Operational
+Requirements' derivation of the cover-overhead cap, and the structure and entries of
+§Dependencies
+entries. The wire version stays `0x0105` and **no migration entry is required**; every
 published byte is unchanged.
 
-**What an implementation must follow (v1.22.0).**
+**What an implementation must follow (v1.31.0).**
 
-- **Nothing changes for an implementation of ORR.** v1.22.0 corrects what the **record of
-  the past work** says about the protocol.
-- **The two archived ORR missions carry correction blocks.** The original text is left as
-  it was written — it is the record of that work — and the blocks state what is no longer
-  true against RFC-0858 v1.22.0.
-- **Two claims are withdrawn outright**: that the protocol provides **forward secrecy**
-  against a relay's key compromise, and that **route rotation prevents long-term traffic
-  analysis**. Neither is a property this protocol has.
+- **Nothing changes on the wire.** v1.31.0 corrects what the document needs and what it
+  promises.
+- **The cover-overhead target constrains the cover fraction of the total**, whichever
+  policy variant sets it. For a `Proportional` domain the condition is
+  `COVER_RATIO ≤ 4285` basis points. A `Constant { min_rate }` domain sets `COVER_RATIO` to
+  0, so the condition is vacuous for it, and the domain must choose `min_rate` so that
+  `min_rate / (real + min_rate)` meets the target.
+- **RFC-0104 and RFC-0105 are not used by this revision.** Nothing in ORR performs
+  floating-point or quant arithmetic.
 
-### v1.21.0 is not a wire change, and the mission's counts are stated once
+### v1.32.0 is not a wire change, and the security tables state the real property
 
-**Added in v1.21.0.** v1.21.0 changed **the mission's** statement of the rules, and this
-RFC's review record. The wire version stays `0x0105` and **no migration entry is
+**Added in v1.32.0.** v1.32.0 corrected eight cells in the three attack tables of
+§Security Considerations, and in the threat-coverage table. The wire version stays `0x0105` and **no migration
+entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.32.0).**
+
+- **Nothing changes on the wire.** v1.32.0 corrects what the document claims it defends.
+- **Multi-transport diversity is a target, not a defence that exists by default.** G3 is a
+  target, `min_transport_diversity` defaults to 0, and no route is guaranteed to span three
+  carriers.
+- **Selective forwarding is not mitigated inside this protocol.** The relay proof is
+  outside the onion and has no slot in the carrier envelope; a deployment that wants it must
+  define its own channel.
+- **Cover traffic is structurally identical to a real envelope, not indistinguishable from
+  one.**
+- **The mission domains give smaller, focused anonymity sets, not separate ones**, and
+  trust scoring and diversity are the source's own and off by default.
+
+### v1.33.0 is not a wire change, and the targets state their measurement basis
+
+**Added in v1.33.0.** v1.33.0 gave §Performance Targets its measurement basis and corrected
+two figures in §3.4's work bound. The wire version stays `0x0105` and **no migration entry is
 required**; every published byte is unchanged.
 
-**What an implementation must follow (v1.21.0).**
-
-- **Nothing changes for an implementation of ORR.** v1.21.0 corrects the _mission's_
-  statement of the rules.
-- **The mission now states the registry, the enum, the family table, the Error Handling
-  table and the vector suite once**, and the statement governs where an addendum states a
-  different count — the addenda's counts are history, marked as such.
-- **`version_unsupported_source` is not a reason name**, and no implementation may expose
-  it.
-
-### v1.20.0 is not a wire change, and the record's invariants are now a script
-
-**Added in v1.20.0.** v1.20.0 changed **the document's own record** in this RFC and in the
-mission, and added **one script**. The wire version stays `0x0105` and **no migration entry
-is required**; every published byte is unchanged.
-
-**What an implementation must follow (v1.20.0).**
-
-- **Nothing changes for an implementation.** v1.20.0 corrects the _record_ of the review.
-- **`scripts/lint-orr-review-record.py` is a gating check.** It verifies the record's
-  arithmetic, its ordering and its uniqueness, and it compares the three places the record
-  states each round against each other. An edit that breaks any of them fails the lint
-  rather than waiting for the next review to notice.
-- **Round 7's row in the rounds table now states 30 findings**, with both lenses named.
-
-### v1.19.0 is not a wire change, and the record's arithmetic is made to add up
-
-**Added in v1.19.0.** v1.19.0 changed **the document's own record** in this RFC and in the
-mission. The wire version stays `0x0105` and **no migration entry is required**; every
-published byte is unchanged.
-
-**What an implementation must follow (v1.19.0).**
-
-- **Nothing changes for an implementation.** v1.19.0 corrects the _record_ of the review.
-- **Every per-round total in §Adversarial Review, §Version History and the mission now
-  agrees** with its own severity breakdown, with the lens sub-counts, and with the round's
-  own artifact. Round 6 is **45** findings (22 wire, 23 crypto), round 12 is **34**, and
-  round 25's breakdown is **1 HIGH / 5 MEDIUM / 2 LOW**.
-- **The narrative under §Adversarial Review reads in round order**, and the duplicated
-  `### Round 25 — the code lens` heading is gone.
-
-### v1.18.0 is not a wire change, and the neighbours' records are re-synchronised
-
-**Added in v1.18.0.** v1.18.0 changed **rules and prose** in this RFC, and **amended two
-neighbour RFCs**. The wire version stays `0x0105` and **no migration entry is required**;
-every published byte is unchanged.
-
-**What an implementation must follow (v1.18.0).**
-
-- **Nothing changes for an implementation of ORR.** v1.18.0 corrects the _descriptions_ of
-  ORR in other documents.
-- **RFC-0853 is amended to v1.4.0**: its §10 now scopes RFC-0858 §4.1's family-table
-  obligation to the **labelled** derivations, completes the public-facts list with the
-  source's per-route message ordering, and accounts for that ordering in its de-anonymization
-  threat row. No derivation, label, key, nonce, byte count or wire format changed.
-- **RFC-0856 is amended to v1.3.0**: its §11.1 relay-knowledge list names the
-  `freshness_witness` and no longer claims to state §2.3's partition "exactly". No DRS
-  scoring, weighting or selection rule changed.
-
-### v1.17.0 is not a wire change, and the document's own record is corrected
-
-**Added in v1.17.0.** v1.17.0 changed **the document's own record** in this RFC only. The
-wire version stays `0x0105` and **no migration entry is required**; every published byte is
-unchanged.
-
-**What an implementation must follow (v1.17.0).**
-
-- **Nothing changes for an implementation.** v1.17.0 corrects the RFC's Version History
-  table, its round numbering, and its counts — the record of the review, not the protocol.
-- **The Version History table is strictly ascending and every version appears once.** The
-  duplicate `1.15.0` row is deleted and the `1.9.0` and `1.10.0` rows are moved into
-  place.
-- **The Adversary Review table records rounds 2 through 27 of the 2026-11-20-onward
-  series.** The 2026-05-27 series is recorded in the `1.1.0` Version History row and counts
-  as one round; a count of this document's rounds must state which set it means.
-- **§4.1's family table has fourteen labels**, not fifteen.
-
-### v1.16.0 is not a wire change, and the suite's coverage claim is scoped
-
-**Added in v1.16.0.** v1.16.0 changed **rules and prose** in this RFC only. The wire version
-stays `0x0105` and **no migration entry is required**; every published byte is unchanged.
-
-**Round 26 re-derived every published value from the text alone.** Every value reproduces.
-
-**What an implementation must follow (v1.16.0).**
-
-- **The vector suite is reproducible from the text alone**, and the claim is now **scoped**:
-  every published value re-derives, including the three instruction blocks (decrypted from
-  the published `encrypted_next_hop` fields), the destination layer (decrypted), the route
-  commitment, the Merkle tree and all three inclusion paths, all three session keys with
-  their nonces and MAC keys, the keyed hop MAC, both replay keys, the diversity digest in
-  both widths, and all nine cells of Vector 13's carrier table.
-- **Vector 2c's instruction block is 96 bytes.** The published value was **95**, with one `d2`
-  byte pair missing from its `domain_id`, for at least three revisions. The **ciphertext was
-  always right** — hop 1's published `encrypted_next_hop` decrypts to exactly the corrected
-  value — so the published plaintext was a transcription typo.
-
-### v1.11.0 is not a wire change, and the reason-name registry is made coherent
-
-**Added in v1.11.0.** v1.11.0 changed **rules and prose** in this RFC only. The wire version
-stays `0x0105` and **no migration entry is required**; every published byte is unchanged.
-
-**Round 21 re-verified round 20's fifteen closures and then read the document independently.**
-All fifteen held. The fresh-eyes pass then found **two HIGHs in the reason-name registry**, and
-the lesson is the one the loop has been teaching for twenty rounds: **a registry is a document
-like any other, and it has to be read as carefully as the prose that depends on it.**
-
-**What an implementation must follow (v1.11.0).**
-
-- **The reason-name registry governs, and it now has fourteen names.** A reason name is
-  _usually_ the §2.4 variant's name in `snake_case`, but six are not, and the registry's name
-  is the one that governs in every case: `unsupported_version` and `version_unsupported_source`
-  (both `UnsupportedProtocolVersion`), `replay` (`ReplayDetected`), `mac_failure`
-  (`MacVerificationFailed`), `decryption_failure` (`DecryptionFailed`) and `counter_rewind`
-  (`MessageIdCollision`, the source-side counter condition). The registry enumerates each
-  exception with its variant.
-- **`high_water_state_lost` is a reason name.** §2.4 and §Operational Requirements both
-  require the high-water store's loss to be counted and exposed as a distinct signal; until
-  v1.11.0 there was no name to expose it under, and the registry forbids inventing one. The
-  registry now has **fourteen** names.
-- **The cover traffic's emitter is the source**, not a gateway (§6.2).
-- **The destination receives the whole 172-byte outer header** and uses **five** of its
-  values — `route_id`, `message_id`, `dest_ephemeral_public`, `layered_route_root` and
-  `hop_count` (§2.7.4).
-- **§3.2 step 4 names the bound and the variant**: a relay's `hop_count` must be **2 to 8
-  inclusive**, and an envelope outside that range is dropped with
-  `InvalidHopIndex { index: hop_count, max: 8 }` and the reason name `invalid_hop_index`. A
-  carrier-ceiling breach is a different condition, dropped as `oversize`.
-- **Five carriers are excluded from onion routes at every permitted hop count** — **Twitter**
-  (~206 bytes), **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512) — all
-  below the 1342-byte threshold at `H = 2` (§2.7.7).
-
-### v1.10.0 is not a wire change, and the round-19 closures are made to propagate
-
-**Added in v1.10.0.** v1.10.0 changed **rules and prose** in this RFC and in the documents
-round 19 amended. The wire version stays `0x0105` and **no migration entry is required**; every
-published byte is unchanged.
-
-**Round 20 was the closure-verification lens.** It asked one question of every one of round
-19's 35 closures: _is this actually closed?_ The answer was **no, in fifteen places**, and the
-shape was uniform — **a closure written in one section and left standing elsewhere**. Two of
-the fifteen were not merely incomplete but **newly wrong**: round 19's Proof-of-Relay closure
-replaced a slot RFC-0850 does not have with another slot RFC-0850 does not have, and the
-architecture document's replacement struct was presented in **wire order** under the name
-`OnionHop`, dropping the warning the same round was written to preserve.
-
-**The most consequential finding was older than round 19.** Round 18's §2.3 closure — the
-HIGH finding that a relay learns the previous hop's gateway id, which §2.7.2 denies — was
-**recorded but never applied**. §2.3 was byte-identical in v1.7.0, v1.8.0 and v1.9.0: the
-sentence stayed, the six table cells stayed, and only the round record said they were
-corrected. Round 19 then amended three neighbours to state the **opposite** of what §2.3
-said, which is how the contradiction became visible. §2.3 is now corrected in this revision,
-and the three neighbours agree with it.
-
-**What an implementation must follow (v1.10.0).**
-
-- **§2.3's relay-knowledge partition is corrected.** A relay does **not** learn the previous
-  hop's gateway id: §2.7.2's hop record carries **no previous-hop field**, and §3.1's
-  layering means a relay at hop `i` receives `record[i]` and, after peeling, `record[i+1]` —
-  it never sees `record[i-1]`. What a relay observes of the hop before it is the **transport
-  peer address** it was handed the envelope by. The privacy conclusion is unchanged and in
-  fact **stronger** without the false premise. This applies to §2.3's table, §3.2's
-  per-hop-knowledge table and §Roles and Authorities.
-- **§What This Protocol Does Not Do item 8 now matches §Proof-of-Relay Integration.** The
-  proof is in **neither** the onion's layers **nor** the carrier envelope: RFC-0850's envelope
-  has no proof field and this RFC does not add one. A proof-carrying deployment must define
-  its own out-of-band channel.
-- **§4.1's conformance obligation on RFC-0853 is closed.** RFC-0853 v1.3.0 carries the
-  extract-and-expand construction and the `v2` domains; the obligation no longer says the
-  divergence is open.
-- **§2.7.7 now covers RFC-0850's platform table as well as §8.5.** **Twitter (~206 bytes)**,
-  **Bluesky (~221)**, **BLE (244)**, **LoRa (256)** and **IRC (512)** are all below the
-  1342-byte threshold at every permitted hop count and are therefore **excluded from onion
-  routes**; **UDP's 65535-byte ceiling** is one byte below Matrix's, so Matrix remains the
-  largest finite byte ceiling and the published `MAX_PLAINTEXT` figures are unchanged; and a
-  ceiling RFC-0850 states in **characters** is not a byte ceiling and is not used by this
-  RFC's bound.
-
-### v1.9.0 is not a wire change, and five neighbouring RFCs are amended to match it
-
-**Added in v1.9.0.** v1.9.0 changed **rules and prose** in this RFC, and **amended five other
-documents** so that they describe ORR as it now stands. The wire version stays `0x0105` and
-**no migration entry is required**; every published byte is unchanged.
-
-**No envelope field, byte count, size, platform identifier or protocol version changed in any
-of the amended documents.** The amendments correct _descriptions_ of ORR, and one primitive
-definition.
-
-| Document           | Version | What changed                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0853 (OCrypt)  | 1.2.0   | §1.1's `HKDF-BLAKE3` is now the **extract-and-expand** construction (it was RFC 5869's HKDF over HMAC-BLAKE3, which RFC-0858 §4.1 forbids substituting); §10's derivation uses the **v2** labels and the **`message_id`**; the layer order names the destination layer; the relay-knowledge sentence matches §2.3; the **forward-secrecy claim is withdrawn**; the threat table's two ORR rows no longer credit cover traffic |
-| RFC-0850 (DOT)     | 1.4.0   | §8.7.3's onion-hop frame is **withdrawn** — the onion is carried verbatim as the carrier payload, one carrier envelope per ORR message; §7.3's `RouteCommitment` is marked a different object from RFC-0858 §2.6's; the overlay layer's forward-secrecy column records per-message ephemerals                                                                                                                                 |
-| RFC-0856 (DRS)     | 1.1.0   | §11.1's knowledge list states §2.3's partition and says the **route length is public**; §11.3 no longer calls the onion encryption probabilistic; §4.2's `route_id` is marked a different object                                                                                                                                                                                                                              |
-| RFC-0860 (PoRelay) | 1.2.0   | The privacy table's traffic-analysis row no longer credits ORR's cover traffic as a mitigation                                                                                                                                                                                                                                                                                                                                |
-| RFC-0855 (MON)     | 1.1.0   | §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume                                                                                                                                                                                                                                                                                                                                |
-
-What v1.9.0 changes **in this RFC**:
-
-- **§Proof-of-Relay Integration names the slot that exists.** The proof **commitments** travel
-  in the **GDP advertisement** (RFC-0860 §10, RFC-0851). The `RelayForwardProof` itself has
-  **no slot** in RFC-0850's 282-byte `DeterministicEnvelope`, which has no proof field, and
-  **this RFC does not add one** — an implementation MUST carry it outside the carrier
-  envelope until RFC-0850 defines a field.
-- **§2.7.7 cites both of RFC-0850's ceiling tables**, and says which one this RFC uses where
-  they disagree (BLE: 244 bytes in §8.5, 512 in the platform table).
-- **§2.7.1's length rule names the transport framing**, not a length field inside RFC-0850's
-  envelope — the envelope has none.
-- **§9's rotation rule says the route commitment is recomputed**, not re-published: it travels
-  nowhere and no peer recomputes it.
-- **The RFC-0008 execution-class table** classifies the cover **rate** (a configured value)
-  rather than a cover-traffic timing that does not exist, and justifies transport selection by
-  determinism rather than by "configurable timeouts".
-- **§Dependencies** no longer describes RFC-0852 or RFC-0857 as onion-capable, and the
-  `NodeEnvelope::verify_version` citations are replaced with RFC-0871's carrier-envelope
-  version check, which exists.
-
-None of this changes a byte on the wire. An implementation of v1.8.0 that adopted the rules
-above stays conformant; one that did not must change.
-
-### v1.8.0 is not a wire change, but four statements that contradicted the body are corrected
-
-**Added in v1.8.0.** v1.8.0 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-What v1.8.0 changes that an implementation must follow:
-
-- **§2.3's knowledge table is corrected.** A relay does **not** learn the previous hop's
-  **gateway id** — §2.7.2 says a relay sees its own record and, after peeling, the next
-  hop's record, and no other. What it learns of the hop before it is the **transport peer
-  address** it was handed the envelope by, which is not the source's address except at the
-  entry relay. The isolation invariant is unchanged and now rests on a premise the format
-  supports.
-  **(This correction was recorded in v1.8.0 but NOT applied to the text: §2.3 was
-  byte-identical in v1.7.0, v1.8.0 and v1.9.0. It is applied in v1.10.0 — see the round-20
-  record. An implementer reading v1.8.0 or v1.9.0 must treat this bullet as a statement of
-  intent, not of the text.)**
-- **§10.1's account of the three uncovered header fields is a table**, one row per field, with
-  the effect of a rewrite stated exactly: the `route_nonce` is a **no-op**, the
-  `dest_ephemeral_public` fails at the **destination's** AEAD, and the `protocol_version` is
-  caught by the **version gate** — which §2.7.6 says protects **nothing**.
-- **the §Error Handling section's outstanding-variants bullet** now says that `Oversize`,
-  `InvalidSharedSecret` and `DescriptorFailure` have been in §2.4's enum since v1.4.7, and
-  that what is outstanding is the **implementation**.
-- **RFC-0860 is in the Dependencies' Requires block**, which it was missing from.
-- **§4.1's family discriminator classifies every row** — a family derivation, a family
-  derivation with a truncated salt, a prefixed hash, and the AEAD AAD prefix, which is not a
-  derivation at all.
-- **the §Performance Targets section's per-hop decryption row states its measurement basis** — an envelope
-  of 1024 payload bytes at the maximum permitted hop count.
-
-What v1.8.0 withdraws or corrects:
-
-- **§Capacity planning's high-water bound** is **65536 routes** (as §3.4's table says), and
-  2752512 bytes is **2.625 MiB**, not the "2.75 MiB" the document had been calling it. The
-  same figure in §10.2 and in the round-10 review record is corrected.
-- **RFC-0850's two tables together list four carriers with no finite ceiling** — Webhook and QUIC in §8.5, NativeP2P and TCP in the platform table — Webhook, NativeP2P, QUIC and
-  TCP — not two, so §2.7.5's second envelope maximum is reachable over two more carriers than
-  the document said.
-- Several cross-references now point at the section that holds the claim (§2.7.3, §2.7.4), the
-  §Threat coverage table's verification column is re-dated, and §Compatibility's two
-  version-pinning MUSTs are marked historical.
-
-None of this changes a byte on the wire. An implementation of v1.7.0 that adopted the rules
-above stays conformant; one that did not must change.
-
-### v1.7.0 is not a wire change, and the wire format is confirmed sound
-
-**Added in v1.7.0.** v1.7.0 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-**What v1.7.0 confirms.** A mechanical audit recomputed the whole wire format: every offset
-and size in §2.7 sums, the assembly formula `320 + 370 × H + payload` reproduces for every
-permitted `H`, and about **sixty published vector values** — the hop MACs, the blobs, the
-instruction ciphertexts, the destination layer, the outer header, the Merkle roots and paths,
-the route ids, the message ids, the replay keys, the commitment and all nine
-`MAX_PLAINTEXT` cells — were recomputed independently and **every one reproduces exactly**.
-There is **no** `(key, nonce)` reuse and every preimage is unambiguous. **The wire format of
-RFC-0858 is sound**, and an implementation that follows §2.7, §3.1, §4.1 and §10 produces a
-byte-compatible envelope.
-
-What v1.7.0 changes that an implementation must adopt:
-
-- **The version field is bound by nothing, and §2.7.6 says so.** `protocol_version` is in
-  three of the header's uncovered fields: no AAD contains it, the hop MAC's preimage does
-  not, and the descriptor does not carry it. **The version gate is a cleartext gate**, an
-  active attacker can trip it with two bytes, and the downgrade it exists to prevent is not
-  protected. **A peer MUST NOT treat the version field as an authenticated statement.**
-  (Binding it would change the preimage and every AAD — a wire change — and is a matter for
-  a future revision.)
-- **The source's work bound is `2 × hop_count + 1` AEAD encryptions** (§3.4) — **17** at the
-  maximum route of 8 hops, not the 9 v1.6.0 stated.
-- **`hop_count` MUST NOT exceed 65534** while the destination's ephemeral is separated from
-  the hop ephemerals by the reserved value `0xFFFF` rather than by its own label (§4.1).
-- §3.1's step 2k now names **three** header fields as outside the MAC's coverage, and
-  the §Security Considerations section's header-tampering row now states what a rewrite of each of them
-  actually does.
-
-What v1.7.0 withdraws or corrects:
-
-- **The route commitment is not publicly auditable** (§2.3, §2.1, §Security Considerations):
-  it binds source-local diversity scores and the whole ordered hop list, so **no node but the
-  source can recompute it**.
-- §4.1's family table no longer restates the destination ephemeral's info string, and the
-  cover domain key's preimage is no longer restated there.
-- §3.2's length-floor row states that 670 bytes is the floor for **that read**, and that the
-  smallest **conforming** envelope is 1060 bytes.
-
-None of this changes a byte on the wire. An implementation of v1.6.0 that adopted the rules
-above stays conformant; one that did not must change.
-
-### v1.6.0 is not a wire change, but it fixes a restated preimage and a construction that leaked
-
-**Added in v1.6.0.** v1.6.0 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-What v1.6.0 changes that an implementation must adopt:
-
-- **§4.1 gives the label and points at the section that defines the bytes.** v1.5.0's family
-  table restated the route id's preimage and did it **wrongly** — four of its eight fields, in
-  the wrong order — so an implementation that built from the table derived a different route
-  id, different session keys, nonces and MAC keys, and every envelope was dropped at the
-  peer's hop MAC. **A preimage is normative in the section that defines it, and nowhere else.**
-- **The cover route MUST have the same `hop_count`** as the live route's, and MUST be a
-  **separate route instance** with a fresh `route_nonce` (§Operational Requirements).
-  v1.5.0 required a **different** `hop_count`, which terminated the construction but made every
-  cover envelope a multiple of 370 bytes away from every real envelope — a length oracle.
-- **`min_trust_score` is in RFC-0860's composite points**, not on a 0-to-1000 scale
-  (§Operational Requirements, §7.2). On the old scale the whole permitted range sat below
-  every relay's composite, so the threshold filtered nothing.
-- **The relay's hop-count bound violation raises `InvalidHopIndex`** with the reason name
-  `invalid_hop_index` (§Error Handling, §2.4, §Monitoring). It previously raised the
-  **source-side** `InvalidRouteCount` and carried the reason name `malformed_envelope`, so one
-  reason name covered two conditions.
-- **The carrier-exclusion threshold is one inequality**: a ceiling **at or below**
-  `DOT_OVERHEAD + ONION_OVERHEAD(H)` MUST be excluded (§2.7.7).
-- **§4.1 states that the destination's ephemeral uses `0xFFFF` in place of the hop index**
-  (§3.1 step 1a). Deriving it with a hop index fails every message at the destination's AEAD.
-- **The cover-overhead target is at most 30 percent of the total**, i.e. `COVER_RATIO` at most
-  **4285** basis points (§Performance Targets, §Operational Requirements). v1.5.0's 3000 was
-  23 percent of the total, not the maximum that meets the target.
-- **`entry_gateway` and `exit_gateway` are the route's endpoint ids**, not the hop records'
-  `relay_gateway` fields (§2.1).
-
-What v1.6.0 withdraws or corrects:
-
-- **The largest constructible envelope is 65254 bytes on a route with a finite carrier**, and
-  the 68816-byte arithmetic maximum remains constructible on an all-unbounded route
-  (§2.7.5, §3.4). v1.5.0 said 68816 was not constructible at all.
-- **The hop MAC leaves three of the header's eight fields uncovered**, not two: the
-  `route_nonce`, the `dest_ephemeral_public` and the `protocol_version` (§10.1, §Security
-  Considerations). Rewriting the `route_nonce` is a **no-op**, not a denial-of-service
-  vector.
-- **The route commitment is not a "consensus-verifiable proof"** (§RFC-0008 Execution Class
-  Mapping): it travels nowhere and is verified by no one (§2.6).
-
-None of this changes a byte on the wire. An implementation of v1.5.0 that adopted the rules
-above stays conformant; one that did not must change.
-
-### v1.5.0 is not a wire change, but it fixes two rules that were impossible to implement
-
-**Added in v1.5.0.** v1.5.0 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-What v1.5.0 changes that an implementation must adopt:
-
-- **The cover-rate formula divides by 10000** (§6.2). `COVER_RATIO` is in basis points and the
-  formula now says so: `cover_rate = max(MIN_COVER_RATE, real_traffic_rate * COVER_RATIO /
-10000)`, with the division rounded **down**. v1.4.9's formula omitted the division, so a
-  configured ratio of 15000 produced 15000 times the real rate.
-- **The destination's duplicate-pair insertion is step 7 of its own** (§3.2, §10.1). It
-  happens after the duplicate check of step 6 and before the payload is delivered. v1.4.9's
-  placement — "after steps 1 to 5 have all passed, that is, only immediately before the
-  payload is delivered" — put the insertion **before** the duplicate check, so a conforming
-  destination rejected every envelope it accepted.
-- **There is one registry of reason names** (§Operational Requirements → Monitoring): eighteen
-  names, each with its actor, its §2.4 variant and its metric identifier. The ten-name list
-  that lived in this section's v1.4.7 entry has been removed, because a registry in a
-  changelog is not a registry. An implementation that counted drops under its own names SHOULD
-  adopt these.
-- **§4.1 distinguishes the family's two kinds of member.** The route id, the route commitment,
-  the hop leaf, the replay key, the message id and the cover domain key are **prefixed
-  hashes** with no salt and no info string, and MUST NOT be run through the extract-and-expand
-  primitive. v1.4.9's "every derivation uses a label as both the salt and the leading bytes of
-  the info string" said otherwise of six of the derivations it tabulated.
-- **`DescriptorFailure { check }` enumerates its `check` values** as the number of the
-  destination step that failed (§2.4, §3.2), and the length-floor drops raise
-  `MalformedEnvelope { expected_min, actual }` (§3.2 step 2, §Error Handling).
-
-What v1.5.0 withdraws or corrects:
-
-- **`MAX_PLAINTEXT` may be negative** (§2.7.7): a negative value means the route is
-  inadmissible, which is what Vector 13's `-1562` cell has always meant.
-- **The largest constructible envelope is 65254 bytes** on a route with a finite carrier,
-  while the arithmetic 68816 remains constructible on an all-unbounded route (§2.7.5, §3.4),
-  because §2.7.7 caps the payload at `MAX_PLAINTEXT`.
-- **The epoch's duration has a minimum** — at least 1 hour (§Operational Requirements), which
-  §2.1 and §9 now point at rather than contradicting.
-- The Determinism Requirements no longer say the replay cache's eviction **reads a clock**:
-  the window is counted in messages (§10.2).
-
-None of this changes a byte on the wire. An implementation of v1.4.9 that adopted the rules
-above stays conformant; one that did not must change.
-
-### v1.4.9 is not a wire change, but it withdraws claims and fixes three rules
-
-**Added in v1.4.9.** v1.4.9 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-What v1.4.9 changes that an implementation must adopt:
-
-- **`COVER_RATIO`'s range is 0 to 65535**, not 0 to 100000 (§6.2, §Operational Requirements,
-  §2.5's field comment). The ratio is carried in a `u16`, so v1.4.8's upper half was
-  unrepresentable and an implementer would have clamped silently.
-- **`domain_key` is a SHOULD, not a MUST**, as the source's sole entropy input to route
-  selection (§7.2). This RFC does not specify the DRS input set (A13) and RFC-0856's selection
-  is not required to accept a domain key, so v1.4.8's MUST was unsatisfiable.
-- **The cover route MUST have the same `hop_count`** as the live route's and a **fresh
-  `route_nonce`** (§Operational Requirements). v1.4.8's construction relied on a `domain_key`
-  swap that the selection may not consume, so its difference assertion had no terminating
-  case; v1.4.9's replacement — a **different** `hop_count` — terminated but handed the
-  observer a length oracle, and v1.6.0 replaced it.
-- **`ORR_REPLAY_WINDOW` is counted in messages, not in time** (§10.2, §Operational
-  Requirements). v1.4.8 gave two incompatible eviction rules, and the witness-based one could
-  never fire, so the cache grew without bound.
-- **§10.2 no longer claims the `route_nonce` is an audit hook.** No auditor can use it: three
-  of the route id's preimage fields are never published (§2.1).
-
-What v1.4.9 withdraws rather than changes:
-
-- The claim that **cover traffic mitigates traffic analysis**, that it **hides the presence of
-  real traffic**, and that there is **jitter** in this protocol. §6.2 specifies a rate, not a
-  timing model, and §6.3 says in terms that there is no jitter. The **new normative §What
-  This Protocol Does Not Do** section is the single authoritative statement of these limits,
-  and it governs over any summary, goal or threat table elsewhere in this document.
-
-None of this changes a byte on the wire. An implementation of v1.4.8 that adopted the three
-rules above stays conformant; one that did not must change.
-
-### v1.4.8 is not a wire change, but it adds two checks and settles the relay's procedure
-
-**Added in v1.4.8.** v1.4.8 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged.
-
-What v1.4.8 changes that an implementation must adopt:
-
-- **The relay performs two new checks.** It checks that the instruction block's transport
-  vector hashes to its own record's `transport_vector_root` (§3.2 step 12), and it checks that
-  its own `hop_index` is not less than the header's `hop_count` (§3.2 step 5). An
-  implementation of v1.4.7 that coded the procedure as written made **neither** check.
-- **The relay's length floors are corrected and split.** The payload blob's plaintext floor is
-  **518 bytes at a relay hop** and **148 bytes at the exit hop** — the exit's blob is the
-  destination layer, whose minimum is the 132-byte descriptor plus its 16-byte tag. v1.4.7's
-  single 518-byte floor meant that **every conforming exit hop dropped every conforming
-  envelope**, and an implementation that adopted it broke the protocol on its first two-hop
-  route.
-- **The relay's two AEAD opens state their AAD**, and the relay forwards **bytes** rather than
-  re-serialized fields.
-- **The destination enforces the 65536-byte payload maximum**, keeps its duplicate set in
-  **insertion order** with a 65536-entry bound, and applies a version gate before anything
-  else.
-
-None of this changes a byte on the wire. An implementation of v1.4.7 that made the two checks
-and adopted the split floors stays conformant; one that did not must change.
-
-### v1.4.7 is not a wire change, but it adds an error enum, an operational section, and a source rule
-
-**Added in v1.4.7.** v1.4.7 changed **rules, prose and the error enum**, not the format: the
-wire version stays `0x0105` and **no migration entry is required**. Every published byte is
-unchanged.
-
-What v1.4.7 changes that an implementation must adopt:
-
-- **§2.4's error enum grows by six variants** — `Oversize`, `MalformedEnvelope`,
-  `CommitmentFailure`, `InvalidSharedSecret`, `DescriptorFailure` and `HighWaterStateLost` —
-  and the protocol acquired the **normative reason names** that §Operational Requirements
-  uses as metric labels. (The **registry** of reason names is the table in §Operational
-  Requirements → Monitoring; it is exhaustive and it was the only place a name was defined.
-  The ten-name list that used to live here was moved there in v1.5.0, because a registry in a
-  changelog is not a registry.) An implementation that counted drops under its own names
-  SHOULD adopt these, so that two implementations' counters are comparable.
-- **A new §Operational Requirements section** states the operational defaults, the cover
-  route's construction, the key lifecycle, the bounds and their loss procedures, the drain and
-  rollback procedure, and the capacity numbers. It is **normative on the operator** and
-  **implementative on the node**, and it is the section a deployment reads.
-- **§5.2.1** states where this RFC's `TransportVector` comes from, and **§7.2**, **§9**,
-  **§10.1** and **§2.7.7** gain the rules the operator lens found missing (the cover route's
-  construction, rotation's requirements, the counter's atomicity and bound, and the carrier
-  set).
-- **§6.2's cover-policy mapping table is corrected** — it named a `CoverPolicy` variant that
-  does not exist — and the two cover constants now have **defaults**.
-
-Nothing that a conforming v1.4.6 implementation emits changes. What changes is what it must
-**count**, what it must **do when its state is lost**, and what an operator must **configure**.
-
-### v1.4.6 is not a wire change, but it settles several rules an implementation had to guess
-
-**Added in v1.4.6.** v1.4.6 changed **rules and prose**, not the format: the wire version stays
-`0x0105` and **no migration entry is required**. Every published byte is unchanged — the
-vectors of §Test Vectors reproduce exactly as they did in v1.4.5 — and the envelope a
-conforming source emits is byte-identical to v1.4.5's.
-
-What v1.4.6 settles are the rules a conforming implementation had to **guess**:
-
-- **The replay-state write point** (§10.2). The insert happens **after the hop MAC has
-  verified and the layer has opened** (§3.2 step 15) — not after the MAC alone. An
-  implementation that inserted on MAC validity alone was the pre-v1.4.2 behaviour and was
-  **not conformant**; it must be corrected.
-- **The persisted counter's meaning** (§10.1). The durable record holds the **value in use**,
-  and a value that is in the record is **spent**.
-- **The counter's reservation is atomic** (§10.1 rule 5). Two concurrent emissions MUST NOT
-  take the same counter value.
-- **`MAX_PLAINTEXT`'s carrier set** (§2.7.7). The `min` runs over every hop's forwarding
-  transport and is conservative; the **binding** carrier is the source → entry transport, and
-  a source MUST check the envelope against that ceiling as well.
-- **The relay's "measured size"** (§2.7.7) excludes the DOT envelope's 282 bytes.
-- **The minimum envelope lengths** (§3.2 step 2), and the requirement that the onion occupy
-  the whole carrier payload (§2.7).
-- **The destination's duplicate-set insertion point** (§10.1) — only after every descriptor
-  check has passed.
-- **The relay's transport-vector-root check** (§2.7.3): a relay MUST verify that the
-  instruction block's transport fields hash to its own record's `transport_vector_root`.
-- **The error set** (§2.4): three variants the protocol requires are added, and two rows of
-  the §Error Handling table are reassigned to the transport layer and to the source.
-
-An implementation of v1.4.5 that guessed differently MUST change its behaviour to match
-v1.4.6. An implementation of v1.4.5 that guessed the way v1.4.6 now specifies is unchanged.
-
-### v1.4.5 is not a wire change either, but it changes two rules a peer enforces
-
-**Added in v1.4.5.** v1.4.5 changed **published values, validation rules and routing rules**, not
-the format: the wire version stays `0x0105` and **no migration entry is required**. What it
-changed that a peer must notice:
-
-- **The minimum relay-hop plaintext.** §3.2 step 14's floor moves from "354 bytes plus 16
-  bytes" to "354 bytes plus 164 bytes" — 518 bytes, the smallest plaintext a conforming
-  envelope can have (a hop record plus the exit's 148-byte destination layer and its 16-byte
-  tag). A peer that accepted the looser floor was accepting plaintexts no conforming
-  envelope contains; it MUST drop them, and it now has a rule that says so. **This is a
-  validation change, not a format change**: no conforming envelope is affected, because no
-  conforming envelope was ever shorter.
-- **The carrier-ceiling exclusion is now per hop count.** §2.7.7's threshold is
-  `282 + (320 + 370 * H)` for the route's own `H` — 1342 bytes at `H = 2`, 3562 bytes at
-  `H = 8` — instead of the two-hop figure regardless of the route's length. A **source**
-  that selected hops against the old rule MUST re-evaluate: a carrier that was admissible
-  for a two-hop route is not admissible for an eight-hop one, and `MAX_PLAINTEXT` for such a
-  route is now defined to be excluded rather than negative. A **relay** is unaffected.
-- **The `min` in `MAX_PLAINTEXT` is taken over finite carrier ceilings only.** RFC-0850
-  two tables list Webhook, NativeP2P, QUIC and TCP as "Unlimited", so a route over those carriers had no defined
-  `MAX_PLAINTEXT` before; it now has the source's own payload limit.
-
-The **published values** also grew: Vector 2c (hop 1's key material), the `mission_id`-bound
-route id in Vector 1, the `hop_index = 1` replay key in Vector 6, the two legacy rejection
-assertions in Vector 4, and Vector 13 (the carrier-ceiling table). An implementation that
-built its conformance suite from the v1.4.3 or v1.4.4 published vectors should extend it
-with those, but nothing it already had becomes wrong.
-
-### v1.4.4 is not a wire change
-
-**Added in v1.4.4.** v1.4.4 changed **published values and prose**, not the protocol: the wire
-version stays `0x0105` and **no migration entry is required**. What changed is that the
-document's own published test vector was a v1.4.0-era envelope — Vector 7's outer header
-carried `protocol_version = 0x0104` while §2.7.1 and §2.7.6 mandate `0x0105` — and that three
-restatements printed the `message_id` construction in its pre-v1.4.3 **unkeyed** form. Both are
-now corrected, and every value that depends on them is republished.
-
-An implementation that built its conformance suite from **v1.4.3's published vectors** and
-therefore emitted `0x0104` bytes must correct that suite. It does **not** need to change the
-protocol, and it does **not** need to change `protocol_version`: the bytes it emitted were
-never conformant to §2.7.1, and every conforming peer rejected them at the version gate
-(§Error Handling).
-
-### v1.4.2 and v1.4.3 Wire Incompatibility and Migration
-
-**Added in v1.4.2, extended in v1.4.3.** The onion's protocol version moves to `0x0105`.
-Three changes since `0x0104` break the wire:
-
-1. **The hop MAC's preimage grew.** Since v1.4.0 it covers the outer header's
-   `layered_route_root` and `hop_count` and a 4-byte length delimiter for the payload blob,
-   in addition to the domain label, the hop index, the route id, the message id, the
-   freshness witness, the record's cleartext fields, the blob and the `encrypted_next_hop`
-   field (§3.1 step 2k). A `0x0104` peer computes a different MAC for the same envelope and
-   drops it.
-2. **The `transport_vector_root` field acquired a pinned meaning.** It is now, by §2.7.2,
-   `BLAKE3-256(transport_type(u16 BE) ‖ domain_id ‖ priority(u16 BE) ‖ bandwidth_class(u8) ‖
-censorship_score(u8))` over that hop's transport vector — the same value RFC-0856 §5.3's
-   route-level root is **not**. A `0x0104` peer that takes the field as the source published
-   it computes a different hop leaf, and therefore a different route root, a different route
-   id and different keys.
-
-3. **The `message_id` became a keyed digest** (§10.1, v1.4.3). `message_id` is now
-   `BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:message_id" || route_id ||
-counter)`. Every key derivation binds the message id, so every session key, nonce and MAC
-   in an envelope changes with it: a `0x0104` peer derives a different key for the same
-   envelope and drops it.
-
-A `0x0104` peer therefore rejects a `0x0105` envelope at the version gate, and a `0x0105`
-peer rejects a `0x0104` envelope there. As with every version bump, there is no negotiation
-and no mixed-route mode: a route is one version from end to end.
-
-### v1.4.0 Wire Incompatibility and Migration
-
-**Added in v1.4.0.** v1.3.x onions and v1.4.0 onions are **not** interchangeable, for three
-reasons, and the onion's protocol version moved to `0x0104` at that revision:
-
-1. **The outer header's offset 132 now carries the `route_nonce`** (§2.1, §2.7.1) instead of
-   the route-level `transport_vector_root`, which no participant could check and which no
-   participant used. The **width** is unchanged, so the header is still 172 bytes and every
-   size formula in §2.7.7 and §3.4 is unchanged; the **contents** changed.
-2. **The route id's preimage now binds the `route_nonce`** (§2.1). A v1.3.x peer that
-   recomputes a route id from public inputs will compute a **different** value, and a v1.4.0
-   envelope's route id is not reproducible by a v1.3.x implementation. Because the route id is
-   an input to every key derivation, a v1.3.x peer cannot derive any key of a v1.4.0 envelope.
-3. **The layering model changed in v1.3.2 and the hop MAC's preimage changed in v1.4.0**: each
-   hop's record is nested inside the previous hop's payload blob (§2.7.5, §3.1 step 2j), and
-   the hop MAC covers the payload blob as received, tag included, together with the outer
-   header's `layered_route_root` and `hop_count` and a 4-byte length delimiter (§3.1 step
-   2k). A v1.3.x peer parses a v1.4.0 envelope into the wrong structures, and a v1.3.2 peer
-   computes a different MAC for the same envelope.
-
-A v1.3.x peer therefore rejects a v1.4.0 envelope at the version gate, and a v1.4.0 peer
-rejects a v1.3.x envelope at the version gate. There is no on-the-wire negotiation and no
-mixed-route mode: a route is either v1.3.x or v1.4.0 from end to end, and a source MUST NOT
-mix the two on one route. Because the route id is derived from the route's construction and
-the source's `route_nonce` (§2.1), a source that changes version draws a new route nonce, so
-the route id and therefore every key on the route change with it; there is no way to run a
-v1.3.x route through a v1.4.0 relay.
-
-### v1.3.0 Wire Incompatibility and Migration
-
-**Revised in v1.3.0.** v1.2.0 onions and v1.3.0 onions are **not** interchangeable. The
-onion's protocol version is a `u16` at **offset 96** of the outer header (§2.7.1,
-§2.7.6). That revision's value was `0x0103`; the current value is `0x0105` (§2.7.6). A peer
-MUST read it before any
-decryption and MUST drop an envelope whose version it does not implement, counting an
-**unsupported-version drop** — an outcome distinct from a MAC failure, a commitment failure
-and an oversize drop. **This field is the onion's version gate and nothing else is**: the
-RFC-0850 carrier envelope has its own `version` field, which versions the DOT envelope and
-not the onion, and **RFC-0871's carrier-envelope version check** checks the carrier — it MUST
-NOT be used as the onion's gate.
-
-The v1.2.0 onion had **no version field on the wire**: the version existed only in prose
-(§Compatibility, v1.2.0, claimed "the version is carried in the cleartext outer header"
-while no such field existed). A v1.2.0 envelope therefore cannot be parsed as a v1.3.0
-envelope at all — the first two bytes of a v1.2.0 envelope are the first two bytes of
-whatever the source happened to put there — which is exactly why the field is now specified,
-specified in one place, and read first.
-
-**What changed on the wire in v1.3.0.**
-
-1. **The outer header is now defined and carries the protocol version** (§2.7.1). It grew
-   from the prose enumeration of §3.1 v1.2.0 ("route_id, message_id, hop_count,
-   layered_route_root, the route commitment, the per-hop inclusion paths" — which wrongly
-   listed the per-hop inclusion paths as header fields) to a fixed 172-byte structure. The
-   route commitment is **not** in it (§2.6); the freshness witness is (§10.1).
-2. **The hop record is now defined** (§2.7.2), 354 bytes, with the `encrypted_payload_fragment`
-   field deleted and the `encrypted_next_hop` field fixed at 128 bytes.
-3. **The next-hop instruction block is pinned at 96 bytes** (§2.7.3), byte for byte the layout
-   the shipped code builds and parses, with the reserved region and the 16 padding bytes
-   after the AEAD tag required to be zero.
-4. **The destination layer is now openable** (§2.7.1, §2.7.4): the destination's ephemeral
-   public key is on the wire, and the destination layer's plaintext is the descriptor of
-   §2.7.4, which carries no hop descriptor and no inclusion path.
-5. **The hop MAC's preimage is now byte-exact** (§3.1 step 2k) and covers the hop record's
-   cleartext fields, the header's message-scoped fields and the whole encrypted-next-hop
-   field.
-
-**Migration.**
-
-- A v1.3.0 node MUST NOT attempt to peel a v1.2.0 onion. There is no downgrade path and no
-  dual-format envelope: the format change is deliberate, and the format was undefined in
-  v1.2.0.
-- Deployments MUST NOT run v1.2.0 and v1.3.0 peers on the same route. Route selection
-  (§8 Route Construction via DRS) MUST pin the protocol version of the hops it selects, so
-  that a route is never built from a mix of versions.
-  **This requirement was historical and no longer holds (marked in v1.8.0).** From v1.4.2
-  onward the wire version is `0x0105` for every revision, so the versions **interoperate**
-  and there is nothing to pin: the version is a **peer** property, not a **route** property.
-  §Operational Requirements says so, and the MUST above is retained here only as the
-  requirement that applied **between v1.2.0 and v1.3.0**.
-- v1.2.0 traffic is expected to drain during the upgrade window; relays drop it and count it
-  as an unsupported-version drop.
-
-### v1.2.0 Wire Incompatibility and Migration
-
-**Revised in v1.2.0.** Three changes in this revision break the wire format of every onion
-built under v1.1.0:
-
-1. **The nonce derivation.** v1.1.0 derived one nonce per hop and used it for both the
-   payload and the instructions. v1.2.0 derives one nonce per purpose, from distinct HKDF
-   info strings, in a new KDF family (`ocrypt:onion:v2:*`). A v1.1.0 peer and a v1.2.0 peer
-   derive different session keys and different nonces from the same inputs.
-2. **The route id preimage.** v1.2.0 binds the ordered hop list through the layered route
-   root. A v1.1.0 route id and a v1.2.0 route id for the same route are different values, so
-   the derived keys differ even before the KDF family is considered.
-3. **The destination layer.** v1.2.0 adds an innermost layer that only the destination can
-   open. A v1.2.0 exit relay forwards a blob that a v1.1.0 exit relay would have decrypted as
-   the payload.
-
-Consequently **existing onions are incompatible** with v1.2.0 peers, and a v1.1.0 onion
-presented to a v1.2.0 relay fails authentication (the hop MAC does not verify) and is dropped.
-
-**Version bump.** The protocol version moves from v1.1.0 to **v1.2.0**. v1.2.0 stated that
-the version "is carried in the cleartext outer header of every onion" and that "a relay MUST
-drop an envelope whose protocol version it does not implement" — but no version field was
-defined on the wire, so there was nothing to gate on. **v1.3.0 defines the field**
-(§2.7.1, §2.7.6) and the gate keys off it. The v1.2.0 paragraph is retained as the history
-of the intent; the operative rule is the v1.3.0 section above.
-
-**Migration story.**
-
-- The v1.2.0 outer header carries the protocol version, the `route_id`, the `message_id`, the
-  `hop_count`, the `layered_route_root` and the route commitment. A v1.2.0 node can read all
-  of them before any decryption, which is what lets a mixed deployment drop v1.1.0 traffic
-  without ambiguity.
-- Deployments MUST NOT run v1.1.0 and v1.2.0 peers on the same route. Route selection
-  (§8 Route Construction via DRS) MUST pin the protocol version of the hops it selects, so that
-  a route is never built from a mix of versions.
-  **This requirement was historical and no longer holds (marked in v1.8.0),** for the same
-  reason as the v1.2.0-to-v1.3.0 requirement above: from v1.4.2 onward every revision speaks
-  `0x0105`.
-- A source upgraded to v1.2.0 constructs v1.2.0 onions only. There is no downgrade path and
-  no dual-format envelope: the format change is deliberate, because the v1.1.0 construction is
-  the defect this revision removes, and carrying it forward "for compatibility" would carry
-  the payload-recovery attack with it.
-- v1.1.0 traffic is expected to drain during the upgrade window; relays drop it and count it
-  as an unsupported-version drop, which is distinguishable from a MAC failure.
+**What an implementation must follow (v1.33.0).**
+
+- **Nothing changes on the wire.** v1.33.0 corrects what the document measures and promises.
+- **Every CPU target is measured on an envelope of 1024 payload bytes at the maximum
+  permitted hop count.** A per-hop CPU figure without the envelope size is not comparable
+  between operators.
+- **The relay's per-envelope work is proportional to the 65536-byte protocol payload
+  maximum.** The RFC defines no `MAX_PAYLOAD`.
+- **The source performs `2 × hop_count + 1` AEAD encryptions per message**, made up of
+  `hop_count` instruction-block encryptions, `hop_count` payload-blob encryptions and one
+  destination-layer encryption.
+
+### v1.34.0 is not a wire change, and the compatibility record is in order
+
+**Added in v1.34.0.** v1.34.0 reordered §Compatibility, stated the section's scope, and
+corrected the "RFC-0843 Integration" subsection. The wire version stays `0x0105` and **no
+migration entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.34.0).**
+
+- **Nothing changes on the wire.** v1.34.0 reorders and scopes the record.
+- **§Compatibility now runs v1.2.0 → v1.33.0, oldest first**, and the review-record linter
+  fails on a non-ascending section.
+- **The section carries every revision from v1.4.2 onward**, plus the three earlier
+  wire-format revisions; **v1.1.0, v1.3.1, v1.3.2 and v1.4.1 have no entry**, and the
+  section now says so.
+- **ORR's carriers come from RFC-0850**, and its envelopes travel **hop by hop** (§2.3).
+  Gossip propagation is RFC-0852's, and this RFC lists it as a future integration point.
 
 ### Forward Compatibility
 
@@ -9626,6 +9709,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.31.0 | 2026-11-22 | **Round 41 — the dependencies-and-targets lens: what the protocol needs, and what it promises: 4 findings (1 MEDIUM / 3 LOW), all closed here.** The **MEDIUM was a target whose stated condition does not hold for half the policy variants**: §Performance Targets stated the cover overhead as "≤ 30% of the total … **i.e.** `COVER_RATIO ≤ 4285` basis points", but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and `Proportional { ratio }` a `MIN_COVER_RATE` of **0** — so a `Constant` domain satisfies the stated condition **vacuously** while its actual overhead is `min_rate / (real + min_rate)`, which the document bounds nowhere: a domain setting `min_rate` above its own real rate is at **100%** overhead. Both the target and the §Operational Requirements derivation now state that the target constrains the domain's **cover fraction of the total**, whichever variant sets it. The **LOWs**: **Optional** list in §Dependencies was **broken in half** by the "RFC-0860 is REQUIRED, not optional" paragraph, which sat between the RFC-0104 entry and the RFC-0105 entry, so RFC-0105 read as a **Requires** entry — the paragraph now sits above the Optional list; **RFC-0104 (DFP) and RFC-0105 (DQA) appear nowhere else in the document**, and this RFC performs no floating-point and no quant arithmetic, so both entries now say they are **not used by this revision**; and the §Operational Requirements paragraph that derives the 4285 basis points began with a lower-case "the" after a full stop. **What the sweep found sound**: the **Layer** statement is right and self-consistent, every RFC the document names as a dependency exists in the tree, RFC-0860's three citations all still require it, and the performance table's other six targets carry no derivation to check. **The wire version does NOT move**: v1.31.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.32.0 | 2026-11-22 | **Round 42 — the security-table lens: the three attack tables and the threat-coverage table, cell by cell: 6 findings (4 MEDIUM / 2 LOW), all closed here.** Every cell in a security table is a claim about the protocol, and in all six findings the pattern was the same — a cell named a mechanism and dropped the qualification the body carries, and in two cases the dropped qualification was the difference between a mitigation and a non-mitigation. The **first MEDIUM**: "Eclipse attack | Multi-transport diversity", while §What This Protocol Does Not Do item 10 says no route is guaranteed to span three carriers, G3 is a **target, not a constraint**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field** and this RFC adds none, and §Proof-of-Relay Integration says the proof has **no slot** — so within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 states "**The cover traffic is NOT indistinguishable, and this RFC does not claim that it is**" — what exists is **structural** identity (same layers, same transport vectors and format, same length formula). The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key's contribution to selection is a **SHOULD** RFC-0856 is not required to accept. The **LOWs**: both Sybil cells name mitigations that are the **source's own** and **off by default** (`min_trust_score` and `min_transport_diversity` both default to 0, and the Threat Model assumes Sybil gateways are present), and the two DRS cells name determinism without §2.3's limit — the route is computable by anyone who can derive the source's inputs (A13) — while the route-poisoning cell names "the destination's own policy", which **this RFC does not specify**. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had, and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out. **The wire version does NOT move**: v1.32.0 changes a table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.33.0 | 2026-11-22 | **Round 43 — the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets: 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that §Capacity planning attributed a measurement basis to §Performance Targets "that §Performance Targets does not state", and recorded "**The basis is now in the row that states the target**" — it was not. §Performance Targets was, and still was, a bare table whose per-hop decryption row reads "**<2ms>**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The basis is now a preamble to the table, applying to every CPU row in it. The **first MEDIUM**: §3.4's work bound stated the relay's per-envelope cost as "`O(MAX_PAYLOAD)`" — a name **defined nowhere** in this RFC, whose names are `MAX_PLAINTEXT(route)` and the 65536-byte protocol maximum — and the same paragraph had already removed `MAX_HOPS` from that very sentence in v1.7.0 for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count it was introduced as. The split is now stated correctly. **What the sweep found sound**: §3.4's arithmetic — the maximum envelope **68816**, the maximum payload blob **68290**, the high-water state **524288** pairs at 42 bytes = **21 MiB**, the replay cache **2 MiB**, the inclusion path **3** slots; §2.7.7's ceiling rule — the exclusion thresholds **1342** and **3562**, `MAX_PLAINTEXT` **61974** on the largest finite carrier at H = 8, and Discord at H = 8 = **−1562**, which is Vector 13's published figure; and §Capacity planning's arithmetic — 21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty (68816 against 1060 = 64.9). **The wire version does NOT move**: v1.33.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.34.0 | 2026-11-22 | **Round 44 — the compatibility-record lens: what each revision changed, and in what order it is listed: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The **MEDIUM was a list in three different orders**: §Compatibility ran **v1.12.0, v1.13.0, v1.14.0, v1.15.0**, then the eighteen entries from **v1.16.0 to v1.33.0 newest-first**, then **v1.11.0 down to v1.2.0, also newest-first** — so a reader looking for v1.20.0 had to scan past thirteen newer entries, while every other version-ordered list in this document is ascending (§Version History, machine-enforced since round 30; the §Adversarial Review narrative; the F-item list, fixed in round 37). The section now runs **v1.2.0 → v1.33.0**, oldest first, and `scripts/lint-orr-review-record.py` gained a check that fails on a non-ascending Compatibility section — mutation-tested by swapping two adjacent entries. The **LOW was a scope the section never stated**: it carries every revision from **v1.4.2** onward plus the three earlier revisions that changed the wire format, but **v1.1.0, v1.3.1, v1.3.2 and v1.4.1 have no entry** and the section said nothing about them; a preamble now states the scope and where their changes are recorded. **What the sweep found sound**: the three wire-format entries agree with §2.7.6's `0x0105` gate, which covers every revision from v1.4.2 onward, and the Forward Compatibility bullets each name an extensibility that exists. It also found the "**RFC-0843 Integration**" subsection **stale**: it said "ORR extends RFC-0843's native P2P with onion privacy" and that "RFC-0843 provides gossipsub for message propagation", while RFC-0843 is not among this RFC's dependencies, ORR's envelopes travel **hop by hop** (§2.3), and gossip propagation is **RFC-0852's** — listed here as "a future integration point, not an onion mechanism". The "**Tor Compatibility**" subsection is sound: it already withdraws the forward-secrecy borrowing and cites §3.3. **The wire version does NOT move**: v1.34.0 reorders and scopes the record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

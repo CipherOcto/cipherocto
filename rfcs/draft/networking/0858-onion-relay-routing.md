@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.26.0
+version: 1.27.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4136,7 +4136,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.26.0** (corrected in v1.26.0: the pointer was still at revision 1.25.0 — it had itself
+1.27.0** (corrected in v1.27.0: the pointer was still at revision 1.26.0 — it had itself
+been corrected in v1.26.0: the pointer was still at revision 1.25.0 — it had itself
 been corrected in v1.25.0: the pointer was still at revision 1.24.0 — it had itself
 been corrected in v1.24.0: the pointer was still at revision 1.23.0 — it had itself
 been corrected in v1.23.0: the pointer was still at revision 1.22.0 — it had itself
@@ -4150,7 +4151,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-one** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4161,8 +4162,8 @@ v1.17.0 historical-record closures, the v1.18.0 dependent-record closures, the v
 record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
-governing-list closures. The five answers below were re-checked against
-the v1.26.0 text).
+governing-list closures and the v1.27.0 future-work closures. The five answers below were
+re-checked against the v1.27.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4348,6 +4349,7 @@ to match.
 | Round 34 (the link lens: every relative link in the ORR surface, resolved against the tree)                                                                                                                                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r34-link-lens.md`                                                                                                                          | **2 findings** — **1 HIGH, 1 MEDIUM**. A link is a claim about where something is, and every one of this RFC's **four** `§Related Use Cases` links was broken: they were written repository-root-relative (`docs/use-cases/…`), which from `rfcs/draft/networking/` resolves to `rfcs/draft/networking/docs/use-cases/…` — a directory that does not exist — while all four target files exist at `docs/use-cases/`. **The same defect was in all five neighbour RFCs**: they write `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…`, also broken — **23 broken links** across the six networking RFCs. The correct prefix is `../../../docs/…`. The links are now corrected in all six documents, and each of the five neighbours is amended with a recorded row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Round 35 (the summary lens: every claim the document makes about itself — the Summary, the Design Goals, the Rationale and the Alternatives — checked against the section it describes)                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r35-summary-lens.md`                                                                                                                       | **3 findings** — **2 MEDIUM, 1 LOW**. Round 33 found a cost model that contradicted the protocol's own defaults, and round 34 followed the guide's thread; round 35 asks the general question: **what does the document say about itself, and does it agree with the rules it summarises?** The **first MEDIUM** was in the feature list in the Summary's bullet "Per-relay knowledge isolation (**each relay knows only previous/next hop**)" — but §2.3 states that a relay does **not** learn the previous hop's gateway id (§2.7.2's hop record carries no previous-hop field, the correction round 20 made), and the same bullet omits the **source's per-route message ordering**, which is public (§2.3, added by round 22). **The second MEDIUM** was "Mission-scoped onion domains for **isolated anonymity sets**" — but §Roles and Authorities says the envelope's domain is outside the mission's anonymity set and that this is "**not reachable in this revision** — the envelope carries no domain identifier", and the relay-enforced domain is carried to §Future Work as **F13**; what the domains give is **smaller, focused** anonymity sets (§Rationale). The **LOW** was the Alternatives table's mixnet row, whose decision "Partially adopted (cover traffic)" sat under a pros column reading "Strong traffic analysis resistance", with no note that ORR's cover traffic resists traffic analysis **not at all** (§6.3, G4). **What the sweep found sound**: the seven goals in §Design Goals, §Rationale's four subsections, the Threat Model's capability table and the threat-coverage table all agree with the normative text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Round 36 (the governing-list lens: the document's own governing machinery — the ten does-not-do items, the thirteen assumptions, the Roles table, the Lifecycle and the Determinism Requirements — checked against the body it governs) | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r36-governing-list-lens.md`                                                                                                                | **6 findings** — **2 MEDIUM, 4 LOW**. Round 35 asked what the document says about **itself**; round 36 asks the other direction — what does the document's own **governing** machinery say, and does it agree with the body it governs? A governing list is worse than a summary when it drifts, because everything downstream cites it. The **first MEDIUM**: §Lifecycle Requirements said "The onion's stateful actors are the source's per-route counter and the relay's per-route high-water mark and replay cache. **Everything else is derived and stateless**" — false, because §2.1 and A11 require the source to keep a **durable record of every `route_nonce` it has drawn** and §Operational Requirements bounds it; a durable prune-at-epoch-boundary store is a **fourth** stateful actor, and the table had no row for it. The **second MEDIUM**: the §Roles and Authorities table, which calls itself "the **single** authority on knowledge isolation", listed **four** things the destination learns, while §2.7.4 names the **five** header values it uses — including `dest_ephemeral_public`, without which the destination cannot compute `dest_shared` at all — and §2.3 already listed the layered route root; the table was **narrower than the section it governs**. The **LOWs**: the Roles table's **Entry relay** row omitted the transport peer address §2.3 gives it, the one relay class that sees the source's transport address; §7.1 opened with "Missions can create **isolated** anonymity domains" — the word round 35 withdrew from §Summary, left standing where the domain is defined; §5.2.1 sat **before** its own parent §5.2 in the document; and §What This Protocol Does Not Do item 10 cited §7.2 for the minimum diversity's default, but §7.2 states no default — the default is **0** and it is stated once, in §Operational Requirements. **What the sweep found sound**: all ten does-not-do items resolve and their quoted numbers hold — item 6's "**five** fields that are neither on the wire nor published" is exactly right, item 8's claim that RFC-0850's envelope carries no proof field was checked against that RFC, and items 1, 2, 4, 5, 7 and 9 agree with the body; all thirteen assumptions point at sections that exist, and A2's code claim about `compute_transport_vector_root` was re-read in the shipped `onion.rs` and holds; the §Determinism Requirements eight rows agree with §2.1, §2.6, §4.1, §4.2 and §10.1 |
+| Round 37 (the future-work lens: the F1-F15 list and every cross-reference to one, checked against the body it defers)                                                                                                                   | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r37-future-work-lens.md`                                                                                                                   | **4 findings** — **1 MEDIUM, 3 LOW**. Round 36 audited the governing lists; round 37 audits the last one — §Future Work, the document's **deferred claims**, where each item asserts that the deficiency it names is real, that the remedy is the one described, and that the body does not already provide it. The **MEDIUM** was item **F6**, "Zero-knowledge relay proofs (prove forwarding **without revealing hop index**)" — but the hop index is **public**: `hop_index` is a cleartext field of the hop record (§2.7.2) and §2.3 and A10 both state the relay's position is public by construction, so there was nothing to conceal, and F6 was the **only** one of the six wire-affecting items that did not say it would move the wire version (F9, F10, F11, F12 and F13 each state that plainly). The **LOWs**: the list ran F1 to F12, then **F14, F15 and F13**, with F13 last; item **F1** read "**Variable-length** onion routes" when the onion's routes are **already** variable-length (`hop_count` is 2 to 8 on the wire, §2.7.1) — what is missing is a rule that _picks_ the hop count; and the round-29 narrative broke the round-25 artifact's own **F1 to F8** against the future-work items' **F1 to F8**, two different meanings for the same letters. **What the sweep found sound**: every cross-reference to a future-work item resolves and points at the item that is actually the remedy — §3.3 and the Threat Model cite **F9**, the does-not-do list's item 2 and §10.1 cite **F11**, §5.2 cites **F14**, §6.1 and §2.5 cite **F12** and **F15**, §7 cites **F13**; F11's premise holds, because the exit relay can compute `mac_key[exit]` and, holding the destination's static public key, mint a layer the destination will open; all fifteen items are present, and F7's reference to RFC-0854 resolves to a real RFC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -6673,8 +6675,10 @@ was editing. A reader arriving at "Round 24" to check a closure, and finding "Ro
 first, learns that the section cannot be trusted as a sequence.
 
 **The MEDIUM was round 25's own breakdown.** "**8 findings** — **1 HIGH, 4 MEDIUM, 2 LOW**"
-sums to **7**. The artifact's eight findings are F1 (HIGH), F2 to F6 (MEDIUM) and F7, F8
-(LOW), so the breakdown is **1 HIGH, 5 MEDIUM, 2 LOW**, and the round-25 narrative's own
+sums to **7**. The artifact's eight findings are **its own** F1 (HIGH), F2 to F6 (MEDIUM) and
+F7, F8 (LOW) — these are the round-25 artifact's finding numbers, **not** the §Future Work
+item numbers, which use the same letters for different things — so the breakdown is
+**1 HIGH, 5 MEDIUM, 2 LOW**, and the round-25 narrative's own
 phrasing — "1 HIGH, 4 MEDIUM, 2 LOW, 1 further MEDIUM" — was the same count wearing a
 disguise.
 
@@ -7052,6 +7056,46 @@ the shipped `compute_transport_vector_root` computes exactly the encoding §2.7.
 re-read in `crates/octo-network/src/orr/onion.rs` and holds. the §Determinism Requirements
 eight rows agree with §2.1, §2.6, §4.1, §4.2 and §10.1.
 
+### Round 37 — the future-work lens
+
+Round 36 audited the document's governing lists. Round 37 audits the last list: §Future
+Work's **F1 to F15**, and every cross-reference the body makes to one of them. A future-work
+list is the document's **deferred claims** — each item is a promise that the deficiency it
+names is real, that the remedy is the one described, and that the body does not already
+provide it.
+
+**4 findings: 1 MEDIUM, 3 LOW.** v1.27.0 closes them.
+
+**The MEDIUM was a future-work item whose goal the protocol had already surrendered.**
+Item F6 read "Zero-knowledge relay proofs (prove forwarding **without revealing hop
+index**)". But the hop index is **public**: `hop_index` is a cleartext field of the hop
+record (§2.7.2), and §2.3 and A10 both say in terms that the relay's position is public by
+construction. There was nothing to conceal — a proof would prove **forwarding** — and, worse,
+the item was the **only** one of the six wire-affecting future-work items that did not say
+it would move the wire version. F9, F10, F11, F12 and F13 each state that plainly; F6 named
+a goal that would require exactly the wire change it did not mention. F6 now says what the
+item is for, and says that concealing the hop index would change the hop record's layout.
+
+**The LOWs.** (1) The list was **out of order**: F1 to F12, then **F14, F15 and F13** —
+F13 last, separated from its neighbours by two items. The order is now F1 to F15. (2) Item
+F1 read "**Variable-length** onion routes", but the onion's routes are **already**
+variable-length — `hop_count` is 2 to 8 on the wire (§2.7.1) — so what was missing was not
+variability but a rule that _picks_ the hop count from a threat level; F1 now says that.
+(3) The round-29 narrative broke **F1 to F8** of the round-25 artifact against the future-work
+items' own **F1 to F8** — two different meanings for the same letters in the same document —
+so the narrative now says whose findings they are.
+
+**What the sweep found sound.** Every cross-reference to a future-work item resolves, and
+each one points at the item that is actually the remedy: §3.3 and the Threat Model's
+"compromise of relay keys" row cite **F9** (an ephemeral-ephemeral agreement, which is what
+§3.3 says is missing); the does-not-do list's item 2 and §10.1 cite **F11** (source
+authentication of the destination layer); §5.2 cites **F14** (the `domain_id` and
+`censorship_score` provenance); §6.1 and §2.5 cite **F12** (the destination's recognition of
+a cover envelope) and **F15** (the burst model); §7 cites **F13** (the relay-enforced
+mission domain). F11's premise also holds: the exit relay can compute `mac_key[exit]` and,
+holding the destination's static public key, can mint a layer the destination will open. All
+fifteen items are present, and F7's reference to RFC-0854 resolves to a real RFC.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7288,6 +7332,23 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.27.0 is not a wire change, and the future-work list is honest
+
+**Added in v1.27.0.** v1.27.0 corrected §Future Work — one item's goal, one item's title,
+the list's order, and one ambiguous set of letters in the review narrative — and reordered
+that list. The wire version stays `0x0105` and **no migration entry is required**; every
+published byte is unchanged.
+
+**What an implementation must follow (v1.27.0).**
+
+- **Nothing changes on the wire.** v1.27.0 corrects what the document says it will do later.
+- **F6 is about proving forwarding, not concealing the hop index.** The hop index is a
+  cleartext field of the hop record (§2.7.2) and is public by construction (§2.3, A10).
+- **F1 is about _choosing_ the hop count**, not about making the routes variable-length:
+  `hop_count` is 2 to 8 on the wire today.
+- **The future-work items are F1 to F15, in that order**, and the `F1` to `F8` in the
+  round-29 narrative are the round-25 artifact's finding numbers.
 
 ### v1.26.0 is not a wire change, and the governing lists agree with the body
 
@@ -8881,12 +8942,22 @@ only callers are the two integration test files named below.
 
 ## Future Work
 
-- F1: Variable-length onion routes (adaptive hop count based on threat level)
+- F1: Threat-level-driven **selection** of a route's hop count. (Stated in v1.27.0: the item
+  used to read "**Variable-length** onion routes", but the onion's routes are **already**
+  variable-length — `hop_count` is 2 to 8 on the wire (§2.7.1) — so what is missing is not
+  variability but a **rule that picks** the hop count from a threat level)
 - F2: Vuvuzela-style decoy messaging for stronger traffic analysis resistance
 - F3: Riffle-style verifiable shuffle for mixnet integration
 - F4: Integration with LoRa/Bluetooth for physical-layer privacy
 - F5: GPU-accelerated onion construction for high-throughput gateways
-- F6: Zero-knowledge relay proofs (prove forwarding without revealing hop index)
+- F6: Zero-knowledge relay proofs (prove forwarding). **Stated in v1.27.0, with the correction
+  of the goal this item named:** it used to read "prove forwarding **without revealing hop
+  index**", but the hop index is **already public** — `hop_index` is a cleartext field of the
+  hop record (§2.7.2), and §2.3 and A10 both state that the relay's position is public by
+  construction. There is nothing to conceal, and a proof here would prove **forwarding**. A
+  proof that also **concealed** the hop index would change the hop record's layout and
+  therefore the wire version, which this item — unlike F9, F10, F11, F12 and F13 — did not
+  say
 - F7: Onion-wrapped ZK proof submission (RFC-0854 integration)
 - F8: Adaptive cover traffic based on observed network conditions
 - **F9: An ephemeral–ephemeral hop agreement, so that the protocol has forward secrecy**
@@ -8926,6 +8997,17 @@ only callers are the two integration test files named below.
   simply **delivers cover envelopes as if they were real messages** (which preserves
   unlinkability and costs the destination the work). The choice changes the protocol's
   observable behaviour, so it needs its own adversarial review and a wire-version bump.
+- **F13: A relay-enforced mission domain** (added in v1.4.5, after the round-11 pass found
+  that section 7's requirement — "routes within one mission domain MUST NOT be routable from
+  another domain" — had no mechanism, and that the `domain_key`, `min_trust_score`,
+  `min_transport_diversity` and `cover_policy` fields of `OnionDomain` were consumed by
+  nothing). v1.4.5 states the three properties the protocol actually provides (key scoping
+  by the `mission_id`, selection entropy from the `domain_key`, and the source's own
+  enforcement of the thresholds) and narrows the claim to them. If a relay is to **refuse**
+  another domain's traffic, the envelope must carry something that identifies the domain —
+  and a domain identifier on the wire is itself an unlinkability cost, because a relay that
+  can read it can group a source's envelopes by domain. That trade-off needs its own
+  adversarial review and a wire-version bump.
 - **F14: Binding the transport vector's `domain_id` and `censorship_score` to directory data**
   (added in v1.4.7, after the round-12 cross-RFC interface pass found that two of the five
   fields the pinned `transport_vector_root` is computed over have **no published source** in
@@ -8945,18 +9027,6 @@ only callers are the two integration test files named below.
   counts as a burst, over what window, and what `sensitivity` scales — would need its own
   review, because a burst detector that fires on an adversary's traffic is itself a
   side channel.
-
-- **F13: A relay-enforced mission domain** (added in v1.4.5, after the round-11 pass found
-  that section 7's requirement — "routes within one mission domain MUST NOT be routable from
-  another domain" — had no mechanism, and that the `domain_key`, `min_trust_score`,
-  `min_transport_diversity` and `cover_policy` fields of `OnionDomain` were consumed by
-  nothing). v1.4.5 states the three properties the protocol actually provides (key scoping
-  by the `mission_id`, selection entropy from the `domain_key`, and the source's own
-  enforcement of the thresholds) and narrows the claim to them. If a relay is to **refuse**
-  another domain's traffic, the envelope must carry something that identifies the domain —
-  and a domain identifier on the wire is itself an unlinkability cost, because a relay that
-  can read it can group a source's envelopes by domain. That trade-off needs its own
-  adversarial review and a wire-version bump.
 
 ## Rationale
 
@@ -9065,6 +9135,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.24.0 | 2026-11-22 | **Round 34 — the link lens: every relative link in the ORR surface, resolved against the tree: 2 findings (1 HIGH / 1 MEDIUM), all closed here.** A link is a claim about where something is, and nothing in the repository checks it. **The HIGH was that all four of this RFC's `§Related Use Cases` links were broken**: they were written repository-root-relative (`docs/use-cases/…`), which from `rfcs/draft/networking/` resolves to `rfcs/draft/networking/docs/use-cases/…`, a directory that does not exist, while all four target files exist at `docs/use-cases/`. **The MEDIUM was the same defect in all five neighbour RFCs** — RFC-0850, RFC-0853, RFC-0855, RFC-0856 and RFC-0860 write `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…`, also broken — so **23 links** across the six networking RFCs pointed at nothing, the prefix being wrong by exactly one directory level because the documents were written as if the RFCs lived at `rfcs/<category>/`, before the status directory was added. The correct prefix is `../../../docs/…`, and every link now resolves. **The same sweep across every RFC in the tree finds 244 broken relative links in 91 files** — a repository-wide defect of the same class, outside this loop's scope and recorded for the maintainers. **The wire version does NOT move**: v1.24.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.25.0 | 2026-11-22 | **Round 35 — the summary lens: every claim the document makes about itself, checked against the section it describes: 3 findings (2 MEDIUM / 1 LOW), all closed here.** A summary is the part of a specification a reader reads first and trusts most, and it is the part with no internal referent — nothing checks a summary against the rules it summarises. The **first MEDIUM** was in the feature list in the Summary's bullet "Per-relay knowledge isolation (**each relay knows only previous/next hop**)" — but §2.3 states that a relay does **not** learn the previous hop's gateway id (§2.7.2's hop record carries no previous-hop field, the correction round 20 made), and the bullet omits the **source's per-route message ordering**, which is public (§2.3, added by round 22). The **second MEDIUM** was "Mission-scoped onion domains for **isolated anonymity sets**" — but §Roles and Authorities says the envelope's domain is outside the mission's anonymity set and that this is "**not reachable in this revision** — the envelope carries no domain identifier", and the relay-enforced domain is **F13** in §Future Work; what the domains give is **smaller, focused** anonymity sets (§Rationale). The **LOW** was the Alternatives table's mixnet row, whose decision "Partially adopted (cover traffic)" sat under a pros column reading "Strong traffic analysis resistance", with no note that ORR's cover traffic resists traffic analysis **not at all** (§6.3, G4). **What the sweep found sound**: the seven goals in §Design Goals, §Rationale's four subsections, the Threat Model's capability table and the threat-coverage table all agree with the normative text. **The wire version does NOT move**: v1.25.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.26.0 | 2026-11-22 | **Round 36 — the governing-list lens: the document's own governing machinery, checked against the body it governs: 6 findings (2 MEDIUM / 4 LOW), all closed here.** Round 35 asked what the document says about **itself**; round 36 asks the other direction: what do the ten items of §What This Protocol Does Not Do, the thirteen assumptions A1 to A13, the §Roles and Authorities table, the §Lifecycle Requirements and the §Determinism Requirements say — and do they agree with the body they govern? A governing list is worse than a summary when it drifts, because everything downstream cites it. The **first MEDIUM**: §Lifecycle Requirements claimed "The onion's stateful actors are the source's per-route counter and the relay's per-route high-water mark and replay cache. **Everything else is derived and stateless**", which is false — §2.1 and A11 require the source to keep a **durable record of every `route_nonce` it has drawn** and §Operational Requirements bounds that record to the current epoch, so it is a **fourth** stateful actor, and the Lifecycle table had no row for it. The **second MEDIUM**: the §Roles and Authorities table, which names itself the **single** authority on knowledge isolation, listed **four** values the destination learns, while §2.7.4 names the **five** header values it uses — `route_id`, `message_id`, `dest_ephemeral_public`, `layered_route_root` and `hop_count` — and it cannot compute `dest_shared` without the fourth of them; the table was **narrower than the section it governs**, and §2.3 already listed the layered route root. The **LOWs**: the Roles table's **Entry relay** row omitted the transport peer address §2.3 gives it — the one relay class that sees the source's transport address, and the one row that did not say so; §7.1 opened with "Missions can create **isolated** anonymity domains", the word round 35 withdrew from §Summary, left standing in the section that defines the domain; §5.2.1 sat **before** its own parent §5.2 in the document; and §What This Protocol Does Not Do item 10 cited §7.2 for the minimum diversity's default, but §7.2 states no default — the default is **0**, and it is stated once, in §Operational Requirements. **What the sweep found sound**: all ten does-not-do items resolve and their quoted numbers hold — item 6's "**five** fields that are neither on the wire nor published" is exactly right (`mission_id`, `route_epoch`, `entry_gateway`, `exit_gateway`, `construction_timestamp`, while `hop_count`, `layered_route_root` and `route_nonce` all travel in the outer header), item 8's claim that RFC-0850's envelope carries no proof field was checked against that RFC's `DeterministicEnvelope`, and items 1, 2, 4, 5, 7 and 9 agree with §3.3, §2.3, the Threat Model, §10.1 and §Compatibility; all thirteen assumptions point at sections that exist, and A2's code claim — that the shipped `compute_transport_vector_root` computes exactly the encoding §2.7.2 pins — was re-read in `crates/octo-network/src/orr/onion.rs` and holds; the §Determinism Requirements eight rows agree with §2.1, §2.6, §4.1, §4.2 and §10.1. **The wire version does NOT move**: v1.26.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.27.0 | 2026-11-22 | **Round 37 — the future-work lens: the F1-F15 list and every cross-reference to one, checked against the body it defers: 4 findings (1 MEDIUM / 3 LOW), all closed here.** A future-work list is the document's **deferred claims**: each item asserts that the deficiency it names is real, that the remedy is the one described, and that the body does not already provide it. The **MEDIUM** was item **F6**, "Zero-knowledge relay proofs (prove forwarding **without revealing hop index**)" — but the hop index is **public**: `hop_index` is a cleartext field of the hop record (§2.7.2), and §2.3 and A10 both state the relay's position is public by construction, so there was nothing to conceal, and F6 was the **only** one of the six wire-affecting future-work items that did not say it would move the wire version — F9, F10, F11, F12 and F13 each state that plainly. The **LOWs**: the list ran F1 to F12, then **F14, F15 and F13**, with F13 last and separated from its neighbours by two items; item **F1** read "**Variable-length** onion routes", but the onion's routes are **already** variable-length — `hop_count` is 2 to 8 on the wire (§2.7.1) — so what was missing was not variability but a rule that _picks_ the hop count from a threat level; and the round-29 narrative broke the round-25 artifact's own **F1 to F8** against the future-work items' **F1 to F8**, two different meanings for the same letters in one document. **What the sweep found sound**: every cross-reference to a future-work item resolves and points at the item that is actually the remedy — §3.3 and the Threat Model's "compromise of relay keys" row cite **F9** (an ephemeral-ephemeral agreement), the does-not-do list's item 2 and §10.1 cite **F11** (source authentication of the destination layer), §5.2 cites **F14** (the `domain_id` and `censorship_score` provenance), §6.1 and §2.5 cite **F12** (the destination's recognition of a cover envelope) and **F15** (the burst model), §7 cites **F13** (the relay-enforced mission domain); F11's premise holds, because the exit relay can compute `mac_key[exit]` and, holding the destination's static public key, mint a layer the destination will open; all fifteen items are present, and F7's reference to RFC-0854 resolves to a real RFC. **The wire version does NOT move**: v1.27.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

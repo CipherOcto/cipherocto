@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.32.0
+version: 1.33.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -2284,14 +2284,21 @@ unbounded work or to hold unbounded state.
 **Work bound.** A relay performs at most two AEAD operations (one instruction block of 96
 bytes, one payload blob of at most **68290** bytes — the nested hop records and the
 destination layer of the longest permitted route at the maximum payload, `354 × 7 + 132 +
-65536 + 32 + 16 × 7` — plus at most one MAC verification per envelope), i.e. `O(MAX_PAYLOAD)`
-work per received envelope, independent of anything the peer controls. The v1.3.x bound of
+65536 + 32 + 16 × 7` — plus at most one MAC verification per envelope), i.e. work proportional to the **65536-byte**
+protocol payload maximum — the RFC's own name for that maximum is the protocol maximum, and
+`MAX_PAYLOAD` was **defined nowhere** in this RFC (corrected in v1.33.0: the bound was
+stated as `O(MAX_PAYLOAD)`, and the same paragraph had already removed `MAX_HOPS` from
+this sentence for exactly that reason) — per received envelope, independent of anything the
+peer controls. The v1.3.x bound of
 "65536 + 8×16 bytes" understated the payload blob by the size of the nested records it
 carries. The source performs at most **`2 × hop_count + 1`** AEAD encryptions per message —
-**17 at the maximum route of 8 hops** — of which at most `hop_count + 1` are over a payload
-of at most `MAX_PAYLOAD` bytes: one destination-layer encryption (§3.1 step 1g),
-`hop_count` instruction-block encryptions over 96 bytes each (§3.1 step 2i) and
-`hop_count` payload-blob encryptions (§3.1 step 2j). (Corrected in v1.7.0: v1.6.0 said "at
+**17 at the maximum route of 8 hops** — of which `hop_count` are the **instruction-block**
+encryptions over 96 bytes each (§3.1 step 2i), `hop_count` are the **payload-blob**
+encryptions (§3.1 step 2j), and **one** is the **destination-layer** encryption over the
+132-byte descriptor and the payload (§3.1 step 1g). (Corrected in v1.33.0: the sentence said
+that "at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then
+enumerated **three** groups totalling `2 × hop_count + 1`, which is the total, not the
+sub-count; the split is now stated correctly, and the undefined `MAX_PAYLOAD` is gone.) (Corrected in v1.7.0: v1.6.0 said "at
 most `MAX_HOPS + 1` AEAD encryptions", which counted only the destination layer and the
 payload blobs and so understated the source's per-message work by nearly a factor of two.
 `MAX_HOPS` was also used in that sentence and **defined nowhere** in this RFC; the bound is
@@ -4164,7 +4171,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.32.0** (corrected in v1.32.0: the pointer was still at revision 1.31.0 — it had itself
+1.33.0** (corrected in v1.33.0: the pointer was still at revision 1.32.0 — it had itself
+been corrected in v1.32.0: the pointer was still at revision 1.31.0 — it had itself
 been corrected in v1.31.0: the pointer was still at revision 1.30.0 — it had itself
 been corrected in v1.30.0: the pointer was still at revision 1.29.0 — it had itself
 been corrected in v1.29.0: the pointer was still at revision 1.28.0 — it had itself
@@ -4184,7 +4192,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-six** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-seven** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4196,8 +4204,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures. The
-five answers below were re-checked against the v1.32.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures. The five
+answers below were re-checked against the v1.33.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4275,6 +4283,15 @@ review and is the most severe of the thirteen; defects 7 to 13 were added by the
 round-8 reviews as each read the shipped code more carefully than the last.
 
 ## Performance Targets
+
+**The basis of the CPU figures.** Every CPU target in this table is measured on an envelope
+of **1024 payload bytes at the maximum permitted hop count** (§Capacity planning, which is
+where the basis is derived). A per-hop CPU figure is meaningless without the envelope size it
+was measured at, and the two ends of the conforming range differ by a factor of more than
+sixty — 68816 bytes against the 1060-byte smallest conforming envelope (§3.4). (Stated in
+v1.33.0: **this section stated its CPU targets with no envelope size at all**, and round 18
+recorded that the basis "is now in the row that states the target" — the closure was never
+applied, and §Capacity planning still held the only statement of it.)
 
 | Metric                 | Target                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Measurement                                                                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -4389,6 +4406,7 @@ to match.
 | Round 40 (the struct-and-wire lens: every Rust struct in the document compared with §2.7, the single normative definition of the on-wire form)                                                                                          | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r40-struct-and-wire-lens.md`                                                                                                               | **3 findings** — **1 MEDIUM, 2 LOW**. Round 39 resolved every path the document names; round 40 compares the document's **Rust structs** with its **wire format** — each struct's fields, widths and doc comments against §2.7. The **MEDIUM was the RFC's own struct carrying the defect the RFC names in the code**: §2.2's `OnionHop` says its `encrypted_next_hop` is "128 bytes = 96 bytes **plaintext** instructions + 16 bytes Poly1305 MAC tag + 16 bytes zero padding", but the first 96 bytes are **ciphertext** — §2.7.2 says "96-byte instruction **ciphertext** ‖ 16-byte tag ‖ 16 zero bytes", §2.7.3 says the instruction block is the plaintext that is encrypted _into_ the field, and §3.1 step 2h computes a ciphertext — while §Key Files to Modify attributes the **identical** mislabel to the shipped code at `types.rs:75`. The **first LOW**: §2.2's `hop_mac` comment said the MAC covers "the fields of this record and the hop's own payload blob", omitting the outer header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count` that §2.7.2 and §3.1 step 2k bind. The **second LOW**: §2.2 says of itself that it is "**NOT serialisable**", while §2.1's `OnionRoute` — also `#[repr(C)]`, and **ten** fields against the outer header's **eight** — carried no such statement. **What the sweep found sound**: §2.2 declares exactly the seven fields §2.7.2 defines and already carries its wire order; §2.6's three sub-hashes **are** specified with their preimages and the diversity score width pinned to 8 bytes big-endian; §2.5's four `CoverPolicy` variants are each mapped by §6.2; and §2.1's route id preimage binds exactly the eight fields the struct declares                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 41 (the dependencies-and-targets lens: what the protocol needs, and what it promises)                                                                                                                                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r41-dependencies-and-targets-lens.md`                                                                                                      | **4 findings** — **1 MEDIUM, 3 LOW**. Round 40 compared the structs with the wire; round 41 audits the two lists a reader uses before sizing an implementation — §Dependencies and §Performance Targets. The **MEDIUM was a target whose stated condition does not hold for half the policy variants**: §Performance Targets said the cover overhead is "≤ 30% of the total … **i.e.** `COVER_RATIO ≤ 4285` basis points", but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and `Proportional { ratio }` a `MIN_COVER_RATE` of **0** — so a `Constant` domain satisfies the stated condition **vacuously** while its real overhead is `min_rate / (real + min_rate)`, which the document does not bound: a domain setting `min_rate` above its own real rate sits at **100%** overhead. The **LOWs**: **Optional** list in §Dependencies was **broken in half** by the paragraph "RFC-0860 is REQUIRED, not optional", which sat between the RFC-0104 entry and the RFC-0105 entry, so RFC-0105 read as a **Requires** entry; **RFC-0104 (DFP) and RFC-0105 (DQA) appear nowhere else in the document** — this RFC performs no floating-point and no quant arithmetic — and both now say they are **not used by this revision**; and the §Operational Requirements paragraph deriving the 4285 basis points began with a lower-case "the" after a full stop. **What the sweep found sound**: the **Layer** statement is right — Layer C on a Layer A/B substrate, RFC-0853's Layer A primitives, RFC-0850's Layer B envelope, no new cryptographic primitive — every RFC the document names as a dependency exists in the tree, and RFC-0860's three citations all still require it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Round 42 (the security-table lens: the three attack tables and the threat-coverage table, cell by cell)                                                                                                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r42-security-table-lens.md`                                                                                                                | **6 findings** — **4 MEDIUM, 2 LOW**. Round 41 audited what the protocol needs and what it promises; round 42 audits the tables a security reviewer reads first. Every cell is a claim, and the pattern in all six findings was the same: a cell named a mechanism and dropped the qualification the body carries. The **first MEDIUM**: "Eclipse attack                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Multi-transport diversity", while item 10 says no route is guaranteed to span three carriers, G3 is a **target**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field**, and §Proof-of-Relay Integration says the proof has **no slot** — within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 says the cover traffic is **not** indistinguishable and does not claim to be — what exists is **structural** identity. The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key is a **SHOULD** RFC-0856 need not accept. The **LOWs**: both Sybil cells name mitigations that are the source's own and **off by default**, and the two DRS cells name determinism without §2.3's limit while the route-poisoning cell names "the destination's own policy", which this RFC does not specify. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had — it says "**Stated, not mitigated**" where the protocol does not mitigate — and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out |
+| Round 43 (the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets)                                                                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r43-bounds-and-targets-lens.md`                                                                                                            | **3 findings** — **1 HIGH, 2 MEDIUM**. Round 42 audited the security tables; round 43 audits the document's **numbers** — §3.4's bounds, §2.7.7's ceiling, §Capacity planning's arithmetic and the CPU targets of §Performance Targets. The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that the capacity section attributed a measurement basis to the targets section "that **§Performance Targets** does not state", and recorded "**The basis is now in the row that states the target**" — it was not; the targets section was, and still is, a bare table whose per-hop row reads "**<2ms**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The **first MEDIUM**: §3.4's work bound stated the relay's cost as "`O(MAX_PAYLOAD)`", a name **defined nowhere** in the RFC — and the same paragraph had already removed `MAX_HOPS` from that sentence for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count. **What the sweep found sound**: §3.4's arithmetic (68816, 68290, 524288 pairs, 21 MiB, 2 MiB, 3 slots), §2.7.7's ceiling rule (1342, 3562, 61974, and Discord at −1562, which is Vector 13's published figure), and §Capacity planning's arithmetic (21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7402,6 +7420,55 @@ adversary, the entry relay, the exit relay's ability to substitute the payload, 
 rows, the MAC-forgery row and the forward-secrecy row all check out, and its Verification
 column distinguishes "Specified" from "Not implemented" correctly.
 
+### Round 43 — the bounds-and-targets lens
+
+Round 42 audited the security tables. Round 43 audits the document's **numbers**: §3.4's
+Protocol Bounds, §2.7.7's carrier ceiling, §Capacity planning's arithmetic, and the CPU
+targets of §Performance Targets. Every figure in a normative bounds table is a claim that
+an implementer sizes hardware against.
+
+**3 findings: 1 HIGH, 2 MEDIUM.** v1.33.0 closes them.
+
+**The HIGH was a closure that was never applied — and the record says it was.** Round 18
+found that §Capacity planning attributed a measurement basis to §Performance Targets "that
+§Performance Targets does not state", and recorded: "**The basis is now in the row that
+states the target.**" It was not. §Performance Targets was, and still is, a bare table: the
+"Per-hop decryption" row reads "**<2ms>**" with no envelope size, no hop count, nothing. The
+only statement of the basis — "measured on an envelope of **1024 payload bytes** at the
+maximum permitted hop count" — still lived in §Capacity planning, which is where the
+attribution started. So the section that states the targets does not state the basis, and the
+RFC's own record claimed otherwise. The basis is now a preamble to the table, applying to
+every CPU row in it.
+
+**The first MEDIUM was an undefined name in a normative work bound.** §3.4's work bound
+stated the relay's per-envelope cost as "`O(MAX_PAYLOAD)` work per received envelope".
+**`MAX_PAYLOAD` is defined nowhere in this RFC** — the document's names are
+`MAX_PLAINTEXT(route)` for the effective payload bound and the 65536-byte protocol maximum.
+And the same paragraph had already removed `MAX_HOPS` from that very sentence "for exactly
+that reason" in v1.7.0. The bound now says what it means — work proportional to the
+**65536-byte** protocol payload maximum.
+
+**The second MEDIUM was a count that did not add up.** The same sentence: "The source
+performs at most **`2 × hop_count + 1`** AEAD encryptions per message — 17 at the maximum
+route of 8 hops — of which at most `hop_count + 1` are over a payload of at most
+`MAX_PAYLOAD` bytes: one destination-layer encryption (§3.1 step 1g), `hop_count`
+instruction-block encryptions over 96 bytes each (§3.1 step 2i) and `hop_count`
+payload-blob encryptions (§3.1 step 2j)." The enumeration is 1 + H + H = **2H + 1** — the
+total, not the sub-count it was introduced as. The split is now stated correctly: H
+instruction-block encryptions, H payload-blob encryptions, and one destination-layer
+encryption.
+
+**What the sweep found sound, and it is worth recording what was checked.** §3.4's arithmetic
+is right: the maximum envelope is `320 + 370 × 8 + 65536` = **68816**; the maximum payload
+blob is `354 × 7 + 132 + 65536 + 32 + 16 × 7` = **68290**; the relay's high-water state is
+`65536 × 8 = 524288` pairs at 42 bytes = **21 MiB**; its replay cache is `65536 × 32` =
+**2 MiB**; and the inclusion path is `ceil(log2(8)) = 3` slots. §2.7.7's ceiling rule is
+right end to end: the exclusion thresholds are `282 + 320 + 370 × 2` = **1342** and
+`282 + 320 + 370 × 8` = **3562**, `MAX_PLAINTEXT` on the largest finite carrier at H = 8 is
+`65536 − 282 − 320 − 2960` = **61974**, and Discord at H = 8 is **−1562**, which is Vector
+13's published figure. §Capacity planning's arithmetic is right too — 21 MiB, 2.625 MiB,
+2 MiB, 4 MiB, and the "more than **sixty**" factor, which is 68816 against 1060 = 64.9.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7638,6 +7705,24 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.33.0 is not a wire change, and the targets state their measurement basis
+
+**Added in v1.33.0.** v1.33.0 gave §Performance Targets its measurement basis and corrected
+two figures in §3.4's work bound. The wire version stays `0x0105` and **no migration entry is
+required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.33.0).**
+
+- **Nothing changes on the wire.** v1.33.0 corrects what the document measures and promises.
+- **Every CPU target is measured on an envelope of 1024 payload bytes at the maximum
+  permitted hop count.** A per-hop CPU figure without the envelope size is not comparable
+  between operators.
+- **The relay's per-envelope work is proportional to the 65536-byte protocol payload
+  maximum.** The RFC defines no `MAX_PAYLOAD`.
+- **The source performs `2 × hop_count + 1` AEAD encryptions per message**, made up of
+  `hop_count` instruction-block encryptions, `hop_count` payload-blob encryptions and one
+  destination-layer encryption.
 
 ### v1.32.0 is not a wire change, and the security tables state the real property
 
@@ -9540,6 +9625,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.30.0 | 2026-11-22 | **Round 40 — the struct-and-wire lens: every Rust struct in the document compared with §2.7, the single normative definition of the on-wire form: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The **MEDIUM was the RFC's own struct carrying the defect the RFC names in the code**: §2.2's `OnionHop` declares `encrypted_next_hop` as "128 bytes = 96 bytes **plaintext** instructions + 16 bytes Poly1305 MAC tag + 16 bytes zero padding", but the first 96 bytes are **ciphertext** — §2.7.2's table says "96-byte instruction **ciphertext** ‖ 16-byte tag ‖ 16 zero bytes", §2.7.3 says the instruction block is the plaintext that is encrypted _into_ the field, §3.1 step 2h computes a ciphertext, and §Key Files to Modify attributes the **identical** mislabel to the shipped code at `types.rs:75`. The **first LOW**: §2.2's `hop_mac` comment said the MAC covers "the fields of this record and the hop's own payload blob", omitting the outer header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count` that §2.7.2 and §3.1 step 2k bind. The **second LOW**: §2.2 says of itself that it is "**NOT serialisable**", while §2.1's `OnionRoute` — also `#[repr(C)]`, and **ten** fields against the outer header's **eight** — carried no such statement, so the two structs gave opposite guidance. **What the sweep found sound**: §2.2 declares exactly the seven fields §2.7.2 defines and already carries its wire order; §2.6's `relay_hash`, `transport_hash` and `diversity_hash` **are** specified with their preimages, and the diversity score width is pinned to 8 bytes big-endian; §2.5's four `CoverPolicy` variants are each mapped by §6.2, with `Burst { sensitivity }` mapped to no cover traffic at all; §2.1's route id preimage binds exactly the eight fields the struct declares, and §2.7.1's header carries the four of them that travel. **The wire version does NOT move**: v1.30.0 corrects doc comments and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.31.0 | 2026-11-22 | **Round 41 — the dependencies-and-targets lens: what the protocol needs, and what it promises: 4 findings (1 MEDIUM / 3 LOW), all closed here.** The **MEDIUM was a target whose stated condition does not hold for half the policy variants**: §Performance Targets stated the cover overhead as "≤ 30% of the total … **i.e.** `COVER_RATIO ≤ 4285` basis points", but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and `Proportional { ratio }` a `MIN_COVER_RATE` of **0** — so a `Constant` domain satisfies the stated condition **vacuously** while its actual overhead is `min_rate / (real + min_rate)`, which the document bounds nowhere: a domain setting `min_rate` above its own real rate is at **100%** overhead. Both the target and the §Operational Requirements derivation now state that the target constrains the domain's **cover fraction of the total**, whichever variant sets it. The **LOWs**: **Optional** list in §Dependencies was **broken in half** by the "RFC-0860 is REQUIRED, not optional" paragraph, which sat between the RFC-0104 entry and the RFC-0105 entry, so RFC-0105 read as a **Requires** entry — the paragraph now sits above the Optional list; **RFC-0104 (DFP) and RFC-0105 (DQA) appear nowhere else in the document**, and this RFC performs no floating-point and no quant arithmetic, so both entries now say they are **not used by this revision**; and the §Operational Requirements paragraph that derives the 4285 basis points began with a lower-case "the" after a full stop. **What the sweep found sound**: the **Layer** statement is right and self-consistent, every RFC the document names as a dependency exists in the tree, RFC-0860's three citations all still require it, and the performance table's other six targets carry no derivation to check. **The wire version does NOT move**: v1.31.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.32.0 | 2026-11-22 | **Round 42 — the security-table lens: the three attack tables and the threat-coverage table, cell by cell: 6 findings (4 MEDIUM / 2 LOW), all closed here.** Every cell in a security table is a claim about the protocol, and in all six findings the pattern was the same — a cell named a mechanism and dropped the qualification the body carries, and in two cases the dropped qualification was the difference between a mitigation and a non-mitigation. The **first MEDIUM**: "Eclipse attack | Multi-transport diversity", while §What This Protocol Does Not Do item 10 says no route is guaranteed to span three carriers, G3 is a **target, not a constraint**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field** and this RFC adds none, and §Proof-of-Relay Integration says the proof has **no slot** — so within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 states "**The cover traffic is NOT indistinguishable, and this RFC does not claim that it is**" — what exists is **structural** identity (same layers, same transport vectors and format, same length formula). The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key's contribution to selection is a **SHOULD** RFC-0856 is not required to accept. The **LOWs**: both Sybil cells name mitigations that are the **source's own** and **off by default** (`min_trust_score` and `min_transport_diversity` both default to 0, and the Threat Model assumes Sybil gateways are present), and the two DRS cells name determinism without §2.3's limit — the route is computable by anyone who can derive the source's inputs (A13) — while the route-poisoning cell names "the destination's own policy", which **this RFC does not specify**. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had, and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out. **The wire version does NOT move**: v1.32.0 changes a table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.33.0 | 2026-11-22 | **Round 43 — the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets: 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that §Capacity planning attributed a measurement basis to §Performance Targets "that §Performance Targets does not state", and recorded "**The basis is now in the row that states the target**" — it was not. §Performance Targets was, and still was, a bare table whose per-hop decryption row reads "**<2ms>**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The basis is now a preamble to the table, applying to every CPU row in it. The **first MEDIUM**: §3.4's work bound stated the relay's per-envelope cost as "`O(MAX_PAYLOAD)`" — a name **defined nowhere** in this RFC, whose names are `MAX_PLAINTEXT(route)` and the 65536-byte protocol maximum — and the same paragraph had already removed `MAX_HOPS` from that very sentence in v1.7.0 for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count it was introduced as. The split is now stated correctly. **What the sweep found sound**: §3.4's arithmetic — the maximum envelope **68816**, the maximum payload blob **68290**, the high-water state **524288** pairs at 42 bytes = **21 MiB**, the replay cache **2 MiB**, the inclusion path **3** slots; §2.7.7's ceiling rule — the exclusion thresholds **1342** and **3562**, `MAX_PLAINTEXT` **61974** on the largest finite carrier at H = 8, and Discord at H = 8 = **−1562**, which is Vector 13's published figure; and §Capacity planning's arithmetic — 21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty (68816 against 1060 = 64.9). **The wire version does NOT move**: v1.33.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

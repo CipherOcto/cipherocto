@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.29.0
+version: 1.30.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -279,7 +279,14 @@ flowchart LR
 
 #### 2.1 OnionRoute
 
-The top-level route descriptor:
+The top-level route descriptor. **This struct is the source's LOCAL record, not the wire
+form**: §2.7.1's outer header is the wire form, and it has **eight** fields, not this
+struct's ten. `mission_id`, `route_epoch`, `entry_gateway`, `exit_gateway`,
+`construction_timestamp` and `flags` are **not** on the wire, and `message_id`,
+`protocol_version`, `dest_ephemeral_public` and `freshness_witness` are **not** fields of
+this struct. §2.7 is the single normative definition of the on-wire form. (Stated in
+v1.30.0, where §2.2's struct said of itself that it is "**NOT serialisable**" and this one
+did not.)
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -485,12 +492,22 @@ struct OnionHop {
     /// the field is authenticated by the hop MAC.
     transport_vector_root: [u8; 32],
     /// Encrypted next-hop instructions (only decryptable by this relay).
-    /// 128 bytes = 96 bytes plaintext instructions + 16 bytes Poly1305 MAC tag +
-    /// 16 bytes zero padding. See §2.7.3.
+    /// 128 bytes = 96 bytes instruction **ciphertext** — the encryption of §2.7.3's
+    /// 96-byte **plaintext** instruction block — + 16 bytes Poly1305 MAC tag +
+    /// 16 bytes zero padding. See §2.7.2 and §2.7.3.
+    /// (Corrected in v1.30.0: this comment said the first 96 bytes are **plaintext**;
+    /// they are **ciphertext** — §2.7.2 defines the field as "96-byte instruction
+    /// ciphertext || 16-byte tag || 16 zero bytes", and §Key Files to Modify attributes
+    /// the identical mislabel to the shipped code at `types.rs:75`. The RFC's own struct
+    /// carried the defect the RFC names in the code.)
     encrypted_next_hop: [u8; 128],
-    /// Hop-level MAC for integrity. Covers the fields of this record and the hop's own
-    /// payload blob as received (ciphertext and tag); see §3.1 Encryption Construction
-    /// step 2k.
+    /// Hop-level MAC for integrity. Covers the fields of this record, the outer header's
+    /// `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and
+    /// `hop_count`, and the hop's own payload blob as received (ciphertext and tag); see
+    /// §3.1 Encryption Construction step 2k and §2.7.2.
+    /// (Stated in v1.30.0: the comment named only the record's own fields and the blob,
+    /// and an implementer reading the struct alone would have MACed less than §3.1 step
+    /// 2k and §2.7.2 require.)
     hop_mac: [u8; 32],
     /// Ephemeral public key for this hop's key derivation
     ephemeral_public_key: [u8; 32],
@@ -4136,7 +4153,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.29.0** (corrected in v1.29.0: the pointer was still at revision 1.28.0 — it had itself
+1.30.0** (corrected in v1.30.0: the pointer was still at revision 1.29.0 — it had itself
+been corrected in v1.29.0: the pointer was still at revision 1.28.0 — it had itself
 been corrected in v1.28.0: the pointer was still at revision 1.27.0 — it had itself
 been corrected in v1.27.0: the pointer was still at revision 1.26.0 — it had itself
 been corrected in v1.26.0: the pointer was still at revision 1.25.0 — it had itself
@@ -4153,7 +4171,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-three** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-four** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4165,8 +4183,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures. The five answers below were re-checked against
-the v1.29.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures. The five answers
+below were re-checked against the v1.30.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4355,6 +4373,7 @@ to match.
 | Round 37 (the future-work lens: the F1-F15 list and every cross-reference to one, checked against the body it defers)                                                                                                                   | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r37-future-work-lens.md`                                                                                                                   | **4 findings** — **1 MEDIUM, 3 LOW**. Round 36 audited the governing lists; round 37 audits the last one — §Future Work, the document's **deferred claims**, where each item asserts that the deficiency it names is real, that the remedy is the one described, and that the body does not already provide it. The **MEDIUM** was item **F6**, "Zero-knowledge relay proofs (prove forwarding **without revealing hop index**)" — but the hop index is **public**: `hop_index` is a cleartext field of the hop record (§2.7.2) and §2.3 and A10 both state the relay's position is public by construction, so there was nothing to conceal, and F6 was the **only** one of the six wire-affecting items that did not say it would move the wire version (F9, F10, F11, F12 and F13 each state that plainly). The **LOWs**: the list ran F1 to F12, then **F14, F15 and F13**, with F13 last; item **F1** read "**Variable-length** onion routes" when the onion's routes are **already** variable-length (`hop_count` is 2 to 8 on the wire, §2.7.1) — what is missing is a rule that _picks_ the hop count; and the round-29 narrative broke the round-25 artifact's own **F1 to F8** against the future-work items' **F1 to F8**, two different meanings for the same letters. **What the sweep found sound**: every cross-reference to a future-work item resolves and points at the item that is actually the remedy — §3.3 and the Threat Model cite **F9**, the does-not-do list's item 2 and §10.1 cite **F11**, §5.2 cites **F14**, §6.1 and §2.5 cite **F12** and **F15**, §7 cites **F13**; F11's premise holds, because the exit relay can compute `mac_key[exit]` and, holding the destination's static public key, mint a layer the destination will open; all fifteen items are present, and F7's reference to RFC-0854 resolves to a real RFC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Round 38 (the implementation-plan lens: the four phase tables and their forty-one tasks, each checked against the body it plans to build)                                                                                               | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r38-implementation-plan-lens.md`                                                                                                           | **3 findings** — **3 MEDIUM**. Round 37 audited the future-work list; round 38 audits the other plan the document carries — §Implementation Phases, where every task is a claim about what an implementation must build, and the table a reader consults before writing code. The **first MEDIUM**: task 1.1 asked for "Implement `OnionRoute` struct with **DCS serialization**", but the RFC mentions DCS nowhere else and never cites RFC-0126 — and DCS is not the encoding of anything in ORR, because RFC-0126 length-prefixes variable-length types and widens integers while §2.1's preimage and §2.7's wire layout are fixed-width, big-endian, with no length prefixes; an implementer who serialized the route descriptor per DCS would have hashed bytes that are neither, and derived a **different route id and a different key set**. The **second MEDIUM**: task 2.3 asked to implement `RouteCommitment` "generation/**verification**", but §2.6 says the commitment itself is "**verified by no one**, because it travels nowhere and no party holds the hop list it is computed over", and the RFC-0008 execution class table says the same — what is verified is the **route root**, by the source and by each relay against its own leaf. The **third MEDIUM**: task 3.8 asked for "**indistinguishability** tests", one row below a task already corrected to exclude traffic-analysis-resistance tests "which this protocol does not provide", and §6.3 denies it outright — "**The cover traffic is NOT indistinguishable, and this RFC does not claim that it is**"; the task is now scoped to the three properties §6.3 does deliver. A **fourth** finding, on task 4.4, was **withdrawn in v1.29.0** as false: §3.3 does mandate zeroization of the shared secret, the session key, the MAC key, the destination key and the destination shared secret, so task 4.4 was right as written. **What the sweep found sound**: the four phases run Months 1-3, 3-6, 6-9 and 9-12 with no gap or overlap, every phase's task numbers are contiguous, tasks 3.5 and 3.6 are correctly RFC-0860 dependencies that do not touch the onion (§Proof-of-Relay Integration puts the proof outside it), and tasks 3.2 to 3.4, 2.9, 2.6 and 4.5 all match the sections they plan                                                                                                                                                                                                   |
 | Round 39 (the file-path lens: every path the document names resolved against the tree, plus the audit of round 38's own closures)                                                                                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r39-file-path-lens.md`                                                                                                                     | **1 finding** — **1 HIGH**. Round 38 audited the implementation plan; round 39 resolves **every path the document names** and then audits round 38's own closures, because a closure that is wrong is worse than a finding — it is recorded as fixed. The **HIGH was round 38's own fourth closure, and it weakened a normative MUST**: round 38 read §3.3's sentence that erasure-based forward secrecy is "a **stricter profile than the one this revision mandates**" as §3.3's whole position on key handling, and missed §3.3's **Zeroization** bullet — "The shared secret, the session key, the MAC key, the destination key and the destination shared secret **MUST be zeroized** after use, on every path including error paths" — and missed that §Key Files to Modify says §3.3 "**requires**" the `zeroize` dependency the crate does not have. Task 4.4 was therefore **right as written**, and v1.28.0's rewrite of it — "**No key destruction is required by this revision**" — **contradicted a MUST** in the same document. The finding is **withdrawn**, the task is restored with §3.3's five values, and round 38's counts are corrected from four findings and four MEDIUMs to **three and three** in the narrative, the review table, the Version History and the mission. **What the sweep found sound**: all **79** path mentions resolve (the only two that do not are the `orr_bridge.rs` the document says **does not** exist and the broken link the round-34 narrative **quotes**), all **thirteen** files in §Key Files to Modify exist, the claim that the only callers of the ORR module are the two named integration test files is true, all four `file.rs:NN` citations resolve to the lines they cite, the quoted code literals are in the code, and the shipped tree contains no `ocrypt:onion:v2` domain and no `0x0105` constant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Round 40 (the struct-and-wire lens: every Rust struct in the document compared with §2.7, the single normative definition of the on-wire form)                                                                                          | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r40-struct-and-wire-lens.md`                                                                                                               | **3 findings** — **1 MEDIUM, 2 LOW**. Round 39 resolved every path the document names; round 40 compares the document's **Rust structs** with its **wire format** — each struct's fields, widths and doc comments against §2.7. The **MEDIUM was the RFC's own struct carrying the defect the RFC names in the code**: §2.2's `OnionHop` says its `encrypted_next_hop` is "128 bytes = 96 bytes **plaintext** instructions + 16 bytes Poly1305 MAC tag + 16 bytes zero padding", but the first 96 bytes are **ciphertext** — §2.7.2 says "96-byte instruction **ciphertext** ‖ 16-byte tag ‖ 16 zero bytes", §2.7.3 says the instruction block is the plaintext that is encrypted _into_ the field, and §3.1 step 2h computes a ciphertext — while §Key Files to Modify attributes the **identical** mislabel to the shipped code at `types.rs:75`. The **first LOW**: §2.2's `hop_mac` comment said the MAC covers "the fields of this record and the hop's own payload blob", omitting the outer header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count` that §2.7.2 and §3.1 step 2k bind. The **second LOW**: §2.2 says of itself that it is "**NOT serialisable**", while §2.1's `OnionRoute` — also `#[repr(C)]`, and **ten** fields against the outer header's **eight** — carried no such statement. **What the sweep found sound**: §2.2 declares exactly the seven fields §2.7.2 defines and already carries its wire order; §2.6's three sub-hashes **are** specified with their preimages and the diversity score width pinned to 8 bytes big-endian; §2.5's four `CoverPolicy` variants are each mapped by §6.2; and §2.1's route id preimage binds exactly the eight fields the struct declares                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7210,6 +7229,56 @@ forbidden `ocrypt:onion:v1` and `ocrypt:onion:nonce:v1` domains in the dead
 `ocrypt/onion.rs` — and the shipped tree contains **no** `ocrypt:onion:v2` domain and
 **no** `0x0105` constant, which is what the document says.
 
+### Round 40 — the struct-and-wire lens
+
+Round 39 resolved every path the document names. Round 40 compares the document's **Rust
+structs** with its **wire format**: for each struct, the fields it declares, the widths it
+gives them, and the words its own doc comments use — against §2.7, which is the single
+normative definition of the on-wire form.
+
+**3 findings: 1 MEDIUM, 2 LOW.** v1.30.0 closes them.
+
+**The MEDIUM was the RFC's own struct carrying the defect the RFC names in the code.**
+§2.2's `OnionHop` declares:
+
+> "/// Encrypted next-hop instructions (only decryptable by this relay).
+> /// 128 bytes = 96 bytes **plaintext** instructions + 16 bytes Poly1305 MAC tag +
+> /// 16 bytes zero padding."
+
+The first 96 bytes are **ciphertext**. §2.7.2's table says the field is "96-byte instruction
+**ciphertext** ‖ 16-byte tag ‖ 16 zero bytes"; §2.7.3 says the instruction block is the
+**plaintext** that is _encrypted into_ `encrypted_next_hop`; and §3.1 step 2h computes
+`encrypted_instructions[i]` as a ChaCha20-Poly1305 **ciphertext** of that plaintext block.
+And §Key Files to Modify attributes the _identical_ mislabel to the shipped code — "its doc
+comment at `types.rs:75` mislabels the contents as '96 plaintext + 16 MAC + 16 padding' — the
+first 96 bytes are **ciphertext**, not plaintext". So the RFC's own normative struct carried
+the very defect the RFC names in the implementation. The comment now says ciphertext, names
+§2.7.2 and §2.7.3, and records that it was corrected.
+
+**The first LOW was a struct comment that understated the MAC.** §2.2's `hop_mac` comment
+said the MAC "Covers the fields of this record and the hop's own payload blob as received",
+while §2.7.2 and §3.1 step 2k also bind the outer header's `route_id`, `message_id`,
+`freshness_witness`, `layered_route_root` and `hop_count`. An implementer reading the
+struct alone would have MACed less than the specification requires. The comment now names
+all five.
+
+**The second LOW was an asymmetry between two structs.** §2.2 says of itself: "This struct
+is **NOT serialisable**: its field order is not the wire order, and an implementation MUST
+NOT serialise it field-by-field. The wire order is … §2.7.2 is the only place that order is
+defined." §2.1's `OnionRoute` — which is also `#[repr(C)]`, and which declares **ten** fields
+against the outer header's **eight** — carried no such statement, so the two structs gave
+opposite guidance on the same question. §2.1 now says that the struct is the source's
+**local** record, not the wire form, and names which fields travel and which do not.
+
+**What the sweep found sound.** §2.2's `OnionHop` declares exactly the seven fields §2.7.2's
+table defines, and its doc comment already carries §2.7.2's wire order. §2.6's
+`RouteCommitment` sub-hashes — `relay_hash`, `transport_hash`, `diversity_hash` — **are**
+specified, at the end of §2.6, with their preimages, and the `diversity_hash`'s five
+scores have their width pinned to 8 bytes big-endian. §2.5's `CoverPolicy` has four
+variants and §6.2's mapping table covers each of them, with `Burst { sensitivity }` mapped
+to no cover traffic at all. §2.1's route id preimage binds exactly the eight fields the
+struct declares, and §2.7.1's header carries the four of them that travel.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7446,6 +7515,23 @@ state the RFC says it is in; the RFC's statement of **how much work remains** wa
 - **The shipped code performs no transport-vector-root check.** `peel_layer` parses the
   transport vector out of the instruction block and never compares it against the relay's
   own hop record.
+
+### v1.30.0 is not a wire change, and the structs agree with the wire
+
+**Added in v1.30.0.** v1.30.0 corrected three doc comments and one note in §2.1 and §2.2.
+The wire version stays `0x0105` and **no migration entry is required**; every published byte
+is unchanged.
+
+**What an implementation must follow (v1.30.0).**
+
+- **Nothing changes on the wire.** v1.30.0 corrects the document's own descriptions of it.
+- **`encrypted_next_hop` holds ciphertext.** Its first 96 bytes are the **ciphertext** of
+  §2.7.3's 96-byte plaintext instruction block, then the 16-byte tag, then 16 zero bytes.
+- **The hop MAC covers the header's fields too**: the record's own fields, the outer
+  header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and
+  `hop_count`, and the hop's own payload blob.
+- **`OnionRoute` is the source's local record, not the wire form.** The wire form is
+  §2.7.1's eight-field outer header.
 
 ### v1.29.0 is not a wire change, and round 38's fourth finding is withdrawn
 
@@ -9288,6 +9374,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.27.0 | 2026-11-22 | **Round 37 — the future-work lens: the F1-F15 list and every cross-reference to one, checked against the body it defers: 4 findings (1 MEDIUM / 3 LOW), all closed here.** A future-work list is the document's **deferred claims**: each item asserts that the deficiency it names is real, that the remedy is the one described, and that the body does not already provide it. The **MEDIUM** was item **F6**, "Zero-knowledge relay proofs (prove forwarding **without revealing hop index**)" — but the hop index is **public**: `hop_index` is a cleartext field of the hop record (§2.7.2), and §2.3 and A10 both state the relay's position is public by construction, so there was nothing to conceal, and F6 was the **only** one of the six wire-affecting future-work items that did not say it would move the wire version — F9, F10, F11, F12 and F13 each state that plainly. The **LOWs**: the list ran F1 to F12, then **F14, F15 and F13**, with F13 last and separated from its neighbours by two items; item **F1** read "**Variable-length** onion routes", but the onion's routes are **already** variable-length — `hop_count` is 2 to 8 on the wire (§2.7.1) — so what was missing was not variability but a rule that _picks_ the hop count from a threat level; and the round-29 narrative broke the round-25 artifact's own **F1 to F8** against the future-work items' **F1 to F8**, two different meanings for the same letters in one document. **What the sweep found sound**: every cross-reference to a future-work item resolves and points at the item that is actually the remedy — §3.3 and the Threat Model's "compromise of relay keys" row cite **F9** (an ephemeral-ephemeral agreement), the does-not-do list's item 2 and §10.1 cite **F11** (source authentication of the destination layer), §5.2 cites **F14** (the `domain_id` and `censorship_score` provenance), §6.1 and §2.5 cite **F12** (the destination's recognition of a cover envelope) and **F15** (the burst model), §7 cites **F13** (the relay-enforced mission domain); F11's premise holds, because the exit relay can compute `mac_key[exit]` and, holding the destination's static public key, mint a layer the destination will open; all fifteen items are present, and F7's reference to RFC-0854 resolves to a real RFC. **The wire version does NOT move**: v1.27.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.28.0 | 2026-11-22 | **Round 38 — the implementation-plan lens: the four phase tables and their forty-one tasks, checked against the body they plan to build: 3 findings (3 MEDIUM), all closed here.** (A fourth finding, on task 4.4, is **withdrawn in v1.29.0** as false — it claimed §3.3 made key destruction optional, and §3.3 in fact **MUSTs** zeroization of the shared secret, the session key, the MAC key, the destination key and the destination shared secret.) Every task in §Implementation Phases is a claim about what an implementation must build. The **first MEDIUM**: task 1.1 asked for "Implement `OnionRoute` struct with **DCS serialization**" — but the RFC mentions DCS nowhere else and never cites RFC-0126, and DCS is not the encoding of anything in ORR (RFC-0126 length-prefixes variable-length types and widens integers; §2.1's preimage and §2.7's wire layout are fixed-width, big-endian, with no length prefixes), so an implementer following the task table would have hashed bytes that are neither and derived a **different route id and a different key set**. The **second MEDIUM**: task 2.3 asked for `RouteCommitment` "generation/**verification**", but §2.6 says the commitment is "**verified by no one**" — it travels nowhere and no party holds the hop list it is computed over — and the RFC-0008 class table says the same; what is verified is the **route root**. The **third MEDIUM**: task 3.8 asked for "**indistinguishability** tests", one row below a task corrected to exclude traffic-analysis-resistance tests, while §6.3 states "**The cover traffic is NOT indistinguishable, and this RFC does not claim that it is**". A **fourth** finding, on task 4.4, was **withdrawn in v1.29.0** as false: §3.3 in fact **MUSTs** zeroization of the shared secret, the session key, the MAC key, the destination key and the destination shared secret, so task 4.4 was right as written. **What the sweep found sound**: the phases run Months 1-3, 3-6, 6-9 and 9-12 with no gap or overlap, the task numbers are contiguous, and tasks 3.5, 3.6, 2.9, 2.6, 3.2, 3.3, 3.4 and 4.5 all match the sections they plan. **The wire version does NOT move**: v1.28.0 changes a task table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.29.0 | 2026-11-22 | **Round 39 — the file-path lens: every path the document names resolved against the tree, plus the audit of round 38's own closures: 1 finding (1 HIGH), closed here, and round 38's fourth finding is withdrawn.** A closure that is wrong is worse than a finding, because it is recorded as fixed. The **HIGH was round 38's own fourth closure**, which **weakened a normative MUST**: it read §3.3's sentence that erasure-based forward secrecy is "a **stricter profile than the one this revision mandates**" as §3.3's whole position on key handling, and missed §3.3's **Zeroization** bullet — "The shared secret, the session key, the MAC key, the destination key and the destination shared secret **MUST be zeroized** after use, on every path including error paths" — and missed that §Key Files to Modify says §3.3 "**requires**" the `zeroize` dependency the crate does not have. Task 4.4 was **right as written**, and v1.28.0's rewrite of it — "**No key destruction is required by this revision**" — contradicted a MUST in the same document and the file table two sections below. The finding is **withdrawn**, the task is restored with §3.3's five values and §3.3's own distinction between zeroization and erasure-based forward secrecy, and round 38's counts are corrected from **four findings / four MEDIUM** to **three / three** in the narrative, the review table, the Version History and the mission. **What the sweep found sound**: all **79** path mentions resolve — the only two that do not are the `crates/octo-transport/src/orr_bridge.rs` the document says **does not** exist and the broken link the round-34 narrative **quotes** as an example; all **thirteen** files in §Key Files to Modify exist; the claim that the only callers of the ORR module are the two named integration test files is true; all four `file.rs:NN` citations resolve to the lines they cite; the quoted code literals are in the code; and the shipped tree contains no `ocrypt:onion:v2` domain and no `0x0105` constant. **The wire version does NOT move**: v1.29.0 changes a task row and the record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.30.0 | 2026-11-22 | **Round 40 — the struct-and-wire lens: every Rust struct in the document compared with §2.7, the single normative definition of the on-wire form: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The **MEDIUM was the RFC's own struct carrying the defect the RFC names in the code**: §2.2's `OnionHop` declares `encrypted_next_hop` as "128 bytes = 96 bytes **plaintext** instructions + 16 bytes Poly1305 MAC tag + 16 bytes zero padding", but the first 96 bytes are **ciphertext** — §2.7.2's table says "96-byte instruction **ciphertext** ‖ 16-byte tag ‖ 16 zero bytes", §2.7.3 says the instruction block is the plaintext that is encrypted _into_ the field, §3.1 step 2h computes a ciphertext, and §Key Files to Modify attributes the **identical** mislabel to the shipped code at `types.rs:75`. The **first LOW**: §2.2's `hop_mac` comment said the MAC covers "the fields of this record and the hop's own payload blob", omitting the outer header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count` that §2.7.2 and §3.1 step 2k bind. The **second LOW**: §2.2 says of itself that it is "**NOT serialisable**", while §2.1's `OnionRoute` — also `#[repr(C)]`, and **ten** fields against the outer header's **eight** — carried no such statement, so the two structs gave opposite guidance. **What the sweep found sound**: §2.2 declares exactly the seven fields §2.7.2 defines and already carries its wire order; §2.6's `relay_hash`, `transport_hash` and `diversity_hash` **are** specified with their preimages, and the diversity score width is pinned to 8 bytes big-endian; §2.5's four `CoverPolicy` variants are each mapped by §6.2, with `Burst { sensitivity }` mapped to no cover traffic at all; §2.1's route id preimage binds exactly the eight fields the struct declares, and §2.7.1's header carries the four of them that travel. **The wire version does NOT move**: v1.30.0 corrects doc comments and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

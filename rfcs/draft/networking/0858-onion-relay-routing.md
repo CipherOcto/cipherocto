@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.59.0
+version: 1.60.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4535,7 +4535,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.59.0** (corrected in v1.59.0: the pointer was still at revision 1.58.0 — it had itself
+1.60.0** (corrected in v1.60.0: the pointer was still at revision 1.59.0 — it had itself
+been corrected in v1.59.0: the pointer was still at revision 1.58.0 — it had itself
 been corrected in v1.58.0: the pointer was still at revision 1.57.0 — it had itself
 been corrected in v1.51.0: the pointer was still at revision 1.50.0 — it had itself
 been corrected in v1.49.0: the pointer was still at revision 1.48.0 — it had itself
@@ -4575,7 +4576,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **fifty-three** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **fifty-four** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4587,8 +4588,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures and the v1.45.0 cover-traffic closures and the v1.46.0 design-goal closures and the v1.47.0 mission-conformance closures and the v1.48.0 destination-descriptor closures and the v1.49.0 closure-propagation closures and the v1.50.0 key-lifecycle closures and the v1.51.0 lifecycle-record closures and the v1.52.0 operational-requirements closures and the v1.53.0 implicit-assumptions closures and the v1.54.0 adversary-analysis closures and the v1.55.0 determinism-requirements closures and the v1.56.0 roles-and-authorities closures and the v1.57.0 performance-targets closures and the v1.58.0 test-vector closures and the v1.59.0 error-handling closures. The five answers
-below were re-checked against the v1.59.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures and the v1.45.0 cover-traffic closures and the v1.46.0 design-goal closures and the v1.47.0 mission-conformance closures and the v1.48.0 destination-descriptor closures and the v1.49.0 closure-propagation closures and the v1.50.0 key-lifecycle closures and the v1.51.0 lifecycle-record closures and the v1.52.0 operational-requirements closures and the v1.53.0 implicit-assumptions closures and the v1.54.0 adversary-analysis closures and the v1.55.0 determinism-requirements closures and the v1.56.0 roles-and-authorities closures and the v1.57.0 performance-targets closures and the v1.58.0 test-vector closures and the v1.59.0 error-handling closures and the v1.60.0 rationale closures. The five answers
+below were re-checked against the v1.60.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4823,6 +4824,7 @@ to match.
 | Round 67 (the performance-targets lens: the section that states what the protocol promises in time, checked against the rows it governs)                                                                                                | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r67-performance-targets-lens.md`                                                                                                           | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was a basis that did not describe the rows it was attached to**: round 43 put the measurement basis in a preamble "applying to every CPU row", and the preamble said "Every CPU target in this table is measured on an envelope of 1024 payload bytes **at the maximum permitted hop count**" — while onion construction, end-to-end latency and route construction are measured on a **5-hop** route and the maximum permitted hop count is **8** (§3.4), a difference that is not cosmetic for onion construction (five AEAD sets against eight). The preamble now fixes the **payload size** for every row and takes the **hop count** from the row. The **LOW was two rows with no condition at all**: the end-to-end latency and throughput rows carried no envelope size, since the basis covered only the CPU targets, and by the section's own argument a latency or throughput figure is as meaningless without one as a CPU figure is — both now state the same **1024-byte payload**. **What the sweep found sound**: the section's arithmetic holds ✓ (68816 against 1060 = 64.9, more than sixty ✓); the cover-overhead row is exact ✓ (`r / (1 + r) ≤ 0.30` is `r ≤ 3/7` = **4285** basis points ✓), §Operational Requirements derives the cap the same way ✓, and the condition belongs to the `Proportional` variant alone ✓ because §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of 0 ✓; and G6 correctly records that it and the end-to-end "<1s" are not simultaneously satisfiable at **8** hops ✓ and are at five ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Round 68 (the test-vector lens: the suite a conforming implementation is measured against, re-derived from the text alone)                                                                                                              | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r68-test-vector-lens.md`                                                                                                                   | **3 findings** — **1 MEDIUM, 2 LOW**. The **suite reproduces**: every published value was recomputed from the document's text with nothing but BLAKE3, §4.1's extract-and-expand, ChaCha20-Poly1305 and X25519 — the transport vector roots ✓, the hop leaves ✓, the Merkle root and all three inclusion paths ✓, the route id ✓, the message id ✓, all three hops' ephemerals, shared secrets, session keys, MAC keys and nonces ✓, the destination's key, nonce, descriptor and layer ✓, the exit's ciphertexts ✓, the keyed hop MAC ✓, both replay keys ✓, the route commitment's four hashes ✓, Vector 12's two roots and six path slots ✓, Vector 1's negative halves ✓, and Vector 4's legacy negative control with its XOR equality ✓ — and every size reproduces ✓. The **MEDIUM was an enumeration of the omitted carriers that left out two that bind**: Vector 13 said the carriers it omits are Unlimited, excluded at every hop count, or stated in characters, and neither category covers **Slack at 40000 bytes** or **UDP at 65535 bytes** — both bind on a route that uses them, and §2.7.7 names both ✓. The **LOWs were two statements about the suite itself**: the section opened "**Revised through v1.4.5**" while the suite was revised again in **v1.16.0** ✓, and the gap table said the exit's wire form "has no vector" and "Open" while every byte of it is published ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Round 69 (the error-handling lens: the operator-facing failure table, checked against the procedures that raise the failures and against the reason-name registry)                                                                      | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r69-error-handling-lens.md`                                                                                                                | **4 findings** — **3 MEDIUM, 1 LOW**. The **first MEDIUM was a row that sent the operator to the wrong component**: `CoverTrafficGenerationFailed` gave the actor as **relay**, while §6.2, §6.3, G4 and this section's own preamble all make the cover traffic the **source's** — there is no cover-relay role in this RFC ✓. The **second MEDIUM was a row whose actor the registry contradicts**: `invalid_shared_secret` said **node** where the registry says **all three**, and the registry is right — the source rejects (§3.1), the relay drops (§3.2 step 7), the destination rejects (§3.2's destination procedure) ✓. The **third MEDIUM was a closure that had not reached every place that repeated the old claim**: round 51 fixed the registry's `malformed_envelope` row, but the error table's own row and §2.4's doc comment still cited only §3.2 step 2 ✓. The **LOW was a source-side row that said a drop happened**: `DomainIsolationViolation` ✓. **What the sweep found sound**: twenty-six rows over twenty-three variants ✓, eighteen names each on one variant ✓, the actor arithmetic totalling eighteen ✓, the `oversize`, `invalid_hop_index`, `replay`, `unsupported_version` and `message_id_collision`/`counter_rewind` rows agreeing with the registry ✓, and the code's ten variants ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Round 70 (the rationale lens: the section that says why the protocol is shaped the way it is, checked against the body it explains)                                                                                                     | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r70-rationale-lens.md`                                                                                                                     | **4 findings** — **1 HIGH, 2 MEDIUM, 1 LOW**. The **HIGH was a sentence that named the oracle the protocol removed**: the cover-traffic FAQ said the cover route's **length differs from the live route's**, which has been false since **v1.6.0** — when the cover route was given the **same `hop_count`** precisely so that length would not separate cover from real traffic — and since **v1.55.0**, which made the payload length equal too; the FAQ cites the does-not-do list's item 3 as governing over it, and item 3 says the opposite ✓. The **first MEDIUM was a claim about a capability the protocol does not have**: the rationale said route verification (§2.6) verifies the hop list and the Merkle root, where §2.6 says the commitment is "**verified by no one**" ✓. The **second MEDIUM was a determinism claim without the cost the document records**: "all nodes derive identical routes from identical inputs", with no qualification, while §2.3 and A13 record the input set as unspecified and the unlinkability cost as **high** ✓. The **LOW was a motivation list that implied four benefits for one**: the cover traffic answers the silence period and none of the other three ✓. **What the sweep found sound**: the layered-encryption rationale's three claims ✓, the Mixnet row ✓, the decision paragraph's two withdrawals ✓, and the mission-scoped-domain list ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -9280,6 +9282,68 @@ source" ✓, and the table's `invalid_hop_index`, `replay`, `unsupported_version
 `crates/octo-network/src/orr/error.rs` still carries exactly **ten** variants, so
 **thirteen** remain in the specification and absent from the code ✓.
 
+### Round 70 — the rationale lens
+
+Round 69 audited the error table. Round 70 audits **§Rationale** — the section that says why
+the protocol is shaped the way it is, and the one a reader consults before the body.
+
+**4 findings: 1 HIGH, 2 MEDIUM, 1 LOW.** v1.60.0 closes them, and the round's headline is a
+sentence that had been false for **fifty-four revisions** and had survived every round that
+touched the cover traffic.
+
+**The HIGH was a sentence that named the oracle the protocol removed.** The cover-traffic FAQ
+said the cover traffic does not frustrate traffic analysis "There is **no timing model and no
+volume equality** (§6.3), there is **no jitter**, and **the cover route's length differs from
+the live route's**". The last clause has been false since **v1.6.0**, when the cover route was
+given the **same `hop_count`** precisely so that the length would not separate cover traffic
+from real traffic — v1.4.9's opposite rule, a **different** `hop_count`, made every cover
+envelope a multiple of 370 bytes away from every real envelope and handed the observer a
+length oracle. **v1.55.0** made the payload length equal too. The FAQ's own closing sentence
+cites the does-not-do list's **item 3** as governing over it, and item 3 says the cover traffic
+is "the same format, and the **same length** whenever it is emitted against a live message" —
+so the paragraph contradicted the rule it deferred to, and named the length oracle as a
+**property of this protocol's cover traffic**. The clause is now the truth: the cover
+envelopes are the **same length**, so **length is not an oracle here**, and the real limits
+are stated in their place — no timing model, no volume equality, no jitter, an unmatched size
+distribution, and a hop set that MAY be the live route's own.
+
+**The first MEDIUM was a claim about a capability the protocol does not have.** The
+deterministic-routing rationale said "Route _verification_ (§2.6) and Proof-of-Relay (RFC-0860)
+verify the hop list and the Merkle root". §2.6 says the opposite about the commitment: "**the
+`commitment` itself is verified by no one, because it travels nowhere and no party holds the
+hop list it is computed over**". What §2.6 offers is each party's **own** check — the
+source's root against the hop list it selected, each relay's leaf against the header's root,
+the destination's descriptor against the header — and Proof-of-Relay verifies the path it is
+handed, **out of band** (§Proof-of-Relay Integration). The rationale now says that.
+
+**The second MEDIUM was a determinism claim without the cost the document records.** The same
+section said "DRS (RFC-0856) ensures all nodes derive identical routes from identical inputs",
+with no qualification, while §2.3 records that **deterministic route selection is itself an
+unlinkability cost** — "This RFC does not specify the DRS input set and does not say which of
+those inputs are secret" — and A13 records the assumption as **high**, with the blast radius
+"every message on every affected route". The statement is now conditional: **identical
+inputs**, an input set this revision does **not** specify, and the MUST for a deployment that
+needs unlinkability against an observer who knows both identities.
+
+**The LOW was a motivation list that implied four benefits for one.** The FAQ's "Without cover
+traffic:" list names four traffic-analysis problems, and the list's framing implied that cover
+traffic addresses them. It addresses **one** — the silence period, which the cover rate
+answers by emitting when the source has nothing to send — and **none** of the other three.
+The list is now headed as the problems cover traffic was **proposed** to address, and the
+paragraph after it says which one this protocol's cover traffic answers.
+
+**What the sweep found sound.** The layered-encryption rationale's three claims hold ✓ — no
+single relay holds both the source and the destination, a relay's key compromise exposes that
+relay's own layers and no other (§3.3, does-not-do items 1 and 4), and the per-message key
+freshness claim carries its §3.3 caveat ✓. The alternatives table's Mixnet row states the
+partial adoption honestly ✓ ("the cover-traffic idea only; ORR's cover traffic resists traffic
+analysis not at all"), and its decision paragraph's two withdrawals hold ✓ (§3.3, does-not-do
+items 1 and 3). The mission-scoped-domain list's four claims hold ✓ — smaller anonymity sets
+are the **keys**' property, not the relay sets' (§7.2), but the list claims are about the
+domains' purpose, not the sets' size. And the closing paragraph of §Alternatives Considered
+"**does not claim forward secrecy or destination authenticity**" matches §3.3 and the
+does-not-do list ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -10938,6 +11002,23 @@ required**.
 - **`malformed_envelope` is raised at every length floor** — §3.2 step 2, §3.2 step 14 and
   every entry of §3.2's minimum-lengths table.
 
+### v1.60.0 is not a wire change, and the rationale is brought back onto the body
+
+**Added in v1.60.0.** v1.60.0 corrected four statements in §Rationale. The wire version stays
+`0x0105` and **no migration entry is required** — nothing in the protocol's behaviour changed.
+
+**What an implementation must follow (v1.60.0).**
+
+- **Nothing changes on the wire.** v1.60.0 corrects four statements about the rationale.
+- **The cover envelope is the same length as the real one**, so length is not an oracle —
+  the same `hop_count`, and the same payload length whenever a cover envelope is emitted
+  against a live message (§6.3). The cover traffic still does **not** frustrate traffic
+  analysis (§6.3).
+- **No party verifies the route commitment** — it travels nowhere and no party holds the hop
+  list it is computed over (§2.6). Each party verifies only its own leaf or root.
+- **Determinism is conditional on the DRS inputs**, which this revision does not specify
+  (§2.3, A13).
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -11854,21 +11935,34 @@ Non-deterministic route selection would cause:
 2. Route verification becomes impossible
 3. Proof-of-Relay cannot verify correct path traversal
 
-DRS (RFC-0856) ensures all nodes derive identical routes from identical inputs. The
+DRS (RFC-0856) ensures all nodes derive identical routes from **identical inputs** — and
+this revision does **not** specify the DRS input set, so the inputs' secrecy is an
+**assumption** (A13): a deployment that needs unlinkability against a passive observer
+who knows both identities MUST use an input set with a secret component (§2.3). The
 determinism is of the **hop list**, not of the route id: since v1.4.0 the route id binds a
 per-source, per-route-instance `route_nonce` (§2.1), so two sources that derive the same hop
 list have different route ids — which is what keeps their `message_id` namespaces and their
-relay-side replay state apart. Route _verification_ (§2.6) and Proof-of-Relay (RFC-0860)
-verify the hop list and the Merkle root, neither of which depends on the route id.
+relay-side replay state apart. **The route commitment is verified by no one** (§2.6): it
+travels nowhere and no party holds the hop list it is computed over. What §2.6 gives is
+each party's **own** check — the source's root against the hop list it selected, each
+relay's leaf against the header's root, the destination's descriptor against the header —
+and Proof-of-Relay (RFC-0860) verifies the path it is handed, **out of band**
+(§Proof-of-Relay Integration). None of that depends on the route id. (Corrected in
+v1.60.0: this said "Route _verification_ (§2.6) and Proof-of-Relay (RFC-0860) verify the
+hop list and the Merkle root", which is false of §2.6 — the commitment there is "**verified
+by no one**" — and it named a "route verification" this protocol does not offer.)
 
 ### Why cover traffic?
 
-Without cover traffic:
+**The problems cover traffic was proposed to address.** Without cover traffic:
 
 1. Active periods reveal communication patterns
 2. Silence periods reveal non-communication
 3. Traffic volume correlates with mission activity
 4. Timing analysis can de-anonymize routes
+
+**This RFC's cover traffic addresses the second of the four — it emits when the source has
+none — and none of the other three** (§6.3).
 
 **What the cover traffic does, and what it does not (corrected in v1.6.0).** It emits
 envelopes on a **cover route** — a second, separate route instance with the **same
@@ -11878,8 +11972,17 @@ evidence of inactivity.
 
 **It does NOT make real and dummy traffic indistinguishable, and it does NOT frustrate
 traffic analysis.** There is **no timing model and no volume equality** (§6.3), there is **no
-jitter**, and the cover route's length differs from the live route's. The §What This Protocol
-Does Not Do section, item 3, **governs over this FAQ**. (v1.4.9 said here that "cover traffic
+jitter**, its **size distribution** is not matched, and its route's hop set MAY be the live
+route's own (§6.3). Its envelopes are the **same length** as the live route's — the same
+`hop_count`, and the same payload length whenever a cover envelope is emitted against a live
+message (§6.3) — so **length is not an oracle here**, which is the point of the same-
+`hop_count` rule. The §What This Protocol
+Does Not Do section, item 3, **governs over this FAQ**. (Corrected in v1.60.0: this said
+"the cover route's length differs from the live route's", which has been **false since
+v1.6.0**, when the cover route was given the **same** `hop_count` precisely so that the
+length would not separate cover traffic from real traffic — and **false since v1.55.0**,
+which made the payload length equal too. The sentence named the very length oracle the
+protocol removed, in a paragraph that cites item 3, which says the opposite.) (v1.4.9 said here that "cover traffic
 makes real and dummy traffic indistinguishable, frustrating traffic analysis" — the very claim
 round 14 withdrew from the Threat Model and the Security Considerations, in a section the
 withdrawal never reached. A summary that survives the withdrawal of a claim is the defect
@@ -11974,6 +12077,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.57.0 | 2026-11-25 | **Round 67 — the performance-targets lens: the section that states what the protocol promises in time, checked against the rows it governs: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a basis that did not describe the rows it was attached to**: the section's preamble — added by round 43, whose HIGH was exactly that the CPU rows had carried bare targets with no envelope size — said "**Every CPU target in this table is measured on an envelope of 1024 payload bytes at the maximum permitted hop count**", while three rows say otherwise: onion construction is measured on a **5-hop route**, end-to-end latency on a **5-hop route across 3 transport types**, and route construction on a **DRS-based 5-hop selection**, and the maximum permitted hop count is **8** (§3.4). The basis that was supposed to make two operators' numbers comparable described a route length that none of those rows measures, and for onion construction the difference is not cosmetic: five hops are five AEAD sets and eight are eight. Round 43's closure said the basis was "a preamble to the table, applying to every CPU row in it", and the preamble's hop count was never checked against the rows it governs. The preamble now fixes the **payload size** for every row and takes the **hop count** from the row, naming which is which. The **LOW was two rows with no condition at all**: the preamble's basis covered the **CPU** targets, so the **end-to-end latency** row ("<1s", "5-hop route across 3 transport types") and the **throughput** row (">500 onion/s", "Sustained onion processing") carried no envelope size either — and by the section's own argument, "a per-hop CPU figure is meaningless without the envelope size it was measured at", a latency or throughput figure is as meaningless without one. Both now state the same **1024-byte payload**. **What the sweep found sound**: the section's arithmetic holds ✓ — the maximum envelope **68816** (`320 + 370 × 8 + 65536`) and the smallest conforming envelope **1060** (`320 + 370 × 2`), a factor of **64.9**, which is "more than sixty" ✓, both §3.4's and §Capacity planning's ✓; the **cover-overhead** row is exact ✓ — ≤ **30% of the total**, `COVER_RATIO` is cover over **real**, so `r / (1 + r) ≤ 0.30` is `r ≤ 3/7 ≈ 0.42857`, **4285** basis points because `COVER_RATIO` is an integer count ✓ — and §Operational Requirements derives the cap the same way ✓, from the same target ✓, and states that the condition belongs to the **`Proportional`** variant alone ✓, because §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** ✓ and a `Proportional { ratio }` a `MIN_COVER_RATE` of **0** ✓; the row's admission that a `Constant` domain's overhead "is set entirely by `MIN_COVER_RATE`" and that "an idle source emits cover at 100% of its envelopes" is correct ✓; and **G6** correctly records that it and the end-to-end "<1s" "are **not simultaneously satisfiable** at the maximum permitted route of **8 hops** — 8 × 200ms is 1.6s" ✓, which is right, because five hops at "<200ms" each are still under 1s, so the tension belongs to the eight-hop route and not to the five-hop route §Performance Targets measures. **The wire version does NOT move**: v1.57.0 corrects two statements about the performance targets, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.58.0 | 2026-11-25 | **Round 68 — the test-vector lens: the suite a conforming implementation is measured against, re-derived from the text alone: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The round did the thing the section itself claims was done, and the headline is that **the suite reproduces**: every published value was recomputed from the document's own text with nothing but BLAKE3, §4.1's extract-and-expand construction, ChaCha20-Poly1305 and X25519 — the three `transport_vector_root`s ✓, the three hop leaves ✓, the Merkle root and all three inclusion paths ✓, the route id ✓, the message id ✓, all three hops' ephemeral private and public keys, shared secrets, session keys and MAC keys ✓, all three hops' payload and instructions nonces ✓, the destination's ephemeral public key, `dest_key`, `nonce_destination`, descriptor and destination layer ✓, the exit hop's two ciphertexts and its `encrypted_next_hop` ✓, the keyed hop MAC over the whole of §3.1's step 2k preimage ✓, both replay keys ✓, the route commitment's `relay_hash`, `transport_hash`, `diversity_hash` and `commitment` ✓, Vector 12's two roots and all six path slots ✓, Vector 1's negative halves ✓, and Vector 4's **legacy** negative control with its XOR equality ✓; and the sizes reproduce too — 172, 96, 354, 928, 558 and 188 bytes, the 1454-byte envelope, and `320 + 370 × 3 + 24` ✓. The **MEDIUM was an enumeration of the omitted carriers that left out two that bind**: Vector 13 said "The rest of RFC-0850's carriers are either **Unlimited** (Webhook, NativeP2P, QUIC and TCP), carry a ceiling that **excludes them at every permitted hop count** — Twitter, Bluesky, BLE, LoRa and IRC — or state their ceiling in **characters** rather than bytes", and neither category covers **Slack at 40000 bytes** or **UDP at 65535 bytes**: neither is Unlimited, neither is below the 1342-byte threshold, and neither is stated in characters. Both bind on a route that uses them — a Slack route's `MAX_PLAINTEXT` is **38658** bytes at `H = 2`, **38288** at `H = 3` and **36438** at `H = 8`, and a UDP route's is **64193**, **63823** and **61973**, one byte below Matrix's. §2.7.7 names both carriers and their byte-valued ceilings, so a reader who trusted the vector's enumeration would not compute the bound for a Slack or a UDP route — and §2.7.7's `MAX_PLAINTEXT` is a source-side **MUST**. The **LOWs were two statements about the suite itself**: the section opened "**Revised through v1.4.5**" while the suite was revised again in **v1.16.0**, when Vector 2c's published instruction block was corrected from 95 bytes to 96 — the paragraph immediately below says so, and the section's own lesson is that "a claim that a suite was verified is itself a claim about the suite, and it goes stale exactly like any other"; and the gap table said "The **exit relay's** wire form — the exit's hop record as **transmitted**, as against the exit's **peeled** layer — has no vector", with "**Open.**" beside it, while every byte of that form is published — the outer header (Vector 7), the exit's hop record `hop_record_2` and its payload blob `blob_2` (Vector 9), the exit's two ciphertexts (Vector 4) and the destination layer (Vector 10) — with every hop's nonce and session key published, so the exit's received blob decrypts from published values alone. **What the sweep found sound**: the section's scope claim holds ✓; the gap list is honest about what it does not pin ✓; the legacy construction is a real negative control and reproduces under the **legacy** derivation ✓, the forbidden `ocrypt:nonce:v1` domain and all ✓, and its XOR equality holds ✓; and the suite's arithmetic is exact — `MAX_PLAINTEXT` is `carrier − 282 − (320 + 370·H)` ✓, so Discord's 2000-byte ceiling gives 658, 288 and **−1562** ✓, Telegram's 4096 gives 2754, 2384 and 534 ✓, and Matrix's 65536 gives 64194, 63824 and **61974** ✓, with **one cell** negative ✓, as the section says ✓. **The wire version does NOT move**: v1.58.0 corrects three statements about the test vectors, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.59.0 | 2026-11-25 | **Round 69 — the error-handling lens: the operator-facing failure table against the procedures that raise the failures and the reason-name registry it shares rows with: 4 findings (3 MEDIUM / 1 LOW), all closed here.** The **first MEDIUM was a row that sent the operator to the wrong component**: the `CoverTrafficGenerationFailed` row gave the actor as **relay**, while §6.2 says the cover traffic is the **source's** ("**The source** generates cover traffic"), §6.3 and G4 say the same, and this section's own preamble lists "the cover traffic could not be produced" among the **source-side** checks where "nothing is dropped there, because nothing was sent" — and this RFC has **no cover-relay role** at all, v1.46.0 having corrected G4 for exactly that. The row's actor is now **source**, its peer-learns cell says the source emits nothing, and §2.4's variant carries a doc comment naming the source. The **second MEDIUM was a row whose actor the registry contradicts**: the `invalid_shared_secret` row said **node** — a term the table uses once more, for the local key-lifetime invariant, and never defines — while the registry gives **all three**, and the registry is right: the **source** rejects a degenerate agreement before it emits (§3.1 steps 1c and 2c), the **relay** drops it (§3.2 step 7), and the **destination** rejects it with `InvalidSharedSecret { hop_index: 0xFFFF }` before any layer is opened (§3.2's destination procedure). The **third MEDIUM was a closure that had not reached every place that repeated the old claim**: round 51 corrected the registry's `malformed_envelope` row, which had cited only §3.2 step 2 while §3.2 raises the name at **step 14** and at every entry of the minimum-lengths table — but the **error table's row** and **§2.4's doc comment** still said step 2, and this section's own note under the table says "the length floors, §3.2 steps **2 and 14**". The **LOW was a source-side row that said a drop happened**: the `DomainIsolationViolation` row's peer-learns cell said "nothing beyond the drop", but the variant is a source-side refusal to construct — nothing is emitted and nothing is dropped — and the table's other source-side rows say "— (the source refuses to construct)". **What the sweep found sound**: the table's **twenty-six** rows cover all **twenty-three** of §2.4's variants ✓; the **eighteen** reason names map onto exactly one variant each, and the six variants that carry no name are exactly the six that are not drops ✓; the registry's actor arithmetic — ten relay-only, two relay-and-destination, one relay-and-source, one counted by all three, two source-only and two destination-only — still totals **eighteen** ✓; the `oversize` pair of rows agrees with the registry's "relay and source" ✓, and the `invalid_hop_index`, `replay`, `unsupported_version` and `message_id_collision`/`counter_rewind` rows agree with the registry ✓; and `crates/octo-network/src/orr/error.rs` still carries exactly **ten** variants, so **thirteen** remain in the specification and absent from the code ✓. **The wire version does NOT move**: v1.59.0 corrects four statements about failures, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.60.0 | 2026-11-25 | **Round 70 — the rationale lens: the section that says why the protocol is shaped the way it is, checked against the body it explains: 4 findings (1 HIGH / 2 MEDIUM / 1 LOW), all closed here.** The **HIGH was a sentence that named the oracle the protocol removed**: the cover-traffic FAQ said the cover traffic does not frustrate traffic analysis because "There is **no timing model and no volume equality** (§6.3), there is **no jitter**, and **the cover route's length differs from the live route's**", and that last clause has been false since **v1.6.0**, when the cover route was given the **same `hop_count`** precisely so that the length would not separate cover traffic from real traffic — v1.4.9's opposite rule, a **different** `hop_count`, made every cover envelope a multiple of 370 bytes away from every real envelope and handed the observer a length oracle — and since **v1.55.0**, which made the payload length equal too. The FAQ's own closing sentence cites the does-not-do list's **item 3** as governing over it, and item 3 says the cover traffic is "the same format, and the **same length** whenever it is emitted against a live message", so the paragraph contradicted the rule it deferred to and named the length oracle as a **property of this protocol's cover traffic**. The clause is now the truth: the cover envelopes are the **same length**, so **length is not an oracle here**, and the real limits stand in its place — no timing model, no volume equality, no jitter, an unmatched size distribution, and a hop set that MAY be the live route's own. The **first MEDIUM was a claim about a capability the protocol does not have**: the deterministic-routing rationale said "Route _verification_ (§2.6) and Proof-of-Relay (RFC-0860) verify the hop list and the Merkle root", while §2.6 says the opposite about the commitment — "**the `commitment` itself is verified by no one, because it travels nowhere and no party holds the hop list it is computed over**" — what §2.6 offers is each party's **own** check, and Proof-of-Relay verifies the path it is handed, **out of band** (§Proof-of-Relay Integration). The **second MEDIUM was a determinism claim without the cost the document records**: "DRS (RFC-0856) ensures all nodes derive identical routes from identical inputs", unqualified, while §2.3 records that **deterministic route selection is itself an unlinkability cost** — "This RFC does not specify the DRS input set and does not say which of those inputs are secret" — and A13 records the assumption as **high**, with the blast radius "every message on every affected route". The **LOW was a motivation list that implied four benefits for one**: the cover traffic answers the **silence period** — the cover rate emits when the source has nothing to send — and **none** of the other three. **What the sweep found sound**: the layered-encryption rationale's three claims ✓; the alternatives table's Mixnet row ✓; the decision paragraph's two withdrawals ✓; the mission-scoped-domain list ✓; and §Rationale's closing decision paragraph ✓. **The wire version does NOT move**: v1.60.0 corrects four statements about the rationale, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

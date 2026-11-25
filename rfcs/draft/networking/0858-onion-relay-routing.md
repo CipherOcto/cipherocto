@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.37.0
+version: 1.38.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -4210,7 +4210,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.37.0** (corrected in v1.37.0: the pointer was still at revision 1.36.0 — it had itself
+1.38.0** (corrected in v1.38.0: the pointer was still at revision 1.37.0 — it had itself
+been corrected in v1.37.0: the pointer was still at revision 1.36.0 — it had itself
 been corrected in v1.36.0: the pointer was still at revision 1.35.0 — it had itself
 been corrected in v1.35.0: the pointer was still at revision 1.34.0 — it had itself
 been corrected in v1.34.0: the pointer was still at revision 1.33.0 — it had itself
@@ -4235,7 +4236,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-one** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-two** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4247,8 +4248,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures. The five answers below
-were re-checked against the v1.37.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures. The five answers
+below were re-checked against the v1.38.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4454,6 +4455,7 @@ to match.
 | Round 45 (the procedure-record lens: §3.1 and §3.2 step by step, and every cross-reference to a step)                                                                                                                                   | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r45-procedure-record-lens.md`                                                                                                              | **2 findings** — **1 MEDIUM, 1 LOW**. Round 44 audited the compatibility record; round 45 audits the **procedure** record. The **MEDIUM was a normative table that was not a table**: §3.2's peel procedure is one fenced code block that was never closed before its "**minimum lengths**" table, so in every rendered view the table appeared as **pipe-separated text** and seven prose notes showed their `**` markers as literal asterisks — and that table is the floors every peer enforces, cited by §Error Handling, §Operational Requirements and the operator guidance. The fence is now split at seven note blocks, and the transformation was verified mechanically: every non-blank line of §3.2 is **identical** apart from the indentation the split required. The **LOW was two numbered procedures in one section**: §3.2 carries the relay's steps 1 to 16 and then the destination's steps 1 to 8, which restart the numbering without saying so, so "§3.2 step 7" is ambiguous on the page — the relay's step 7 computes the shared secret, the destination's inserts the pair into the duplicate set; the document disambiguates wherever it matters, but never stated the convention. **What the sweep found sound**: all **193** step references resolve, every cited step says what its citation claims, the §Error Handling table's twelve variant-to-step mappings agree, the `message_id` derivation is identical in all six places, and the minimum blob plaintexts are the corrected **518** and **148** bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Round 46 (the code-claim lens: the thirteen live defects and every claim §Key Files to Modify makes about a file, checked against the tree)                                                                                             | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r46-code-claim-lens.md`                                                                                                                    | **1 finding** — **1 MEDIUM**. The **MEDIUM was a row that named two different envelopes at once**: the file table told the implementer that the end-to-end scenario "must construct and peel the **v1.3.0 envelope, including the destination layer**" — but the v1.3.0 envelope is the **bare-payload** construction that defect 7 describes, so the row required the envelope that has **no** destination layer _and_ a destination layer; the shipped test builds the former, so an implementer following the row as written would produce the wrong envelope. The row now names the **corrected** envelope and says explicitly that it is **not** the v1.3.0 construction. **What the sweep found sound**: **all thirteen live defects are live**, each checked in the tree rather than against the record — one nonce for two purposes, no `message_id` in the session key or the nonce, the unkeyed MAC and the non-constant-time comparison, the ephemeral derived from the public route id, four AEAD calls with an empty AAD, no destination layer, the short MAC preimage, the route id that omits the root and the nonce and the label, the flat root, no all-zero shared-secret check, no replay state in the onion path, and no `inclusion_path` in `OnionHop` — and every claim the file table makes about a file holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Round 47 (the class-mapping lens: the execution-class mapping against §Determinism, RFC-0008, and the shipped class table)                                                                                                              | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r47-class-mapping-lens.md`                                                                                                                 | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was an operation with no class**: §Determinism Requirements names the **MAC** among the Class A derivations, the shipped class table has a "Hop MAC computation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Class A" row, and the §RFC-0008 Execution Class Mapping had **no row for it** — while RFC-0008 requires that "**every RFC must carry the mapping**"; the mapping now carries the hop MAC and the **relay verdict** (the replay and gateway checks), which was missing for the same reason. The **LOW was a pointer to a reconciliation that did not exist**: the body said "The reconciliation is listed in §Key Files to Modify", and the file table named only the **two rows that are wrong** — while the code's table has six rows, the RFC's has seven, they share four by meaning, and five rows appear in neither other; a new subsection, **§The shipped class table, reconciled**, now reconciles them row by row in both directions. **What the sweep found sound**: every class the mapping assigns is right against RFC-0008's own definitions — the AEAD and X25519 operations are **Class B**, the cover **rate** is **Class C** because the timing model that would make it consensus-relevant does not exist, and the transport selection is **Class B**; the "Route commitment | Class A" row is right even though the commitment travels nowhere, because Class A is a statement about determinism                                                                                                                                                                                       |
+| Round 48 (the economic-analysis lens: the token table, the relay-economics list and the cost model, against the substrate's token design)                                                                                               | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r48-economic-analysis-lens.md`                                                                                                             | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was a cost model that charges nothing for traffic the deployment emits**: the formula `base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)` is exact for the **`Proportional`** policy, but §6.2 gives the `Constant { min_rate }` variant a `COVER_RATIO` of **0** and a `MIN_COVER_RATE` of `min_rate`, so a Constant deployment emits cover traffic the formula prices at **zero** — the same gap round 41 closed for the cover-overhead _target_, left open in the _cost model_. The **LOW was a token table that did not mention the other half of the stake**: it gives the **role token** each activity is paid in, while the dual-stake model requires **OCTO plus** the role token for every participant, so a relay reading it would stake one token and believe it had met the model. **What the sweep found sound**: the token assignments agree with the token design — OCTO-B for routing and relay, OCTO-O for coordination, OCTO-N for infrastructure maintenance — and the relay-economics list is proportional to what the protocol actually provides                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7700,6 +7702,52 @@ even though the commitment travels nowhere and is verified by no one (§2.6): Cl
 statement about determinism, and RFC-0008 says such an operation **may** participate in
 consensus — it does not have to.
 
+### Round 48 — the economic-analysis lens
+
+Round 47 audited the class mapping. Round 48 audits the document's **economic** claims:
+the token table, the relay-economics list and the cost model, each against the token design
+the substrate defines.
+
+**2 findings: 1 MEDIUM, 1 LOW.** v1.38.0 closes them.
+
+**The MEDIUM was a cost model that charges nothing for traffic the deployment emits.** The
+cost model reads:
+
+```text
+onion_relay_cost = base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)
+```
+
+That is exact for the **`Proportional`** policy, where the cover rate is
+`real_rate × COVER_RATIO / 10000` (§6.2). But §6.2's mapping table gives the other variant
+the other knob: `Constant { min_rate }` has a `COVER_RATIO` of **0** and a `MIN_COVER_RATE`
+of `min_rate`, so the domain emits cover traffic at `min_rate` messages per second while the
+formula's cover term is **zero**. A deployment that prices its costs with this formula and
+runs the Constant policy **understates its own cost by exactly the cover traffic it emits** —
+and the round-41 fix for the cover-overhead _target_ left the _cost model_ with the same gap.
+The model now says which policy it prices, and says what a Constant deployment must price
+separately.
+
+**The LOW was a token table that did not mention the other half of the stake.** The table
+gives the **role token** each activity is paid in — OCTO-B for bandwidth and cover traffic,
+OCTO-O for route construction, OCTO-N for uptime and proof generation. The substrate's
+**dual-stake model** (`docs/04-tokenomics/token-design.md` §10) requires every participant to
+stake **OCTO as well**: a Bandwidth Node stakes OCTO + OCTO-B, an Orchestrator OCTO + OCTO-O,
+a Validator OCTO + OCTO-N. The table did not say so, so a relay reading it would stake one
+role token and believe it had met the model. The table now carries the stake requirement,
+and says that it is a table of **activities** rather than of participant classes — a relay
+operating all five earns in two role tokens and stakes OCTO plus both.
+
+**What the sweep found sound.** The token assignments themselves agree with the token
+design: **OCTO-B** is "Bandwidth — Network routing and relay", earned when "packets routed,
+decentralized relays used" ✓, which is exactly what an onion relay and its cover traffic
+are; **OCTO-O** is "Orchestrator", earned for "tasks scheduled, agents coordinated" ✓, which
+is what a source's route construction is; **OCTO-N** is "Node Operators — infrastructure
+maintenance" ✓, which is what uptime and remaining verifiable are. The relay-economics list —
+layers peeled and forwarded, transport diversity provided, cover traffic maintained, uptime
+consistency, Proof-of-Relay compliance — is proportional to what the protocol actually
+provides, including the two the does-not-do list declines to guarantee (diversity is a
+target whose default is zero, so a relay is paid for what it provides).
+
 ## Economic Analysis
 
 ### Token Integration
@@ -7711,6 +7759,15 @@ consensus — it does not have to.
 | Route construction       | OCTO-O | Orchestration of multi-hop paths          |
 | Relay uptime             | OCTO-N | Continuous availability for onion paths   |
 | Relay proof generation   | OCTO-N | Cryptographic work for verification       |
+
+**The stake is OCTO _plus_ the role token (stated in v1.38.0).** The table gives the **role
+token** each activity is paid in. The **dual-stake model**
+(`docs/04-tokenomics/token-design.md` §10) requires every participant to stake **OCTO** as
+well: a Bandwidth Node stakes OCTO + OCTO-B, an Orchestrator OCTO + OCTO-O, and a Validator
+OCTO + OCTO-N. A relay that stakes only the role token in the table above has not met the
+model's requirement, and this table did not say so. It is also a table of **activities**, not
+of participant classes: a relay operating all five activities earns in **two** role tokens
+and, under the model, stakes OCTO plus **both**.
 
 ### Relay Economics
 
@@ -7737,6 +7794,15 @@ name the protocol does not define, in percent, with a **default of 20%** — whi
 contradicted §6.2, §Operational Requirements and §Summary, all of which state that both cover
 knobs **default to 0** and that a default deployment emits **no** cover traffic at all. The
 name was also the wrong unit: the protocol's ratio is in basis points, not percent.)
+
+**The formula prices the `Proportional` policy, and says so (stated in v1.38.0).** §6.2's
+mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and sets the cover rate
+with `MIN_COVER_RATE` instead, so under that policy the formula above charges **nothing** for
+cover traffic the deployment really emits — the floor term is missing from the **model**, not
+from the rate. A deployment that prices its costs with this formula and runs the `Constant`
+policy understates its own cost by exactly the cover traffic it emits. It must either price
+the floor separately (`base_relay_cost * hop_count` plus the cost of `MIN_COVER_RATE`
+messages per second) or run the `Proportional` policy, where the formula is exact.
 
 ## Proof-of-Relay Integration
 
@@ -8968,6 +9034,22 @@ unchanged.
   cover-traffic timing model; "Onion verification", "Replay check", "Session key derivation"
   and "Hop MAC computation" are **Class A** as they stand.
 
+### v1.38.0 is not a wire change, and the cost model says which policy it prices
+
+**Added in v1.38.0.** v1.38.0 corrected the cost model and the token table. The wire
+version stays `0x0105` and **no migration entry is required**; every published byte is
+unchanged.
+
+**What an implementation must follow (v1.38.0).**
+
+- **Nothing changes on the wire.** v1.38.0 corrects what the document says a deployment
+  costs.
+- **The cost model prices the `Proportional` policy.** A `Constant { min_rate }` deployment
+  emits cover traffic the formula does not charge for; it must price `MIN_COVER_RATE`
+  separately or run the Proportional policy.
+- **A participant stakes OCTO _plus_ its role token**, under the substrate's dual-stake
+  model. The token table gives the role token of each activity.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -9970,6 +10052,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.35.0 | 2026-11-22 | **Round 45 — the procedure-record lens: §3.1 and §3.2 step by step, and every cross-reference to a step: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a normative table that was not a table**: §3.2's peel procedure is one fenced code block that was never closed before its "**minimum lengths**" table, so in every rendered view the table appeared as **pipe-separated text** and seven prose notes showed their `**` markers as literal asterisks — and that table is the floors every peer enforces, cited by §Error Handling, §Operational Requirements and the operator guidance. The fence is now split at seven note blocks; the transformation was verified mechanically, every non-blank line of §3.2 being **identical** apart from the indentation the split required, and the fence markers balancing. The **LOW was two numbered procedures in one section**: §3.2 carries the relay's steps 1 to 16 and then the destination's steps 1 to 8, which restart the numbering without saying so, so "§3.2 step 7" is ambiguous on the page — the relay's step 7 computes the shared secret, the destination's step 7 inserts the pair into the duplicate set. The document disambiguates wherever it matters (§10.1, §Error Handling, §Operational Requirements), but the convention was never stated and is now. **What the sweep found sound**: all **193** step references resolve; every cited step says what its citation claims; the §Error Handling table's twelve variant-to-step mappings agree with the steps they cite; the `message_id` derivation is stated identically in all six places it appears; and the minimum payload-blob plaintexts are the corrected **518 bytes** at a relay hop and **148 bytes** at the exit, not the 370-byte bound an earlier revision carried. **The wire version does NOT move**: v1.35.0 changes rendering and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.36.0 | 2026-11-22 | **Round 46 — the code-claim lens: the thirteen live defects and every claim §Key Files to Modify makes about a file, checked against the tree: 1 finding (1 MEDIUM), closed here.** The **MEDIUM was a row that named two different envelopes at once**: the file table told the implementer that the end-to-end scenario "must construct and peel the **v1.3.0 envelope, including the destination layer**", but the v1.3.0 envelope is the **bare-payload** construction that live defect 7 describes ("The shipped code encrypts the **bare payload** — there is no `DestinationLayer` descriptor, no `dest_key`, no `dest_ephemeral_public` on the wire"), and the shipped test builds exactly that. The row now names the **corrected** envelope — §2.7's wire format **with** the destination layer — and says explicitly that it is **not** the v1.3.0 construction. **What the sweep found sound**: **all thirteen live defects are live**, each checked in the tree rather than against the record — one nonce for two purposes, no `message_id` in the session key or the nonce, the unkeyed MAC and the non-constant-time comparison, the ephemeral derived from the public route id, four AEAD calls with an empty AAD, no destination layer, the short MAC preimage, the route id that omits the root and the nonce and the label, the flat root, no all-zero shared-secret check, no replay state in the onion path, and no `inclusion_path` in `OnionHop` — and every claim the file table makes about a file holds: the dead `ocrypt/onion.rs` has **zero call sites**, `ocrypt/mod.rs`'s `hkdf_blake3` does carry an `assert!` panic path, `drs/mission_routing.rs` does duplicate the `orr:hop_session:v1` derivation, `types.rs:75` is the doc comment that mislabels the ciphertext as plaintext, and `error.rs` has **ten** of the twenty-three variants §2.4 defines, so **thirteen** are missing. **The wire version does NOT move**: v1.36.0 changes a file-table row, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.37.0 | 2026-11-22 | **Round 47 — the class-mapping lens: the execution-class mapping against §Determinism, RFC-0008 and the shipped class table: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was an operation with no class**: §Determinism Requirements closes with "The derivations (route id, tree, keys, nonces, **MAC**) are **Class A**", the shipped `ORR_EXECUTION_CLASS_TABLE` has a "Hop MAC computation | Class A" row, and the §RFC-0008 Execution Class Mapping had **no row for the MAC** — the hop MAC being the check that makes a relay's verdict reproducible at all (§3.2 step 10). RFC-0008 is explicit that "if classification is optional, it drifts" and that "**every RFC must carry the mapping**", so an operation the mapping omits is declared only in a paragraph; the mapping now carries the hop MAC and the **relay verdict** (the replay and gateway checks). The **LOW was a pointer to a reconciliation that did not exist**: §Adversary Analysis said "The reconciliation is listed in §Key Files to Modify", and the file table named only the **two rows that are wrong** — while the code's table has **six** rows, the RFC's mapping has **seven**, they share four by meaning, and **five** rows appear in neither other; the new subsection **§The shipped class table, reconciled** now gives the row-by-row reconciliation in both directions, and both pointers name it. **What the sweep found sound**: every class the mapping assigns is right against RFC-0008's definitions — the AEAD and X25519 operations are **Class B** (deterministic output, cost-bearing), the cover **rate** is **Class C** (a configured value, and the timing model that would make it consensus-relevant does not exist, §6.3), and the transport selection is **Class B**; the "Route commitment | Class A" row is right even though the commitment travels nowhere and is verified by no one (§2.6), because Class A is a statement about determinism and RFC-0008 says such an operation **may** participate in consensus. **The wire version does NOT move**: v1.37.0 changes a table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.38.0 | 2026-11-22 | **Round 48 — the economic-analysis lens: the token table, the relay-economics list and the cost model, against the substrate's token design: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a cost model that charges nothing for traffic the deployment emits**: `base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)` is exact for the **`Proportional`** policy, but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and a `MIN_COVER_RATE` of `min_rate`, so a Constant deployment emits cover traffic that the formula prices at **zero** — the floor term is missing from the **model**, not from the rate, and it is the same gap round 41 closed for the cover-overhead _target_. The model now says which policy it prices and what a Constant deployment must price separately. The **LOW was a token table that did not mention the other half of the stake**: the table gives the **role token** each activity is paid in, while the substrate's **dual-stake model** (`docs/04-tokenomics/token-design.md` §10) requires **OCTO plus** the role token for every participant — a Bandwidth Node stakes OCTO + OCTO-B — so a relay reading the table alone would stake one token and believe it had met the model; the table now carries the stake requirement and says that it is a table of **activities**, not of participant classes. **What the sweep found sound**: the token assignments agree with the token design — **OCTO-B** is "Bandwidth — Network routing and relay", **OCTO-O** is "Orchestrator", **OCTO-N** is "Node Operators — infrastructure maintenance" — and the relay-economics list is proportional to what the protocol actually provides, including the two the does-not-do list declines to guarantee. **The wire version does NOT move**: v1.38.0 changes an economic model and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

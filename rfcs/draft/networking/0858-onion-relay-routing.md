@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.39.0
+version: 1.40.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -531,19 +531,32 @@ tag — (§3.1 step 2k).
 
 Each relay class has strictly bounded knowledge. **Revised in v1.3.0:** the table now agrees
 with §3.2 Decryption at Each Relay on two points that v1.2.0 stated differently — whether the
-entry relay learns the source, and whether a relay learns its own position.
+entry relay learns the source, and whether a relay learns its own position. **The
+normative per-role statement of what each participant may learn is the Role/Authority
+Coverage Table in §Roles and Authorities; this section is the wire-side view of the same
+isolation, and the two now agree** (corrected in v1.40.0: they did not — the entry relay's
+row contradicted this section's own paragraph and bullet on the source, and the
+public-facts enumeration below left six of the header's eight fields out).
 
-| Relay Type   | Knows                                                                                                                                                                                                                                                                         | Does NOT Know                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Entry Relay  | Its own hop record; the next hop's gateway id; the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level source identity)                                         | Destination, payload, source identity, the intermediate hops               |
-| Middle Relay | Its own hop record; the next hop's gateway id; the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level identity)                                                | Source, destination, payload, the identity of the hops beyond the next hop |
-| Exit Relay   | Its own hop record; the destination gateway id; the destination layer's ephemeral public key; the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level identity) | The payload, the destination's identity keys, the source, the earlier hops |
-| Destination  | The payload; the layered route root; the descriptor's copies of the header's fields; the **route length** (the cleartext `hop_count`, §2.7.1)                                                                                                                                 | The source (if anonymous), the route, the relay identities                 |
+| Relay Type   | Knows                                                                                                                                                                                                                                                                                                                      | Does NOT Know                                                                                                                                                   |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry Relay  | Its own hop record; the next hop's gateway id; the **destination layer's ephemeral public key** (a cleartext header field, §2.7.1); the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level source identity) | Destination, payload, the **source's onion-level identity** (it sees the source's **transport peer address**, which is a transport fact), the intermediate hops |
+| Middle Relay | Its own hop record; the next hop's gateway id; the **destination layer's ephemeral public key** (a cleartext header field, §2.7.1); the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level identity)        | Source, destination, payload, the identity of the hops beyond the next hop                                                                                      |
+| Exit Relay   | Its own hop record; the destination gateway id; the destination layer's ephemeral public key; the **route length** (the cleartext `hop_count`, §2.7.1); the transport address it received the envelope from (a transport-level peer address, **not** an onion-level identity)                                              | The payload, the destination's identity keys, the source, the earlier hops                                                                                      |
+| Destination  | The payload; the layered route root; the **outer header's own eight fields** (§2.7.1 — the header travels with the envelope to the destination) and the descriptor's copies of four of them (§2.7.4); the **route length** (the cleartext `hop_count`, §2.7.1)                                                             | The source (if anonymous), the route, the relay identities                                                                                                      |
 
 **Invariant, stated precisely.** No relay is handed **both** the source's transport peer
 address **and** the destination's gateway id. The source's _onion-level_ identity is never
-in the envelope at all, so "the source" in the tables above means the transport peer address
-the entry relay necessarily sees. **A relay does NOT learn the previous hop's gateway id from
+in the envelope at all, so **"the source" in the tables above means the onion-level source
+identity, which no relay ever sees** — the transport peer address the entry relay
+necessarily sees is a fact about the carrier, not about the onion's source, and it is not
+what the tables' "source" denotes. (Corrected in v1.40.0: this said the opposite — that
+"the source" in the tables means the transport peer address the entry relay necessarily
+sees — which contradicted **the entry relay's own row**, listing "source identity" among
+the things it does **not** know, and this section's own bullet, saying that a relay sees
+the transport address it received the envelope from. v1.3.0's stated purpose was to settle
+"whether the entry relay learns the source": it learns the source's **transport peer
+address**, and not the source's onion-level identity.) **A relay does NOT learn the previous hop's gateway id from
 the onion** — §2.7.2's hop record carries **no previous-hop field**, and §3.1's layering means
 a relay at hop `i` receives `record[i]` and, after peeling, `record[i+1]`; it never sees
 `record[i-1]`, which was inside `payload_blob[i-1]` and was consumed by hop `i-1`. What a relay
@@ -571,8 +584,12 @@ the assumptions audit (A13). A deployment that needs unlinkability against a pas
 observer who knows both identities MUST use a route-selection input set with a secret
 component; this revision does not specify one.
 
-**What is public, stated once.** **Four** things in the onion are public by construction and the
-tables above say so rather than implying otherwise:
+**What is public, stated once.** The **entire 172-byte cleartext outer header** is public
+by construction — §2.7.1 says it "travels with the envelope at every hop, including to the
+destination" — so **every** relay and **every** passive observer sees all **eight** of its
+fields: `route_id`, `message_id`, `layered_route_root`, `protocol_version`, `hop_count`,
+`dest_ephemeral_public`, `route_nonce` and `freshness_witness`. **Six** facts are disclosed
+by what every observer holds, and the tables above say so rather than implying otherwise:
 
 - **The relay's position.** `hop_index` is a cleartext field of the hop record (§2.7.2), so
   every observer of the envelope — and every relay that handles it — learns the hop's index in
@@ -596,6 +613,27 @@ tables above say so rather than implying otherwise:
   **count**; the witness leaks the order as well. It is on the wire because §10.2's replay
   defence depends on it, so the leak is inherent to that defence
   (§Security Considerations → Traffic Analysis; §Implicit Assumptions Audit A10).
+- **The existence of a destination layer.** `dest_ephemeral_public` is a cleartext header
+  field (§2.7.1), so every relay and every passive observer learns that this envelope
+  carries one. The value is the **source's** per-message ephemeral, not the destination's
+  key material, so it identifies nobody (§2.7.1; §Security Considerations → Destination
+  identification from the header; §Implicit Assumptions Audit A10).
+- **The route's message count.** The `message_id` is a cleartext header field, so an
+  observer can count a route's messages (§Security Considerations → Per-route message
+  volume). The `freshness_witness` leaks more precisely than this — the order and the
+  spacing as well — so the count is the weaker of the two.
+
+The header's **other four** fields — `route_id`, `layered_route_root`, `protocol_version`
+and `route_nonce` — are public as well, and disclose nothing the six above do not:
+`route_id` groups a route's messages, which the count bullet already gives;
+`layered_route_root` is an opaque digest; `protocol_version` is the version the version
+gate already exposes (§2.7.6); and `route_nonce` binds the route id to this source, which
+the public `route_id` already shows (§2.1). (Corrected in v1.40.0: this section claimed
+that "**Four** things in the onion are public by construction" and listed four of them.
+The **whole** header is public — §2.7.1 says so — and two disclosures the document states
+elsewhere (§2.7.1 and §Security Considerations → Traffic Analysis: the **existence of a
+destination layer** and the **route's message count**) were missing from the list. The
+enumeration is now six, and it is complete.)
 
 #### 2.4 Error Types
 
@@ -1025,8 +1063,16 @@ at that revision — and to `0x0105` across v1.4.2 and v1.4.3 (§Compatibility)
 - The **route commitment** does **not** travel on the wire, in any revision. It is a construction-time
   artifact of §2.6 Route Commitment, computed by the source over the hop list it selected; no
   party on the path can recompute it, so putting it in the envelope would authenticate a value
-  nobody could check. The header carries the `layered_route_root` instead, which the relay and
-  the destination **can** check (§2.6, §3.2 step 13).
+  nobody could check. The header carries the `layered_route_root` instead, which **a relay**
+  can check — it recomputes the root from its own leaf and its inclusion path (§2.6,
+  §3.2 step 13). **The destination cannot**: it holds no hop list, no leaves and no
+  inclusion paths, so it cannot recompute the root; what it verifies is the
+  **descriptor/header consistency** — that the descriptor's `layered_route_root` equals the
+  header's copy (§2.6, §2.7.4). (Corrected in v1.40.0: this said the header carries the
+  root "which the relay and the destination **can** check", which contradicts §2.6, where
+  the destination "**cannot** recompute the commitment, because it does not hold the hop
+  list, the transport vectors or the diversity scores" and its check is the descriptor/header
+  comparison.)
 - The **per-hop inclusion paths** are not header fields. They live in the hop record (§2.7.2)
   and nowhere else.
 - The **hop index** is not a header field. It lives in the hop record (§2.7.2) and nowhere else.
@@ -1051,10 +1097,14 @@ anything.
   derive `dest_key` needs the destination's **static private** key, which no relay holds. So
   the ephemeral key by itself reveals nothing to a relay about the destination's identity
   keys.
-- The **exit relay learns the destination's identity anyway**, and it must: it reads the
+- The **exit relay learns the destination's gateway id anyway**, and it must: it reads the
   destination's gateway id out of its own instruction block in order to forward the envelope
   (§3.2 step 12), and it forwards the envelope to that gateway. The exit therefore knows
-  **which gateway the message is for**. The ephemeral public key adds no identity link to the
+  **which gateway the message is for**. (Corrected in v1.40.0: this said the exit relay
+  "learns the destination's **identity** anyway", which contradicts §2.3, where the exit
+  relay's row says it does **not** know the destination's **identity keys**. A gateway id
+  is a routing identifier, not the destination's static key material, and the exit does not
+  learn the latter.) The ephemeral public key adds no identity link to the
   exit — the exit already has the stronger fact — and it is a per-message value that is not
   linkable to the destination's static key.
 - What the ephemeral key **does** leak, to the exit and to a passive observer alike, is the
@@ -3561,7 +3611,10 @@ envelope; it is not innocuous as a denial-of-service vector.
 
 The onion has no authority to grant: every participant holds keys it already had, and the
 protocol only decides **what each participant may learn**. The authority that matters here is
-knowledge isolation, and it is stated once, here, rather than being re-derived per section.
+knowledge isolation, and it is stated in the table below and, from the wire side, in §2.3.
+**The table below is the normative per-role statement**; the two now agree (corrected in
+v1.40.0: they did not — §2.3's entry relay row contradicted its own paragraph and bullet on
+the source, and §2.3's public-facts enumeration left six of the header's eight fields out).
 
 ### Role/Authority Coverage Table
 
@@ -4210,7 +4263,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.39.0** (corrected in v1.39.0: the pointer was still at revision 1.38.0 — it had itself
+1.40.0** (corrected in v1.40.0: the pointer was still at revision 1.39.0 — it had itself
+been corrected in v1.39.0: the pointer was still at revision 1.38.0 — it had itself
 been corrected in v1.38.0: the pointer was still at revision 1.37.0 — it had itself
 been corrected in v1.37.0: the pointer was still at revision 1.36.0 — it had itself
 been corrected in v1.36.0: the pointer was still at revision 1.35.0 — it had itself
@@ -4237,7 +4291,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-three** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-four** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4249,8 +4303,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures. The five answers
-below were re-checked against the v1.39.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures. The five answers
+below were re-checked against the v1.40.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4458,6 +4512,7 @@ to match.
 | Round 47 (the class-mapping lens: the execution-class mapping against §Determinism, RFC-0008, and the shipped class table)                                                                                                              | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r47-class-mapping-lens.md`                                                                                                                 | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was an operation with no class**: §Determinism Requirements names the **MAC** among the Class A derivations, the shipped class table has a "Hop MAC computation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Class A" row, and the §RFC-0008 Execution Class Mapping had **no row for it** — while RFC-0008 requires that "**every RFC must carry the mapping**"; the mapping now carries the hop MAC and the **relay verdict** (the replay and gateway checks), which was missing for the same reason. The **LOW was a pointer to a reconciliation that did not exist**: the body said "The reconciliation is listed in §Key Files to Modify", and the file table named only the **two rows that are wrong** — while the code's table has six rows, the RFC's has seven, they share four by meaning, and five rows appear in neither other; a new subsection, **§The shipped class table, reconciled**, now reconciles them row by row in both directions. **What the sweep found sound**: every class the mapping assigns is right against RFC-0008's own definitions — the AEAD and X25519 operations are **Class B**, the cover **rate** is **Class C** because the timing model that would make it consensus-relevant does not exist, and the transport selection is **Class B**; the "Route commitment | Class A" row is right even though the commitment travels nowhere, because Class A is a statement about determinism                                                                                                                                                                                       |
 | Round 48 (the economic-analysis lens: the token table, the relay-economics list and the cost model, against the substrate's token design)                                                                                               | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r48-economic-analysis-lens.md`                                                                                                             | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was a cost model that charges nothing for traffic the deployment emits**: the formula `base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)` is exact for the **`Proportional`** policy, but §6.2 gives the `Constant { min_rate }` variant a `COVER_RATIO` of **0** and a `MIN_COVER_RATE` of `min_rate`, so a Constant deployment emits cover traffic the formula prices at **zero** — the same gap round 41 closed for the cover-overhead _target_, left open in the _cost model_. The **LOW was a token table that did not mention the other half of the stake**: it gives the **role token** each activity is paid in, while the dual-stake model requires **OCTO plus** the role token for every participant, so a relay reading it would stake one token and believe it had met the model. **What the sweep found sound**: the token assignments agree with the token design — OCTO-B for routing and relay, OCTO-O for coordination, OCTO-N for infrastructure maintenance — and the relay-economics list is proportional to what the protocol actually provides                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Round 49 (the proof-of-relay integration lens: §Proof-of-Relay Integration against RFC-0860's proof types and RFC-0850's carrier envelope)                                                                                              | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r49-proof-of-relay-lens.md`                                                                                                                | **2 findings** — **2 MEDIUM**. The **first MEDIUM was a false claim about an Accepted RFC**: the section said "RFC-0850 v1.5.0 defines **no proof field, no proof type code and no proof framing**", and that the transport's type codes are "an enum with no proof variant" — but RFC-0850's **envelope's** `MessageType` enum does carry `ProofSubmission = 0x000A`, so an implementer would have concluded that a proof had nowhere to go and would have extended the carrier envelope, the one thing the section forbids. The passage now separates the two claims that were merged — **no proof field in the envelope** and **no proof framing on the control stream** — and states the stronger truth: RFC-0850 already provides the **out-of-band** channel, since a proof can travel as its own carrier envelope. The **second MEDIUM was a struct name RFC-0860 does not define**: RFC-0858 used `RelayForwardProof` in ten places and said its specification "is defined in RFC-0860", but RFC-0860 §3.1 defines **`ForwardingProof`** — every occurrence in this RFC and in mission `0858b` now uses that name. **What the sweep found sound**: RFC-0860 §10 does put the proof **commitments** in the GDP advertisement (RFC-0851) ✓; §3.1 is the forwarding proof and §5 the recursive aggregation ✓; RFC-0850's control-stream type enum has no proof variant ✓; the 282-byte envelope field list and size ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Round 50 (the knowledge-isolation lens: every claim about what each role may and may not learn, checked against the wire fields those claims are about)                                                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r50-knowledge-isolation-lens.md`                                                                                                           | **4 findings** — **4 MEDIUM**. The **first was a public-facts enumeration that left six of the header's eight fields out**: §2.3 said "**Four** things in the onion are public by construction", while §2.7.1 says the whole 172-byte cleartext header travels with the envelope at every hop — and two disclosures the document states elsewhere (the **existence of a destination layer** and the **route's message count**) were missing from the list; the enumeration is now **six**, it names all eight fields, and the entry and middle relay rows now list the `dest_ephemeral_public` that §2.7.1 says every relay sees. The **second was the entry relay's row contradicting its own section**: the invariant paragraph said "the source" in the tables means the transport peer address the entry relay sees, while the entry row listed "source identity" among the things it does **not** know — "the source" now means the onion-level identity, which no relay ever sees. The **third was the exit relay credited with the destination's identity**: §2.7.1 said it "learns the destination's identity anyway" where §2.3 says it does not know the destination's identity keys; a gateway id is not key material. The **fourth was a check the destination cannot make**: §2.7.1 said the relay **and the destination** can check the `layered_route_root`, where §2.6 says the destination cannot recompute it and only compares descriptor against header. **What the sweep found sound**: only the current hop's record is cleartext at any time ✓; the no previous-hop-field argument holds ✓; the destination is never sent the hop descriptors or the inclusion paths ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7802,6 +7857,67 @@ type enum carries no proof variant, so the "no proof framing on the control stre
 the corrected claim holds. The 282-byte `DeterministicEnvelope` field list is right, and so
 is the size.
 
+### Round 50 — the knowledge-isolation lens
+
+Round 49 audited the proof-of-relay integration against the RFCs it names. Round 50 audits
+the document's **knowledge ledger**: every claim about what each role may and may not learn,
+checked against the wire fields those claims are about.
+
+**4 findings: 4 MEDIUM.** v1.40.0 closes them.
+
+**The first MEDIUM was a public-facts enumeration that left six of the header's eight fields
+out.** §2.3 said that "**Four** things in the onion are public by construction" and listed
+them. But §2.7.1 says the outer header "is cleartext and travels with the envelope at every
+hop, including to the destination" — so the **whole** 172-byte header is public, and the
+enumeration was a list of what the section happened to mention rather than of what is public.
+Two disclosures the document states **elsewhere** were missing from it: the **existence of a
+destination layer** (§2.7.1 and §Security Considerations → Destination identification from the
+header) and the **route's message count** (§Security Considerations → Per-route message
+volume). The enumeration is now **six**, it names all eight header fields, and it says which
+four of them disclose nothing beyond those six. The table above it moved with it: the entry
+and middle relay rows now list the **destination layer's ephemeral public key**, which
+§2.7.1 says "**every** relay and every passive observer of the envelope sees", and which the
+exit relay's row already listed — the asymmetry was an artefact of the omissions, not a
+difference in what the relays know.
+
+**The second MEDIUM was the entry relay's row contradicting its own section.** §2.3's
+invariant paragraph said that "the source" in the tables means "the transport peer address the
+entry relay necessarily sees" — while the **entry relay's own row** listed "source identity"
+among the things it does **not** know, and the section's bullet "The source's transport peer"
+says a relay sees the transport address it received the envelope from. Under the paragraph's
+definition the row was false; under the row's definition the paragraph was false. And v1.3.0's
+stated purpose for revising this table was to settle "**whether the entry relay learns the
+source**". The resolution: "the source" in the tables means the **onion-level** source
+identity, which no relay ever sees; the entry relay learns the source's **transport peer
+address**, which is a fact about the carrier. The table and the paragraph now say that.
+
+**The third MEDIUM was the exit relay credited with the destination's identity.** §2.7.1 said
+the exit relay "learns the destination's **identity** anyway" — while §2.3's exit relay row
+says the exit does **not** know the destination's **identity keys**. A gateway id is a routing
+identifier, not the destination's static key material, and the exit does not learn the
+latter. The passage now says **gateway id**.
+
+**The fourth MEDIUM was a commitment check that the destination cannot make.** §2.7.1 said the
+header carries the `layered_route_root` "which the relay and the destination **can** check".
+§2.6 says the opposite in terms: the destination "**cannot** recompute the commitment, because
+it does not hold the hop list, the transport vectors or the diversity scores", and its check is
+the **descriptor/header consistency** comparison. A **relay** recomputes the root from its own
+leaf and its inclusion path (§3.2 step 13); the destination holds no leaves and no paths, so it
+can only compare two copies of a value the source chose. This is the same defect round 38
+found in the task table — verification of a value nobody can verify — here in the wire-format
+prose.
+
+**What the sweep found sound.** The hop-record placement is what makes the isolation work: only
+the **current** hop's record is cleartext at any time, and the later records travel inside the
+layered payload blob, each encrypted under the session key of the hop in front of it (§2.7.2),
+so a relay sees its own record and the next one and no other. The **no previous-hop field**
+argument holds — the hop record has no such field and the layering does not permit one, so
+the invariant that no relay holds both the source's transport peer address and the
+destination's gateway id holds at every permitted `hop_count`. The destination's **MUST NOT
+learn** list is right: it is never sent the hop descriptors or the inclusion paths. And the
+Roles table's per-role knowledge was the **more accurate** of the two — it already said the
+relays learn "the cleartext header's values", which is what §2.3's rows now say too.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -9132,6 +9248,27 @@ unchanged.
 - **The commitments are unaffected**: they travel in the GDP advertisement (RFC-0860 §10,
   RFC-0851), which exists.
 
+### v1.40.0 is not a wire change, and the knowledge ledger is stated once
+
+**Added in v1.40.0.** v1.40.0 corrected the knowledge-isolation statements. The wire version
+stays `0x0105` and **no migration entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.40.0).**
+
+- **Nothing changes on the wire.** v1.40.0 corrects four statements about what parties learn.
+- **The Role/Authority Coverage Table is the normative per-role statement** of what each
+  participant may and may not learn; §2.3 is the wire-side view of the same isolation, and
+  the two now agree.
+- **Every relay and every passive observer sees the whole cleartext outer header**, all eight
+  fields. A relay therefore learns the `dest_ephemeral_public` — that is not a difference
+  between relay classes, and an implementation MUST NOT treat the entry and middle relays as
+  blind to it.
+- **Only a relay recomputes the `layered_route_root`**, from its own leaf and its inclusion
+  path. The **destination** compares the descriptor's copy against the header's copy and
+  cannot recompute the root.
+- **"The source" means the onion-level source identity**, which no relay ever sees. The
+  entry relay learns the source's **transport peer address**, which is a transport fact.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -10136,6 +10273,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.37.0 | 2026-11-22 | **Round 47 — the class-mapping lens: the execution-class mapping against §Determinism, RFC-0008 and the shipped class table: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was an operation with no class**: §Determinism Requirements closes with "The derivations (route id, tree, keys, nonces, **MAC**) are **Class A**", the shipped `ORR_EXECUTION_CLASS_TABLE` has a "Hop MAC computation | Class A" row, and the §RFC-0008 Execution Class Mapping had **no row for the MAC** — the hop MAC being the check that makes a relay's verdict reproducible at all (§3.2 step 10). RFC-0008 is explicit that "if classification is optional, it drifts" and that "**every RFC must carry the mapping**", so an operation the mapping omits is declared only in a paragraph; the mapping now carries the hop MAC and the **relay verdict** (the replay and gateway checks). The **LOW was a pointer to a reconciliation that did not exist**: §Adversary Analysis said "The reconciliation is listed in §Key Files to Modify", and the file table named only the **two rows that are wrong** — while the code's table has **six** rows, the RFC's mapping has **seven**, they share four by meaning, and **five** rows appear in neither other; the new subsection **§The shipped class table, reconciled** now gives the row-by-row reconciliation in both directions, and both pointers name it. **What the sweep found sound**: every class the mapping assigns is right against RFC-0008's definitions — the AEAD and X25519 operations are **Class B** (deterministic output, cost-bearing), the cover **rate** is **Class C** (a configured value, and the timing model that would make it consensus-relevant does not exist, §6.3), and the transport selection is **Class B**; the "Route commitment | Class A" row is right even though the commitment travels nowhere and is verified by no one (§2.6), because Class A is a statement about determinism and RFC-0008 says such an operation **may** participate in consensus. **The wire version does NOT move**: v1.37.0 changes a table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.38.0 | 2026-11-22 | **Round 48 — the economic-analysis lens: the token table, the relay-economics list and the cost model, against the substrate's token design: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a cost model that charges nothing for traffic the deployment emits**: `base_relay_cost * hop_count * (1 + COVER_RATIO / 10000)` is exact for the **`Proportional`** policy, but §6.2's mapping table gives `Constant { min_rate }` a `COVER_RATIO` of **0** and a `MIN_COVER_RATE` of `min_rate`, so a Constant deployment emits cover traffic that the formula prices at **zero** — the floor term is missing from the **model**, not from the rate, and it is the same gap round 41 closed for the cover-overhead _target_. The model now says which policy it prices and what a Constant deployment must price separately. The **LOW was a token table that did not mention the other half of the stake**: the table gives the **role token** each activity is paid in, while the substrate's **dual-stake model** (`docs/04-tokenomics/token-design.md` §10) requires **OCTO plus** the role token for every participant — a Bandwidth Node stakes OCTO + OCTO-B — so a relay reading the table alone would stake one token and believe it had met the model; the table now carries the stake requirement and says that it is a table of **activities**, not of participant classes. **What the sweep found sound**: the token assignments agree with the token design — **OCTO-B** is "Bandwidth — Network routing and relay", **OCTO-O** is "Orchestrator", **OCTO-N** is "Node Operators — infrastructure maintenance" — and the relay-economics list is proportional to what the protocol actually provides, including the two the does-not-do list declines to guarantee. **The wire version does NOT move**: v1.38.0 changes an economic model and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.39.0 | 2026-11-22 | **Round 49 — the proof-of-relay integration lens: §Proof-of-Relay Integration against RFC-0860's proof types and RFC-0850's carrier envelope: 2 findings (2 MEDIUM), all closed here.** The **first MEDIUM was a false claim about an Accepted RFC**: the section asserted that "RFC-0850 v1.5.0 defines **no proof field, no proof type code and no proof framing**", and that the transport's type codes are "an enum with no proof variant" — but RFC-0850's **envelope's** `MessageType` enum **does** carry `ProofSubmission = 0x000A`. The sentence asserted a falsehood about another document, in a passage whose whole purpose was to tell an implementer that no out-of-band channel existed — an implementer who trusted it would have concluded a proof had nowhere to go, and would have had to extend the carrier envelope, the one thing the section forbids. The passage now distinguishes the two claims it had merged: RFC-0850 defines **no proof field in the envelope** (the 282-byte structure has no proof field and no authenticated-data region beyond the signature) and **no proof framing on the control stream** (the frame is `[u32 frame_len][u16 type][envelope_bytes]`, RFC-0850 §8.7.2, and the onion occupies the **whole** payload, §8.7.3) — while stating the stronger truth, that RFC-0850 **already provides the out-of-band channel**: a proof can travel as its **own** carrier envelope under the `ProofSubmission` code, alongside the onion-carrying one and never inside it, so the "must define its own out-of-band channel" instruction is answered rather than left open. The **second MEDIUM was a struct name RFC-0860 does not define**: RFC-0858 used `RelayForwardProof` in ten places and told the reader that the struct's "detailed specification ... is defined in RFC-0860", but RFC-0860 §3.1 defines **`ForwardingProof`** — so a reader going to RFC-0860 for the name this RFC gives would not find it, and the two documents appeared to disagree about the name of one object. Every occurrence, in this RFC and in mission `0858b`, now names `ForwardingProof`. The round-19 historical narrative carries the same correction, annotated. **What the sweep found sound**: RFC-0860 §10 does put the proof **commitments** in the **GDP advertisement** (RFC-0851) ✓, so the commitments' slot is real; §3.1 is the forwarding proof and §5 the recursive proof aggregation ✓; RFC-0850's **control-stream** type enum has no proof variant ✓; the 282-byte envelope field list and its size ✓. **The wire version does NOT move**: v1.39.0 corrects a claim about another RFC and a struct name, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.40.0 | 2026-11-22 | **Round 50 — the knowledge-isolation lens: every claim about what each role may and may not learn, checked against the wire fields those claims are about: 4 findings (4 MEDIUM), all closed here.** The **first MEDIUM was a public-facts enumeration that left six of the header's eight fields out**: §2.3 said "**Four** things in the onion are public by construction", but §2.7.1 says the outer header "is cleartext and travels with the envelope at every hop, including to the destination", so the whole 172-byte header is public — and two disclosures the document states elsewhere, the **existence of a destination layer** and the **route's message count**, were missing from the list. The enumeration is now **six** and complete, it names all eight header fields, and it says which four disclose nothing beyond those six. The table above it moved with it: the entry and middle relay rows now list the **destination layer's ephemeral public key**, which §2.7.1 says "**every** relay and every passive observer of the envelope sees" and which the exit relay's row already listed — the asymmetry was an artefact of the omissions, not a difference in what the relays know. The **second MEDIUM was the entry relay's row contradicting its own section**: the invariant paragraph said that "the source" in the tables means "the transport peer address the entry relay necessarily sees", while the entry relay's own row listed "source identity" among the things it does **not** know, and the section's own bullet says a relay sees the transport address it received the envelope from — and v1.3.0's stated purpose for revising the table was to settle "whether the entry relay learns the source". "The source" in the tables now means the **onion-level** source identity, which no relay ever sees; the entry relay learns the source's **transport peer address**, which is a fact about the carrier. The **third MEDIUM was the exit relay credited with the destination's identity**: §2.7.1 said the exit relay "learns the destination's identity anyway", where §2.3's exit relay row says it does **not** know the destination's identity keys — a gateway id is a routing identifier, not the destination's static key material, and the passage now says **gateway id**. The **fourth MEDIUM was a commitment check the destination cannot make**: §2.7.1 said the header carries the `layered_route_root` "which the relay and the destination **can** check", where §2.6 says the destination "**cannot** recompute the commitment, because it does not hold the hop list, the transport vectors or the diversity scores" and its check is the **descriptor/header consistency** comparison — a **relay** recomputes the root from its own leaf and its inclusion path (§3.2 step 13), and the destination can only compare two copies of a value the source chose. **What the sweep found sound**: only the **current** hop's record is cleartext at any time, the later records travelling inside the layered payload blob under the session key of the hop in front of them ✓; the hop record has **no previous-hop field** and the layering does not permit one, so the invariant that no relay holds both the source's transport peer address and the destination's gateway id holds at every permitted `hop_count` ✓; the destination is never sent the hop descriptors or the inclusion paths ✓; and the Roles table's per-role knowledge was the **more accurate** of the two, so it is now named the normative one and §2.3 is the wire-side view. **The wire version does NOT move**: v1.40.0 corrects four statements about what parties learn, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

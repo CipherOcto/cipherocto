@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.34.0
+version: 1.35.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -1777,28 +1777,32 @@ Each relay peels one layer:
    not implement the version, DROP the envelope with `UnsupportedProtocolVersion { version }`
    and the reason name `unsupported_version`. Do
    not parse the rest of the envelope.
-   **The minimum lengths, in full (stated in v1.4.6).** v1.4.5 stated only the 100-byte floor
-   for the version read, and the peel procedure's step 5 had no length guard of its own, so an
-   implementer had to invent one. The floors are:
+```
 
-   | What the peer is about to do              | Minimum length                   | On a shorter envelope         |
-   | ---------------------------------------- | -------------------------------- | ----------------------------- |
-   | Read the version and the hop count        | **100 bytes**                    | DROP (`malformed_envelope`)    |
-   | Read the whole outer header               | **172 bytes**                    | DROP                         |
-   | Locate and read this hop's 354-byte record | **526 bytes** (172 + 354)       | DROP                         |
-   | Read the record's `encrypted_next_hop` and the payload blob that follows it | **670 bytes** (526 + 128 + 16) — the floor for **this read**; the smallest **conforming** envelope is larger still (**1060 bytes** at the minimum route of 2 hops and a zero-length payload, §2.7.5), so an envelope between the two is malformed and is rejected by the AEAD at step 14 in any case | DROP |
-   | Open the payload blob at a **relay** hop (§3.2 step 14) | **518 bytes** of plaintext, after decryption | DROP    |
-   | Open the payload blob at the **exit** hop (§3.2 step 14) | **148 bytes** of plaintext, after decryption (the 132-byte descriptor plus the 16-byte tag) | DROP |
+**The minimum lengths, in full (stated in v1.4.6).** v1.4.5 stated only the 100-byte floor
+for the version read, and the peel procedure's step 5 had no length guard of its own, so an
+implementer had to invent one. The floors are:
 
-   A peer MUST check the applicable floor **before** the read it guards, and MUST NOT read
-   past the end of the received envelope. Every one of these drops is a **malformed-envelope
-   drop**, not an oversize drop and not a MAC failure (§Error Handling), and each one MUST
-   raise `MalformedEnvelope { expected_min, actual }` with the floor that was violated and the
-   length actually present, counted under the reason name `malformed_envelope`
-   (§Operational Requirements → Monitoring). (Stated in v1.5.0: v1.4.9 prescribed the drop and
-   the reason name but named **no error variant** for it, so the variant that carries
-   `{ expected_min, actual }` was unreachable by any documented step and the §Error Handling
-   table had no row for the most common malformed input.)
+| What the peer is about to do                                                | Minimum length                                                                                                                                                                                                                                                                                       | On a shorter envelope       |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Read the version and the hop count                                          | **100 bytes**                                                                                                                                                                                                                                                                                        | DROP (`malformed_envelope`) |
+| Read the whole outer header                                                 | **172 bytes**                                                                                                                                                                                                                                                                                        | DROP                        |
+| Locate and read this hop's 354-byte record                                  | **526 bytes** (172 + 354)                                                                                                                                                                                                                                                                            | DROP                        |
+| Read the record's `encrypted_next_hop` and the payload blob that follows it | **670 bytes** (526 + 128 + 16) — the floor for **this read**; the smallest **conforming** envelope is larger still (**1060 bytes** at the minimum route of 2 hops and a zero-length payload, §2.7.5), so an envelope between the two is malformed and is rejected by the AEAD at step 14 in any case | DROP                        |
+| Open the payload blob at a **relay** hop (§3.2 step 14)                     | **518 bytes** of plaintext, after decryption                                                                                                                                                                                                                                                         | DROP                        |
+| Open the payload blob at the **exit** hop (§3.2 step 14)                    | **148 bytes** of plaintext, after decryption (the 132-byte descriptor plus the 16-byte tag)                                                                                                                                                                                                          | DROP                        |
+
+A peer MUST check the applicable floor **before** the read it guards, and MUST NOT read
+past the end of the received envelope. Every one of these drops is a **malformed-envelope
+drop**, not an oversize drop and not a MAC failure (§Error Handling), and each one MUST
+raise `MalformedEnvelope { expected_min, actual }` with the floor that was violated and the
+length actually present, counted under the reason name `malformed_envelope`
+(§Operational Requirements → Monitoring). (Stated in v1.5.0: v1.4.9 prescribed the drop and
+the reason name but named **no error variant** for it, so the variant that carries
+`{ expected_min, actual }` was unreachable by any documented step and the §Error Handling
+table had no row for the most common malformed input.)
+
+```text
 3. Read route_id, message_id, layered_route_root, protocol_version, hop_count,
    dest_ephemeral_public, route_nonce and freshness_witness from the outer
    header (§2.7.1). The relay **uses** the `route_id`, the `message_id`, the
@@ -1809,15 +1813,19 @@ Each relay peels one layer:
 4. Reject the envelope if it exceeds the protocol bounds (§3.4 Protocol Bounds) or the
    carrier ceiling of the transport it arrived on (§2.7.7). This MUST happen BEFORE any
    decryption.
-   **What "the protocol bounds" means here (stated in v1.11.0).** For a relay, the bound is
-   the header's `hop_count`: it MUST be **2 to 8 inclusive** (§3.4), and an envelope whose
-   `hop_count` is outside that range MUST be dropped with the variant
-   `InvalidHopIndex { index: hop_count, max: 8 }` and the reason name `invalid_hop_index`.
-   (v1.10.0's step 4 said only "the protocol bounds", with the range and the variant stated
-   only in §2.7.7's bullet list — so the procedure step named neither, while the reason-name
-   registry and §Error Handling both cited *this* step as the place the bound is enforced.)
-   An envelope that exceeds the **carrier** ceiling is a different condition: it is dropped
-   with `Oversize { measured, ceiling }` and the reason name `oversize`.
+```
+
+**What "the protocol bounds" means here (stated in v1.11.0).** For a relay, the bound is
+the header's `hop_count`: it MUST be **2 to 8 inclusive** (§3.4), and an envelope whose
+`hop_count` is outside that range MUST be dropped with the variant
+`InvalidHopIndex { index: hop_count, max: 8 }` and the reason name `invalid_hop_index`.
+(v1.10.0's step 4 said only "the protocol bounds", with the range and the variant stated
+only in §2.7.7's bullet list — so the procedure step named neither, while the reason-name
+registry and §Error Handling both cited _this_ step as the place the bound is enforced.)
+An envelope that exceeds the **carrier** ceiling is a different condition: it is dropped
+with `Oversize { measured, ceiling }` and the reason name `oversize`.
+
+```text
 5. Locate this hop's record: it is the hop record carried in the cleartext with the
    envelope. If its relay_gateway is not **one of the gateway ids this relay is configured to
    serve as**, DROP the envelope with `GatewayIdMismatch { hop_index }` and the reason name
@@ -1828,17 +1836,21 @@ Each relay peels one layer:
    drop one that equals **none** of them. The relay's own `transport_vector_root` in that same
    record must correspond to the gateway id it matched, because the relay's hop leaf is computed
    over the gateway id.)
-   This hop's hop_index is the index field of that record; it is not an outer-header field.
-   **The relay MUST also check that this hop's `hop_index` is not less than the header's
-   `hop_count`** (stated in v1.4.8). If it is, DROP the envelope and raise
-   `InvalidHopIndex { index, max: hop_count - 1 }` (§Error Handling), counted under the reason
-   name `invalid_hop_index` (§Operational Requirements → Monitoring). (v1.4.7 required the
-   error variant to be raised in exactly this situation but no step of the procedure performed
-   the check, and step 14's exit test — "this hop's index is the exit" — had no defined outcome
-   for an out-of-range index, because neither of its two branches could be true. The index is an
-   input to the replay key and to the session key's info string, so an accepted out-of-range
-   index produces relay state keyed on a hop the route does not have, and it breaks §2.3's
-   invariant that the entry and the exit are different relays.)
+```
+
+This hop's hop_index is the index field of that record; it is not an outer-header field.
+**The relay MUST also check that this hop's `hop_index` is not less than the header's
+`hop_count`** (stated in v1.4.8). If it is, DROP the envelope and raise
+`InvalidHopIndex { index, max: hop_count - 1 }` (§Error Handling), counted under the reason
+name `invalid_hop_index` (§Operational Requirements → Monitoring). (v1.4.7 required the
+error variant to be raised in exactly this situation but no step of the procedure performed
+the check, and step 14's exit test — "this hop's index is the exit" — had no defined outcome
+for an out-of-range index, because neither of its two branches could be true. The index is an
+input to the replay key and to the session key's info string, so an accepted out-of-range
+index produces relay state keyed on a hop the route does not have, and it breaks §2.3's
+invariant that the entry and the exit are different relays.)
+
+```text
 6. REPLAY CHECK, in two parts. Both MUST happen before any decryption, so that a replay
    costs the relay no cryptographic work.
    a. FRESHNESS-WITNESS CHECK. The header's `freshness_witness` is this message's per-route
@@ -1846,9 +1858,13 @@ Each relay peels one layer:
       `hop_index`) and that mark is greater than or equal to the witness, DROP the envelope
       with `ReplayDetected { route_id, sequence: freshness_witness }` and the reason name
       `replay` (§10.2).
-      A route the relay has no mark for is **not** a replay — the mark is absent, not zero
-      (§10.2). The high-water mark is one counter per (route, hop), not a cache entry per message,
-      so this check does not weaken when the cache is evicted.
+```
+
+A route the relay has no mark for is **not** a replay — the mark is absent, not zero
+(§10.2). The high-water mark is one counter per (route, hop), not a cache entry per message,
+so this check does not weaken when the cache is evicted.
+
+```text
    b. REPLAY-KEY CHECK. Compute
         replay_key = BLAKE3-256("ocrypt:onion:v2:replay" || route_id || message_id ||
                                hop_index(u16 BE))
@@ -1873,18 +1889,26 @@ Each relay peels one layer:
     32 bytes. On mismatch, DROP the envelope with `MacVerificationFailed { hop_index }` and
     the reason name `mac_failure`.
 
-    The enumeration above is the whole preimage. A peer that omits a field — in particular
-    the outer header's `layered_route_root` and `hop_count`, or the blob's length — computes
-    a different MAC and drops every honest envelope. The normative definition is §3.1 step
-    2k; this step restates it in procedure order.
+```
+
+The enumeration above is the whole preimage. A peer that omits a field — in particular
+the outer header's `layered_route_root` and `hop_count`, or the blob's length — computes
+a different MAC and drops every honest envelope. The normative definition is §3.1 step
+2k; this step restates it in procedure order.
+
+```text
 11. Decrypt encrypted_next_hop with nonce_instructions → the 96-byte instruction block
     (§2.7.3). On failure, DROP the envelope with `InstructionDecryptionFailed
     { hop_index }` and the reason name `instruction_decryption_failure`.
-    **The AAD is not optional and is the same one §3.1 step 2i used to seal the block**
-    (stated in v1.4.8):
-    `aad = "ocrypt:onion:v2:aad" || hop_index(u16 BE) || route_id || message_id || 0x01`.
-    A peer that opens with an empty AAD opens **nothing** — every envelope fails here — and the
-    shipped code does exactly that (live defect 6, in the code-defect enumeration in §Adversary Analysis).
+```
+
+**The AAD is not optional and is the same one §3.1 step 2i used to seal the block**
+(stated in v1.4.8):
+`aad = "ocrypt:onion:v2:aad" || hop_index(u16 BE) || route_id || message_id || 0x01`.
+A peer that opens with an empty AAD opens **nothing** — every envelope fails here — and the
+shipped code does exactly that (live defect 6, in the code-defect enumeration in §Adversary Analysis).
+
+```text
     Check that the 16 padding bytes of the field are zero; if they are not, DROP the
     envelope with `InvalidInstructionBlock { hop_index }` and the reason name
     `invalid_instruction_block`. (The MAC already covers them; this is a protocol-violation
@@ -1946,24 +1970,28 @@ Each relay peels one layer:
     advance the relay's freshness high-water mark for this (`route_id`, `hop_index`) to
     `max(mark, freshness_witness)`, where `mark` is the mark before this envelope (§10.2).
 
-    **This step runs after the layer check, and that ordering is required (changed in
-    v1.4.2, after the round-8 crypto lens demonstrated the attack the earlier ordering
-    permitted).** The v1.3.x text advanced the mark as soon as the hop MAC verified, and
-    argued that the cost fell only on the sending source. It does not. The `message_id` is
-    an **unkeyed** digest of public values in the v1.3.x construction, so a third party who
-    has seen one envelope knows the route id and can compute the message id of any counter,
-    derive the hop's session key from the relay's **public** key, and build an envelope whose
-    hop **MAC verifies** — while its payload blob is garbage. Under the earlier ordering that
-    envelope advanced the victim's mark to an enormous witness, and every later envelope on
-    that route was dropped as a replay: a permanent denial of service against one source's
-    traffic on one route, at the cost of one forged envelope. Advancing the mark only after
-    the layer has opened removes it, because a forged blob never opens.
+```
 
-    The replay defence is unaffected: the mark is consulted at step 6a, **before** any
-    decryption, so a genuine replay of a genuine envelope is still rejected without
-    decrypting anything. An envelope whose mark was evicted and whose cache entry was
-    evicted is decrypted once more before the cache catches it — that is the price, and it
-    is the price of not letting a forged envelope write the relay's state.
+**This step runs after the layer check, and that ordering is required (changed in
+v1.4.2, after the round-8 crypto lens demonstrated the attack the earlier ordering
+permitted).** The v1.3.x text advanced the mark as soon as the hop MAC verified, and
+argued that the cost fell only on the sending source. It does not. The `message_id` is
+an **unkeyed** digest of public values in the v1.3.x construction, so a third party who
+has seen one envelope knows the route id and can compute the message id of any counter,
+derive the hop's session key from the relay's **public** key, and build an envelope whose
+hop **MAC verifies** — while its payload blob is garbage. Under the earlier ordering that
+envelope advanced the victim's mark to an enormous witness, and every later envelope on
+that route was dropped as a replay: a permanent denial of service against one source's
+traffic on one route, at the cost of one forged envelope. Advancing the mark only after
+the layer has opened removes it, because a forged blob never opens.
+
+The replay defence is unaffected: the mark is consulted at step 6a, **before** any
+decryption, so a genuine replay of a genuine envelope is still rejected without
+decrypting anything. An envelope whose mark was evicted and whose cache entry was
+evicted is decrypted once more before the cache catches it — that is the price, and it
+is the price of not letting a forged envelope write the relay's state.
+
+```text
 16. Forward, via the transport vector from step 12:
 
     - At a **relay** hop: `outer_header || next hop's record || next hop's payload blob`.
@@ -2035,6 +2063,13 @@ descriptor = ChaCha20-Poly1305-open(dest_key, nonce_destination, destination_lay
 ```
 
 The destination MUST then, before accepting the payload:
+
+**These are the destination's steps, and they restart the numbering at 1** (stated in
+v1.35.0). §3.2 therefore carries **two** numbered procedures: the relay's steps 1 to 16 above
+and the destination's steps 1 to 8 below. A reference to "**§3.2 step N**" without the word
+_destination_ means the **relay's** step N; the destination's are cited as "§3.2's
+**destination** step N" — which is how §10.1, §Error Handling and §Operational Requirements
+already cite them.
 
 1. Check that the descriptor's `route_id` and `message_id` equal the header's. A mismatch means
    the header's copy does not match the layer's own copy — a malformed or substituted
@@ -4171,7 +4206,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.34.0** (corrected in v1.34.0: the pointer was still at revision 1.33.0 — it had itself
+1.35.0** (corrected in v1.35.0: the pointer was still at revision 1.34.0 — it had itself
+been corrected in v1.34.0: the pointer was still at revision 1.33.0 — it had itself
 been corrected in v1.33.0: the pointer was still at revision 1.32.0 — it had itself
 been corrected in v1.32.0: the pointer was still at revision 1.31.0 — it had itself
 been corrected in v1.31.0: the pointer was still at revision 1.30.0 — it had itself
@@ -4193,7 +4229,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-eight** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **twenty-nine** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4205,8 +4241,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures. The five
-answers below were re-checked against the v1.34.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures. The five
+answers below were re-checked against the v1.35.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4409,6 +4445,7 @@ to match.
 | Round 42 (the security-table lens: the three attack tables and the threat-coverage table, cell by cell)                                                                                                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r42-security-table-lens.md`                                                                                                                | **6 findings** — **4 MEDIUM, 2 LOW**. Round 41 audited what the protocol needs and what it promises; round 42 audits the tables a security reviewer reads first. Every cell is a claim, and the pattern in all six findings was the same: a cell named a mechanism and dropped the qualification the body carries. The **first MEDIUM**: "Eclipse attack                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Multi-transport diversity", while item 10 says no route is guaranteed to span three carriers, G3 is a **target**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field**, and §Proof-of-Relay Integration says the proof has **no slot** — within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 says the cover traffic is **not** indistinguishable and does not claim to be — what exists is **structural** identity. The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key is a **SHOULD** RFC-0856 need not accept. The **LOWs**: both Sybil cells name mitigations that are the source's own and **off by default**, and the two DRS cells name determinism without §2.3's limit while the route-poisoning cell names "the destination's own policy", which this RFC does not specify. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had — it says "**Stated, not mitigated**" where the protocol does not mitigate — and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out |
 | Round 43 (the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets)                                                                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r43-bounds-and-targets-lens.md`                                                                                                            | **3 findings** — **1 HIGH, 2 MEDIUM**. Round 42 audited the security tables; round 43 audits the document's **numbers** — §3.4's bounds, §2.7.7's ceiling, §Capacity planning's arithmetic and the CPU targets of §Performance Targets. The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that the capacity section attributed a measurement basis to the targets section "that **§Performance Targets** does not state", and recorded "**The basis is now in the row that states the target**" — it was not; the targets section was, and still is, a bare table whose per-hop row reads "**<2ms**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The **first MEDIUM**: §3.4's work bound stated the relay's cost as "`O(MAX_PAYLOAD)`", a name **defined nowhere** in the RFC — and the same paragraph had already removed `MAX_HOPS` from that sentence for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count. **What the sweep found sound**: §3.4's arithmetic (68816, 68290, 524288 pairs, 21 MiB, 2 MiB, 3 slots), §2.7.7's ceiling rule (1342, 3562, 61974, and Discord at −1562, which is Vector 13's published figure), and §Capacity planning's arithmetic (21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Round 44 (the compatibility-record lens: what each revision changed, and in what order it is listed)                                                                                                                                    | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r44-compatibility-record-lens.md`                                                                                                          | **3 findings** — **1 MEDIUM, 2 LOW**. The **MEDIUM was a list in three different orders**: §Compatibility ran **v1.12.0, v1.13.0, v1.14.0, v1.15.0**, then the eighteen entries from **v1.16.0 to v1.33.0 newest-first**, then **v1.11.0 down to v1.2.0, also newest-first** — so a reader looking for v1.20.0 scanned past thirteen newer entries, while every other version-ordered list in the document is ascending. The section now runs **v1.2.0 → v1.33.0**, and the review-record linter gained a check that fails on a non-ascending Compatibility section (mutation-tested). The **LOW was a scope the section never stated**: it carries every revision from **v1.4.2** onward plus the three earlier wire-format revisions, but **v1.1.0, v1.3.1, v1.3.2 and v1.4.1 have no entry** and the section did not say so; a preamble now does. **What the sweep found sound**: the three wire-format entries agree with the `0x0105` gate, and the Forward Compatibility bullets each name the extensibility that exists. It also found the two legacy subsections above the version entries **stale** — RFC-0843 is not in the dependency list, and the Tor comparison borrows "**Forward secrecy**", which §3.3 says this revision does not provide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Round 45 (the procedure-record lens: §3.1 and §3.2 step by step, and every cross-reference to a step)                                                                                                                                   | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r45-procedure-record-lens.md`                                                                                                              | **2 findings** — **1 MEDIUM, 1 LOW**. Round 44 audited the compatibility record; round 45 audits the **procedure** record. The **MEDIUM was a normative table that was not a table**: §3.2's peel procedure is one fenced code block that was never closed before its "**minimum lengths**" table, so in every rendered view the table appeared as **pipe-separated text** and seven prose notes showed their `**` markers as literal asterisks — and that table is the floors every peer enforces, cited by §Error Handling, §Operational Requirements and the operator guidance. The fence is now split at seven note blocks, and the transformation was verified mechanically: every non-blank line of §3.2 is **identical** apart from the indentation the split required. The **LOW was two numbered procedures in one section**: §3.2 carries the relay's steps 1 to 16 and then the destination's steps 1 to 8, which restart the numbering without saying so, so "§3.2 step 7" is ambiguous on the page — the relay's step 7 computes the shared secret, the destination's inserts the pair into the duplicate set; the document disambiguates wherever it matters, but never stated the convention. **What the sweep found sound**: all **193** step references resolve, every cited step says what its citation claims, the §Error Handling table's twelve variant-to-step mappings agree, the `message_id` derivation is identical in all six places, and the minimum blob plaintexts are the corrected **518** and **148** bytes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -7516,6 +7553,52 @@ already withdraws the forward-secrecy borrowing ("Forward secrecy — **not**: T
 per-circuit ephemerals are erased, and the onion's ephemeral-**static** agreement is not")
 and cites §3.3. **"RFC-0843 Integration" was stale**, and is the third finding.
 
+### Round 45 — the procedure-record lens
+
+Round 44 audited the compatibility record. Round 45 audits the **procedure** record: §3.1's
+construction and §3.2's peel, step by step, and every cross-reference the document makes to
+a step.
+
+**2 findings: 1 MEDIUM, 1 LOW.** v1.35.0 closes them.
+
+**The MEDIUM was a normative table that was not a table.** §3.2's peel procedure is one
+fenced code block, and the block was never closed before its "**minimum lengths**" table — so
+in every rendered view the table appeared as **pipe-separated text**, and seven paragraphs of
+prose notes appeared with their `**` emphasis markers showing as literal asterisks. The table
+is **normative**: it is the floors every peer enforces, and §Error Handling, §Operational
+Requirements and the operator guidance all cite it. A reader of the rendered RFC was reading
+a table as a column of text.
+
+The fence is now split at seven note blocks, so the table renders as a table and the notes
+render as prose. The transformation was verified mechanically: every non-blank line of §3.2 is
+**identical** to the line before it, apart from the indentation the fence split required, and
+the fence markers balance.
+
+**The LOW was two numbered procedures in one section.** §3.2 carries the relay's steps **1 to
+16** and then the destination's steps **1 to 8**, and the destination's list restarts the
+numbering without saying so. A reference to "§3.2 step 7" is therefore ambiguous on the page:
+step 7 of the relay's procedure computes the shared secret, and step 7 of the destination's
+procedure inserts the pair into the duplicate set. The document disambiguates wherever it
+matters — §10.1 says "§3.2's **destination** step 1" and "§3.2's destination steps 1 to 6",
+and the §Error Handling row says "**at a relay** (§3.2 step 6) or **at the destination** (§3.2's
+destination step 6, §10.1)" — but the convention was never stated, and the section's own
+heading does not distinguish the two lists. It now does.
+
+**What the sweep found sound, and it is worth recording what was checked.** Every one of the
+document's **193 step references** resolves: §3.1's steps 0 to 3 carry sub-labels a to l, and
+every cited sub-step (0c, 1a, 1b, 1g, 1h, 2a, 2c, 2h, 2i, 2j, 2k, 2l) exists; §3.2's steps 1
+to 16 are contiguous, and the only sub-steps it has (6a and 6b) exist and are cited. Every
+cited step **says what the citation claims**: step 13 is the leaf recomputation, which is
+where §2.7.3's transport-vector-root check lives; step 12 reads the instruction block's
+transport vector and step 16 forwards over it; step 10 verifies the hop MAC over §3.1 step
+2k's preimage; step 2 holds the version gate and the malformed-envelope floor; step 4 holds
+the `hop_count` bound; step 5 holds the gateway-id and hop-index checks; step 15 records the
+replay state after the layer opens. The §Error Handling table's variant-to-step mapping — the
+twelve rows that cite a step — all agree with the step they cite. The `message_id` derivation
+is stated identically in all six places it appears, and the minimum payload-blob plaintexts —
+**518 bytes** at a relay hop and **148 bytes** at the exit — are the corrected figures, not
+the 370-byte bound an earlier revision carried.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -8736,6 +8819,25 @@ migration entry is required**; every published byte is unchanged.
 - **ORR's carriers come from RFC-0850**, and its envelopes travel **hop by hop** (§2.3).
   Gossip propagation is RFC-0852's, and this RFC lists it as a future integration point.
 
+### v1.35.0 is not a wire change, and the procedure renders as it reads
+
+**Added in v1.35.0.** v1.35.0 split §3.2's peel procedure's code fence so that its
+normative table and its prose notes render as markdown, and stated which of §3.2's two
+numbered procedures a step reference means. The wire version stays `0x0105` and **no
+migration entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.35.0).**
+
+- **Nothing changes on the wire.** v1.35.0 changes how the procedure is rendered and how it
+  is cited.
+- **The minimum-lengths table is a table.** It is the floors every peer enforces: 100 bytes
+  for the version and the hop count, 172 for the whole header, 526 for this hop's record,
+  670 for the record's `encrypted_next_hop` and the blob that follows it, and 518 or 148
+  bytes of plaintext for the blob at a relay or an exit hop.
+- **"§3.2 step N" means the relay's step N.** The destination's steps are cited as "§3.2's
+  **destination** step N", which is how §10.1, §Error Handling and §Operational Requirements
+  already cite them.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -9710,6 +9812,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.32.0 | 2026-11-22 | **Round 42 — the security-table lens: the three attack tables and the threat-coverage table, cell by cell: 6 findings (4 MEDIUM / 2 LOW), all closed here.** Every cell in a security table is a claim about the protocol, and in all six findings the pattern was the same — a cell named a mechanism and dropped the qualification the body carries, and in two cases the dropped qualification was the difference between a mitigation and a non-mitigation. The **first MEDIUM**: "Eclipse attack | Multi-transport diversity", while §What This Protocol Does Not Do item 10 says no route is guaranteed to span three carriers, G3 is a **target, not a constraint**, and `min_transport_diversity` **defaults to 0**. The **second MEDIUM**: "Selective forwarding | Proof-of-Relay verification", while the proof is **outside** the onion, RFC-0850's envelope has **no proof field** and this RFC adds none, and §Proof-of-Relay Integration says the proof has **no slot** — so within this protocol selective forwarding is **not mitigated**. The **third MEDIUM**: "Cover traffic fingerprinting | **Indistinguishable format**", while §6.3 states "**The cover traffic is NOT indistinguishable, and this RFC does not claim that it is**" — what exists is **structural** identity (same layers, same transport vectors and format, same length formula). The **fourth MEDIUM**: "Intersection attack | Mission-scoped anonymity sets", while §7.2's isolation is a property of the **keys**, the relay sets may be **shared**, and the domain key's contribution to selection is a **SHOULD** RFC-0856 is not required to accept. The **LOWs**: both Sybil cells name mitigations that are the **source's own** and **off by default** (`min_trust_score` and `min_transport_diversity` both default to 0, and the Threat Model assumes Sybil gateways are present), and the two DRS cells name determinism without §2.3's limit — the route is computable by anyone who can derive the source's inputs (A13) — while the route-poisoning cell names "the destination's own policy", which **this RFC does not specify**. **What the sweep found sound**: the Cryptographic Attacks table has the discipline the others should have had, and the other six Traffic Analysis rows and the threat-coverage table's remaining rows all check out. **The wire version does NOT move**: v1.32.0 changes a table and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.33.0 | 2026-11-22 | **Round 43 — the bounds-and-targets lens: the protocol bounds, the carrier ceiling, the capacity arithmetic and the CPU targets: 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was a closure that was never applied, while the record says it was**: round 18 found that §Capacity planning attributed a measurement basis to §Performance Targets "that §Performance Targets does not state", and recorded "**The basis is now in the row that states the target**" — it was not. §Performance Targets was, and still was, a bare table whose per-hop decryption row reads "**<2ms>**" with no envelope size, and the only statement of the basis still lived in §Capacity planning. The basis is now a preamble to the table, applying to every CPU row in it. The **first MEDIUM**: §3.4's work bound stated the relay's per-envelope cost as "`O(MAX_PAYLOAD)`" — a name **defined nowhere** in this RFC, whose names are `MAX_PLAINTEXT(route)` and the 65536-byte protocol maximum — and the same paragraph had already removed `MAX_HOPS` from that very sentence in v1.7.0 for exactly that reason. The **second MEDIUM**: the same sentence said "of which at most `hop_count + 1` are over a payload of at most `MAX_PAYLOAD` bytes" and then enumerated **three** groups totalling `2 × hop_count + 1` — the total, not the sub-count it was introduced as. The split is now stated correctly. **What the sweep found sound**: §3.4's arithmetic — the maximum envelope **68816**, the maximum payload blob **68290**, the high-water state **524288** pairs at 42 bytes = **21 MiB**, the replay cache **2 MiB**, the inclusion path **3** slots; §2.7.7's ceiling rule — the exclusion thresholds **1342** and **3562**, `MAX_PLAINTEXT` **61974** on the largest finite carrier at H = 8, and Discord at H = 8 = **−1562**, which is Vector 13's published figure; and §Capacity planning's arithmetic — 21 MiB, 2.625 MiB, 4 MiB, and the factor of more than sixty (68816 against 1060 = 64.9). **The wire version does NOT move**: v1.33.0 changes rules and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.34.0 | 2026-11-22 | **Round 44 — the compatibility-record lens: what each revision changed, and in what order it is listed: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The **MEDIUM was a list in three different orders**: §Compatibility ran **v1.12.0, v1.13.0, v1.14.0, v1.15.0**, then the eighteen entries from **v1.16.0 to v1.33.0 newest-first**, then **v1.11.0 down to v1.2.0, also newest-first** — so a reader looking for v1.20.0 had to scan past thirteen newer entries, while every other version-ordered list in this document is ascending (§Version History, machine-enforced since round 30; the §Adversarial Review narrative; the F-item list, fixed in round 37). The section now runs **v1.2.0 → v1.33.0**, oldest first, and `scripts/lint-orr-review-record.py` gained a check that fails on a non-ascending Compatibility section — mutation-tested by swapping two adjacent entries. The **LOW was a scope the section never stated**: it carries every revision from **v1.4.2** onward plus the three earlier revisions that changed the wire format, but **v1.1.0, v1.3.1, v1.3.2 and v1.4.1 have no entry** and the section said nothing about them; a preamble now states the scope and where their changes are recorded. **What the sweep found sound**: the three wire-format entries agree with §2.7.6's `0x0105` gate, which covers every revision from v1.4.2 onward, and the Forward Compatibility bullets each name an extensibility that exists. It also found the "**RFC-0843 Integration**" subsection **stale**: it said "ORR extends RFC-0843's native P2P with onion privacy" and that "RFC-0843 provides gossipsub for message propagation", while RFC-0843 is not among this RFC's dependencies, ORR's envelopes travel **hop by hop** (§2.3), and gossip propagation is **RFC-0852's** — listed here as "a future integration point, not an onion mechanism". The "**Tor Compatibility**" subsection is sound: it already withdraws the forward-secrecy borrowing and cites §3.3. **The wire version does NOT move**: v1.34.0 reorders and scopes the record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.35.0 | 2026-11-22 | **Round 45 — the procedure-record lens: §3.1 and §3.2 step by step, and every cross-reference to a step: 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a normative table that was not a table**: §3.2's peel procedure is one fenced code block that was never closed before its "**minimum lengths**" table, so in every rendered view the table appeared as **pipe-separated text** and seven prose notes showed their `**` markers as literal asterisks — and that table is the floors every peer enforces, cited by §Error Handling, §Operational Requirements and the operator guidance. The fence is now split at seven note blocks; the transformation was verified mechanically, every non-blank line of §3.2 being **identical** apart from the indentation the split required, and the fence markers balancing. The **LOW was two numbered procedures in one section**: §3.2 carries the relay's steps 1 to 16 and then the destination's steps 1 to 8, which restart the numbering without saying so, so "§3.2 step 7" is ambiguous on the page — the relay's step 7 computes the shared secret, the destination's step 7 inserts the pair into the duplicate set. The document disambiguates wherever it matters (§10.1, §Error Handling, §Operational Requirements), but the convention was never stated and is now. **What the sweep found sound**: all **193** step references resolve; every cited step says what its citation claims; the §Error Handling table's twelve variant-to-step mappings agree with the steps they cite; the `message_id` derivation is stated identically in all six places it appears; and the minimum payload-blob plaintexts are the corrected **518 bytes** at a relay hop and **148 bytes** at the exit, not the 370-byte bound an earlier revision carried. **The wire version does NOT move**: v1.35.0 changes rendering and prose, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

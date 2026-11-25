@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.44.0
+version: 1.45.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -94,7 +94,8 @@ section is **wrong**, and the fix is to the summary, not to the body.
    on the wire** (§Security Considerations, Traffic Analysis; §2.3's list of what is public). **Cover traffic is a rate with no timing model and no volume equality**
    (§6.3, G4), so it does **not** hide the presence of real traffic and does **not** hide the
    route's structure. There is **no jitter** in this protocol (§6.3). **The cover traffic is
-   not indistinguishable from real traffic**: it is the same length and the same format, but
+   not indistinguishable from real traffic**: it is the same format, and the same **length**
+   whenever it is emitted against a live message (§6.3), but
    it is not matched in timing, its size **distribution** is not matched, and its route's hop
    set MAY be the live route's own (§6.3, §Operational Requirements).
 4. **No protection against a global passive observer.** An observer who sees every envelope sees
@@ -2853,8 +2854,21 @@ struct CoverEnvelope {
     // would be a size-analysis oracle, which is what an observer separates
     // cover from real traffic by (§Security Considerations, Traffic Analysis;
     // §Operational Requirements).
+    // The same length holds when the cover envelope is emitted against a live
+    // message, because the cover payload's length MUST equal the live
+    // payload's length (stated in v1.45.0, when the same-length property was
+    // asserted in five places and the rule that makes it true was nowhere).
+    // Where the cover traffic is the floor alone — the source has no real
+    // traffic to match — this RFC specifies NO length rule, and the cover
+    // envelope's length is a function of its own payload (§6.3).
 }
 ```
+
+**This struct is the source's local assembly, not a wire form** (stated in v1.45.0). The
+**wire** form of a cover envelope is §2.7's assembly, exactly as for a real envelope, and
+this struct's `Vec` fields and its `#[repr(C)]` describe the **logical** nesting, not a
+layout any peer parses — a `#[repr(C)]` struct holding `Vec`s cannot be a serialised layout.
+§2.1's `OnionRoute` and §7.1's `OnionDomain` carry the same note.
 
 **The cover envelope carries no cover-specific field in this revision (stated in v1.4.5).**
 v1.4.0's `CoverEnvelope` carried the comment "cover flag is encrypted in the innermost layer,
@@ -2963,8 +2977,18 @@ indistinguishability in five properties, three of which this RFC does not delive
 which it cannot. The list that is actually implemented is:
 
 - **Same encryption layers** — a cover envelope is an ordinary envelope on a cover route.
-- **Same transport vectors and the same envelope format.**
+- **Same transport vectors and the same envelope format** — the same **shape** of transport
+  vector, from the cover route's own hops: a cover route is a **separate route instance**
+  (§Operational Requirements → The cover route's construction), so its transport vectors are
+  its own, not the live route's.
 - **Same length formula** — `320 + 370 × hop_count + payload`, the same as a real envelope's.
+  The **length** matches as well whenever the cover envelope is emitted **against a live
+  message**: the cover payload's length MUST equal the live payload's length (stated in
+  v1.45.0, when the same-length property was asserted in five places — here, in §6.1's
+  comment, in the does-not-do list, in this section's closing paragraph and in the
+  operational construction — and the rule that makes it true was nowhere). Where the cover
+  traffic is the **floor alone**, there is no live message to match and this RFC specifies
+  **no** length rule.
 
 The properties that are **not** delivered, and are stated rather than promised:
 
@@ -2979,7 +3003,10 @@ The properties that are **not** delivered, and are stated rather than promised:
   construction is specified in §Operational Requirements**: the cover route MUST have the
   **same `hop_count`** as the live route's and a **fresh `route_nonce`**, so it has a different
   route id, different keys, a different counter and a different replay namespace, and its
-  envelopes are the **same length** as the live route's. (Corrected in v1.6.0: v1.5.0 required
+  envelopes are the **same length** as the live route's — provided the cover payload's
+  length matches the live payload's, which §6.3 states for the case where a cover envelope
+  is emitted against a live message (stated in v1.45.0, when the same-length property was
+  asserted here and in four other places and the rule that makes it true was nowhere). (Corrected in v1.6.0: v1.5.0 required
   a **different** `hop_count`, which made every cover envelope a multiple of 370 bytes away
   from every real envelope and handed the observer a length oracle; and v1.4.9 still said here
   that "this RFC does not specify how a source produces one", which was stale — v1.4.7 had
@@ -2989,7 +3016,8 @@ The properties that are **not** delivered, and are stated rather than promised:
   **The cover traffic is NOT indistinguishable, and this RFC does not claim that it is.**
   "Indistinguishable" is a property of a **deployment** at best, and this RFC states the
   properties it does provide: a cover envelope is **structurally identical** to a real one, it
-  is the **same length**, and it travels on a **separate route instance** with its own keys
+  is the **same length** whenever it is emitted against a live message (§6.3), and it travels
+  on a **separate route instance** with its own keys
   and its own replay namespace. What it does **not** provide is timing indistinguishability, a
   matched size **distribution**, or a hop set that is distinct from the live route's — and an
   observer who correlates a cover envelope's route, its timing and its size against the real
@@ -4376,7 +4404,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.44.0** (corrected in v1.44.0: the pointer was still at revision 1.43.0 — it had itself
+1.45.0** (corrected in v1.45.0: the pointer was still at revision 1.44.0 — it had itself
+been corrected in v1.44.0: the pointer was still at revision 1.43.0 — it had itself
 been corrected in v1.43.0: the pointer was still at revision 1.42.0 — it had itself
 been corrected in v1.42.0: the pointer was still at revision 1.41.0 — it had itself
 been corrected in v1.41.0: the pointer was still at revision 1.40.0 — it had itself
@@ -4408,7 +4437,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-eight** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-nine** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4420,8 +4449,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures. The five answers
-below were re-checked against the v1.44.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures and the v1.45.0 cover-traffic closures. The five answers
+below were re-checked against the v1.45.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4634,6 +4663,7 @@ to match.
 | Round 52 (the domain-scope lens: §7's three stated properties and §8's route construction, checked against each other)                                                                                                                  | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r52-domain-scope-lens.md`                                                                                                                  | **4 findings** — **3 MEDIUM, 1 LOW**. The **first MEDIUM was a conclusion asserted about a function the RFC does not specify**: §7.2's property 2 says two domains with different `domain_key`s "**therefore** select different routes" — a property of the selection function, which the same paragraph's v1.4.9 correction says the SHOULD form was chosen to avoid asserting; the consequence is now **conditional on the key being consumed**. The **second MEDIUM was a section that did not carry the rules attributed to it**: §7.2's three properties all cite §8, and §8 carried only the diversity weights and the forbidden dependencies — it now carries the three domain constraints, and says they are **constraints on the candidate set** while the table is the **ranking** objective. The **third MEDIUM was an "entropy input" to a selection that forbids entropy**: §7.2 called the `domain_key` an entropy input and §8 forbids local randomness — the key is now stated to be **fixed per domain**. The **LOW was a struct with no stated home**: §7.1's `OnionDomain` is a `#[repr(C)]` struct whose five fields are all off the wire, and §2.1's `OnionRoute` carries exactly that note. **What the sweep found sound**: the domains are **smaller, focused** and **not isolated** ✓; F13 is in §Future Work under that name ✓; the `min_trust_score` scale is RFC-0860 §4's composite points ✓; and §7.2's property 1 — the **key** isolation — needs no selection function at all ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Round 53 (the transport-scope lens: the diversity objective, the transport vector's provenance and the fallback procedure, against the sections that govern them)                                                                       | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r53-transport-scope-lens.md`                                                                                                               | **3 findings** — **3 MEDIUM**. The **first MEDIUM was a MUST that contradicted three other statements in the document**: §5.1 said onion paths "**MUST** maximize transport diversity **per RFC-0856**", while **G3** calls diversity "a target, not a constraint", **§8** forbids reading RFC-0856's scoring as the source of these weights, and the **Eclipse attack** row calls it "a target, not a guarantee" — the MUST is **withdrawn** and the real property stated. The **second MEDIUM was an example route the RFC itself forbids**: §5.1's illustrative path ended at **Bluetooth Mesh**, a carrier §2.7.7 excludes from every onion route (512 and 244 bytes, both under the 1342-byte threshold), and **G3's** cell repeated the path and called it three hops when it has four — the fourth hop is now **Signal**. The **third MEDIUM was a procedure and a MUST that could not both be followed**: §5.3 permitted a fallback while §3.2 step 16 required forwarding "via the transport vector from step 12", with nothing saying what a fallback does to the envelope — step 16 and §5.3 now say that a fallback changes the **carrier** and nothing else. **What the sweep found sound**: RFC-0856 §5.2's and RFC-0851 §4's vector definitions are quoted **exactly** ✓; §5.2.1's provenance table and its "reject, do not truncate" rule are right ✓; the source-local argument is the right one ✓; the §2.7.2 preimage over the five fields is 38 bytes and matches both the struct and the instruction block ✓; and §5.3's two consequences — that route reconstruction is not a relay's to do, and that `TransportFallbackExhausted` belongs to the transport layer — are right ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Round 54 (the replay-state lens: the source's counter machinery, the relay's two defences and the eviction rules, against each other and against the mission)                                                                           | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r54-replay-state-lens.md`                                                                                                                  | **3 findings** — **3 MEDIUM**. The **first MEDIUM was a pseudocode that omitted the primary defence**: §10.2's block left out the **freshness high-water check of step 6a**, which §Determinism Requirements says is what rejects a replay — an implementer who took the block as the procedure would have shipped a cache-only defence. The **second MEDIUM was an eviction rule whose primary order was never defined**: rule 2 evicted "the **oldest** remaining entries", but the `freshness_witness` is a per-route counter, so witnesses from different routes are not comparable, and the rule's own tiebreaker is a lexicographic key order, not an age — the rule now says **insertion order, oldest first**, as the destination's parallel rule already did. The **third MEDIUM was in the mission**: its rules section still said the high-water store is "65536 **(route, hop) pairs**", the form the RFC's round-43 closure replaced, while the mission's **own round-43 addendum** said the bound is on routes — the rules section and the addendum contradicted each other. **What the sweep found sound**: the arithmetic (21 MiB worst case, 2.625 MiB single-hop, 2 MiB cache, 4 MiB destination set) agrees with the operational registry ✓; `ORR_REPLAY_WINDOW` defaults to 1000 messages, so the age predicate fires ✓; the source-side machinery reserves the counter atomically, detects a rewind and refuses to emit on a collision ✓; the destination's two duplicate checks are properly separated, advisory then binding ✓; and both sides' state-loss rules are explicit ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Round 55 (the cover-traffic lens: the envelope format, the generation rules, the indistinguishability list and the cover route's construction, against the sections that make the same claims)                                          | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r55-cover-traffic-lens.md`                                                                                                                 | **3 findings** — **1 MEDIUM, 2 LOW**. The **MEDIUM was a property asserted five times with no rule behind it**: a cover envelope is claimed to be "the **same length**" as a real one in §6.1's comment, the does-not-do list, §6.3's closing paragraph, the operational construction and §6.3's property list — but the same-`hop_count` rule fixes only the **overhead**, the length is `320 + 370 × hop_count + payload` and the **payload** is the source's to choose, and §6.3 says the cover envelope's length "is a function of its own payload" — so the length oracle §6.1 warns about was live; the **cover payload's length MUST equal the live payload's** whenever a cover envelope is emitted against a live message. The **first LOW was a struct with a layout it cannot have**: §6.1's `CoverEnvelope` is `#[repr(C)]` and holds two `Vec`s, and the RFC never says whether it is serialised — the wire form is §2.7's assembly. The **second LOW was "same transport vectors" for a route that is not the same route**: a cover route is a separate route instance with its own hops. **What the sweep found sound**: the formula's units and flooring ✓, the 60-second window ✓, both ranges match their fields ✓, the mapping table covers all four variants ✓, the identifier namespace comes from the route and not a second digest ✓, and the cover route's construction terminates without a length oracle ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -8277,6 +8307,60 @@ has passed ✓. And the **state-loss** rules are explicit on both sides: a relay
 mark store MUST NOT continue as though the cache sufficed, and a source that restores from an
 older backup MUST refuse to emit on that route ✓.
 
+### Round 55 — the cover-traffic lens
+
+Round 54 audited the replay state. Round 55 audits §6 — the cover traffic: the envelope
+format, the generation rules, the indistinguishability list and the cover route's
+construction, each checked against the sections that make the same claims.
+
+**3 findings: 1 MEDIUM, 2 LOW.** v1.45.0 closes them.
+
+**The MEDIUM was a property asserted five times with no rule behind it.** A cover envelope is
+claimed to be "the **same length**" as a real one — in §6.1's comment, in the
+does-not-do list, in §6.3's closing paragraph, in the operational construction's step 3, and
+in the §6.3 property list. But the same-**hop_count** rule that the construction relies on
+only fixes the _overhead_: the envelope's length is `320 + 370 × hop_count + payload`, and the
+**payload** is the source's to choose. §6.3 says as much in the other direction — "there is
+**no** padding and no size bucketing, so a cover envelope's length is a function of its own
+payload" — and the security table, alone among the five, says "the same length **formula**"
+rather than the same length. So the oracle §6.1 warns about — "a cover envelope of a
+DIFFERENT length would be a size-analysis oracle" — was live for any implementation that
+chose a cover payload of its own length. The rule is now stated: **the cover payload's
+length MUST equal the live payload's length** whenever a cover envelope is emitted against a
+live message; where the cover traffic is the **floor alone**, there is no live message to
+match and the RFC specifies no length rule, which the same-length claims now say.
+
+**The first LOW was a struct with a layout it cannot have.** §6.1's `CoverEnvelope` is
+`#[repr(C)]` and holds two `Vec`s — a fixed-layout attribute on a struct whose fields are
+heap vectors describes nothing a peer could parse — and the RFC never says whether it is
+serialised. The wire form of a cover envelope is §2.7's assembly, exactly as for a real
+envelope. §2.1's `OnionRoute` and §7.1's `OnionDomain` now carry the same note.
+
+**The second LOW was "same transport vectors" for a route that is not the same route.** §6.3
+lists "**Same transport vectors** and the same envelope format" among the properties the
+cover traffic **does** deliver, and the security table repeats the phrase. A cover route is a
+**separate route instance** with its own hops, so its transport vectors are the same
+**shape** and its own values. The list now says so.
+
+**What the sweep found sound.** The **formula** is right and its units are pinned: the
+division by **10000** is part of it because `COVER_RATIO` is basis points, the result is
+**floored**, and `real_traffic_rate` is the source's own messages per second over the
+preceding **60 seconds** ✓ — the same window the operational registry carries ✓. The
+**ranges** match their fields: `COVER_RATIO` 0 to 65535 in a `u16`, `MIN_COVER_RATE` 0 to
+1000000 in a `u32` ✓, and the §2.5 `CoverPolicy` struct agrees with both ✓. The
+**mapping table** is complete — every one of the four variants is mapped onto the formula,
+including `Burst`, which produces **no** cover traffic in this revision and is carried to
+F15 ✓, and `Disabled`, which must not emit cover envelopes at all ✓. The **identifier
+namespace** is right: a cover envelope is an ordinary envelope on a cover route, its
+`message_id` is the §10.1 keyed digest of **its own** route id and counter, and the
+separation comes from the **route**, not from a second digest ✓. The **cover route's
+construction** terminates and does not hand the observer a length oracle: the same
+`hop_count` plus a fresh `route_nonce` gives a separate route instance with its own keys,
+counter and replay namespace, and the hop list **MAY** coincide — which the RFC states
+plainly rather than pretending otherwise ✓. And §6.3's own honesty holds: the traffic is
+**not** indistinguishable, the timing, distribution and hop-set properties are listed as
+**not delivered**, and the does-not-do list governs ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -9698,6 +9782,23 @@ stays `0x0105` and **no migration entry is required**; every published byte is u
 - **The high-water store's bound is on routes, not on (route, hop) pairs**: at most 65536
   routes, each with at most 8 marks, so at most 524288 entries and 21 MiB in the worst case.
 
+### v1.45.0 is not a wire change, and the cover envelope's length is a rule
+
+**Added in v1.45.0.** v1.45.0 corrected the cover-traffic statements. The wire version stays
+`0x0105` and **no migration entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.45.0).**
+
+- **Nothing changes on the wire.** v1.45.0 corrects three statements about cover traffic.
+- **A cover envelope emitted against a live message MUST have the same payload length** as
+  that message, so that the two envelopes are the same length — the same `hop_count` alone
+  fixes only the overhead.
+- **Where the cover traffic is the floor alone**, there is no live message to match and this
+  RFC specifies no length rule.
+- **`CoverEnvelope` is the source's local assembly**, not a wire form; the wire form is
+  §2.7's assembly.
+- **A cover route's transport vectors are its own**, the same shape as a real route's.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -10707,6 +10808,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.42.0 | 2026-11-22 | **Round 52 — the domain-scope lens: §7's three stated properties and §8's route construction, checked against each other: 4 findings (3 MEDIUM / 1 LOW), all closed here.** The **first MEDIUM was a conclusion asserted about a function the RFC does not specify**: §7.2's property 2 says the `domain_key` SHOULD be the source's sole entropy input to route selection, and then that two domains with different keys "**therefore** select different routes over the same relays, and an observer who knows one domain's route cannot infer another's" — a property of the selection function, which the **same paragraph's v1.4.9 correction** said the SHOULD form was chosen to avoid, "without asserting a property of a selection function this RFC does not specify". The consequence is now **conditional on the key being consumed**: a deployment whose selection **ignores** the domain key gets no such property, and the isolation it has is property 1's — the **key** isolation, which needs no selection function at all. The **second MEDIUM was a section that did not carry the rules attributed to it**: §7.2's three properties all bear on route selection and all cite §8 — the `domain_key` as the selection input, and `min_trust_score` and `min_transport_diversity` as constraints on it — while §8 carried only the **diversity weights** and the **forbidden dependencies**. §8 now carries the three, as pointers to §7.2's rules, and says they are **constraints on the candidate set** while the table is the **ranking** objective, and that this RFC does not specify the order in which the two meet, because none is required to. The **third MEDIUM was an "entropy input" to a selection that forbids entropy**: §7.2 called the `domain_key` the source's "sole **entropy** input to route selection" and §8 forbids "**local randomness**" as a dependency of selection — the two agree only under one reading, that the key is a **fixed per-domain** secret used as an input, and a fresh draw per selection would be exactly the randomness §8 forbids. The **LOW was a struct with no stated home**: §7.1's `OnionDomain` is a `#[repr(C)]` struct with five fields and the RFC never says whether it is serialised; §2.1's `OnionRoute` carries exactly that note, added in v1.30.0, and this one did not — none of the five fields is on the wire, the envelope carries no mission id, and the `domain_key` and the two thresholds are inputs to route selection and to no key derivation. **What the sweep found sound**: §7's headline is right — the domains are **smaller, focused** and **not isolated** ✓; the relay-enforced domain is deferred as **F13** and F13 is in §Future Work under that name ✓; a relay forwarding any envelope whose hop MAC verifies, whatever mission it belongs to, is consistent with §2.7.1 and with the hop MAC being keyed per route ✓; the **scale** of `min_trust_score` is right, since RFC-0860 §4 does define `RelayScore.composite` and the composite **points** scale it uses is the one the operational registry states ✓; and §7.2's property 1 — a route scoped to a mission by its `route_id`, so that neither domain can open the other's layers — needs no selection function at all ✓. **The wire version does NOT move**: v1.42.0 corrects four statements about mission domains, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.43.0 | 2026-11-22 | **Round 53 — the transport-scope lens: the diversity objective, the transport vector's provenance and the fallback procedure, against the sections that govern them: 3 findings (3 MEDIUM), all closed here.** The **first MEDIUM was a MUST that contradicted three other statements in the document**: §5.1 opened with "Onion paths **MUST** maximize transport diversity **per RFC-0856**", against **G3** ("a **target, not a constraint**" — "nothing _requires_ three carrier types, so a source that selects a single-carrier route **has conformed**"), against **§8** ("an implementation **MUST NOT** read RFC-0856 §6.1 as the source of these weights"), and against the **Eclipse attack** row of §Security Considerations ("a **target, not a guarantee**"); RFC-0856's scoring is also a **different set of dimensions** — trust, bandwidth, latency, censorship resistance and cost — so maximizing "per RFC-0856" would not maximize this RFC's diversity at all. The **MUST is withdrawn** and the real property stated: diversity is a **target**, and the only normative requirement is the source's own `min_transport_diversity` threshold, which **defaults to 0**. The **second MEDIUM was an example route the RFC itself forbids**: §5.1's illustrative path ran Source → Telegram → Matrix → QUIC → **Bluetooth Mesh** → Destination, and §2.7.7 excludes **BLE** from every onion route — RFC-0850's platform table gives Bluetooth a **512-byte** ceiling and §8.5 gives BLE **244**, both below the **1342-byte** threshold at the minimum permitted route of two hops, so a conforming envelope cannot be carried over it at any hop count. The path was the document's most copyable artifact and it was not a conforming route; the fourth hop is now **Signal** (65536 bytes) and the text says why, and **G3's example cell**, which repeated the path and called it "a **three**-hop route" when it has **four** hops, follows it. The **third MEDIUM was a procedure and a MUST that could not both be followed**: §5.3 permitted a relay to fall back to another carrier while §3.2 step 16 required it to "Forward, via the transport vector from step 12", with **nothing** saying what a fallback does to the envelope, the hop record, the instruction block or the committed transport vector — step 16 now says that a fallback changes the **carrier** and **nothing else**, the same bytes going to the same `next_gateway`, and that the vector verified at step 12 and the `transport_vector_root` in the relay's own record describe the transport the route **committed to**, which a fallback does not change; §5.3 carries the companion statement. **What the sweep found sound**: the two **transport-vector** definitions are quoted exactly — RFC-0856 §5.2 is `{ transport_type: u16, transport_class: u16, reliability_score: u32, censorship_score: u32, cost_class: u32 }` and RFC-0851 §4's `OverlayEndpoint` is `{ transport_type: u16, endpoint_hash: [u8; 32], priority: u16, bandwidth_class: u16, flags: u64 }`, with the `u16` bandwidth class that §5.2.1 turns into the "reject above 255, do not truncate" rule ✓; §5.2.1's provenance table is right that RFC-0851 publishes **no** per-hop `domain_id` and no censorship score, so both are **opaque, source-local** values the source must hold **stable for the lifetime of a route** ✓, and the reason that is safe is the right one — the root is on the wire, the relay recomputes its leaf from **that**, and no peer needs to know how the root was computed ✓; the §2.7.2 preimage over the five fields is **38 bytes** and matches both the struct and the instruction block ✓; and §5.3's two consequences are right — route reconstruction is **not** something a relay can do, and `TransportFallbackExhausted` belongs to the transport layer ✓. **The wire version does NOT move**: v1.43.0 corrects three statements about transports, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.44.0 | 2026-11-22 | **Round 54 — the replay-state lens: the source's counter machinery, the relay's two defences and the eviction rules, against each other and against the mission: 3 findings (3 MEDIUM), all closed here.** The **first MEDIUM was a pseudocode that omitted the primary defence**: §10.2's "on receiving an envelope" block started at the replay-cache lookup and left out the **freshness high-water check of step 6a**, which §Determinism Requirements says outright is what rejects a replay — "the **high-water mark** is what rejects a replay" and "the replay defence does not depend on the cache at all" — and the prose around the block described the lookup as "step 6", as though 6a were not there. An implementer who took the block as the procedure would have shipped a **cache-only** defence, and the cache is bounded, evictable and flushable by a peer acting as a source. The block now carries the mark check, the cache check, the insert and the mark advance, each labelled with its step. The **second MEDIUM was an eviction rule whose primary order was never defined**: rule 2 of the cache's eviction said that if the cache is still full, "the **oldest** remaining entries are evicted, with the lexicographic order of the `replay_key` bytes as the tiebreaker" — but "oldest" is undefined across routes, because the `freshness_witness` is a **per-route** counter, so witnesses from different routes are not comparable, and the tiebreaker the rule itself names, a lexicographic order of key bytes, is not an age at all. the claim in §Determinism Requirements that "two relays holding the same envelopes in the same order reach the same cache state" rests on that order. The **destination's** parallel rule already says it plainly — "the eviction order is **insertion order**, oldest first, and the destination MUST track it" — and the relay's rule now says the same. The **third MEDIUM was in the mission, and it was the round-43 correction's own blind spot**: the mission's rules section said the high-water store "is 65536 **(route, hop) pairs** at 42 bytes each", while the RFC's operational registry says the bound is on **routes** ("at most 65536 **routes**, each holding at most 8 (route, hop) pairs — so at most 524288 pairs") and the mission's **own round-43 addendum** says so too ("bounded at 65536 routes (not 65536 route-hop pairs)"). The rules section and the addendum contradicted each other, and an implementer reading the rules section would have sized the store at a quarter of the worst case. **What the sweep found sound**: the **arithmetic** is right throughout — 65536 routes × 8 hops × 42 bytes = 22 020 096 bytes = **21 MiB**, 65536 × 42 = 2 752 512 bytes = **2.625 MiB** (2.75 MB), the replay cache's 65536 × 32 = **2 MiB** and the destination's 65536 × 64 = **4 MiB** all agree with the operational registry ✓; the **window** is not vacuous, since `ORR_REPLAY_WINDOW` defaults to **1000 messages** and so the age-eviction predicate `m >= e + ORR_REPLAY_WINDOW` really does fire ✓; the **source-side** machinery reserves the counter **atomically** before deriving the `message_id`, detects a **rewind** against a durable high-water mark rather than leaving it improbable, and **refuses to emit** on a detected collision rather than re-deriving ✓; the **destination's two checks** are properly separated, the pre-open check on the cleartext header **advisory** and never inserting a pair, and the binding check after the layer opens, with the insertion after every check has passed ✓; and the **state-loss** rules are explicit on both sides — a relay that loses its mark store MUST NOT continue as though the cache sufficed, and a source that restores from an older backup MUST refuse to emit on that route ✓. **The wire version does NOT move**: v1.44.0 corrects three statements about replay state, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.45.0 | 2026-11-22 | **Round 55 — the cover-traffic lens: the envelope format, the generation rules, the indistinguishability list and the cover route's construction, against the sections that make the same claims: 3 findings (1 MEDIUM / 2 LOW), all closed here.** The **MEDIUM was a property asserted five times with no rule behind it**: a cover envelope is claimed to be "the **same length**" as a real one in §6.1's comment, in the does-not-do list, in §6.3's closing paragraph, in the operational construction's step 3 and in §6.3's property list — but the same-`hop_count` rule fixes only the **overhead**, since the envelope's length is `320 + 370 × hop_count + payload` and the **payload** is the source's to choose. §6.3 says as much in the other direction ("there is **no** padding and no size bucketing, so a cover envelope's length is a function of its own payload"), and the security table, alone among the five, says "the same length **formula**" rather than the same length. The oracle §6.1 warns about — "a cover envelope of a DIFFERENT length would be a size-analysis oracle" — was therefore live for any implementation that chose a cover payload of its own length. The rule is now stated: the **cover payload's length MUST equal the live payload's length** whenever a cover envelope is emitted against a live message, and where the cover traffic is the **floor alone** there is no live message to match and the RFC specifies **no** length rule, which the same-length claims now say. The **first LOW was a struct with a layout it cannot have**: §6.1's `CoverEnvelope` is `#[repr(C)]` and holds two `Vec`s — a fixed-layout attribute on heap vectors describes nothing a peer could parse — and the RFC never said whether it is serialised, while the wire form of a cover envelope is §2.7's assembly, exactly as for a real envelope; §2.1's `OnionRoute` and §7.1's `OnionDomain` now carry the same note. The **second LOW was "same transport vectors" for a route that is not the same route**: §6.3 lists "**Same transport vectors** and the same envelope format" among the properties the cover traffic **does** deliver, and the security table repeats the phrase, but a cover route is a **separate route instance** with its own hops, so its transport vectors are the same **shape** and its own values. **What the sweep found sound**: the **formula** is right and its units are pinned — the division by **10000** is part of it because `COVER_RATIO` is basis points, the result is **floored**, and `real_traffic_rate` is the source's own messages per second over the preceding **60 seconds**, the same window the operational registry carries ✓; the **ranges** match their fields (`COVER_RATIO` 0 to 65535 in a `u16`, `MIN_COVER_RATE` 0 to 1000000 in a `u32`) and §2.5's `CoverPolicy` struct agrees with both ✓; the **mapping table** is complete, every one of the four variants being mapped onto the formula, including `Burst` — which produces **no** cover traffic in this revision and is carried to F15 — and `Disabled`, which must not emit cover envelopes at all ✓; the **identifier namespace** is right, a cover envelope being an ordinary envelope on a cover route whose `message_id` is the §10.1 keyed digest of **its own** route id and counter, the separation coming from the **route** and not from a second digest ✓; the **cover route's construction** terminates and does not hand the observer a length oracle, the same `hop_count` plus a fresh `route_nonce` giving a separate route instance with its own keys, counter and replay namespace, and the hop list **MAY** coincide, which the RFC states plainly rather than pretending otherwise ✓; and §6.3's own honesty holds — the traffic is **not** indistinguishable, the timing, distribution and hop-set properties are listed as **not delivered**, and the does-not-do list governs ✓. **The wire version does NOT move**: v1.45.0 corrects three statements about cover traffic, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

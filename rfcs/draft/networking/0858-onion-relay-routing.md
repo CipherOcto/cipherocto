@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.41.0
+version: 1.42.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -2989,6 +2989,12 @@ struct OnionDomain {
 }
 ```
 
+**This struct is the source's local configuration, not a wire form** (stated in v1.42.0).
+**None** of its five fields is on the wire: the envelope carries **no** mission id
+(§2.7.1, §7.2), and the `domain_key` and the two thresholds are inputs to **route
+selection** (§7.2, §8) and to **no** key derivation (§4.1). §2.1's `OnionRoute` carries the
+same note, added in v1.30.0.
+
 #### 7.2 Domain Isolation
 
 **What the protocol actually enforces (stated in v1.4.5).** v1.4.3 stated one sentence here
@@ -3019,6 +3025,19 @@ traffic.
    (A13) and RFC-0856's selection is not required to accept a domain key at all, so the rule
    as a MUST was unsatisfiable. SHOULD keeps it a requirement of the construction without
    asserting a property of a selection function this RFC does not specify.
+   **The `domain_key` is a per-domain secret, not a fresh draw (stated in v1.42.0).** §8
+   forbids **local randomness** as a dependency of route selection, so the key is a **fixed**
+   value for the domain, used as an input; a fresh draw per selection would be exactly the
+   randomness §8 forbids, and the two statements are consistent only under the fixed reading.
+   **The consequence is conditional on the key being consumed** (corrected in v1.42.0: the
+   sentence asserted it unconditionally — "two domains with different `domain_key`s
+   **therefore** select different routes" — which is a property of a selection function this
+   RFC does not specify, the very thing the v1.4.9 correction above was made to avoid). If
+   the domain key is the sole entropy input to selection, two domains over the same relay set
+   select different routes and an observer who knows one domain's route cannot infer
+   another's; a deployment whose selection **ignores** the domain key gets **no** such
+   property, and the isolation it has is property 1's — the **key** isolation, which needs no
+   selection function at all.
 3. **A domain's participation thresholds are the source's to enforce.** `min_trust_score` and
    `min_transport_diversity` are constraints on **route selection**, not on relays: the
    source MUST NOT select a hop whose RFC-0860 `RelayScore.composite` is below
@@ -3058,6 +3077,24 @@ the table above ranks the routes this RFC accepts by how well they spread the ob
 viewpoint. An implementation MUST NOT read RFC-0856 §6.1 as the source of these weights.
 
 **Forbidden dependencies:** local randomness, wall-clock jitter, OS scheduler behavior, transport timing.
+
+**Domain-scoped constraints (stated in v1.42.0).** §7.2 places three constraints on this
+section's selection, and §8 did not carry them, so an implementer who read §8 alone got none
+of them. They are:
+
+- The **`domain_key`** as the source's sole entropy input to selection — a **SHOULD**
+  (§7.2 property 2), and a **fixed per-domain** secret, since §8 forbids local randomness.
+- The **`min_trust_score`** — the source MUST NOT select a hop whose RFC-0860
+  `RelayScore.composite` is below it (§7.2 property 3).
+- The **`min_transport_diversity`** — the source MUST NOT select a route whose transport
+  diversity is below it (§7.2 property 3).
+
+The table above is the **ranking** objective; these three are **constraints on the candidate
+set**. **This RFC does not specify the order in which they are applied relative to the
+weights** — whether a candidate is filtered before the ranking or after it does not change
+which routes are admissible, and no implementation is required to match another
+implementation's choice of order. The constraints are stated here so that the section they
+govern carries them; the rules themselves are §7.2's.
 
 ### 9. Route Rotation
 
@@ -4286,7 +4323,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.41.0** (corrected in v1.41.0: the pointer was still at revision 1.40.0 — it had itself
+1.42.0** (corrected in v1.42.0: the pointer was still at revision 1.41.0 — it had itself
+been corrected in v1.41.0: the pointer was still at revision 1.40.0 — it had itself
 been corrected in v1.40.0: the pointer was still at revision 1.39.0 — it had itself
 been corrected in v1.39.0: the pointer was still at revision 1.38.0 — it had itself
 been corrected in v1.38.0: the pointer was still at revision 1.37.0 — it had itself
@@ -4315,7 +4353,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-five** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **thirty-six** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4327,8 +4365,8 @@ record-arithmetic closures, the v1.20.0 mechanical-check closures, the v1.21.0
 mission-rules closures, the v1.22.0 archived-record closures, the v1.23.0 cost-model
 closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.0
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
-closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures. The five answers
-below were re-checked against the v1.41.0 text).
+closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures. The five answers
+below were re-checked against the v1.42.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4538,6 +4576,7 @@ to match.
 | Round 49 (the proof-of-relay integration lens: §Proof-of-Relay Integration against RFC-0860's proof types and RFC-0850's carrier envelope)                                                                                              | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r49-proof-of-relay-lens.md`                                                                                                                | **2 findings** — **2 MEDIUM**. The **first MEDIUM was a false claim about an Accepted RFC**: the section said "RFC-0850 v1.5.0 defines **no proof field, no proof type code and no proof framing**", and that the transport's type codes are "an enum with no proof variant" — but RFC-0850's **envelope's** `MessageType` enum does carry `ProofSubmission = 0x000A`, so an implementer would have concluded that a proof had nowhere to go and would have extended the carrier envelope, the one thing the section forbids. The passage now separates the two claims that were merged — **no proof field in the envelope** and **no proof framing on the control stream** — and states the stronger truth: RFC-0850 already provides the **out-of-band** channel, since a proof can travel as its own carrier envelope. The **second MEDIUM was a struct name RFC-0860 does not define**: RFC-0858 used `RelayForwardProof` in ten places and said its specification "is defined in RFC-0860", but RFC-0860 §3.1 defines **`ForwardingProof`** — every occurrence in this RFC and in mission `0858b` now uses that name. **What the sweep found sound**: RFC-0860 §10 does put the proof **commitments** in the GDP advertisement (RFC-0851) ✓; §3.1 is the forwarding proof and §5 the recursive aggregation ✓; RFC-0850's control-stream type enum has no proof variant ✓; the 282-byte envelope field list and size ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Round 50 (the knowledge-isolation lens: every claim about what each role may and may not learn, checked against the wire fields those claims are about)                                                                                 | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r50-knowledge-isolation-lens.md`                                                                                                           | **4 findings** — **4 MEDIUM**. The **first was a public-facts enumeration that left six of the header's eight fields out**: §2.3 said "**Four** things in the onion are public by construction", while §2.7.1 says the whole 172-byte cleartext header travels with the envelope at every hop — and two disclosures the document states elsewhere (the **existence of a destination layer** and the **route's message count**) were missing from the list; the enumeration is now **six**, it names all eight fields, and the entry and middle relay rows now list the `dest_ephemeral_public` that §2.7.1 says every relay sees. The **second was the entry relay's row contradicting its own section**: the invariant paragraph said "the source" in the tables means the transport peer address the entry relay sees, while the entry row listed "source identity" among the things it does **not** know — "the source" now means the onion-level identity, which no relay ever sees. The **third was the exit relay credited with the destination's identity**: §2.7.1 said it "learns the destination's identity anyway" where §2.3 says it does not know the destination's identity keys; a gateway id is not key material. The **fourth was a check the destination cannot make**: §2.7.1 said the relay **and the destination** can check the `layered_route_root`, where §2.6 says the destination cannot recompute it and only compares descriptor against header. **What the sweep found sound**: only the current hop's record is cleartext at any time ✓; the no previous-hop-field argument holds ✓; the destination is never sent the hop descriptors or the inclusion paths ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Round 51 (the error-taxonomy lens: the three failure registries — the error enum, the error table and the reason-name registry — against the procedures that raise them)                                                                | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r51-error-taxonomy-lens.md`                                                                                                                | **5 findings** — **4 MEDIUM, 1 LOW**. The **first MEDIUM was a step that called a header field the destination's**: §3.2 step 3 said the `dest_ephemeral_public` "is only the destination's", while §2.7.1 says it is **the source's** per-message ephemeral and that every relay sees it — the wording is now whose key it is. The **second MEDIUM was an exception count that did not survive its own table**: §Error Handling opened with "two exceptions", the second of which is not an exception (a relay that cannot verify **drops**), and the relay's one real non-drop — the **high-water state loss** — was not named. The **third MEDIUM was a registry row that understated where a reason name is raised**: `malformed_envelope` cited only §3.2 step 2, while §3.2 raises it at **step 14** and at every length floor, as the note under the table in §Error Handling says. The **fourth MEDIUM was a row whose Actor and Where columns disagreed**: `invalid_shared_secret` gives the actor as "all three" but its Where omitted the destination's pre-open check. The **LOW was a variant whose doc comment named one of the two conditions that raise it**: `MessageIdCollision` covered the collision but not the **counter rewind**, the critical one (A12). **What the sweep found sound**: the three registries agree on the counts — 23 variants, 18 reason names, 6 non-drop variants named exactly, 11 snake_case derivations, 7 differences listed, and the actor arithmetic totalling eighteen ✓; the error table's 26 rows cover all 23 variants ✓; the code's **ten** variants are exactly the ten the specification implies, so **thirteen** are missing from the code ✓; and every relay step from 2 to 14 has a registry row ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Round 52 (the domain-scope lens: §7's three stated properties and §8's route construction, checked against each other)                                                                                                                  | 2026-11-22 | `docs/reviews/orr-layered-onion-review-r52-domain-scope-lens.md`                                                                                                                  | **4 findings** — **3 MEDIUM, 1 LOW**. The **first MEDIUM was a conclusion asserted about a function the RFC does not specify**: §7.2's property 2 says two domains with different `domain_key`s "**therefore** select different routes" — a property of the selection function, which the same paragraph's v1.4.9 correction says the SHOULD form was chosen to avoid asserting; the consequence is now **conditional on the key being consumed**. The **second MEDIUM was a section that did not carry the rules attributed to it**: §7.2's three properties all cite §8, and §8 carried only the diversity weights and the forbidden dependencies — it now carries the three domain constraints, and says they are **constraints on the candidate set** while the table is the **ranking** objective. The **third MEDIUM was an "entropy input" to a selection that forbids entropy**: §7.2 called the `domain_key` an entropy input and §8 forbids local randomness — the key is now stated to be **fixed per domain**. The **LOW was a struct with no stated home**: §7.1's `OnionDomain` is a `#[repr(C)]` struct whose five fields are all off the wire, and §2.1's `OnionRoute` carries exactly that note. **What the sweep found sound**: the domains are **smaller, focused** and **not isolated** ✓; F13 is in §Future Work under that name ✓; the `min_trust_score` scale is RFC-0860 §4's composite points ✓; and §7.2's property 1 — the **key** isolation — needs no selection function at all ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -8016,6 +8055,60 @@ from the code, as the section says. And the **procedure** is complete: every dro
 `descriptor_failure`, `replay`, `destination_decryption_failure`,
 `invalid_shared_secret` and `unsupported_version`.
 
+### Round 52 — the domain-scope lens
+
+Round 51 audited the failure taxonomy. Round 52 audits the **mission-domain rules**: §7's
+three stated properties and §8's route construction, each checked against the other.
+
+**4 findings: 3 MEDIUM, 1 LOW.** v1.42.0 closes them.
+
+**The first MEDIUM was a conclusion asserted about a function the RFC does not specify.**
+§7.2's property 2 says the `domain_key` SHOULD be the source's sole entropy input to route
+selection, and then that two domains with different keys "**therefore** select different
+routes over the same relays, and an observer who knows one domain's route cannot infer
+another's". That is a property of the selection function — and the **same paragraph's own
+v1.4.9 correction** says the SHOULD form was chosen precisely to keep the rule "a
+requirement of the construction **without asserting a property of a selection function this
+RFC does not specify**". The paragraph asserted exactly that property one sentence later. The
+consequence is now **conditional on the key being consumed**: a deployment whose selection
+**ignores** the domain key gets no such property, and its isolation is property 1's — the
+**key** isolation, which needs no selection function at all.
+
+**The second MEDIUM was a section that did not carry the rules attributed to it.** §7.2's
+three properties all bear on route selection and all cite §8 — the `domain_key` as the
+selection input, `min_trust_score` and `min_transport_diversity` as constraints on it. §8
+contained the **diversity weights** and the **forbidden dependencies**, and nothing else: no
+domain key, no thresholds, no statement of how they meet the weights. An implementer who
+read §8 alone — the section that defines route construction — got none of the three. §8 now
+carries them, as pointers to §7.2's rules, and says that they are **constraints on the
+candidate set** while the table is the **ranking** objective, and that this RFC does not
+specify the order in which the two meet, because none is required to.
+
+**The third MEDIUM was an "entropy input" to a selection that forbids entropy.** §7.2
+called the `domain_key` the source's "sole **entropy** input to route selection", and §8
+forbids "**local randomness**" as a dependency of selection. The two agree only under one
+reading: the key is a **fixed per-domain** secret used as an input, and a fresh draw per
+selection would be exactly the randomness §8 forbids. The RFC never said which, so an
+implementer could satisfy one sentence and break the other. The key is now stated to be
+**fixed per domain**.
+
+**The LOW was a struct with no stated home.** §7.1's `OnionDomain` is a `#[repr(C)]` struct
+with five fields, and the RFC never says whether it is serialised. §2.1's `OnionRoute`
+carries exactly that note — added in v1.30.0 — and this one did not. None of the five fields
+is on the wire: the envelope carries no mission id, and the `domain_key` and the two
+thresholds are inputs to route selection and to no key derivation.
+
+**What the sweep found sound.** §7's headline is right: the domains are **smaller, focused**
+and **not isolated**, and the four properties are the three the protocol provides plus the
+one it does not, with the relay-enforced domain deferred as **F13** — and F13 is in
+§Future Work under that name ✓. The claim that a relay forwards any envelope whose hop MAC
+verifies, whatever mission it belongs to, is consistent with §2.7.1 (no mission id on the
+wire) and with the hop MAC being keyed per route ✓. The **scale** of `min_trust_score` is
+right: RFC-0860 §4 does define `RelayScore.composite`, and the composite **points** scale it
+uses is the one the operational registry states ✓. And §7.2's property 1 — that a route is
+scoped to a mission by its `route_id`, and that neither domain can open the other's layers —
+is exactly the property the protocol's keys give, with no selection function involved ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -9385,6 +9478,24 @@ stays `0x0105` and **no migration entry is required**; every published byte is u
   **counter rewind**. An implementation MUST detect the rewind (A12), not only the
   collision.
 
+### v1.42.0 is not a wire change, and the domain's isolation is a key property
+
+**Added in v1.42.0.** v1.42.0 corrected the mission-domain statements. The wire version stays
+`0x0105` and **no migration entry is required**; every published byte is unchanged.
+
+**What an implementation must follow (v1.42.0).**
+
+- **Nothing changes on the wire.** v1.42.0 corrects four statements about mission domains.
+- **The isolation a domain gets is the key isolation** — a route scoped to a mission by its
+  `route_id`. A deployment that wants _selection_ isolation too MUST make its selection
+  consume the `domain_key`; the RFC does not specify the selection function and cannot
+  promise the property.
+- **The `domain_key` is a fixed per-domain secret**, not a fresh draw per selection: §8
+  forbids local randomness in route selection.
+- **The `min_trust_score` and `min_transport_diversity` thresholds constrain the candidate
+  set**, and §8 carries them; the diversity weights rank what is left.
+- **`OnionDomain` is the source's local configuration** and is not serialised.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -10391,6 +10502,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.39.0 | 2026-11-22 | **Round 49 — the proof-of-relay integration lens: §Proof-of-Relay Integration against RFC-0860's proof types and RFC-0850's carrier envelope: 2 findings (2 MEDIUM), all closed here.** The **first MEDIUM was a false claim about an Accepted RFC**: the section asserted that "RFC-0850 v1.5.0 defines **no proof field, no proof type code and no proof framing**", and that the transport's type codes are "an enum with no proof variant" — but RFC-0850's **envelope's** `MessageType` enum **does** carry `ProofSubmission = 0x000A`. The sentence asserted a falsehood about another document, in a passage whose whole purpose was to tell an implementer that no out-of-band channel existed — an implementer who trusted it would have concluded a proof had nowhere to go, and would have had to extend the carrier envelope, the one thing the section forbids. The passage now distinguishes the two claims it had merged: RFC-0850 defines **no proof field in the envelope** (the 282-byte structure has no proof field and no authenticated-data region beyond the signature) and **no proof framing on the control stream** (the frame is `[u32 frame_len][u16 type][envelope_bytes]`, RFC-0850 §8.7.2, and the onion occupies the **whole** payload, §8.7.3) — while stating the stronger truth, that RFC-0850 **already provides the out-of-band channel**: a proof can travel as its **own** carrier envelope under the `ProofSubmission` code, alongside the onion-carrying one and never inside it, so the "must define its own out-of-band channel" instruction is answered rather than left open. The **second MEDIUM was a struct name RFC-0860 does not define**: RFC-0858 used `RelayForwardProof` in ten places and told the reader that the struct's "detailed specification ... is defined in RFC-0860", but RFC-0860 §3.1 defines **`ForwardingProof`** — so a reader going to RFC-0860 for the name this RFC gives would not find it, and the two documents appeared to disagree about the name of one object. Every occurrence, in this RFC and in mission `0858b`, now names `ForwardingProof`. The round-19 historical narrative carries the same correction, annotated. **What the sweep found sound**: RFC-0860 §10 does put the proof **commitments** in the **GDP advertisement** (RFC-0851) ✓, so the commitments' slot is real; §3.1 is the forwarding proof and §5 the recursive proof aggregation ✓; RFC-0850's **control-stream** type enum has no proof variant ✓; the 282-byte envelope field list and its size ✓. **The wire version does NOT move**: v1.39.0 corrects a claim about another RFC and a struct name, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.40.0 | 2026-11-22 | **Round 50 — the knowledge-isolation lens: every claim about what each role may and may not learn, checked against the wire fields those claims are about: 4 findings (4 MEDIUM), all closed here.** The **first MEDIUM was a public-facts enumeration that left six of the header's eight fields out**: §2.3 said "**Four** things in the onion are public by construction", but §2.7.1 says the outer header "is cleartext and travels with the envelope at every hop, including to the destination", so the whole 172-byte header is public — and two disclosures the document states elsewhere, the **existence of a destination layer** and the **route's message count**, were missing from the list. The enumeration is now **six** and complete, it names all eight header fields, and it says which four disclose nothing beyond those six. The table above it moved with it: the entry and middle relay rows now list the **destination layer's ephemeral public key**, which §2.7.1 says "**every** relay and every passive observer of the envelope sees" and which the exit relay's row already listed — the asymmetry was an artefact of the omissions, not a difference in what the relays know. The **second MEDIUM was the entry relay's row contradicting its own section**: the invariant paragraph said that "the source" in the tables means "the transport peer address the entry relay necessarily sees", while the entry relay's own row listed "source identity" among the things it does **not** know, and the section's own bullet says a relay sees the transport address it received the envelope from — and v1.3.0's stated purpose for revising the table was to settle "whether the entry relay learns the source". "The source" in the tables now means the **onion-level** source identity, which no relay ever sees; the entry relay learns the source's **transport peer address**, which is a fact about the carrier. The **third MEDIUM was the exit relay credited with the destination's identity**: §2.7.1 said the exit relay "learns the destination's identity anyway", where §2.3's exit relay row says it does **not** know the destination's identity keys — a gateway id is a routing identifier, not the destination's static key material, and the passage now says **gateway id**. The **fourth MEDIUM was a commitment check the destination cannot make**: §2.7.1 said the header carries the `layered_route_root` "which the relay and the destination **can** check", where §2.6 says the destination "**cannot** recompute the commitment, because it does not hold the hop list, the transport vectors or the diversity scores" and its check is the **descriptor/header consistency** comparison — a **relay** recomputes the root from its own leaf and its inclusion path (§3.2 step 13), and the destination can only compare two copies of a value the source chose. **What the sweep found sound**: only the **current** hop's record is cleartext at any time, the later records travelling inside the layered payload blob under the session key of the hop in front of them ✓; the hop record has **no previous-hop field** and the layering does not permit one, so the invariant that no relay holds both the source's transport peer address and the destination's gateway id holds at every permitted `hop_count` ✓; the destination is never sent the hop descriptors or the inclusion paths ✓; and the Roles table's per-role knowledge was the **more accurate** of the two, so it is now named the normative one and §2.3 is the wire-side view. **The wire version does NOT move**: v1.40.0 corrects four statements about what parties learn, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.41.0 | 2026-11-22 | **Round 51 — the error-taxonomy lens: the three failure registries — the error enum, the error table and the reason-name registry — against the procedures that raise them: 5 findings (4 MEDIUM / 1 LOW), all closed here.** The **first MEDIUM was a step that called a header field the destination's**: §3.2 step 3 said the relay does not use the `dest_ephemeral_public` because "the second is only the destination's", while §2.7.1 says the field is **the source's** per-message ephemeral public key and that **every** relay sees it in the cleartext header — and §2.3, as corrected in v1.40.0, says the same. The step's parallel construction invited the reading that the field **belongs** to the destination, which is false. The **second MEDIUM was an exception count that did not survive its own table**: §Error Handling opened with "Every failure on the onion path is a drop, with **two** exceptions", the second of which — "a relay refuses to forward one it cannot verify" — is not an exception at all, since a relay that cannot verify an envelope **drops** it; and the relay's one genuine non-drop was not named, though the registry says in terms that the high-water state loss "is **not a drop**: no envelope was discarded, so it is counted on its own counter and **not** on `orr_drop_total`". The preamble now names the two real classes: the **source-side** checks, where nothing is sent and so nothing is dropped, and the relay's **high-water state loss**. The **third MEDIUM was a registry row that understated where a reason name is raised**: the `malformed_envelope` row cited "§3.2 step 2" alone, while §3.2 raises it at **step 14** as well — in both the relay-hop and the exit-hop plaintext floors — and at every entry in the minimum-lengths table, as the note under the table in §Error Handling says ("the length floors, §3.2 steps **2 and 14**"). The **fourth MEDIUM was a registry row whose Actor and Where columns disagreed**: `invalid_shared_secret` gives the actor as "**all three**" while its Where cited only "§3.2 step 7, §3.3" — the **destination** raises it too, in its own pre-open check, as `InvalidSharedSecret { hop_index: 0xFFFF }`. The **LOW was a variant whose own doc comment named one of the two conditions that raise it**: §2.4's `MessageIdCollision` described only the repeated `message_id`, while the **counter rewind** — the source's counter store falling below its high-water mark (§10.1, A12) — raises it too; the registry binds two names to the variant for that reason (`message_id_collision` and `counter_rewind`), and the rewind is the **critical** one, since an undetected rewind repeats a `message_id` and a `(key, nonce)` pair. §10.1 always named the variant for both conditions, so the rule was never missing — the variant's own definition was, and that is what an implementer reads. **What the sweep found sound**: §2.4 carries **twenty-three** variants and the registry **eighteen** reason names, and the six variants that are not drops at all — `RouteExpired`, `InvalidRouteCount`, `TransportFallbackExhausted`, `CoverTrafficGenerationFailed`, `DomainIsolationViolation`, `ForwardSecrecyViolation` — are exactly the six the registry names, which is why they carry no reason name ✓; the other eleven names are the snake_case of their variant, and the seven that differ are listed one by one ✓; the actor arithmetic totals eighteen — ten relay-only, two relay-and-destination, one relay-and-source, one counted by all three, two source-only, two destination-only ✓; the table in §Error Handling has **twenty-six** rows covering all twenty-three variants ✓; `crates/octo-network/src/orr/error.rs` has exactly **ten** variants, and they are exactly the ten the specification's list implies, so **thirteen** are in the specification and absent from the code ✓; and every drop in §3.2's relay steps 2 to 14 has a registry row ✓. **The wire version does NOT move**: v1.41.0 corrects five statements about failures, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.42.0 | 2026-11-22 | **Round 52 — the domain-scope lens: §7's three stated properties and §8's route construction, checked against each other: 4 findings (3 MEDIUM / 1 LOW), all closed here.** The **first MEDIUM was a conclusion asserted about a function the RFC does not specify**: §7.2's property 2 says the `domain_key` SHOULD be the source's sole entropy input to route selection, and then that two domains with different keys "**therefore** select different routes over the same relays, and an observer who knows one domain's route cannot infer another's" — a property of the selection function, which the **same paragraph's v1.4.9 correction** said the SHOULD form was chosen to avoid, "without asserting a property of a selection function this RFC does not specify". The consequence is now **conditional on the key being consumed**: a deployment whose selection **ignores** the domain key gets no such property, and the isolation it has is property 1's — the **key** isolation, which needs no selection function at all. The **second MEDIUM was a section that did not carry the rules attributed to it**: §7.2's three properties all bear on route selection and all cite §8 — the `domain_key` as the selection input, and `min_trust_score` and `min_transport_diversity` as constraints on it — while §8 carried only the **diversity weights** and the **forbidden dependencies**. §8 now carries the three, as pointers to §7.2's rules, and says they are **constraints on the candidate set** while the table is the **ranking** objective, and that this RFC does not specify the order in which the two meet, because none is required to. The **third MEDIUM was an "entropy input" to a selection that forbids entropy**: §7.2 called the `domain_key` the source's "sole **entropy** input to route selection" and §8 forbids "**local randomness**" as a dependency of selection — the two agree only under one reading, that the key is a **fixed per-domain** secret used as an input, and a fresh draw per selection would be exactly the randomness §8 forbids. The **LOW was a struct with no stated home**: §7.1's `OnionDomain` is a `#[repr(C)]` struct with five fields and the RFC never says whether it is serialised; §2.1's `OnionRoute` carries exactly that note, added in v1.30.0, and this one did not — none of the five fields is on the wire, the envelope carries no mission id, and the `domain_key` and the two thresholds are inputs to route selection and to no key derivation. **What the sweep found sound**: §7's headline is right — the domains are **smaller, focused** and **not isolated** ✓; the relay-enforced domain is deferred as **F13** and F13 is in §Future Work under that name ✓; a relay forwarding any envelope whose hop MAC verifies, whatever mission it belongs to, is consistent with §2.7.1 and with the hop MAC being keyed per route ✓; the **scale** of `min_trust_score` is right, since RFC-0860 §4 does define `RelayScore.composite` and the composite **points** scale it uses is the one the operational registry states ✓; and §7.2's property 1 — a route scoped to a mission by its `route_id`, so that neither domain can open the other's layers — needs no selection function at all ✓. **The wire version does NOT move**: v1.42.0 corrects four statements about mission domains, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

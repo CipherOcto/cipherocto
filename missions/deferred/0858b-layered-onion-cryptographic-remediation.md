@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against fifty-five rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against fifty-six rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.41"
+  v: "1.42"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -150,6 +150,7 @@ RFC's own §Adversarial Review records all of them.
 | 54    | `orr-layered-onion-review-r54-replay-state-lens.md`             | the replay-state lens: the counter machinery, the relay's two defences and the eviction rules, against each other and against the mission                  | 3 (3 MEDIUM)                                                    |
 | 55    | `orr-layered-onion-review-r55-cover-traffic-lens.md`            | the cover-traffic lens: the envelope format, the generation rules, the indistinguishability list and the cover route's construction                        | 3 (1 MEDIUM, 2 LOW)                                             |
 | 56    | `orr-layered-onion-review-r56-design-goal-lens.md`              | the design-goal lens: the seven goals, each claim checked against the section that delivers it                                                             | 3 (1 MEDIUM, 2 LOW)                                             |
+| 57    | `orr-layered-onion-review-r57-mission-conformance-lens.md`      | the mission-conformance lens: every rule the mission states, checked against the RFC's current text                                                        | 3 (1 HIGH, 1 MEDIUM, 1 LOW)                                     |
 
 The three round-2 lenses independently agree on C1, C2 and C3 — the cross-confirmation is the
 reason these are CRITICAL and not HIGH. **Every round after round 2 found the previous round's
@@ -194,7 +195,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **fifty-five** rounds (rounds 2 through 56, in its `§Adversarial Review`), and
+  RFC records **fifty-six** rounds (rounds 2 through 57, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -209,7 +210,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.46.0, across fifty-five review rounds.** The list below is the original
+**Done through RFC-0858 v1.47.0, across fifty-six review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -257,11 +258,12 @@ additional scoped items that mapping produced, on top of the four CRITICAL remed
   `dest_ephemeral_public` that makes the destination layer openable at all.
 - **The version gate** — the drop path for an unsupported protocol version, and the two new
   `OrrError` variants (`UnsupportedProtocolVersion`, `MessageIdCollision`).
-- **The oversize rule** (§2.7.3) — the carrier-ceiling filter and the `MAX_PLAINTEXT`
-  computation; the source drops, never truncates.
+- **The oversize rule** (§2.7.7) — the carrier-ceiling filter and the `MAX_PLAINTEXT`
+  computation; the source drops, never truncates. (Corrected in v1.47.0: this cited §2.7.3, which
+  is the instruction block; the carrier ceiling and `MAX_PLAINTEXT` are §2.7.7's.)
 - **The replay cache and its wiring** (§10.2) — the replay key, the per-route high-water mark,
-  the bounded cache, the deterministic eviction, and the wiring into `peel_layer` (the check is
-  step 6, after the hop MAC verifies).
+  the bounded cache, the deterministic eviction, and the wiring into `peel_layer` (the checks are
+  steps **6a** and **6b**, and they happen **before** the hop MAC verifies — §10.2).
 - **The AAD binding** — the purpose byte, the hop index, the route id, the message id and the
   freshness witness bound into every AEAD.
 - **The contributory check** — the all-zero shared-secret rejection on both sides of every
@@ -474,10 +476,15 @@ implement the node-side half of it.
   names are also the metric labels §Operational Requirements publishes. The implementation MUST
   expose each drop reason under the normative name, so that two implementations' counters are
   comparable.
-- **The cover route's construction** (§6.2, §Operational Requirements): the source derives a
-  `cover_domain_key` from the live `domain_key`, selects a route with it, and MUST assert that
-  the cover hop list differs from the live one. The code MUST NOT synthesize cover traffic by
-  reusing the live route.
+- **The cover route's construction** (§6.3, §Operational Requirements → The cover route's
+  construction): the source derives a `cover_domain_key` from the live `domain_key`, selects a
+  route with it, and MUST assert that the cover route's **`route_nonce` is fresh** and its
+  **`hop_count` is the same** as the live route's. The code MUST NOT synthesize cover traffic
+  by reusing the live route. (Corrected in v1.47.0: this said the source "MUST assert that the
+  **cover hop list differs** from the live one" — the rule the RFC withdrew in v1.6.0, because
+  the selection is not required to consume the domain key and the difference assertion could
+  never succeed. The RFC now says the cover route's hop list **MAY** coincide, and that what
+  it guarantees is a separate **route instance**.)
 - **The `transport_vector_root`'s input** (§5.2.1): `transport_type` and `priority` come from
   RFC-0851's `OverlayEndpoint`; `bandwidth_class` comes from RFC-0851's **`u16`** field and
   the source MUST **reject** an endpoint whose value exceeds 255 rather than truncate it;
@@ -544,10 +551,15 @@ RFC's own threat tables would otherwise have tested.
 - **`domain_key` is a SHOULD, not a MUST**, as the source's sole entropy input to route
   selection (§7.2). The RFC does not specify the DRS input set (A13) and RFC-0856's selection
   is not required to accept a domain key, so v1.4.8's MUST was unsatisfiable.
-- **The cover route MUST have a different `hop_count`** from the live route's (§Operational
-  Requirements). v1.4.8's construction relied on a `domain_key` swap that the selection may
-  not consume, so its difference assertion could never succeed. A different hop count is a
-  difference guaranteed by construction.
+- **The cover route MUST have the SAME `hop_count`** as the live route's, and a **fresh
+  `route_nonce`** (§Operational Requirements → The cover route's construction). v1.4.8's
+  construction relied on a `domain_key` swap that the selection may not consume, so its
+  difference assertion could never succeed — and the v1.5.0 rule that replaced it, a
+  **different** `hop_count`, handed the observer a length oracle, because the envelope's
+  length is `320 + 370 × hop_count + payload` and every cover envelope was then a multiple of
+  370 bytes away from every real one. (Corrected in v1.47.0: this rule still said "MUST have
+  a **different** `hop_count`", which is the rule the RFC withdrew in v1.6.0 — an implementer
+  following this mission would have built the oracle the RFC exists to avoid.)
 - **`ORR_REPLAY_WINDOW` is counted in messages, not in time** (§10.2, §Operational
   Requirements), and the eviction rule is stated **once**. v1.4.8 gave two incompatible rules,
   and the witness-based one could never fire — an accepted entry's witness is by construction at
@@ -790,6 +802,23 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-57 rules, and a mission that outran the RFC is a mission that implements the wrong protocol
+
+Round 57 audited this mission against the RFC's current text.
+
+- **The HIGH was a rule the RFC withdrew, and the rule the RFC withdrew because it hands the
+  observer an oracle.** The cover route must have the **same** `hop_count` as the live
+  route's and a **fresh** `route_nonce`; its hop list **MAY** coincide. A different hop count
+  is the length oracle the RFC's construction exists to avoid.
+- **The MEDIUM inverted the order of the replay checks.** The checks are steps **6a** and
+  **6b**, and they happen **before** the hop MAC verifies.
+- **The LOW cited the wrong section.** The carrier ceiling and `MAX_PLAINTEXT` are §2.7.7's.
+
+**The lesson to carry into the implementation.** **A deferred plan outlives the document it
+was written against**, and a rule it keeps that the RFC withdrew is a rule the implementer
+will follow — the RFC's own text is the only authority, and this mission's rules are checked
+against it every round.
 
 ### Phase 3 addendum — the round-56 rules, and a goal outlives the rule it was read from
 
@@ -1676,7 +1705,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all fifty-five** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all fifty-six** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

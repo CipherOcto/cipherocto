@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.86"
+  v: "1.87"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -45,6 +45,17 @@ The **neighbour amendments** this loop made to the Accepted RFCs it touched — 
 RFC-0853, RFC-0862 and RFC-0008 — are **ratified** (2026-11-26, @mmacedoeu), each in its own
 §Version History. The ratification closes the last open item this mission carried on the
 neighbouring records.
+
+**The ratification itself created one more, and it is closed.** RFC-0850's v1.7.2 corrected the
+platform table's Bluetooth ceiling from 512 to 244 — the value its own §8.5 already published —
+so RFC-0858's §2.7.7 was left holding two statements that could not both be true of RFC-0850:
+its first paragraph said "**The two tables now agree (corrected in v1.76.0)**", and its fourth
+paragraph still said "**One number in RFC-0850 disagrees with itself, and this RFC uses §8.5's**",
+naming the platform table's ceiling as 512 bytes. **An implementer reading §2.7.7 and one
+reading §Compatibility were given opposite instructions about the same number.** **RFC-0858
+v1.91.0** corrects the paragraph, and the round-88 narrative's repetition of the stale figure is
+annotated with the same correction. **The BLE ceiling and the five excluded carriers — Twitter,
+Bluesky, BLE, LoRa and IRC — are unchanged, and the wire version stays `0x0105`.**
 
 ## RFC
 

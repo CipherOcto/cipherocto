@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.90.0
+version: 1.91.0
 created: 2026-05-25
 updated: 2026-11-26
 authors:
@@ -1650,13 +1650,20 @@ consequences follow, and both are stated here rather than left to the reader:
   route over NativeP2P or TCP is as unbounded as one over Webhook or QUIC, and §2.7.7's
   all-unbounded rule applies to it.)
 
-**One number in RFC-0850 disagrees with itself, and this RFC uses §8.5's (stated in v1.8.0).**
-RFC-0850's **platform table** gives Bluetooth a maximum payload of **512 bytes**, while
-RFC-0850's **§8.5** gives BLE **244 bytes**. This RFC cites **§8.5** and uses **244** — and the
-difference has no effect here, because **both** are below the 1342-byte threshold at the
-minimum permitted route, so BLE is excluded from every onion route at either figure.
-The DOT envelope itself occupies a fixed **282 bytes** of that budget (the serialized RFC-0850
-`DeterministicEnvelope` without its payload).
+**RFC-0850's two tables now agree, and this RFC needs no rule to choose between them (stated
+in v1.91.0).** RFC-0850's **platform table** and its **§8.5** gave Bluetooth two different
+maximum payloads — **512 bytes** and **244 bytes** — and this paragraph, as it stood from
+v1.8.0, resolved the contradiction **here**, in RFC-0858, by saying "this RFC cites §8.5 and
+uses 244". **That rule was withdrawn in v1.76.0** (round 86), for the reason that section
+gives: "a rule that papers over a contradiction in another document is not a rule; it is the
+contradiction, moved". **RFC-0850 v1.7.2 has since corrected the number in the table that owns
+it** — the platform table's Bluetooth ceiling is **244 bytes** — and that amendment was
+**ratified on 2026-11-26**, the same day this RFC was Accepted. **The two tables agree, and
+this paragraph said otherwise when v1.76.0 added its correction above; it is corrected here.**
+The operative outcome is unchanged and is stated in the same terms as before: BLE's ceiling is
+**244 bytes**, which is below the 1342-byte threshold at the minimum permitted route, so **BLE
+is excluded from every onion route**. The DOT envelope itself occupies a fixed **282 bytes**
+of that budget (the serialized RFC-0850 `DeterministicEnvelope` without its payload).
 
 **The bound.**
 
@@ -4683,7 +4690,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.90.0** (corrected in v1.90.0: the pointer was still at revision 1.89.0 — it had itself
+1.91.0** (corrected in v1.91.0: the pointer was still at revision 1.90.0 — it had itself
+been corrected in v1.90.0: the pointer was still at revision 1.89.0 — it had itself
 been corrected in v1.89.0: the pointer was still at revision 1.88.0 — it had itself
 been corrected in v1.88.0: the pointer was still at revision 1.87.0 — it had itself
 been corrected in v1.87.0: the pointer was still at revision 1.86.0 — it had itself
@@ -8605,7 +8613,11 @@ minimum permitted route of two hops — so a conforming envelope cannot be carri
 any hop count. The path was the document's most copyable artifact, and it was not a
 conforming route. The fourth hop is now **Signal** (65536 bytes), and the text says why.
 **G3's example cell**, which repeated the path and called it "a **three**-hop route" — the
-path has **four** hops — follows it.
+path has **four** hops — follows it. (Corrected in v1.91.0: this narrative states the platform
+table's Bluetooth ceiling as **512 bytes**, which was already wrong when round 88 wrote it —
+**round 86 had already corrected that table in RFC-0850 v1.7.2**, and the two tables have
+agreed at **244 bytes** since. The finding itself is unaffected: BLE's ceiling is 244 bytes
+either way, and it is below the 1342-byte threshold at the minimum permitted route.)
 
 **The third MEDIUM was a procedure and a MUST that could not both be followed.** §5.3
 permitted a relay to fall back to another carrier, and §3.2 step 16 required the relay to
@@ -13650,6 +13662,38 @@ required**.
   already published. A peer that implemented the table's earlier 512-byte value is
   non-conformant against the ratified text.
 
+### v1.91.0 is not a wire change, and the carrier-ceiling paragraph agrees with the ratified text
+
+**Added in v1.91.0.** v1.91.0 corrects §2.7.7's fourth paragraph, which still described a
+contradiction inside RFC-0850 that the ratified amendment had already resolved. The wire
+version stays `0x0105` and **no migration entry is required**.
+
+**Why this amendment exists.** §2.7.7 carried two statements that could not both be true of
+RFC-0850: its first paragraph said "**The two tables now agree (corrected in v1.76.0)**", and
+its fourth paragraph said "**One number in RFC-0850 disagrees with itself, and this RFC uses
+§8.5's**", naming the platform table's Bluetooth ceiling as **512 bytes**. **RFC-0850 v1.7.2
+corrected that table to 244 bytes** — the value its own §8.5 already published — and that
+amendment was **ratified on 2026-11-26**, the same day this RFC was Accepted and two revisions
+after v1.76.0 added the paragraph that says the tables agree. The contradiction in this RFC's
+own text was therefore created by the ratification, and §2.7.7's fourth paragraph is corrected
+here. **An implementer reading §2.7.7 and an implementer reading this section were given
+opposite instructions about the same number.**
+
+**What an implementation must follow (v1.91.0).**
+
+- **Nothing changes on the wire.** No envelope field, byte count, size, offset, key derivation,
+  identifier, reason name or error variant changes.
+- **RFC-0850's two ceiling tables agree at 244 bytes for BLE.** The rule this RFC used to
+  carry — that it takes §8.5's values where the two tables disagree — was withdrawn in v1.76.0,
+  and the paragraph that stated it is corrected here. **There is no longer a disagreement to
+  resolve.**
+- **The exclusion list is unchanged:** Twitter (~206 bytes), Bluesky (~221), BLE (244), LoRa
+  (256) and IRC (512) remain below the 1342-byte threshold at the minimum permitted route, and
+  none of them ever binds. **BLE's ceiling is 244 bytes on either figure** — the correction
+  changes which document holds the number, not the number.
+- **A peer that implemented RFC-0850's platform table at its earlier 512-byte value is
+  non-conformant against the ratified text**, as v1.90.0 already recorded.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14755,6 +14799,8 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.88.0 | 2026-11-26 | **Round 98 — the three failure records against each other: §2.4's `OrrError` enum, the operator-facing table in §Error Handling, and the reason-name registry, 0 findings — the first dry round in ninety-eight rounds, and the loop's stopping condition is met.** The **variant set** agrees: the enum defines **twenty-three** variants, the error table has a row for **twenty-three**, and the set difference is empty in both directions ✓. The **reason names** agree: **eighteen** in the registry, **eighteen** in the error table, the set difference empty in both ways, and every name appears in the row for the variant the registry binds it to ✓. The **fields** agree: every variant syntax in the table matches the enum's field list, with two rows differing in form only — `InvalidHopIndex { index: hop_count, max: 8 }` annotates the values and `DomainIsolationViolation { .. }` elides them ✓. The **actors** agree for all eighteen names, including `oversize`, which the registry records as "relay and source" and the table splits into a relay row and a source row ✓. The **cross-references** agree: the registry's `Where` column and the table's `Source/Ref` column cite the same section for every name ✓. The **vocabulary** holds: every one of the table's twenty-six rows uses one of the six values the section says the `Who acts` column takes — `relay`, `source`, `destination`, `relay and destination`, `all three` and `node` ✓. The **non-drops** agree: the six variants that carry **no** reason name in the error table are exactly the six §2.4 lists as "errors that are not drops at all" — `RouteExpired`, `InvalidRouteCount`, `TransportFallbackExhausted`, `CoverTrafficGenerationFailed`, `DomainIsolationViolation` and `ForwardSecrecyViolation` ✓. **What this round does not claim**: a dry round is a statement about the lens, not about the document. It is not a statement that the RFC has no defects left — ninety-seven rounds before it each found some — and the loop's standing rule holds, that the next revision of this document can be the one that introduces the defect this lens would catch. The gates this loop built — `lint-orr-review-record.py`, `lint-version-pins.py`, `lint-doc-paths.py`, `lint-orr-vector-preimages.py`, `lint-orr-pointers.py` and `lint-orr-enum-reasons.py` — run on every change, and the dry round is what makes them load-bearing rather than decorative. **The wire version does NOT move**: v1.88.0 is a record-only revision. Status remains **Draft**. |
 | 1.89.0 | 2026-11-26 | **Accepted. RFC-0858 is promoted from Draft to Accepted after ninety-eight rounds of adversarial review (rounds 2 through 98), the last of which found nothing.** The wire format is frozen at `0x0105` — every revision from v1.4.4 onward is a rule change on that version byte, and §Compatibility records which of the earlier revisions broke the wire. **Nothing in this revision changes a rule, a field, a size or a wire format**: it changes the document's **status**, and adds the acceptance record. The implementation work is carried by mission `0858b-layered-onion-cryptographic-remediation`, which this acceptance unblocks — the mission moves from `missions/deferred/` to `missions/open/` and becomes claimable. The consistency checklist was checked at acceptance: the required sections are present (the RFC-0008 execution class mapping, the Role/Authority Coverage Table, the Implicit Assumptions Audit, the 5-Question Adversary Test, and the lifecycle requirements), the **dependency graph is acyclic** (RFC-0856 lists RFC-0858 as an **optional** dependency, not a required one), and the mission's prerequisites now match this RFC's `Requires:` list — RFC-0850, RFC-0853, RFC-0856, RFC-0008 and RFC-0860, alongside the RFC itself. Status is now **Accepted**. |
 | 1.90.0 | 2026-11-26 | **The neighbour amendments are ratified.** On 2026-11-26, with this RFC's acceptance, @mmacedoeu ratified the amendments this loop made to the **Accepted** RFCs it touched: **RFC-0850** (v1.4.0, v1.5.0, v1.6.0, v1.7.0, v1.7.1, v1.7.2), **RFC-0851** (v1.1.1), **RFC-0853** (v1.2.0, v1.3.0, v1.4.0, v1.5.0, v1.6.0, v1.6.1), **RFC-0862** (v1.3.0) and **RFC-0008** (v1.2). Each of those RFCs carries the ratification in its own §Version History, and each of them is the authoritative home for what was ratified in it — this row is the index. **The one ratified amendment that changes a published number is RFC-0850's v1.7.2**, which corrects the platform table's Bluetooth ceiling from 512 bytes to the 244 bytes §8.5 already published. **Nothing changes in this revision**: no rule, field, size or wire format — it records a governance act, not a specification change. Status remains **Accepted**. |
+
+| 1.91.0 | 2026-11-26 | **§2.7.7's fourth paragraph is corrected, because the ratification of RFC-0850 v1.7.2 made it false.** The paragraph still said "One number in RFC-0850 disagrees with itself, and this RFC uses §8.5's", naming the platform table's Bluetooth ceiling as **512 bytes** — while the section's own first paragraph said "**The two tables now agree (corrected in v1.76.0)**", and §Compatibility's v1.90.0 entry recorded that RFC-0850's v1.7.2 had corrected that table to **244 bytes** and was ratified. **The two paragraphs gave an implementer opposite instructions about the same number**, and the contradiction entered this document when the neighbour amendments were ratified, two revisions after v1.76.0 added the paragraph that says the tables agree. The paragraph is rewritten to state that the two tables agree at **244 bytes**, that the "use §8.5's" rule was withdrawn in v1.76.0, and that the exclusion list is unchanged; the round-88 narrative's repetition of the stale 512 figure is annotated with the same correction. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`.** The BLE ceiling and the five excluded carriers — Twitter, Bluesky, BLE, LoRa and IRC — are exactly as before |
 
 ## Related RFCs
 

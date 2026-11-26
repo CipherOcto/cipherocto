@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against seventy-nine rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against eighty rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.65"
+  v: "1.66"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -206,7 +206,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **seventy-nine** rounds (rounds 2 through 80, in its `§Adversarial Review`), and
+  RFC records **eighty** rounds (rounds 2 through 81, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -221,7 +221,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.70.0, across seventy-nine review rounds.** The list below is the original
+**Done through RFC-0858 v1.71.0, across eighty review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -363,7 +363,7 @@ RFC, the code half is here):
   message-id check is gone and the message-id/witness correspondence is a **source-side**
   invariant. The code MUST NOT reintroduce a check that assumes the message id is an
   unkeyed digest over public values.
-- **Sixteen live documentation and struct defects** (five from round 73, eight from round 77, three from round 78): the shipped `orr/mod.rs` header claims
+- **Eighteen live documentation and struct defects** (five from round 73, eight from round 77, three from round 78, two from round 81): the shipped `orr/mod.rs` header claims
   **forward secrecy**, which the protocol has none of (§3.3); the shipped
   `orr/cover_traffic.rs` header claims the cover traffic is "indistinguishable from real
   relay traffic to prevent traffic analysis attacks" (§6.3 denies it) and describes the
@@ -390,13 +390,30 @@ RFC, the code half is here):
   shipped `OnionHop` lacks the `inclusion_path` (the wire record's 96 bytes at offset 98); and the
   shipped `OnionHop::transport_vector_root` is documented as the "Merkle root of remaining route's
   transport vectors", where §2.2 says it is **this hop's own** root and that RFC-0856 §5.3's route-level
-  root is "a different object with the same name". **These are documentation and struct claims, not
-  functional defects, and they are counted separately from the thirteen below.**
-- **The thirteen live code defects** (the enumeration has grown twice as the rounds read the
+  root is "a different object with the same name". **Two more from round 81**: the shipped
+  `drs/mission_routing.rs` module header claims "Stealth routing (censorship resistance, metadata
+  minimization)", and neither property is provided — the diversity objective **ranks** candidate
+  routes and requires nothing (§8), `censorship_score` is **source-local** with no published
+  provenance (§5.2.1), and the phrase "metadata minimization" appears **nowhere** in this RFC or in
+  RFC-0856; and the shipped `PartitionMetrics` documents `Degraded` as "**>** 20% of known relays
+  unreachable" and `Partitioned` as "**>** 50%", while `compute_state` branches at `>= 20` and
+  `>= 50`, so at exactly 20% and at exactly 50% the code enters the state its own comment says it
+  does not. **These are documentation and struct claims, not
+  functional defects, and they are counted separately from the eighteen below.**
+- **The eighteen live code defects** (the enumeration has grown three times as the rounds read the
   tree more carefully): the five original ones, plus no AAD at all, no destination layer, the
   missing MAC preimage fields, the route id derivation omitting the layered route root,
   the `route_nonce` and the domain label, the flat layered-route root, no all-zero shared-secret check, **no replay state in
-  the onion path at all**, and no `inclusion_path` in `OnionHop`.
+  the onion path at all**, and no `inclusion_path` in `OnionHop`; **and — from round 81, in
+  `drs/mission_routing.rs` — five more**: a `StealthConfig::randomize_hops` flag that offers route
+  selection the **local randomness §8 forbids** and is never read; a
+  `StealthConfig::cover_traffic_ratio` knob in **percent** in a `u8`, against §6.2's `u16` in
+  **basis points**, and reserved for an RFC that has **no cover traffic at all**; a **parallel
+  `OnionRoute` and `OnionHopKey` pair** with its own `"onion-hop-keys-root:"` label and a root over
+  the derived session keys, beside the canonical `orr::types::OnionRoute`; an `AdaptiveWeights`
+  set that re-weights the same five dimensions as RFC-0856 §6.1's `ScoringWeights` in a different
+  unit and feeds them from **transport timing**; and a `StealthConfig::min_censorship_resistance`
+  whose shipped default of **500** rejects **every** relay the shipped code builds (all `200`).
 
 ### Phase 2 — the code, file by file
 
@@ -845,6 +862,51 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-81 rules, and the second onion route goes
+
+Round 81 opened the one shipped module the loop had never read — `drs/mission_routing.rs`.
+
+- **The HIGH was a flag that offers route selection a randomness §8 forbids** — the shipped
+  `StealthConfig::randomize_hops` is documented "Prefer random hop selection over deterministic
+  scoring", while §8 lists **local randomness** among the forbidden dependencies of route
+  construction, and RFC-0856's own §Topology Leakage row already records that `stealth_mode` is
+  "a **bool with no defined behaviour**" and that "RFC-0858 §8 forbids the local randomness that a
+  randomized hop selection would need". The field is **never read**, so it is latent — and it
+  offers exactly the dependency the protocol forbids.
+- **The first MEDIUM was a cover-traffic knob in the wrong unit and the wrong home** —
+  `cover_traffic_ratio` is a `u8` in percent, where §6.2's `COVER_RATIO` is a `u16` in **basis
+  points**, and it is reserved for "RFC-0856 §13 cover traffic generation", while RFC-0856 has
+  **no cover traffic at all** — the word occurs once in its body, in §11's warning that a
+  DRS/ORR interface will "size buffers, caches and cover-traffic profiles wrongly". The struct
+  derives `Serialize`, so the wrong unit is a **serialised configuration**.
+- **The second MEDIUM was the module header's two promises** — "Stealth routing (censorship
+  resistance, metadata minimization)": the first is not provided (the diversity objective ranks
+  rather than requires, and `censorship_score` is source-local), and the second appears in
+  neither RFC at all.
+- **The third MEDIUM was a parallel onion route** — the file's own `OnionRoute` and
+  `OnionHopKey`, with its own `"onion-hop-keys-root:"` label and a root over the **derived session
+  keys**, beside the canonical `orr::types::OnionRoute` and its **layered route root** (§2.6). Two
+  public types of the same name in one crate, two roots over the same route, and a third domain
+  label outside every family §4.1 names.
+- **The fourth MEDIUM was a second weight set fed by transport timing** — `AdaptiveWeights`
+  re-weights the same five dimensions as RFC-0856 §6.1's `ScoringWeights`, in a different unit,
+  from "RTT measurements" and "throughput observations" — §8 forbids **transport timing**, and
+  RFC-0856 §10.2 requires that adaptation "MUST remain deterministic under shared state", which a
+  per-node observation history is not. The set has **zero call sites**.
+- **The first LOW was a censorship threshold in the wrong unit, with a default that rejects every
+  shipped relay** — `(0-1000)` against RFC-0856 §4's `u16` `(0-65535)`, and a default of **500**
+  against the `censorship_resistance_class: 200` every shipped relay carries.
+- **The second LOW was a documented threshold the code does not implement** — "**>** 20%" and
+  "**>** 50%" against `>= 20` and `>= 50`.
+
+**The lesson to carry into the implementation.** **A module the loop has not read is a module
+whose promises nobody has checked.** `drs/mission_routing.rs` is not peripheral — it carries
+RFC-0856 §11's onion-compatible routing, which ORR's §3.1 layering is built from, and §8
+builds the onion route on RFC-0856's deterministic selection. The rules the implementation
+follows: **one onion route type** (this RFC's), **one weight set** (RFC-0856 §6.1's), **no
+local randomness** in selection (§8), and **the cover ratio in basis points** (§6.2) — the DRS
+module's parallel type, parallel weight set, randomness flag and percent knob all go.
 
 ### Phase 3 addendum — the round-80 rules, and the manifest is where the layer model is audited
 
@@ -2197,7 +2259,7 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all seventy-nine** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all eighty** review rounds recorded in its §Adversarial Review.
 
 ## Risks
 

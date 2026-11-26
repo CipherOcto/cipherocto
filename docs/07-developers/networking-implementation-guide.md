@@ -2,130 +2,230 @@
 
 ## Overview
 
-This guide provides concrete implementation details for the CipherOcto Deterministic Overlay Transport (DOT) networking layer, defined in RFCs 0850-0860. It bridges the gap between protocol specification and working Rust code.
+This guide provides concrete implementation details for the CipherOcto Deterministic Overlay Transport (DOT) networking layer, defined in RFCs 0850-0860. The crate also carries the RFC-0862, RFC-0863, RFC-0870 and RFC-0871 substrates, which the module tree below shows. It bridges the gap between protocol specification and working Rust code.
 
 **Prerequisites:** Familiarity with RFCs 0850-0860, the CipherOcto crate structure, and Rust async programming.
 
-**Existing code:** `crates/octo-network/src/network.rs` provides a minimal Phase 1 peer list. The DOT layer builds on top of this foundation.
+**Existing code:** the transport layer is the `dot` module of `crates/octo-network/src/`, and the crate's shared substrate is `crates/octo-network/src/common/`. (The earlier `crates/octo-network/src/network.rs` peer list was removed; this guide's module tree below is the current picture.)
 
 ---
 
 ## Module Tree
 
 ```
+**This tree is generated from `crates/octo-network/src` and is kept current by
+`scripts/lint-doc-paths.py`**, which fails the build when a document names a crate path
+that does not exist. (Corrected in round 90: the tree was a snapshot of an early stage of
+the crate. It named **fourteen files that do not exist** anywhere in the crate —
+`network.rs`, `capabilities.rs`, `envelope_crypto.rs`, `mission_keys.rs`,
+`key_hierarchy.rs`, `native_p2p.rs`, `telegram.rs`, `discord.rs`, `matrix.rs`, `risc0.rs`,
+`mempool.rs`, `proofs.rs`, `verification.rs` and `boundary.rs` — drew `pce/` as a
+**top-level** directory when it lives at `dot/pce/`, and omitted **eight** directories
+that exist: `common`, `dc`, `gossip`, `quota`, `reputation`, `sender`, `specialized` and
+`sync`. It listed **55** files where the crate has **179**. Round 33 corrected the **ORR
+slice** of this tree and said so; the rest of the tree was never reconciled.)
+
 crates/octo-network/src/
-├── lib.rs                          # Re-exports (existing)
-├── network.rs                      # Phase 1 peer list (existing)
-│
-├── dot/                            # RFC-0850: Deterministic Overlay Transport
-│   ├── mod.rs                      # DOT module root
-│   ├── envelope.rs                 # DeterministicEnvelope
-│   ├── domain.rs                   # BroadcastDomainId
-│   ├── gateway.rs                  # GatewayIdentity, GatewayCapacity
-│   ├── sequence.rs                 # OverlaySequence, logical timestamps
-│   ├── replay.rs                   # ReplayCache
-│   ├── fragment.rs                 # EnvelopeFragment, reassembly
-│   ├── error.rs                    # DotError enum
-│   └── adapters/
-│       ├── mod.rs                  # PlatformAdapter trait
-│       ├── native_p2p.rs           # libp2p gossipsub adapter
-│       ├── telegram.rs             # Telegram Bot API adapter
-│       ├── discord.rs              # Discord webhook adapter
-│       └── matrix.rs               # Matrix room adapter
-│
-├── gdp/                            # RFC-0851: Gateway Discovery Protocol
-│   ├── mod.rs                      # GDP module root
-│   ├── advertisement.rs            # GatewayAdvertisement
-│   ├── capabilities.rs             # GatewayCapability, Merkle commitment
-│   ├── heartbeat.rs                # GatewayHeartbeat, failure detection
-│   ├── cache.rs                    # GatewayCache with deterministic eviction
-│   ├── error.rs                    # GdpError enum
-│   └── discovery.rs                # Discovery lifecycle (bootstrap, expansion)
-│
-├── dgp/                            # RFC-0852: Deterministic Gossip Protocol
-│   ├── mod.rs                      # DGP module root
-│   ├── object.rs                   # GossipObject
-│   ├── domain.rs                   # GossipDomainId
-│   ├── dedup.rs                    # Deduplication (seen hashes)
-│   ├── ordering.rs                 # Canonical processing order
-│   ├── anti_entropy.rs             # Merkle reconciliation
-│   ├── modes/
-│   │   ├── mod.rs                  # GossipMode trait
-│   │   ├── flood.rs                # Flood gossip
-│   │   ├── incremental.rs          # Incremental gossip
-│   │   └── directed.rs             # Directed gossip
-│   └── error.rs                    # DgpError enum
-│
-├── ocrypt/                         # RFC-0853: Overlay Cryptography
-│   ├── mod.rs                      # OCrypt module root
-│   ├── suite.rs                    # CryptoSuiteId
-│   ├── identity.rs                 # Sovereign identity (extends octo-core)
-│   ├── session.rs                  # Session handshake (X25519 + HKDF)
-│   ├── mission_keys.rs             # Mission key hierarchy
-│   ├── envelope_crypto.rs          # Envelope encryption/decryption
-│   └── error.rs                    # CryptoError enum
-│
-├── dps/                            # RFC-0854: Deterministic Proof Substrate
-│   ├── mod.rs                      # DPS module root
-│   ├── trait_def.rs                # DeterministicProofSystem trait
-│   ├── suite.rs                    # ProofSuiteId, ProofExecutionClass
+├── common/                        # shared substrate
+│   ├── merkle.rs                  # RFC 6962 domain-separated Merkle root computation
+│   └── mod.rs                     # Common utilities shared across octo-network modules
+├── dc/                            # RFC-0855p-c: Domain Coordinator role
+│   ├── admin_attest.rs            # Cross-platform admin attestation (mission 0855p-c-admin-attestation)
+│   ├── consensus.rs               # Cross-platform DC consensus (mission 0855p-c-cross-platform-consensus)
+│   ├── discipline.rs              # Slash vs UNBIND discipline for small groups
+│   ├── mod.rs                     # DomainCoordinator (DC) role (RFC-0855p-c + missions 0855p-c-*)
+│   ├── rejoin.rs                  # Platform-loss auto-rejoin (mission 0855p-c-auto-rejoin)
+│   ├── slash.rs                   # Cross-domain DC slash (mission 0855p-c-cross-domain-slash)
+│   ├── slash_bridge.rs            # Sync-peer slash transcoding bridge (mission 0862m1)
+│   └── sub_admin.rs               # Sub-admin designation (mission 0855p-c-sub-admins)
+├── dgp/                           # RFC-0852: Deterministic Gossip Protocol
+│   ├── anti_entropy.rs            # Anti-entropy synchronization (RFC-0852 §7)
+│   ├── compression.rs             # Gossip Compression and Retention (RFC-0852 §11, §13)
+│   ├── dedup.rs                   # Deduplication and replay cache (RFC-0852 §5, §12)
+│   ├── directed.rs                # Directed gossip mode (RFC-0852 §6)
+│   ├── domain.rs                  # Gossip Domain identification (RFC-0852 §2)
+│   ├── error.rs                   # DGP error types (RFC-0852)
+│   ├── flood.rs                   # Flood gossip mode (RFC-0852 §6)
+│   ├── fragment.rs                # Gossip fragment reassembly (RFC-0852 §11)
+│   ├── incremental.rs             # Incremental gossip mode (RFC-0852 §6)
+│   ├── mod.rs                     # Deterministic Gossip Protocol (DGP) — RFC-0852
+│   ├── object.rs                  # Gossip Object (RFC-0852 §3)
+│   └── ordering.rs                # Canonical processing order (RFC-0852 §4)
+├── dom/                           # RFC-0857: Deterministic Overlay Mempool
+│   ├── admission.rs               # Deterministic Admission — RFC-0857 §3
+│   ├── economics.rs               # Fee Model — RFC-0857 Economic Analysis
+│   ├── error.rs                   # DOM Error Types — RFC-0857 §10
+│   ├── eviction.rs                # Deterministic Eviction — RFC-0857 §9
+│   ├── intent.rs                  # Overlay Intent Model — RFC-0857 §1
+│   ├── mod.rs                     # Deterministic Overlay Mempool — RFC-0857
+│   ├── ordering.rs                # Canonical Intent Ordering — RFC-0857 §4
+│   ├── pool.rs                    # Mission-Scoped Mempool — RFC-0857 §2, §13
+│   └── propagation.rs             # DGP Integration — RFC-0857 §6
+├── dot/                           # RFC-0850: Deterministic Overlay Transport
+│   ├── adapters/
+│   │   ├── abi.rs                 # Plugin ABI types for dynamically loaded platform adapters (RFC-0850 §8.3)
+│   │   ├── backoff.rs             # Exponential backoff with jitter for platform adapters (RFC-0850 §8.4)
+│   │   ├── coordinator_admin.rs   # Coordinator / admin actions on a group (RFC-0850 §8 extension)
+│   │   ├── mod.rs                 # Platform adapter trait (RFC-0850 §8)
+│   │   ├── registry.rs            # Adapter registry — discovers and loads platform adapters at runtime (RFC-0850 §8.4)
+│   │   └── wasm_runtime.rs        # WASM Plugin Runtime for DOT adapters (RFC-0850 §8.3)
+│   ├── pce/
+│   │   ├── aggregate.rs           # Recursive Proof Aggregation (RFC-0859 §7)
+│   │   ├── attachment.rs          # Proof Type Registry and Attachment Protocol (RFC-0859 §4, §6)
+│   │   ├── envelope.rs            # Proof-Carrying Envelope (RFC-0859 §3.1)
+│   │   ├── error.rs               # PCE Error Types (RFC-0859 §10)
+│   │   ├── mod.rs                 # Proof-Carrying Envelopes (PCE) — RFC-0859
+│   │   ├── policy.rs              # Mission Proof Policy (RFC-0859 §8)
+│   │   ├── proof_type.rs          # Proof system and circuit model enums (RFC-0859 §3.1, §4.1)
+│   │   ├── registry.rs            # Verifier Registry — deterministic proof verifier lookup (RFC-0859 §5.3)
+│   │   └── verify.rs              # Proof verification pipeline (RFC-0859 §5)
+│   ├── audit_store.rs             # Persistent audit log storage for decommission events (RFC-0850p-f v0.3)
+│   ├── binding.rs                 # Transport Group Binding — RFC-0850p-c
+│   ├── config.rs                  # DOT configuration (YAML/TOML deserialization)
+│   ├── dc.rs                      # Domain Coordinator (DC) Orchestrator — RFC-0850p-d Phase 3,
+│   ├── dc_envelopes.rs            # DC-Initiated Group Creation & Invite envelopes — RFC-0850p-d
+│   ├── decommission.rs            # Transport Group Decommission envelopes & audit log — RFC-0850p-f
+│   ├── domain.rs                  # Broadcast domain identification (RFC-0850 §3.1)
+│   ├── envelope.rs                # Deterministic Envelope
+│   ├── error.rs                   # DOT error types (RFC-0850 §4.5)
+│   ├── fragment.rs                # DOT Envelope Fragmentation — RFC-0850 §9
+│   ├── gateway.rs                 # Gateway identity and capacity (RFC-0850 §3.2)
+│   ├── group_registry.rs          # `GroupRegistry` — RFC-0850p-c §1, §B
+│   ├── handover.rs                # Coordinator Term Handover — RFC-0855p-e
+│   ├── kick_envelopes.rs          # Kick & Platform Membership Change Detection envelopes — RFC-0850p-e
+│   ├── mod.rs                     # Deterministic Overlay Transport (DOT) — RFC-0850
+│   ├── replay.rs                  # Replay cache for DOT envelopes
+│   ├── route.rs                   # Overlay routing — RFC-0850 §7
+│   ├── sequence.rs                # Overlay sequence numbers (RFC-0850 §5)
+│   ├── slash.rs                   # Slash reason codes — RFC-0850p-d §"Slash Reason Codes Added" and
+│   ├── sub_group.rs               # Sub-Domain / Sub-Group Nesting — RFC-0855p-d
+│   ├── subgroup_delegation.rs     # Sub-DC Delegation Lifecycle substrate — RFC-0855p-d2
+│   ├── subgroup_routing.rs        # Sub-Group Routing + Aggregation substrate — RFC-0855p-d3
+│   ├── subgroup_state.rs          # Sub-Group Creation + State substrate — RFC-0855p-d1
+│   ├── subgroup_teardown.rs       # Sub-Group Teardown substrate — RFC-0855p-d3 §Sub-Group Decommission
+│   ├── transport.rs               # DOT Transport Mode Selection (RFC-0850 §8.6, §9)
+│   └── witness.rs                 # Witness Validation Pipeline — RFC-0850p-c §8
+├── dps/                           # RFC-0854: Deterministic Proof Substrate
 │   ├── backends/
-│   │   ├── mod.rs                  # Backend registry
-│   │   ├── stark.rs                # STARK (STWO) backend
-│   │   ├── plonk.rs                # PLONK backend
-│   │   └── risc0.rs                # RISC0 zkVM backend
-│   ├── witness.rs                  # WitnessGenerator trait
-│   └── error.rs                    # ProofError enum
-│
-├── mon/                            # RFC-0855: Mission Overlay Networks
-│   ├── mod.rs                      # MON module root
-│   ├── mission.rs                  # MissionId, MissionDescriptor
-│   ├── lifecycle.rs                # MissionStateMachine (8 states)
-│   ├── membership.rs               # MissionNode, roles
-│   ├── topology.rs                 # Topology models (Mesh, Star, etc.)
-│   ├── key_hierarchy.rs            # Mission key derivation
-│   └── error.rs                    # MonError enum
-│
-├── drs/                            # RFC-0856: Deterministic Route Selection
-│   ├── mod.rs                      # DRS module root
-│   ├── route.rs                    # DeterministicRoute
-│   ├── scoring.rs                  # Canonical scoring formula
-│   ├── trust.rs                    # TrustScore computation
-│   ├── cache.rs                    # RouteCache with deterministic eviction
-│   └── error.rs                    # DrsError enum
-│
-├── dom/                            # RFC-0857: Deterministic Overlay Mempool
-│   ├── mod.rs                      # DOM module root
-│   ├── intent.rs                   # OverlayIntent, IntentType
-│   ├── ordering.rs                 # Canonical ordering (class, weight, ts)
-│   ├── admission.rs                # Canonical admission rules
-│   ├── eviction.rs                 # Deterministic eviction
-│   ├── mempool.rs                  # Mempool implementation
-│   └── error.rs                    # DomError enum
-│
-├── orr/                            # RFC-0858: Onion Relay Routing
-│   ├── mod.rs                      # ORR module root
-│   ├── onion.rs                    # Construction and peeling: outer header, hop record, instruction block
-│   ├── session.rs                  # The KDF, the separated nonces, the keyed hop MAC
-│   ├── types.rs                    # OnionRoute, OnionHop, TransportVector
-│   ├── route.rs                    # Carrier selection: the ceiling filter and MAX_PLAINTEXT
-│   ├── cover_traffic.rs            # Cover traffic generation
-│   └── error.rs                    # OrrError enum
-│
-├── pce/                            # RFC-0859: Proof-Carrying Envelopes
-│   ├── mod.rs                      # PCE module root
-│   ├── envelope.rs                 # ProofCarryingEnvelope
-│   ├── verification.rs             # Proof verification pipeline
-│   ├── boundary.rs                 # Canonical proof boundary
-│   └── error.rs                    # PceError enum
-│
-└── porelay/                        # RFC-0860: Proof-of-Relay
-    ├── mod.rs                      # PoRelay module root
-    ├── proofs.rs                   # RelayProof types
-    ├── heartbeat.rs                # GatewayHeartbeat
-    ├── trust.rs                    # TrustScore computation
-    ├── slashing.rs                 # Slashing conditions
-    └── error.rs                    # PoRelayError enum
+│   │   ├── mod.rs                 # Proof Backend Implementations (RFC-0854 §3, Phase 2)
+│   │   ├── plonk.rs               # PLONK Backend Implementation (RFC-0854 §3)
+│   │   └── stark.rs               # STARK (STWO) Backend Implementation (RFC-0854 §3)
+│   ├── envelope.rs                # ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §3.1
+│   ├── error.rs                   # DpsError — error types for Deterministic Proof Substrate (RFC-0854 §10)
+│   ├── mod.rs                     # Deterministic Proof Substrate (DPS) — RFC-0854
+│   ├── recursive.rs               # Recursive proof aggregation — RFC-0854 §8, RFC-0650
+│   ├── suite.rs                   # Proof system identification and circuit model enums (RFC-0854 §3)
+│   ├── trait_def.rs               # Deterministic Proof System trait (RFC-0854 §1)
+│   ├── verifier.rs                # VerifierRegistry — RFC-0854 §8
+│   └── witness.rs                 # Witness types for proof generation (RFC-0854 §6)
+├── drs/                           # RFC-0856: Deterministic Route Selection
+│   ├── cache.rs                   # Route cache with deterministic eviction (RFC-0856 Section 14)
+│   ├── domain.rs                  # Route domains and scope flags (RFC-0856 §3)
+│   ├── error.rs                   # DRS Error Types (RFC-0856 Error Types section)
+│   ├── mission_routing.rs         # Mission-Aware and Onion-Compatible Routing (RFC-0856 §11, §13, §16, §17, §18)
+│   ├── mod.rs                     # Deterministic Route Selection (DRS) -- RFC-0856
+│   ├── route.rs                   # Deterministic Route (RFC-0856 Section 4)
+│   ├── scoring.rs                 # Route scoring (RFC-0856 Section 6)
+│   └── trust.rs                   # Trust scoring (RFC-0856 Section 9)
+├── gdp/                           # RFC-0851: Gateway Discovery Protocol
+│   ├── advertisement.rs           # Gateway Advertisement (RFC-0851 §4)
+│   ├── anti_sybil.rs              # GDP Anti-Sybil Mechanisms (RFC-0851 §11)
+│   ├── cache.rs                   # Gateway Cache with deterministic eviction (RFC-0851 §10)
+│   ├── discovery.rs               # GDP Discovery Scopes and Lifecycle (RFC-0851 §2, §8)
+│   ├── discovery_gossip.rs        # GDP Discovery Gossip Propagation (RFC-0851 §13)
+│   ├── error.rs                   # GDP Error Types (RFC-0851 §12)
+│   ├── heartbeat.rs               # Gateway Heartbeat (RFC-0851 §12, references RFC-0860 §2.2)
+│   ├── identity.rs                # GDP Gateway Identity (RFC-0851 §1)
+│   ├── mod.rs                     # Gateway Discovery Protocol (GDP) — RFC-0851
+│   ├── overlay_endpoint.rs        # Overlay endpoint (RFC-0851 §6)
+│   └── types.rs                   # Core GDP types — DiscoveryScope, GatewayCapability, StakeRequirement, etc
+├── gossip/                        # libp2p gossip substrate
+│   ├── bind.rs                    # BIND envelope gossip over libp2p (mission 0850p-c-libp2p-propagation)
+│   ├── mod.rs                     # BIND envelope gossip over libp2p (mission 0850p-c-libp2p-propagation)
+│   └── reputation.rs              # Reputation gossip substrate over libp2p (mission 0855p-b / 0968
+├── mon/                           # RFC-0855: Mission Overlay Networks
+│   ├── bind_envelope.rs           # BIND envelope types (RFC-0850p-c + mission 0850p-c-partial-bindings)
+│   ├── bootstrap.rs               # Network bootstrap (RFC-0851p-a + missions 0851p-a-*)
+│   ├── coordinator.rs             # Layer C re-export shim for `octo_coordinator_types::state`
+│   ├── discovery.rs               # Mission Discovery (RFC-0855 §8)
+│   ├── economics.rs               # Mission Economics (RFC-0855 §17)
+│   ├── election.rs                # Layer C re-export shim for `octo_coordinator_types::election`
+│   ├── envelope_inspector.rs      # Envelope Inspector (RFC-0855 §Wire Format)
+│   ├── error.rs                   # MON Error Types (RFC-0855 §19)
+│   ├── execution.rs               # Distributed Execution Layer (RFC-0855 §10, §15)
+│   ├── forward_envelope.rs        # Forward Envelope Builder (RFC-0855 §Wire Format)
+│   ├── gossip.rs                  # Mission Gossip (RFC-0855 §9)
+│   ├── governance.rs              # Mission Governance (RFC-0855 §11)
+│   ├── governance_rotation.rs     # Governance rotation (mission 0855p-b-governance-rfc)
+│   ├── heartbeat.rs               # Heartbeat probe substrate (RFC-0855 §Wire Format heartbeat probing)
+│   ├── keys.rs                    # Mission Key Hierarchy (RFC-0855 §7.1)
+│   ├── lifecycle.rs               # Mission Lifecycle State Machine (RFC-0855 §3)
+│   ├── liveness.rs                # Layer C re-export shim for `octo_coordinator_types::liveness`
+│   ├── local_gateway_identity.rs  # Local gateway identity state storage (RFC-0011-i companion G5 substrate)
+│   ├── membership.rs              # Mission Membership (RFC-0855 §4)
+│   ├── mission_id.rs              # Mission Identity (RFC-0855 §2.1)
+│   ├── mod.rs                     # Mission Overlay Networks (MON) — RFC-0855
+│   ├── nostr_bootstrap.rs         # Nostr-based bootstrap mode (mission 0851p-a-nostr-mode-d)
+│   ├── quadratic.rs               # Stake-weighted quadratic-cost voting (mission 0855p-b-stake-weighted-quadratic)
+│   ├── rebind.rs                  # 2-phase commit REBIND coordinator (mission 0850p-c-cross-node-rebind)
+│   ├── rebind_arm.rs              # Rebind arm registration substrate (RFC-0011-l Phase 4 row G21)
+│   ├── reconciliation.rs          # Partition Resilience and Multi-Transport Mobility (RFC-0855 §13, §14)
+│   ├── routing.rs                 # Mission Route Table (RFC-0855 §13)
+│   ├── slash.rs                   # Slash reason codes and SlashEnvelope (RFC-0855p-b §B + mission 0851p-a-bootstrap-slashing)
+│   ├── slash_aggregation.rs       # Cross-platform witness aggregation for slash votes
+│   ├── slash_bridge.rs            # `SlashBridge` trait + payload types (RFC-0011-h §Substrate-Additions row G9 + RFC-0011-o)
+│   ├── slashing.rs                # Layer C re-export shim for `octo_coordinator_types::slashing`
+│   ├── topology.rs                # Mission Topology (RFC-0855 §5)
+│   ├── trust_graph.rs             # Trust graph renderer (mission 0851p-a-trust-ux)
+│   └── vdf.rs                     # VDF-based coordinator election (mission 0855p-b-vdf-election)
+├── ocrypt/                        # RFC-0853: Overlay Cryptography
+│   ├── attestation.rs             # Gateway attestation (RFC-0853 §9)
+│   ├── envelope.rs                # Encrypted envelope (RFC-0853 §4)
+│   ├── error.rs                   # OCrypt error types (RFC-0853 §14)
+│   ├── identity.rs                # Overlay identity model (RFC-0853 §3)
+│   ├── mission.rs                 # Mission key hierarchy (RFC-0853 §6)
+│   ├── mod.rs                     # Overlay Cryptography (OCrypt) — RFC-0853
+│   ├── onion.rs                   # Onion relay extension (RFC-0853 §10)
+│   ├── randomness.rs              # Deterministic randomness derivation (RFC-0853 §11)
+│   ├── session.rs                 # Session key establishment (RFC-0853 §5)
+│   └── suite.rs                   # CryptoSuiteId — algorithm agility (RFC-0853 §1.1)
+├── orr/                           # RFC-0858: Onion Relay Routing
+│   ├── cover_traffic.rs           # Cover Traffic Generation and Replay Protection (RFC-0858 §6)
+│   ├── error.rs                   # Onion Relay Routing error types (RFC-0858 §2.4)
+│   ├── mod.rs                     # Onion Relay Routing (RFC-0858)
+│   ├── onion.rs                   # Onion construction and peeling (RFC-0858 §3)
+│   ├── route.rs                   # Multi-Transport Path Construction and Route Rotation (RFC-0858 §5, §9)
+│   ├── session.rs                 # Session key derivation for ORR (RFC-0858 §4)
+│   └── types.rs                   # Core ORR types (RFC-0858 §2)
+├── porelay/                       # RFC-0860: Proof-of-Relay
+│   ├── aggregation.rs             # Recursive Proof Aggregation (RFC-0860 §5)
+│   ├── anti_sybil.rs              # Anti-Sybil Mechanisms (RFC-0860 §7)
+│   ├── availability.rs            # Availability Proof (RFC-0860 §3.2)
+│   ├── bandwidth.rs               # Bandwidth Proof (RFC-0860 §3.3)
+│   ├── economics.rs               # Economic Integration (RFC-0860 §8)
+│   ├── error.rs                   # PoRelay Error Types (RFC-0860 §9)
+│   ├── forwarding.rs              # Forwarding Proof (RFC-0860 §3.1)
+│   ├── heartbeat.rs               # Gateway Heartbeat (RFC-0860 §3.2)
+│   ├── mod.rs                     # Proof-of-Relay (PoRelay) — RFC-0860
+│   ├── registry.rs                # Trust Registry (RFC-0860 §6)
+│   ├── score.rs                   # Relay Score Model (RFC-0860 §4)
+│   └── uptime.rs                  # Uptime Proof (RFC-0860 §3.4)
+├── quota/                         # RFC-0870: Quota Router Network
+│   ├── mod.rs                     # Quota Router Network substrate (RFC-0870)
+│   └── router_node.rs             # `QuotaRouterNode` — RFC-0870 Distributed Quota Router Network
+├── reputation/                    # mission 0855p-b/0855p-c reputation substrate
+│   ├── dc_store.rs                # `DcRootedSlashReputationStoreCompat` — mission 0855p-c per-DC
+│   ├── mod.rs                     # Federation-side reputation types (mission 0855p-b + 0855p-c +
+│   └── slash_store.rs             # `SlashReputationStoreCompat` — mission 0855p-b cross-mission reputation
+├── sender/                        # RFC-0863: sender substrate
+│   └── mod.rs                     # Network sender substrate (RFC-0863 General-Purpose Network Integration)
+├── specialized/                   # RFC-0871: Specialized Node Record
+│   ├── mod.rs                     # Specialized Node Record substrate (RFC-0871)
+│   └── node_record.rs             # `SpecializedNodeRecord` — RFC-0871 Specialized Node
+├── sync/                          # RFC-0862: Stoolap Data Sync
+│   ├── dgp_integration.rs         # DGP ↔ sync engine integration
+│   └── mod.rs                     # Stoolap Data Sync integration (RFC-0862)
+└── lib.rs                         # CipherOcto Network — Deterministic Overlay Networking Stack
 ```
 
 ---

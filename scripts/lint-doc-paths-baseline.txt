@@ -1,0 +1,2 @@
+# Baseline of dead crate paths named in the description surfaces.
+# One entry per finding: <file>:<line>	<path that does not exist>.

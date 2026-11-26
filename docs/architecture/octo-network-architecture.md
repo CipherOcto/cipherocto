@@ -141,7 +141,7 @@ graph TD
     MON[MON<br/>RFC-0855<br/>v1.2.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
-    ORR[ORR<br/>RFC-0858<br/>v1.79.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.80.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
@@ -193,7 +193,7 @@ graph TD
 | **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
 | **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | v1.2.1  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | v1.79.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.80.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -217,7 +217,7 @@ graph TD
 >
 > **The pins read**: RFC-0850 **v1.7.2**, RFC-0851 **v1.1.1**, RFC-0852 **v1.0.1**,
 > RFC-0853 **v1.6.1**, RFC-0854 **v1.1.1**, RFC-0855 **v1.2.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.79.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.80.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -554,7 +554,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.79.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.80.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 

@@ -49,7 +49,7 @@ algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorizati
 algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:455
 algorithms §authenticate(	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:685
 algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:113
-algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:640
+algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
 algorithms); --confirm-acknowledge	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:324
 algorithms:phantomcallsite (r55-n5	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
 alreadyintransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:121
@@ -77,7 +77,7 @@ architectural principles; rfc-0012/0013/0014	rfcs/accepted/process/0015-wallet-a
 architectural principles; rfc-0012/0013/0014	rfcs/accepted/process/0015-wallet-agent-operations.md:88
 attenuation invariant) +	rfcs/accepted/economics/0963-resource-shard-routing.md:406
 attenuation invariant; cli	rfcs/accepted/process/0011-g-governance-subcommands.md:731
-attenuation →	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:640
+attenuation →	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
 attestation kind registry	rfcs/accepted/process/0011-g-governance-subcommands.md:735
 attestation kind registry (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:1539
 attestation kinds (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:577
@@ -611,4 +611,4 @@ witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:239
 witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:54
 witness set aggregation	rfcs/accepted/networking/0855p-d3-routing-aggregation-teardown.md:606
 writer election	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:15
-writerelection protocol); §implementation phases	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:640
+writerelection protocol); §implementation phases	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641

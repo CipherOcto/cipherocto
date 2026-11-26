@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.84"
+  v: "1.85"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -40,6 +40,11 @@ metadata:
 ## Status
 
 Open (2026-11-26) — RFC-0858 Accepted on 2026-11-26; available to claim. Reviewer: @mmacedoeu.
+
+The **neighbour amendments** this loop made to the Accepted RFCs it touched — RFC-0850, RFC-0851,
+RFC-0853, RFC-0862 and RFC-0008 — are **ratified** (2026-11-26, @mmacedoeu), each in its own
+§Version History. The ratification closes the last open item this mission carried on the
+neighbouring records.
 
 ## RFC
 

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.7.2
+version: 1.7.3
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (v1.7.1)
+Accepted (v1.7.3)
 
 ## Authors
 
@@ -66,15 +66,15 @@ DOT extends RFC-0843 (OCTO-Network Protocol) by adding an overlay transport abst
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Transport Abstraction | 8+ platform types | Telegram, Discord, Matrix, Nostr, Signal, IRC, Slack, WhatsApp |
-| G2: Deterministic Ordering | 100% replay consistency | Identical output from identical input across all implementations |
-| G3: Consensus Isolation | Zero platform leakage | Platform metadata never affects consensus state |
-| G4: Multi-Carrier Propagation | 3+ simultaneous carriers | Single envelope propagates via multiple platforms concurrently |
-| G5: Gateway Federation | 1000+ gateways | Sublinear overhead scaling |
-| G6: Latency | <500ms overlay hop | Measured from envelope injection to next-gateway delivery |
-| G7: Censorship Resistance | Survive single-platform block | Automatic failover to alternate carriers |
+| Goal                          | Target                        | Metric                                                           |
+| ----------------------------- | ----------------------------- | ---------------------------------------------------------------- |
+| G1: Transport Abstraction     | 8+ platform types             | Telegram, Discord, Matrix, Nostr, Signal, IRC, Slack, WhatsApp   |
+| G2: Deterministic Ordering    | 100% replay consistency       | Identical output from identical input across all implementations |
+| G3: Consensus Isolation       | Zero platform leakage         | Platform metadata never affects consensus state                  |
+| G4: Multi-Carrier Propagation | 3+ simultaneous carriers      | Single envelope propagates via multiple platforms concurrently   |
+| G5: Gateway Federation        | 1000+ gateways                | Sublinear overhead scaling                                       |
+| G6: Latency                   | <500ms overlay hop            | Measured from envelope injection to next-gateway delivery        |
+| G7: Censorship Resistance     | Survive single-platform block | Automatic failover to alternate carriers                         |
 
 ## Motivation
 
@@ -191,7 +191,7 @@ A broadcast domain is any shared communication surface that can carry DOT envelo
 **Supported Platform Types:**
 
 | Platform Type | Identifier | Transport Mechanism                   | Max Payload           | Media Support | Attachment Limit    |
-|---------------|------------|---------------------------------------|-----------------------|---------------|---------------------|
+| ------------- | ---------- | ------------------------------------- | --------------------- | ------------- | ------------------- |
 | Telegram      | `0x0001`   | Bot API / Group messages              | 4096 bytes            |               |                     |
 | Discord       | `0x0002`   | Webhook / Channel messages            | 2000 bytes            |               |                     |
 | Matrix        | `0x0003`   | Room events / Federation              | 65536 bytes           |               |                     |
@@ -237,13 +237,13 @@ A gateway node bridges one or more broadcast domains into CipherOcto DOT.
 
 **Gateway Roles:**
 
-| Role | Function | Token Incentive |
-|------|----------|-----------------|
-| Edge Gateway | Connects to external platform | OCTO-B (bandwidth) |
-| Relay Gateway | Re-broadcasts envelopes | OCTO-B (bandwidth) |
-| Consensus Gateway | Participates in block production | OCTO-N (node ops) |
-| Archive Gateway | Historical retention | OCTO-S (storage) |
-| Stealth Gateway | Privacy-preserving transport | OCTO-B (bandwidth) |
+| Role                | Function                             | Token Incentive        |
+| ------------------- | ------------------------------------ | ---------------------- |
+| Edge Gateway        | Connects to external platform        | OCTO-B (bandwidth)     |
+| Relay Gateway       | Re-broadcasts envelopes              | OCTO-B (bandwidth)     |
+| Consensus Gateway   | Participates in block production     | OCTO-N (node ops)      |
+| Archive Gateway     | Historical retention                 | OCTO-S (storage)       |
+| Stealth Gateway     | Privacy-preserving transport         | OCTO-B (bandwidth)     |
 | Translation Gateway | Converts protocol/platform semantics | OCTO-O (orchestration) |
 
 **Gateway Identity (extends RFC-0009):**
@@ -459,16 +459,16 @@ Platform-specific metadata MUST NEVER affect consensus.
 
 #### 4.4 Execution Class Mapping (per RFC-0008)
 
-| DOT Component | Execution Class | Rationale |
-|--------------|-----------------|-----------|
-| Envelope serialization | Class A (Protocol Deterministic) | Consensus-critical |
-| Signature verification | Class A | Consensus-critical |
-| Logical timestamp ordering | Class A | Consensus-critical |
-| Route scoring algorithm | Class A | Deterministic scoring only (see RFC-0856) |
-| Route discovery/selection | Class B (Deterministic Off-Chain) | May use configurable timeouts |
-| Gateway discovery | Class B | Configurable timeouts |
-| Platform adapter I/O | Class C (Probabilistic) | Inherently non-deterministic |
-| Message delivery | Class C | Platform-dependent timing |
+| DOT Component              | Execution Class                   | Rationale                                 |
+| -------------------------- | --------------------------------- | ----------------------------------------- |
+| Envelope serialization     | Class A (Protocol Deterministic)  | Consensus-critical                        |
+| Signature verification     | Class A                           | Consensus-critical                        |
+| Logical timestamp ordering | Class A                           | Consensus-critical                        |
+| Route scoring algorithm    | Class A                           | Deterministic scoring only (see RFC-0856) |
+| Route discovery/selection  | Class B (Deterministic Off-Chain) | May use configurable timeouts             |
+| Gateway discovery          | Class B                           | Configurable timeouts                     |
+| Platform adapter I/O       | Class C (Probabilistic)           | Inherently non-deterministic              |
+| Message delivery           | Class C                           | Platform-dependent timing                 |
 
 **Clarification:** "Route scoring algorithm" (the deterministic computation of route scores from inputs) is Class A. "Route discovery/selection" (finding available routes, probing connectivity) is Class B because it may involve timeouts and retries. The scoring MUST be deterministic; the discovery process does not need to be.
 
@@ -599,10 +599,10 @@ struct GatewayCapacity {
 
 DOT separates:
 
-| Layer | Responsibility | Determinism |
-|-------|---------------|-------------|
-| Physical | Actual transport platform | Non-deterministic |
-| Logical | CipherOcto overlay routing | Deterministic |
+| Layer    | Responsibility             | Determinism       |
+| -------- | -------------------------- | ----------------- |
+| Physical | Actual transport platform  | Non-deterministic |
+| Logical  | CipherOcto overlay routing | Deterministic     |
 
 A logical route MUST remain stable even if physical carriers change.
 
@@ -787,21 +787,21 @@ Gateways manage adapter lifecycle:
 
 When an envelope exceeds the adapter's `max_payload_bytes`, the gateway fragments it per Section 9. Carrier-specific considerations:
 
-| Carrier | Max Payload | Fragment Strategy |
-|---------|-------------|-------------------|
-| Telegram | 4096 bytes | Document attachment for large fragments |
-| Discord | 2000 bytes | Multi-message with sequence markers |
-| Matrix | 65536 bytes | Rarely fragmented; media upload for large payloads |
-| IRC | 512 bytes | Multi-line with sequence markers |
-| Slack | 40000 bytes | Multi-message with sequence markers |
-| Signal | 65536 bytes | Text only, no fragmentation |
-| Nostr | 65536 bytes | Text only, no fragmentation |
-| WhatsApp | 65536 bytes | Text only, no fragmentation |
-| LoRa | 256 bytes | Mandatory fragmentation, duty-cycle aware |
-| BLE | 244 bytes | Multi-advertisement reassembly |
-| Webhook | Unlimited | No fragmentation needed |
-| WebRTC | 65536 bytes | DataChannel fragmentation |
-| QUIC | Unlimited | Stream-level framing, no fragmentation needed (see §8.7) |
+| Carrier  | Max Payload | Fragment Strategy                                        |
+| -------- | ----------- | -------------------------------------------------------- |
+| Telegram | 4096 bytes  | Document attachment for large fragments                  |
+| Discord  | 2000 bytes  | Multi-message with sequence markers                      |
+| Matrix   | 65536 bytes | Rarely fragmented; media upload for large payloads       |
+| IRC      | 512 bytes   | Multi-line with sequence markers                         |
+| Slack    | 40000 bytes | Multi-message with sequence markers                      |
+| Signal   | 65536 bytes | Text only, no fragmentation                              |
+| Nostr    | 65536 bytes | Text only, no fragmentation                              |
+| WhatsApp | 65536 bytes | Text only, no fragmentation                              |
+| LoRa     | 256 bytes   | Mandatory fragmentation, duty-cycle aware                |
+| BLE      | 244 bytes   | Multi-advertisement reassembly                           |
+| Webhook  | Unlimited   | No fragmentation needed                                  |
+| WebRTC   | 65536 bytes | DataChannel fragmentation                                |
+| QUIC     | Unlimited   | Stream-level framing, no fragmentation needed (see §8.7) |
 
 #### 8.6 Payload Encoding
 
@@ -903,10 +903,10 @@ QUIC connections between gateways follow a two-layer model:
 
 **Layer responsibilities:**
 
-| Layer | Handles | Key Exchange | Forward Secrecy |
-|-------|---------|-------------|-----------------|
-| QUIC (TLS 1.3) | Transport session, connection migration, congestion control, mutual authentication | TLS 1.3 ECDHE (X25519 or P-256) | Per-connection key rotation |
-| Overlay (RFC-0853) | Mission-scoped encryption, onion hop keys, relay authentication (OPTIONAL — only when mission context exists) | X25519 ephemeral | **Per-message** ephemeral keys for the onion path (RFC-0858 §3.1 step 2a: the source's per-hop ephemeral MUST be fresh for every message). The hop agreement is nevertheless **ephemeral-static**, so this row's forward-secrecy column is **not** the onion's: a relay's static key compromise exposes that relay's past and future onion layers (RFC-0858 §3.3) |
+| Layer              | Handles                                                                                                       | Key Exchange                    | Forward Secrecy                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QUIC (TLS 1.3)     | Transport session, connection migration, congestion control, mutual authentication                            | TLS 1.3 ECDHE (X25519 or P-256) | Per-connection key rotation                                                                                                                                                                                                                                                                                                                                       |
+| Overlay (RFC-0853) | Mission-scoped encryption, onion hop keys, relay authentication (OPTIONAL — only when mission context exists) | X25519 ephemeral                | **Per-message** ephemeral keys for the onion path (RFC-0858 §3.1 step 2a: the source's per-hop ephemeral MUST be fresh for every message). The hop agreement is nevertheless **ephemeral-static**, so this row's forward-secrecy column is **not** the onion's: a relay's static key compromise exposes that relay's past and future onion layers (RFC-0858 §3.3) |
 
 **Handshake sequence:**
 
@@ -936,11 +936,11 @@ For pure gateway-to-gateway forwarding (route advertisements, heartbeats, capabi
 
 QUIC provides independent, ordered byte streams. DOT uses streams as follows:
 
-| Stream Type | Purpose | Cardinality | Lifetime |
-|-------------|---------|-------------|----------|
-| **Control** (stream 0) | Session management, capability negotiation, keep-alive | 1 per connection | Connection lifetime |
-| **Envelope** | DOT envelope transport | 1 per envelope | Envelope delivery |
-| **Onion** *(withdrawn in v1.5.0)* | ORR onion relay forwarding — **no per-route onion stream exists** (see §8.7.3); the onion travels as a carrier envelope on the **Envelope** stream | **1 carrier envelope per ORR message** (the onion is the carrier payload, verbatim) | Per message |
+| Stream Type                       | Purpose                                                                                                                                            | Cardinality                                                                         | Lifetime            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------- |
+| **Control** (stream 0)            | Session management, capability negotiation, keep-alive                                                                                             | 1 per connection                                                                    | Connection lifetime |
+| **Envelope**                      | DOT envelope transport                                                                                                                             | 1 per envelope                                                                      | Envelope delivery   |
+| **Onion** _(withdrawn in v1.5.0)_ | ORR onion relay forwarding — **no per-route onion stream exists** (see §8.7.3); the onion travels as a carrier envelope on the **Envelope** stream | **1 carrier envelope per ORR message** (the onion is the carrier payload, verbatim) | Per message         |
 
 **Control stream (stream 0):**
 
@@ -1023,15 +1023,15 @@ not held open for a route's lifetime.
 
 ##### 8.7.5 Integration with CipherOcto Primitives
 
-| CipherOcto Primitive | QUIC Integration Point |
-|----------------------|----------------------|
-| GDP discovery (RFC-0851) | QUIC gateways register as `PlatformType::Quic` in GDP. `BootstrapMethod::SeedList` provides initial QUIC peer multiaddrs. |
-| OCrypt sessions (RFC-0853) | Optional overlay session inside QUIC for mission-scoped encryption. QUIC TLS 1.3 provides transport-layer auth. |
-| ORR onion routing (RFC-0858) | QUIC can serve as any hop position in an onion route. The onion travels as a **carrier envelope** on the **Envelope** stream, as the carrier payload verbatim (§8.7.3). |
-| DRS route selection (RFC-0856) | QUIC gateways advertise `bandwidth_class: High` and `censorship_score: Low` (QUIC can be firewalled but is harder to block than TCP). |
-| DGP gossip (RFC-0852) | QUIC carries native binary gossip objects. Multi-transport amplification includes QUIC as carrier. |
-| MON missions (RFC-0855) | Mission key hierarchy derives QUIC-specific transport keys from `transport_keys_root`. |
-| PoRelay (RFC-0860) | QUIC relay attestations include stream-level delivery proofs. |
+| CipherOcto Primitive           | QUIC Integration Point                                                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GDP discovery (RFC-0851)       | QUIC gateways register as `PlatformType::Quic` in GDP. `BootstrapMethod::SeedList` provides initial QUIC peer multiaddrs.                                               |
+| OCrypt sessions (RFC-0853)     | Optional overlay session inside QUIC for mission-scoped encryption. QUIC TLS 1.3 provides transport-layer auth.                                                         |
+| ORR onion routing (RFC-0858)   | QUIC can serve as any hop position in an onion route. The onion travels as a **carrier envelope** on the **Envelope** stream, as the carrier payload verbatim (§8.7.3). |
+| DRS route selection (RFC-0856) | QUIC gateways advertise `bandwidth_class: High` and `censorship_score: Low` (QUIC can be firewalled but is harder to block than TCP).                                   |
+| DGP gossip (RFC-0852)          | QUIC carries native binary gossip objects. Multi-transport amplification includes QUIC as carrier.                                                                      |
+| MON missions (RFC-0855)        | Mission key hierarchy derives QUIC-specific transport keys from `transport_keys_root`.                                                                                  |
+| PoRelay (RFC-0860)             | QUIC relay attestations include stream-level delivery proofs.                                                                                                           |
 
 ##### 8.7.6 Gateway Configuration
 
@@ -1060,14 +1060,14 @@ not held open for a route's lifetime.
 
 ##### 8.7.7 Performance Targets
 
-| Metric | Target | Notes |
-|--------|--------|-------|
-| Connection establishment (1-RTT) | <50ms | LAN, <200ms WAN |
-| 0-RTT resumption | <10ms | Envelope delivery in first flight |
-| Stream open latency | <1ms | After connection established |
-| Envelope throughput | >10,000 env/s | Per connection, 1KB envelopes |
-| Connection migration | <100ms | Seamless IP change recovery |
-| Onion hop latency (QUIC leg) | <20ms | Single QUIC relay hop |
+| Metric                           | Target        | Notes                             |
+| -------------------------------- | ------------- | --------------------------------- |
+| Connection establishment (1-RTT) | <50ms         | LAN, <200ms WAN                   |
+| 0-RTT resumption                 | <10ms         | Envelope delivery in first flight |
+| Stream open latency              | <1ms          | After connection established      |
+| Envelope throughput              | >10,000 env/s | Per connection, 1KB envelopes     |
+| Connection migration             | <100ms        | Seamless IP change recovery       |
+| Onion hop latency (QUIC leg)     | <20ms         | Single QUIC relay hop             |
 
 ##### 8.7.8 Security Considerations
 
@@ -1229,13 +1229,13 @@ Gateways are replaceable. Consensus identity is independent of gateway availabil
 
 DOT integrates with CipherOcto's multi-token economy (see `docs/04-tokenomics/token-design.md`):
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
-| Relay bandwidth | OCTO-B | Bandwidth is the primary resource consumed |
-| Gateway coordination | OCTO-O | Orchestration of multi-platform routing |
-| Gateway uptime | OCTO-N | Node operation and availability |
-| Archive storage | OCTO-S | Historical envelope retention |
-| Consensus participation | OCTO-N | Block production gateway rewards |
+| Activity                | Token  | Rationale                                  |
+| ----------------------- | ------ | ------------------------------------------ |
+| Relay bandwidth         | OCTO-B | Bandwidth is the primary resource consumed |
+| Gateway coordination    | OCTO-O | Orchestration of multi-platform routing    |
+| Gateway uptime          | OCTO-N | Node operation and availability            |
+| Archive storage         | OCTO-S | Historical envelope retention              |
+| Consensus participation | OCTO-N | Block production gateway rewards           |
 
 **Earning Mechanisms:**
 
@@ -1246,75 +1246,75 @@ DOT integrates with CipherOcto's multi-token economy (see `docs/04-tokenomics/to
 
 ## Performance Targets
 
-| Metric | Target | Measurement |
-|--------|--------|-------------|
-| Envelope serialization | <1ms | DCS encode of 1KB payload |
-| Envelope deserialization | <1ms | DCS decode of 1KB payload |
-| Signature verification | <5ms | Ed25519 verify |
-| Overlay hop latency | <500ms | Gateway-to-gateway via single carrier |
-| Multi-carrier propagation | <2s | Delivery to 3+ carriers simultaneously |
-| Gateway discovery | <5s | New gateway found via GDP |
-| Fragment reassembly | <10s | 10-fragment envelope |
-| QUIC connection establishment | <50ms | 1-RTT handshake (LAN) |
-| QUIC 0-RTT resumption | <10ms | Envelope delivery in first flight |
-| QUIC envelope throughput | >10,000 env/s | Per connection, 1KB envelopes |
-| Replay cache lookup | <1µs | BTreeMap lookup |
-| Throughput per gateway | >1000 env/s | Sustained envelope processing |
+| Metric                        | Target        | Measurement                            |
+| ----------------------------- | ------------- | -------------------------------------- |
+| Envelope serialization        | <1ms          | DCS encode of 1KB payload              |
+| Envelope deserialization      | <1ms          | DCS decode of 1KB payload              |
+| Signature verification        | <5ms          | Ed25519 verify                         |
+| Overlay hop latency           | <500ms        | Gateway-to-gateway via single carrier  |
+| Multi-carrier propagation     | <2s           | Delivery to 3+ carriers simultaneously |
+| Gateway discovery             | <5s           | New gateway found via GDP              |
+| Fragment reassembly           | <10s          | 10-fragment envelope                   |
+| QUIC connection establishment | <50ms         | 1-RTT handshake (LAN)                  |
+| QUIC 0-RTT resumption         | <10ms         | Envelope delivery in first flight      |
+| QUIC envelope throughput      | >10,000 env/s | Per connection, 1KB envelopes          |
+| Replay cache lookup           | <1µs          | BTreeMap lookup                        |
+| Throughput per gateway        | >1000 env/s   | Sustained envelope processing          |
 
 ## Security Considerations
 
 ### Consensus Attacks
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Envelope forgery | High | Ed25519 signature verification |
-| Replay attack | High | Replay cache + logical timestamp validation |
-| Ordering manipulation | High | Deterministic ordering by (epoch, counter, gateway_id) |
+| Attack                        | Impact   | Mitigation                                                      |
+| ----------------------------- | -------- | --------------------------------------------------------------- |
+| Envelope forgery              | High     | Ed25519 signature verification                                  |
+| Replay attack                 | High     | Replay cache + logical timestamp validation                     |
+| Ordering manipulation         | High     | Deterministic ordering by (epoch, counter, gateway_id)          |
 | Consensus isolation violation | Critical | Transport isolation rule — platform metadata never in consensus |
 
 ### Economic Exploits
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
+| Attack               | Impact | Mitigation                               |
+| -------------------- | ------ | ---------------------------------------- |
 | Bandwidth exhaustion | Medium | OCTO-B staking requirements for gateways |
-| Spam flooding | Medium | Economic friction via relay stake |
-| Free-riding | Low | Proof-of-relay verification (RFC-0860) |
+| Spam flooding        | Medium | Economic friction via relay stake        |
+| Free-riding          | Low    | Proof-of-relay verification (RFC-0860)   |
 
 ### Proof Forgery
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Invalid envelope signature | High | Ed25519 verification at every gateway |
-| Tampered payload | High | payload_hash verification |
-| Route commitment forgery | Medium | Deterministic recomputation |
+| Attack                     | Impact | Mitigation                            |
+| -------------------------- | ------ | ------------------------------------- |
+| Invalid envelope signature | High   | Ed25519 verification at every gateway |
+| Tampered payload           | High   | payload_hash verification             |
+| Route commitment forgery   | Medium | Deterministic recomputation           |
 
 ### Replay Attacks
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Stale envelope replay | High | Replay cache with configurable window |
-| Cross-mission replay | Medium | mission_id scoping |
-| Cross-network replay | Medium | network_id scoping |
+| Attack                | Impact | Mitigation                            |
+| --------------------- | ------ | ------------------------------------- |
+| Stale envelope replay | High   | Replay cache with configurable window |
+| Cross-mission replay  | Medium | mission_id scoping                    |
+| Cross-network replay  | Medium | network_id scoping                    |
 
 ### Determinism Violations
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Platform metadata leakage | Critical | Transport isolation rule enforced at code level |
-| Non-deterministic serialization | Critical | RFC-0126 DCS mandatory |
-| Clock-dependent ordering | Critical | Logical timestamps only |
+| Attack                          | Impact   | Mitigation                                      |
+| ------------------------------- | -------- | ----------------------------------------------- |
+| Platform metadata leakage       | Critical | Transport isolation rule enforced at code level |
+| Non-deterministic serialization | Critical | RFC-0126 DCS mandatory                          |
+| Clock-dependent ordering        | Critical | Logical timestamps only                         |
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation | Verification |
-|--------|--------|------------|--------------|
-| Platform censorship | High | Multi-carrier propagation | Test with blocked carrier |
-| Gateway Sybil attack | High | Stake + PoR (RFC-0860) | Stake verification test |
-| Envelope mutation | Critical | Signature at every hop | Signature verification test |
-| Replay storm | High | Replay cache + window | Replay detection test |
-| Consensus isolation breach | Critical | Transport isolation rule | Fuzz test with platform metadata |
-| Fragment reassembly attack | Medium | Deterministic ordering | Fragment ordering test |
-| Eclipse attack via gateways | High | Diversity constraints | Multi-gateway connectivity test |
+| Threat                      | Impact   | Mitigation                | Verification                     |
+| --------------------------- | -------- | ------------------------- | -------------------------------- |
+| Platform censorship         | High     | Multi-carrier propagation | Test with blocked carrier        |
+| Gateway Sybil attack        | High     | Stake + PoR (RFC-0860)    | Stake verification test          |
+| Envelope mutation           | Critical | Signature at every hop    | Signature verification test      |
+| Replay storm                | High     | Replay cache + window     | Replay detection test            |
+| Consensus isolation breach  | Critical | Transport isolation rule  | Fuzz test with platform metadata |
+| Fragment reassembly attack  | Medium   | Deterministic ordering    | Fragment ordering test           |
+| Eclipse attack via gateways | High     | Diversity constraints     | Multi-gateway connectivity test  |
 
 ## Economic Analysis
 
@@ -1328,18 +1328,18 @@ DOT creates a marketplace for transport bandwidth:
 
 ### Carrier Premium Structure
 
-| Carrier Type | Premium | Rationale |
-|-------------|---------|-----------|
-| Native P2P | Base rate | Lowest cost, highest reliability |
-| Matrix/Nostr | 1.2x | Federation overhead |
-| Telegram/Discord | 1.5x | Platform API rate limits |
-| IRC | 1.0x | Text-only, minimal overhead |
-| Slack | 1.5x | Similar to Discord |
-| Signal/WhatsApp | 2.0x | Encrypted messenger overhead |
-| Webhook | 1.0x | Generic HTTP |
-| LoRa/Bluetooth | 3.0x | Limited bandwidth, high value |
-| WebRTC | 1.0x | Direct P2P |
-| Censorship-resistant | 2.5x | Premium for anti-censorship capability |
+| Carrier Type         | Premium   | Rationale                              |
+| -------------------- | --------- | -------------------------------------- |
+| Native P2P           | Base rate | Lowest cost, highest reliability       |
+| Matrix/Nostr         | 1.2x      | Federation overhead                    |
+| Telegram/Discord     | 1.5x      | Platform API rate limits               |
+| IRC                  | 1.0x      | Text-only, minimal overhead            |
+| Slack                | 1.5x      | Similar to Discord                     |
+| Signal/WhatsApp      | 2.0x      | Encrypted messenger overhead           |
+| Webhook              | 1.0x      | Generic HTTP                           |
+| LoRa/Bluetooth       | 3.0x      | Limited bandwidth, high value          |
+| WebRTC               | 1.0x      | Direct P2P                             |
+| Censorship-resistant | 2.5x      | Premium for anti-censorship capability |
 
 ### Gateway Economics
 
@@ -1430,13 +1430,13 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| Native P2P only (RFC-0843) | Simple, proven | No platform reach, no censorship resistance | Supplemented by DOT |
-| Custom mesh protocol | Full control | No existing users, bootstrap problem | Too expensive |
-| IPFS pubsub | Existing infrastructure | No social platform integration | Insufficient |
-| Matrix-only federation | Proven federation | Single protocol dependency | Too narrow |
-| ActivityPub | Federated messaging | Not designed for consensus | Wrong abstraction |
+| Approach                   | Pros                    | Cons                                        | Decision            |
+| -------------------------- | ----------------------- | ------------------------------------------- | ------------------- |
+| Native P2P only (RFC-0843) | Simple, proven          | No platform reach, no censorship resistance | Supplemented by DOT |
+| Custom mesh protocol       | Full control            | No existing users, bootstrap problem        | Too expensive       |
+| IPFS pubsub                | Existing infrastructure | No social platform integration              | Insufficient        |
+| Matrix-only federation     | Proven federation       | Single protocol dependency                  | Too narrow          |
+| ActivityPub                | Federated messaging     | Not designed for consensus                  | Wrong abstraction   |
 
 **Decision:** DOT provides a platform-agnostic overlay that includes native P2P (via RFC-0843) as one of many carrier options.
 
@@ -1446,17 +1446,17 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 **Goal:** Deterministic envelope format with native P2P transport.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 1.1 | Implement `DeterministicEnvelope` struct with DCS serialization | RFC-0126 |
-| 1.2 | Implement `BroadcastDomainId` with platform type registry | — |
-| 1.3 | Implement `GatewayIdentity` extending RFC-0009 | RFC-0009 |
-| 1.4 | Implement Ed25519 signature generation/verification | RFC-0102 |
-| 1.5 | Implement `OverlaySequence` logical timestamp | — |
-| 1.6 | Implement replay cache with deterministic eviction | — |
-| 1.7 | Implement NativeP2P `PlatformAdapter` using libp2p gossipsub | RFC-0843 |
-| 1.8 | Write unit tests for all deterministic operations | — |
-| 1.9 | Write integration tests for envelope round-trip | — |
+| Task | Description                                                     | RFC Dependency |
+| ---- | --------------------------------------------------------------- | -------------- |
+| 1.1  | Implement `DeterministicEnvelope` struct with DCS serialization | RFC-0126       |
+| 1.2  | Implement `BroadcastDomainId` with platform type registry       | —              |
+| 1.3  | Implement `GatewayIdentity` extending RFC-0009                  | RFC-0009       |
+| 1.4  | Implement Ed25519 signature generation/verification             | RFC-0102       |
+| 1.5  | Implement `OverlaySequence` logical timestamp                   | —              |
+| 1.6  | Implement replay cache with deterministic eviction              | —              |
+| 1.7  | Implement NativeP2P `PlatformAdapter` using libp2p gossipsub    | RFC-0843       |
+| 1.8  | Write unit tests for all deterministic operations               | —              |
+| 1.9  | Write integration tests for envelope round-trip                 | —              |
 
 **Deliverables:** Envelope format, NativeP2P adapter, replay cache, test suite.
 
@@ -1464,17 +1464,17 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 **Goal:** Multi-platform transport with Telegram, Discord, Matrix adapters.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 2.1 | Implement Telegram `PlatformAdapter` (Bot API) | — |
-| 2.2 | Implement Discord `PlatformAdapter` (Webhook) | — |
-| 2.3 | Implement Matrix `PlatformAdapter` (Room events) | — |
-| 2.4 | Implement Nostr `PlatformAdapter` (NIP-01 relays) | — |
-| 2.5 | Implement payload encoding (Base64url + DOT prefix) | — |
-| 2.6 | Implement envelope fragmentation/reassembly | — |
-| 2.7 | Implement multi-carrier propagation (parallel send) | — |
-| 2.8 | Implement carrier failover (automatic rerouting) | — |
-| 2.9 | Write adapter integration tests per platform | — |
+| Task | Description                                         | RFC Dependency |
+| ---- | --------------------------------------------------- | -------------- |
+| 2.1  | Implement Telegram `PlatformAdapter` (Bot API)      | —              |
+| 2.2  | Implement Discord `PlatformAdapter` (Webhook)       | —              |
+| 2.3  | Implement Matrix `PlatformAdapter` (Room events)    | —              |
+| 2.4  | Implement Nostr `PlatformAdapter` (NIP-01 relays)   | —              |
+| 2.5  | Implement payload encoding (Base64url + DOT prefix) | —              |
+| 2.6  | Implement envelope fragmentation/reassembly         | —              |
+| 2.7  | Implement multi-carrier propagation (parallel send) | —              |
+| 2.8  | Implement carrier failover (automatic rerouting)    | —              |
+| 2.9  | Write adapter integration tests per platform        | —              |
 
 **Deliverables:** 4 platform adapters, fragmentation, multi-carrier propagation.
 
@@ -1482,15 +1482,15 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 **Goal:** Gateway-to-gateway coordination and federation.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 3.1 | Implement `GatewayCapacity` declaration | — |
-| 3.2 | Implement gateway-to-gateway envelope forwarding | RFC-0851 |
-| 3.3 | Implement deterministic route computation | — |
-| 3.4 | Implement `RouteCommitment` generation/verification | — |
-| 3.5 | Implement gateway health monitoring | — |
-| 3.6 | Implement OCTO-B bandwidth accounting | — |
-| 3.7 | Write federation integration tests | — |
+| Task | Description                                         | RFC Dependency |
+| ---- | --------------------------------------------------- | -------------- |
+| 3.1  | Implement `GatewayCapacity` declaration             | —              |
+| 3.2  | Implement gateway-to-gateway envelope forwarding    | RFC-0851       |
+| 3.3  | Implement deterministic route computation           | —              |
+| 3.4  | Implement `RouteCommitment` generation/verification | —              |
+| 3.5  | Implement gateway health monitoring                 | —              |
+| 3.6  | Implement OCTO-B bandwidth accounting               | —              |
+| 3.7  | Write federation integration tests                  | —              |
 
 **Deliverables:** Gateway federation, route computation, bandwidth accounting.
 
@@ -1498,15 +1498,15 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 **Goal:** Privacy, censorship resistance, and economic integration.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 4.1 | Implement end-to-end envelope encryption | RFC-0853 |
-| 4.2 | Implement stealth gateway mode | RFC-0853 |
-| 4.3 | Implement cover traffic generation | RFC-0858 |
-| 4.4 | Implement carrier premium pricing | — |
-| 4.5 | Implement gateway staking integration | — |
-| 4.6 | Write adversarial test suite | — |
-| 4.7 | Write performance benchmarks | — |
+| Task | Description                              | RFC Dependency |
+| ---- | ---------------------------------------- | -------------- |
+| 4.1  | Implement end-to-end envelope encryption | RFC-0853       |
+| 4.2  | Implement stealth gateway mode           | RFC-0853       |
+| 4.3  | Implement cover traffic generation       | RFC-0858       |
+| 4.4  | Implement carrier premium pricing        | —              |
+| 4.5  | Implement gateway staking integration    | —              |
+| 4.6  | Write adversarial test suite             | —              |
+| 4.7  | Write performance benchmarks             | —              |
 
 **Deliverables:** Encryption, stealth mode, economics, adversarial tests.
 
@@ -1514,42 +1514,42 @@ Reason: A and B have same (epoch, counter), A.gateway < B.gateway
 
 **Goal:** QUIC gateway-to-gateway transport per §8.7.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 5.1 | Add `PlatformType::Quic = 0x0015` to domain registry | — |
-| 5.2 | Implement `QuicAdapter` using `quinn` crate | RFC 9000 |
-| 5.3 | Implement control stream protocol (capabilities, ping/pong, shutdown) | — |
-| 5.4 | Implement envelope stream framing (length-prefixed, unidirectional) | — |
-| 5.5 | Implement ORR carrier-envelope forwarding (per-message, per-hop) | RFC-0858 |
-| 5.6 | Implement overlay session handshake (RFC-0853 §5 over QUIC stream) | RFC-0853 |
-| 5.7 | Implement GDP integration (QUIC peer registration, discovery) | RFC-0851 |
-| 5.8 | Implement 0-RTT with replay protection | RFC-0853 §7 |
-| 5.9 | Implement connection migration support | RFC 9000 §9 |
-| 5.10 | Write QUIC adapter integration tests | — |
-| 5.11 | Write QUIC performance benchmarks | — |
+| Task | Description                                                           | RFC Dependency |
+| ---- | --------------------------------------------------------------------- | -------------- |
+| 5.1  | Add `PlatformType::Quic = 0x0015` to domain registry                  | —              |
+| 5.2  | Implement `QuicAdapter` using `quinn` crate                           | RFC 9000       |
+| 5.3  | Implement control stream protocol (capabilities, ping/pong, shutdown) | —              |
+| 5.4  | Implement envelope stream framing (length-prefixed, unidirectional)   | —              |
+| 5.5  | Implement ORR carrier-envelope forwarding (per-message, per-hop)      | RFC-0858       |
+| 5.6  | Implement overlay session handshake (RFC-0853 §5 over QUIC stream)    | RFC-0853       |
+| 5.7  | Implement GDP integration (QUIC peer registration, discovery)         | RFC-0851       |
+| 5.8  | Implement 0-RTT with replay protection                                | RFC-0853 §7    |
+| 5.9  | Implement connection migration support                                | RFC 9000 §9    |
+| 5.10 | Write QUIC adapter integration tests                                  | —              |
+| 5.11 | Write QUIC performance benchmarks                                     | —              |
 
 **Deliverables:** QUIC adapter, stream framing, overlay session, GDP integration, benchmarks.
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/dot/mod.rs` | New DOT module |
-| `crates/octo-network/src/dot/envelope.rs` | DeterministicEnvelope implementation |
-| `crates/octo-network/src/dot/domain.rs` | BroadcastDomainId |
-| `crates/octo-network/src/dot/gateway.rs` | GatewayIdentity, GatewayCapacity |
-| `crates/octo-network/src/dot/sequence.rs` | OverlaySequence, logical timestamps |
-| `crates/octo-network/src/dot/replay.rs` | ReplayCache |
-| `crates/octo-network/src/dot/fragment.rs` | Fragmentation/reassembly |
-| `crates/octo-network/src/dot/adapters/mod.rs` | PlatformAdapter trait |
-| `crates/octo-network/src/dot/adapters/native_p2p.rs` | NativeP2P adapter |
-| `crates/octo-network/src/dot/adapters/telegram.rs` | Telegram adapter |
-| `crates/octo-network/src/dot/adapters/discord.rs` | Discord adapter |
-| `crates/octo-network/src/dot/adapters/matrix.rs` | Matrix adapter |
-| `crates/octo-network/src/dot/adapters/nostr.rs` | Nostr adapter |
-| `crates/octo-network/src/dot/adapters/quic.rs` | QUIC adapter (Phase 5) |
-| `crates/octo-network/src/dot/route.rs` | Route computation |
-| `crates/octo-network/src/dot/canonical.rs` | Canonical serialization (extends RFC-0126) |
+| File                                                 | Change                                     |
+| ---------------------------------------------------- | ------------------------------------------ |
+| `crates/octo-network/src/dot/mod.rs`                 | New DOT module                             |
+| `crates/octo-network/src/dot/envelope.rs`            | DeterministicEnvelope implementation       |
+| `crates/octo-network/src/dot/domain.rs`              | BroadcastDomainId                          |
+| `crates/octo-network/src/dot/gateway.rs`             | GatewayIdentity, GatewayCapacity           |
+| `crates/octo-network/src/dot/sequence.rs`            | OverlaySequence, logical timestamps        |
+| `crates/octo-network/src/dot/replay.rs`              | ReplayCache                                |
+| `crates/octo-network/src/dot/fragment.rs`            | Fragmentation/reassembly                   |
+| `crates/octo-network/src/dot/adapters/mod.rs`        | PlatformAdapter trait                      |
+| `crates/octo-network/src/dot/adapters/native_p2p.rs` | NativeP2P adapter                          |
+| `crates/octo-network/src/dot/adapters/telegram.rs`   | Telegram adapter                           |
+| `crates/octo-network/src/dot/adapters/discord.rs`    | Discord adapter                            |
+| `crates/octo-network/src/dot/adapters/matrix.rs`     | Matrix adapter                             |
+| `crates/octo-network/src/dot/adapters/nostr.rs`      | Nostr adapter                              |
+| `crates/octo-network/src/dot/adapters/quic.rs`       | QUIC adapter (Phase 5)                     |
+| `crates/octo-network/src/dot/route.rs`               | Route computation                          |
+| `crates/octo-network/src/dot/canonical.rs`           | Canonical serialization (extends RFC-0126) |
 
 ## Future Work
 
@@ -1595,18 +1595,19 @@ Logical timestamps provide deterministic ordering independent of physical time.
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-25 | Initial draft — core envelope, gateway model, platform adapters, phases |
-| 1.1.0 | 2026-05-30 | Added QUIC Transport Profile (§8.7): stream multiplexing, 0-RTT, connection management, two-layer handshake, `PlatformType::Quic = 0x0015`, `RAW/{binary}` encoding mode, Phase 5 implementation plan |
-| 1.2.0 | 2026-06-28 | Added TCP and UDP Transport Profiles (§8.8, §8.9): `PlatformType::Tcp = 0x0016`, `PlatformType::Udp = 0x0017`, length-prefix framing, RAW/{binary} encoding, security considerations. Rationale: QUIC sits at Layer 1 but has a PlatformType; TCP and UDP are equally valid as direct peer-to-peer transports for infrastructure nodes, quota router meshes, and internal service communication. |
-| 1.3.0 | 2026-06-28 | Fixed payload transport gap: renamed `send_envelope` → `send_message(domain, envelope, payload)` in `PlatformAdapter` trait. Added `payload: &[u8]` parameter so adapters receive the actual data alongside routing metadata. Updated §8.6 encoding mode descriptions to reference payload parameter. This fixes a design gap where `PlatformAdapterBridge` discarded payload bytes after computing `payload_hash`. |
-| 1.4.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it stood when this revision was made.** **§8.7.3's onion-hop frame is withdrawn**: it carried only `encrypted_layer` plus a cleartext `hop_index`, with no outer header and no hop record, which is structurally incompatible with RFC-0858 — a relay built to it could not read the `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC — and the per-route bidirectional stream is wrong for ORR, whose hops are all different peers. The onion envelope is carried **verbatim as the carrier envelope's payload**, one carrier envelope per ORR message, addressed to the next hop's gateway id, and §8.7.3's stream table row now says so. **§7.3's `RouteCommitment` is marked as a different object from RFC-0858 §2.6's**, which is source-local and recomputable by no one but the source. And the overlay layer's forward-secrecy column now records that the onion path's ephemerals are **per-message** while the hop agreement remains **ephemeral-static**. **No envelope field, size or platform identifier changed**: the 282-byte `DeterministicEnvelope` and the carrier ceilings are untouched |
-| 1.5.0 | 2026-11-22 | **Amendment — the per-route onion stream is withdrawn everywhere, not only in §8.7.3.** §8.7.3 withdrew it, but the **Onion** row of the normative stream table, the framing sentence, the §8.7.5 integration row and the **Phase 5 implementation task 5.5** ("Implement onion stream protocol (bidirectional, per-route)") all still prescribed it — so an implementer working from this RFC's task table would build the withdrawn protocol. The **Onion** row is marked withdrawn, the subsection heading is now "**Onion transport:**", the §8.7.5 row says the onion travels as a carrier envelope on the **Envelope** stream, and task 5.5 is now "Implement ORR carrier-envelope forwarding (per-message, per-hop)". §7.3's note no longer cites "§What This Protocol Does Not Do item 6" for the route commitment's non-recomputability — that item is about the route **id**, and §2.6 states the commitment's property directly. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
-| 1.6.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
-| 1.7.0 | 2026-11-25 | **Amendment — the platform table's two unnamed columns are named, so that the table renders.** The **Supported Platform Types** table's header carried **four** column names — Platform Type, Identifier, Transport Mechanism, Max Payload — while **ten** of its rows carried **six** cells: the seven rows that name a media-support flag and an attachment limit (Bluesky, Twitter, Reddit, WeChat, DingTalk, Lark, QQ) and the three that name a transport note (QUIC, TCP, UDP). A renderer takes the header's column count and **drops** the extra cells, so the media-support flag and the attachment limit were **invisible** in every one of those ten rows, and the fourteen four-cell rows had two empty columns the header never named. The header now names **Media Support** and **Attachment Limit**, and the fourteen rows that have neither carry two empty cells. **No identifier, ceiling, transport mechanism or wire format changed** — the ceilings RFC-0858 §2.7.7 cites (Twitter ~206 bytes, Bluesky ~221 bytes, UDP 65535 bytes and the rest) are unchanged, and they are the values in the fourth column. |
-| 1.7.1 | 2026-11-25 | **Amendment — the Version History is put back in order, the Status block's version pin is corrected, and a stale version-pinned cross-reference is unpinned.** The table read 1.0.0 through 1.5.0 and then 1.7.0 before 1.6.0, so the row a reader reached last was not the newest revision; the rows are re-ordered by version and the record itself is unchanged. The Status block pinned "Accepted (v1.5.0)" while the document was v1.7.0, and now pins the current revision. The 1.4.0 row's "RFC-0858 as it now stands (v1.9.0)" is replaced by "RFC-0858 as it stood when this revision was made": the pin named a revision this document has long since passed, and a version pin does not belong in a cross-reference in a changelog. **The statements that row corrected were re-verified against RFC-0858 in the ORR review's round 82 and still hold** — the outer header still carries the `route_id`, the `hop_count` and the `protocol_version` in the cleartext (§2.7.1), the layered route root is still source-local (§2.6), and the hop agreement is still ephemeral-static (§3.3). **No envelope field, size or platform identifier changed.** |
-| 1.7.2 | 2026-11-25 | **Amendment — the platform table's Bluetooth ceiling is corrected to 244 bytes.** The table said **512 bytes**, while §8.5's Carrier-Specific Fragmentation table has said **244 bytes** for BLE since the table was written, and the two tables give the **same** value for every other carrier they share — Telegram 4096, Discord 2000, Matrix 65536, Nostr 65536, Signal 65536, IRC 512, Slack 40000, WhatsApp 65536, Webhook Unlimited, WebRTC 65536, QUIC Unlimited and LoRa 256 — so the two tables state the same quantity, and the platform table's BLE value was the wrong one. **244 bytes is correct**: it is BLE's usable payload per advertisement, and §8.5's fragmentation strategy for BLE is "Multi-advertisement reassembly", which is only coherent if a single advertisement carries at most 244 bytes. The discrepancy was found by RFC-0858's §2.7.7 while it was sizing a carrier ceiling, and RFC-0858 resolved it **in RFC-0858** — by a rule reading "this RFC uses §8.5's values where the two tables disagree" — which a **DOT** implementer, reading this document and no other, could not see. That rule is withdrawn in RFC-0858. The same value was copied into `docs/architecture/octo-network-architecture.md` §15.1 and is corrected there too. **No envelope field, size, identifier or wire format changed** — this is a correction to a declared carrier limit. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0.0   | 2026-05-25 | Initial draft — core envelope, gateway model, platform adapters, phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 1.1.0   | 2026-05-30 | Added QUIC Transport Profile (§8.7): stream multiplexing, 0-RTT, connection management, two-layer handshake, `PlatformType::Quic = 0x0015`, `RAW/{binary}` encoding mode, Phase 5 implementation plan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.2.0   | 2026-06-28 | Added TCP and UDP Transport Profiles (§8.8, §8.9): `PlatformType::Tcp = 0x0016`, `PlatformType::Udp = 0x0017`, length-prefix framing, RAW/{binary} encoding, security considerations. Rationale: QUIC sits at Layer 1 but has a PlatformType; TCP and UDP are equally valid as direct peer-to-peer transports for infrastructure nodes, quota router meshes, and internal service communication.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 1.3.0   | 2026-06-28 | Fixed payload transport gap: renamed `send_envelope` → `send_message(domain, envelope, payload)` in `PlatformAdapter` trait. Added `payload: &[u8]` parameter so adapters receive the actual data alongside routing metadata. Updated §8.6 encoding mode descriptions to reference payload parameter. This fixes a design gap where `PlatformAdapterBridge` discarded payload bytes after computing `payload_hash`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.4.0   | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it stood when this revision was made.** **§8.7.3's onion-hop frame is withdrawn**: it carried only `encrypted_layer` plus a cleartext `hop_index`, with no outer header and no hop record, which is structurally incompatible with RFC-0858 — a relay built to it could not read the `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC — and the per-route bidirectional stream is wrong for ORR, whose hops are all different peers. The onion envelope is carried **verbatim as the carrier envelope's payload**, one carrier envelope per ORR message, addressed to the next hop's gateway id, and §8.7.3's stream table row now says so. **§7.3's `RouteCommitment` is marked as a different object from RFC-0858 §2.6's**, which is source-local and recomputable by no one but the source. And the overlay layer's forward-secrecy column now records that the onion path's ephemerals are **per-message** while the hop agreement remains **ephemeral-static**. **No envelope field, size or platform identifier changed**: the 282-byte `DeterministicEnvelope` and the carrier ceilings are untouched                                                                                                                                                                        |
+| 1.5.0   | 2026-11-22 | **Amendment — the per-route onion stream is withdrawn everywhere, not only in §8.7.3.** §8.7.3 withdrew it, but the **Onion** row of the normative stream table, the framing sentence, the §8.7.5 integration row and the **Phase 5 implementation task 5.5** ("Implement onion stream protocol (bidirectional, per-route)") all still prescribed it — so an implementer working from this RFC's task table would build the withdrawn protocol. The **Onion** row is marked withdrawn, the subsection heading is now "**Onion transport:**", the §8.7.5 row says the onion travels as a carrier envelope on the **Envelope** stream, and task 5.5 is now "Implement ORR carrier-envelope forwarding (per-message, per-hop)". §7.3's note no longer cites "§What This Protocol Does Not Do item 6" for the route commitment's non-recomputability — that item is about the route **id**, and §2.6 states the commitment's property directly. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.6.0   | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.7.0   | 2026-11-25 | **Amendment — the platform table's two unnamed columns are named, so that the table renders.** The **Supported Platform Types** table's header carried **four** column names — Platform Type, Identifier, Transport Mechanism, Max Payload — while **ten** of its rows carried **six** cells: the seven rows that name a media-support flag and an attachment limit (Bluesky, Twitter, Reddit, WeChat, DingTalk, Lark, QQ) and the three that name a transport note (QUIC, TCP, UDP). A renderer takes the header's column count and **drops** the extra cells, so the media-support flag and the attachment limit were **invisible** in every one of those ten rows, and the fourteen four-cell rows had two empty columns the header never named. The header now names **Media Support** and **Attachment Limit**, and the fourteen rows that have neither carry two empty cells. **No identifier, ceiling, transport mechanism or wire format changed** — the ceilings RFC-0858 §2.7.7 cites (Twitter ~206 bytes, Bluesky ~221 bytes, UDP 65535 bytes and the rest) are unchanged, and they are the values in the fourth column.                                                                                                                                                                                                                                                                    |
+| 1.7.1   | 2026-11-25 | **Amendment — the Version History is put back in order, the Status block's version pin is corrected, and a stale version-pinned cross-reference is unpinned.** The table read 1.0.0 through 1.5.0 and then 1.7.0 before 1.6.0, so the row a reader reached last was not the newest revision; the rows are re-ordered by version and the record itself is unchanged. The Status block pinned "Accepted (v1.5.0)" while the document was v1.7.0, and now pins the current revision. The 1.4.0 row's "RFC-0858 as it now stands (v1.9.0)" is replaced by "RFC-0858 as it stood when this revision was made": the pin named a revision this document has long since passed, and a version pin does not belong in a cross-reference in a changelog. **The statements that row corrected were re-verified against RFC-0858 in the ORR review's round 82 and still hold** — the outer header still carries the `route_id`, the `hop_count` and the `protocol_version` in the cleartext (§2.7.1), the layered route root is still source-local (§2.6), and the hop agreement is still ephemeral-static (§3.3). **No envelope field, size or platform identifier changed.**                                                                                                                                                                                                                                     |
+| 1.7.2   | 2026-11-25 | **Amendment — the platform table's Bluetooth ceiling is corrected to 244 bytes.** The table said **512 bytes**, while §8.5's Carrier-Specific Fragmentation table has said **244 bytes** for BLE since the table was written, and the two tables give the **same** value for every other carrier they share — Telegram 4096, Discord 2000, Matrix 65536, Nostr 65536, Signal 65536, IRC 512, Slack 40000, WhatsApp 65536, Webhook Unlimited, WebRTC 65536, QUIC Unlimited and LoRa 256 — so the two tables state the same quantity, and the platform table's BLE value was the wrong one. **244 bytes is correct**: it is BLE's usable payload per advertisement, and §8.5's fragmentation strategy for BLE is "Multi-advertisement reassembly", which is only coherent if a single advertisement carries at most 244 bytes. The discrepancy was found by RFC-0858's §2.7.7 while it was sizing a carrier ceiling, and RFC-0858 resolved it **in RFC-0858** — by a rule reading "this RFC uses §8.5's values where the two tables disagree" — which a **DOT** implementer, reading this document and no other, could not see. That rule is withdrawn in RFC-0858. The same value was copied into `docs/architecture/octo-network-architecture.md` §15.1 and is corrected there too. **No envelope field, size, identifier or wire format changed** — this is a correction to a declared carrier limit. |
+| 1.7.3   | 2026-11-26 | **Ratification — the amendments RFC-0858's adversarial review loop made to this RFC are ratified.** The ratified revisions are **v1.4.0** (the onion-hop fields in §8.7.3, corrected against RFC-0858 as it stood), **v1.5.0** (the per-route onion stream withdrawn everywhere, not only in §8.7.3), **v1.6.0** (the §Related Use Cases links resolved), **v1.7.0** (the platform table's two unnamed columns named, so that the table renders), **v1.7.1** (the Version History put back in order, the Status block's version pin corrected, and three stale version-pinned cross-references unpinned) and **v1.7.2** (the platform table's Bluetooth ceiling corrected to **244 bytes**, against §8.5's own value — the one ratified amendment that changes a published number, and it corrects the table to the value this RFC already published elsewhere). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format, and the platform table's Bluetooth ceiling is the ratified one. The Status block's version pin moves from v1.7.1 to v1.7.3, closing a drift the ratification surfaced                                                                                                                                                                                                     |
 
 ## Related RFCs
 

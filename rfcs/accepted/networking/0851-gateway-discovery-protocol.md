@@ -1,7 +1,7 @@
 ---
 title: "RFC-0851: Gateway Discovery Protocol (GDP)"
 status: Accepted
-version: 1.1.1
+version: 1.1.2
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -17,7 +17,8 @@ related:
 
 ## Status
 
-Accepted (2026-06-17)
+Accepted (2026-06-17) — Ratified v1.1.2 (2026-11-26)
+
 ## Authors
 
 - Author: @cipherocto
@@ -32,13 +33,13 @@ The Gateway Discovery Protocol (GDP) defines how CipherOcto nodes discover gatew
 
 GDP is the overlay equivalent of:
 
-| Internet Analogy | GDP Equivalent |
-|-----------------|----------------|
-| DNS | Gateway identity resolution |
-| BGP | Overlay route advertisement |
-| ARP | Local overlay discovery |
-| DHT bootstrap | Initial peer acquisition |
-| mDNS | Local opportunistic discovery |
+| Internet Analogy | GDP Equivalent                |
+| ---------------- | ----------------------------- |
+| DNS              | Gateway identity resolution   |
+| BGP              | Overlay route advertisement   |
+| ARP              | Local overlay discovery       |
+| DHT bootstrap    | Initial peer acquisition      |
+| mDNS             | Local opportunistic discovery |
 
 GDP extends RFC-0843 (OCTO-Network Protocol) peer discovery with overlay-specific gateway capabilities, transport advertisements, and deterministic discovery ordering.
 
@@ -57,16 +58,16 @@ GDP extends RFC-0843 (OCTO-Network Protocol) peer discovery with overlay-specifi
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Sovereign Discovery | No centralized registry | Zero single points of failure |
-| G2: Deterministic Visibility | Canonical discovery ordering | Identical output from identical input |
-| G3: Platform Independence | Transport-agnostic | Works across all DOT carriers |
-| G4: Byzantine Tolerance | Adversarial-resistant | Survive f < n/3 malicious gateways (BFT threshold) |
-| G5: Opportunistic Networking | Dynamic route acquisition | <5s discovery time |
-| G6: Partition Recovery | Autonomous healing | Convergence after partition |
-| G7: Replay Safety | Canonical advertisements | Zero replay acceptance |
-| G8: Scalable Federation | Millions of gateways | Sublinear overhead |
+| Goal                         | Target                       | Metric                                             |
+| ---------------------------- | ---------------------------- | -------------------------------------------------- |
+| G1: Sovereign Discovery      | No centralized registry      | Zero single points of failure                      |
+| G2: Deterministic Visibility | Canonical discovery ordering | Identical output from identical input              |
+| G3: Platform Independence    | Transport-agnostic           | Works across all DOT carriers                      |
+| G4: Byzantine Tolerance      | Adversarial-resistant        | Survive f < n/3 malicious gateways (BFT threshold) |
+| G5: Opportunistic Networking | Dynamic route acquisition    | <5s discovery time                                 |
+| G6: Partition Recovery       | Autonomous healing           | Convergence after partition                        |
+| G7: Replay Safety            | Canonical advertisements     | Zero replay acceptance                             |
+| G8: Scalable Federation      | Millions of gateways         | Sublinear overhead                                 |
 
 ## Motivation
 
@@ -118,13 +119,13 @@ enum DiscoveryScope {
 
 RFC-0855 (MON) defines `MissionDiscoveryScope` (a separate enum with different semantics) for mission-specific visibility. MON's scopes describe **who can discover a mission**, while GDP's scopes describe **how broadly a gateway advertises**. The mapping is:
 
-| MON MissionDiscoveryScope | GDP DiscoveryScope | Notes |
-|---------------------------|-------------------|-------|
-| Public | Global | Mission discoverable by all gateways |
-| InviteOnly | Private | Mission discoverable only by invited gateways |
-| Stealth | Private + stealth flag | Mission existence hidden, requires discovery key |
-| Federated | Regional | Mission discoverable within trusted federation |
-| Ephemeral | Mission | Mission discoverable within mission lifetime |
+| MON MissionDiscoveryScope | GDP DiscoveryScope     | Notes                                            |
+| ------------------------- | ---------------------- | ------------------------------------------------ |
+| Public                    | Global                 | Mission discoverable by all gateways             |
+| InviteOnly                | Private                | Mission discoverable only by invited gateways    |
+| Stealth                   | Private + stealth flag | Mission existence hidden, requires discovery key |
+| Federated                 | Regional               | Mission discoverable within trusted federation   |
+| Ephemeral                 | Mission                | Mission discoverable within mission lifetime     |
 
 MON uses a separate `MissionDiscoveryScope` enum (`#[repr(u16)]` starting at `0x0100`) to avoid discriminant collision.
 
@@ -132,39 +133,39 @@ MON uses a separate `MissionDiscoveryScope` enum (`#[repr(u16)]` starting at `0x
 
 RFC-0856 defines `RouteScopeFlag` as a `#[repr(u64)]` bitmask. GDP's `DiscoveryScope` uses `#[repr(u16)]` sequential discriminants. The mapping between them is:
 
-| GDP DiscoveryScope | DRS RouteScopeFlag | Type | Notes |
-|-------------------|-------------------|------|-------|
-| Local (0x0001) | Local (0x0010) | u16 enum → u64 bit | Different repr, different values |
-| Regional (0x0002) | Regional (0x0002) | u16 enum → u64 bit | Same value, different types |
-| Mission (0x0003) | Mission (0x0004) | u16 enum → u64 bit | Different values |
-| Global (0x0004) | Global (0x0001) | u16 enum → u64 bit | Different values |
-| Private (0x0005) | Private (0x0008) | u16 enum → u64 bit | Different values |
-| Consensus (0x0006) | Consensus (0x0020) | u16 enum → u64 bit | Different values |
+| GDP DiscoveryScope | DRS RouteScopeFlag | Type               | Notes                            |
+| ------------------ | ------------------ | ------------------ | -------------------------------- |
+| Local (0x0001)     | Local (0x0010)     | u16 enum → u64 bit | Different repr, different values |
+| Regional (0x0002)  | Regional (0x0002)  | u16 enum → u64 bit | Same value, different types      |
+| Mission (0x0003)   | Mission (0x0004)   | u16 enum → u64 bit | Different values                 |
+| Global (0x0004)    | Global (0x0001)    | u16 enum → u64 bit | Different values                 |
+| Private (0x0005)   | Private (0x0008)   | u16 enum → u64 bit | Different values                 |
+| Consensus (0x0006) | Consensus (0x0020) | u16 enum → u64 bit | Different values                 |
 
 **Conversion function:** `route_scope_from_discovery(scope: DiscoveryScope) -> RouteScopeFlag` MUST be defined in the implementation. GDP scope is for discovery visibility; DRS scope is for route domain isolation. Both are needed but serve different purposes.
 
 **C-GDP-2 fix — RFC-0008 Execution Class Mapping:**
 
-| GDP Operation | Execution Class | Rationale |
-|---------------|-----------------|-----------|
-| Advertisement serialization | Class A | Consensus-critical identity |
-| Advertisement signature verification | Class A | Consensus-critical validation |
-| Discovery ordering by (network_id, gateway_id, sequence, hash) | Class A | Consensus-critical ordering |
-| Cache eviction ordering | Class A | Consensus-critical state |
-| Heartbeat verification | Class A | Consensus-critical liveness |
-| Heartbeat failure detection | Class A | Consensus-critical liveness |
-| Route scoring (integer arithmetic) | Class A | Consensus-critical scoring |
-| Gateway discovery (finding gateways) | Class B | Configurable timeouts |
-| Discovery lifecycle transitions | Class B | Configurable timeouts |
-| Advertisement propagation | Class C | Transport-dependent |
-| Platform adapter I/O | Class C | Inherently non-deterministic |
+| GDP Operation                                                  | Execution Class | Rationale                     |
+| -------------------------------------------------------------- | --------------- | ----------------------------- |
+| Advertisement serialization                                    | Class A         | Consensus-critical identity   |
+| Advertisement signature verification                           | Class A         | Consensus-critical validation |
+| Discovery ordering by (network_id, gateway_id, sequence, hash) | Class A         | Consensus-critical ordering   |
+| Cache eviction ordering                                        | Class A         | Consensus-critical state      |
+| Heartbeat verification                                         | Class A         | Consensus-critical liveness   |
+| Heartbeat failure detection                                    | Class A         | Consensus-critical liveness   |
+| Route scoring (integer arithmetic)                             | Class A         | Consensus-critical scoring    |
+| Gateway discovery (finding gateways)                           | Class B         | Configurable timeouts         |
+| Discovery lifecycle transitions                                | Class B         | Configurable timeouts         |
+| Advertisement propagation                                      | Class C         | Transport-dependent           |
+| Platform adapter I/O                                           | Class C         | Inherently non-deterministic  |
 
 ### 3. Discovery Plane vs Data Plane
 
-| Plane | Function | Protocol |
-|-------|----------|----------|
-| Discovery Plane | Gateway visibility/topology | GDP |
-| Data Plane | Actual envelope routing | DOT (RFC-0850) |
+| Plane           | Function                    | Protocol       |
+| --------------- | --------------------------- | -------------- |
+| Discovery Plane | Gateway visibility/topology | GDP            |
+| Data Plane      | Actual envelope routing     | DOT (RFC-0850) |
 
 ### 4. Gateway Advertisement (GADV)
 
@@ -295,14 +296,14 @@ GDP MUST assume adversarial gateway creation. Anti-sybil integrates with RFC-086
 
 Minimum stake required per discovery scope (per BLUEPRINT dual-stake model):
 
-| Scope | OCTO Global Stake | OCTO-B Role Stake | Rationale |
-|-------|-------------------|-------------------|-----------|
-| Local | 0 | 0 | Same broadcast domain, trust assumed |
-| Regional | 500 OCTO | 50 OCTO-B | Moderate barrier |
-| Mission | Mission-defined | Mission-defined | Per MON governance |
-| Global | 1,000 OCTO | 100 OCTO-B | Highest barrier, Sybil-resistant |
-| Private | Invite-only | Inviter-determined | Trust delegated to inviter |
-| Consensus | 1,000 OCTO | 200 OCTO-B | Validator-grade trust required |
+| Scope     | OCTO Global Stake | OCTO-B Role Stake  | Rationale                            |
+| --------- | ----------------- | ------------------ | ------------------------------------ |
+| Local     | 0                 | 0                  | Same broadcast domain, trust assumed |
+| Regional  | 500 OCTO          | 50 OCTO-B          | Moderate barrier                     |
+| Mission   | Mission-defined   | Mission-defined    | Per MON governance                   |
+| Global    | 1,000 OCTO        | 100 OCTO-B         | Highest barrier, Sybil-resistant     |
+| Private   | Invite-only       | Inviter-determined | Trust delegated to inviter           |
+| Consensus | 1,000 OCTO        | 200 OCTO-B         | Validator-grade trust required       |
 
 The 1,000 OCTO global minimum comes from `docs/01-foundation/whitepaper/v1.0-whitepaper.md` §11.2.4 (Dual-Stake Anti-Sybil model).
 
@@ -310,21 +311,21 @@ The 1,000 OCTO global minimum comes from `docs/01-foundation/whitepaper/v1.0-whi
 
 Gateways MUST maintain diversity across:
 
-| Dimension | Metric | Minimum Threshold |
-|-----------|--------|-------------------|
-| Transport | Number of distinct platform types | ≥ 2 for Regional, ≥ 3 for Global |
-| Geographic | Number of distinct regions | ≥ 2 for Global |
-| Trust-source | Number of distinct trust attestors | ≥ 2 for Regional |
+| Dimension    | Metric                             | Minimum Threshold                |
+| ------------ | ---------------------------------- | -------------------------------- |
+| Transport    | Number of distinct platform types  | ≥ 2 for Regional, ≥ 3 for Global |
+| Geographic   | Number of distinct regions         | ≥ 2 for Global                   |
+| Trust-source | Number of distinct trust attestors | ≥ 2 for Regional                 |
 
 Non-compliant gateways are deprioritized (not rejected) in discovery ordering. Diversity score: `diversity_score = transport_diversity * 3 + geographic_diversity * 2 + trust_diversity * 1`.
 
 **11.3 Rejection Behavior**
 
-| Condition | Action |
-|-----------|--------|
-| Stake below minimum for scope | Advertisement silently dropped |
-| Zero diversity for Global scope | Advertisement deprioritized (score = 0) |
-| Known Sybil cluster (correlated behavior) | All cluster members deprioritized |
+| Condition                                 | Action                                  |
+| ----------------------------------------- | --------------------------------------- |
+| Stake below minimum for scope             | Advertisement silently dropped          |
+| Zero diversity for Global scope           | Advertisement deprioritized (score = 0) |
+| Known Sybil cluster (correlated behavior) | All cluster members deprioritized       |
 
 **11.4 Integration with RFC-0860**
 
@@ -382,13 +383,13 @@ enum GdpError {
 GDP advertisements are propagated as DGP `DiscoveryAdvertisement` objects (RFC-0852 Section 3). The integration is:
 
 | GDP DiscoveryScope | DGP GossipDomainId.scope | Default TTL |
-|-------------------|-------------------------|-------------|
-| Local | LOCAL | 3 hops |
-| Regional | REGIONAL | 10 hops |
-| Mission | MISSION | 5 hops |
-| Global | GLOBAL | 20 hops |
-| Private | PRIVATE | 3 hops |
-| Consensus | CONSENSUS | 10 hops |
+| ------------------ | ------------------------ | ----------- |
+| Local              | LOCAL                    | 3 hops      |
+| Regional           | REGIONAL                 | 10 hops     |
+| Mission            | MISSION                  | 5 hops      |
+| Global             | GLOBAL                   | 20 hops     |
+| Private            | PRIVATE                  | 3 hops      |
+| Consensus          | CONSENSUS                | 10 hops     |
 
 GDP advertisements wrap into DGP `GossipObject` with `object_type = DiscoveryAdvertisement` and `domain_id` derived from `DiscoveryScope`.
 
@@ -414,6 +415,7 @@ enum DiscoveryLifecycle {
 ```
 
 Transition conditions:
+
 - Bootstrap → Expansion: ≥ 5 known gateways
 - Expansion → Stabilization: < 10% new gateways per epoch
 - Any → Degraded: > 33% of known gateways unreachable
@@ -422,12 +424,12 @@ Transition conditions:
 
 **Gossip Modes:**
 
-| Mode | Use | When |
-|------|-----|------|
-| Flood | Bootstrap | Node startup, < 5 known gateways |
-| Incremental | Normal operation | Steady state, propagate new/updated advertisements |
-| Anti-entropy | State healing | Every 60s (default), Merkle summary exchange |
-| Directed sync | Mission overlays | On mission join, sync mission-scoped gateways |
+| Mode          | Use              | When                                               |
+| ------------- | ---------------- | -------------------------------------------------- |
+| Flood         | Bootstrap        | Node startup, < 5 known gateways                   |
+| Incremental   | Normal operation | Steady state, propagate new/updated advertisements |
+| Anti-entropy  | State healing    | Every 60s (default), Merkle summary exchange       |
+| Directed sync | Mission overlays | On mission join, sync mission-scoped gateways      |
 
 **M-GDP-2 fix — Cache Eviction Formula:**
 
@@ -436,6 +438,7 @@ eviction_score = trust_score * 10 + utility_score * 5 + recency_score * 2
 ```
 
 Where:
+
 - `trust_score` = RFC-0860 `RelayScore.composite` (0-1000)
 - `utility_score` = number of routes using this gateway in last 100 epochs (0-1000)
 - `recency_score` = 1000 - min(1000, current_epoch - last_seen)
@@ -468,13 +471,13 @@ This ensures that a decommissioned social group does not leave stale peers in th
 
 The DC lifecycle state (RFC-0855p-b `CoordinatorLifecycle`) affects the trust level of cache entries discovered through the DC's domain:
 
-| DC Lifecycle State | Cache Entry Trust Level | Action |
-|---|---|---|
-| `Active` | `Trusted` | Normal; entry participates in routing |
-| `Elected` / `Designated` | `Provisional` | Entry participates but not preferred |
-| `Suspect` | `Degraded` | Entry used only as last resort |
-| `Handover` | `Blocked` | Entry not used for routing until handover completes |
-| `Demoting` / `Resigned` / `Inactive` | `Untrusted` | Entry evicted from cache |
+| DC Lifecycle State                   | Cache Entry Trust Level | Action                                              |
+| ------------------------------------ | ----------------------- | --------------------------------------------------- |
+| `Active`                             | `Trusted`               | Normal; entry participates in routing               |
+| `Elected` / `Designated`             | `Provisional`           | Entry participates but not preferred                |
+| `Suspect`                            | `Degraded`              | Entry used only as last resort                      |
+| `Handover`                           | `Blocked`               | Entry not used for routing until handover completes |
+| `Demoting` / `Resigned` / `Inactive` | `Untrusted`             | Entry evicted from cache                            |
 
 The trust level is stored in `GatewayCacheEntry.trust_level: DcTrustLevel` (new field, additive; `DcTrustLevel` is defined in RFC-0851p-b §Data Structures). Existing cache entries without a trust level default to `DcTrustLevel::Trusted`.
 
@@ -491,12 +494,12 @@ scope_filter = ScopeFilter::mission(binding.mission_id)
 
 Per §13, the gossip mode for domain-discovered peers follows the lifecycle state:
 
-| Lifecycle | Gossip Mode | TTL |
-|---|---|---|
-| Bootstrap (domain join) | Flood | 3 (Local) |
-| Expansion | Incremental | 5 (Mission) |
-| Stabilization | Incremental | 5 (Mission) |
-| Degraded (DC Suspect) | Anti-Entropy | 5 (Mission) |
+| Lifecycle               | Gossip Mode  | TTL         |
+| ----------------------- | ------------ | ----------- |
+| Bootstrap (domain join) | Flood        | 3 (Local)   |
+| Expansion               | Incremental  | 5 (Mission) |
+| Stabilization           | Incremental  | 5 (Mission) |
+| Degraded (DC Suspect)   | Anti-Entropy | 5 (Mission) |
 
 Domain discovery uses `GossipScope::MISSION` (not `LOCAL` or `GLOBAL`) because the domain is mission-scoped.
 
@@ -515,40 +518,41 @@ scope_filter = ScopeFilter::mission(binding.mission_id)
 
 ## Performance Targets
 
-| Metric | Target |
-|--------|--------|
-| Bootstrap discovery | <5s |
-| Advertisement processing | <1ms |
-| Cache lookup | <1µs |
-| Route propagation | <2s |
-| Heartbeat interval | 30s |
-| Failure detection | <90s |
-| Cache capacity | 10K gateways/node |
+| Metric                   | Target            |
+| ------------------------ | ----------------- |
+| Bootstrap discovery      | <5s               |
+| Advertisement processing | <1ms              |
+| Cache lookup             | <1µs              |
+| Route propagation        | <2s               |
+| Heartbeat interval       | 30s               |
+| Failure detection        | <90s              |
+| Cache capacity           | 10K gateways/node |
 
 ## Security Considerations
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| Sybil | High | Stake + PoR diversity |
-| Eclipse | High | Diversity constraints |
-| Replay | High | Sequence monotonicity |
-| Poisoning | High | Signed advertisements |
-| Enumeration | Medium | Scoped discovery |
+| Threat       | Impact | Mitigation                 |
+| ------------ | ------ | -------------------------- |
+| Sybil        | High   | Stake + PoR diversity      |
+| Eclipse      | High   | Diversity constraints      |
+| Replay       | High   | Sequence monotonicity      |
+| Poisoning    | High   | Signed advertisements      |
+| Enumeration  | Medium | Scoped discovery           |
 | Partitioning | Medium | Multi-transport federation |
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| 1000 Sybil gateways | High | Stake + diversity constraints |
-| Advertisement replay | High | Sequence monotonicity |
-| Eclipse via selective advertisement | High | Multi-transport diversity |
-| Route poisoning | High | Signed route vectors |
-| Cache exhaustion | Medium | Deterministic eviction |
+| Threat                              | Impact | Mitigation                    |
+| ----------------------------------- | ------ | ----------------------------- |
+| 1000 Sybil gateways                 | High   | Stake + diversity constraints |
+| Advertisement replay                | High   | Sequence monotonicity         |
+| Eclipse via selective advertisement | High   | Multi-transport diversity     |
+| Route poisoning                     | High   | Signed route vectors          |
+| Cache exhaustion                    | Medium | Deterministic eviction        |
 
 ## Implementation Phases
 
 ### Phase 1: Core Discovery (Months 1-3)
+
 - GatewayAdvertisement with DCS serialization
 - GatewayIdentity derivation
 - CapabilityAdvertisement with Merkle commitment
@@ -556,18 +560,21 @@ scope_filter = ScopeFilter::mission(binding.mission_id)
 - Bootstrap via seed list
 
 ### Phase 2: Route Propagation (Months 3-5)
+
 - RouteVector with deterministic scoring
 - Incremental gossip propagation
 - Anti-entropy reconciliation
 - Integration with DOT route computation
 
 ### Phase 3: Health and Trust (Months 5-8)
+
 - GatewayHeartbeat generation/verification
 - Failure detection
 - RFC-0860 trust scoring integration
 - Diversity constraint enforcement
 
 ### Phase 4: Advanced Discovery (Months 8-12)
+
 - Local broadcast (mDNS)
 - Mission-scoped discovery
 - Private/invite-only discovery
@@ -577,12 +584,12 @@ scope_filter = ScopeFilter::mission(binding.mission_id)
 
 ### Token Integration
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
-| Relay availability | OCTO-B | Bandwidth for advertisement propagation |
-| Discovery coordination | OCTO-O | Orchestration of discovery protocols |
-| Stable uptime | OCTO-N | Node operation and availability |
-| Trusted routing | PoR boosts | Reputation-weighted discovery priority |
+| Activity               | Token      | Rationale                               |
+| ---------------------- | ---------- | --------------------------------------- |
+| Relay availability     | OCTO-B     | Bandwidth for advertisement propagation |
+| Discovery coordination | OCTO-O     | Orchestration of discovery protocols    |
+| Stable uptime          | OCTO-N     | Node operation and availability         |
+| Trusted routing        | PoR boosts | Reputation-weighted discovery priority  |
 
 ### Gateway Economics
 
@@ -599,14 +606,14 @@ Gateways earn discovery rewards for:
 
 The authoritative stake requirements are defined in Section 11.1 (Anti-Sybil Mechanisms). This section references them for economic analysis. The dual-stake model requires both OCTO global stake and OCTO-B role stake:
 
-| Scope | OCTO Global Stake | OCTO-B Role Stake | Source |
-|-------|-------------------|-------------------|--------|
-| Local | 0 | 0 | §11.1 |
-| Regional | 500 OCTO | 50 OCTO-B | §11.1 |
-| Mission | Mission-defined | Mission-defined | MON governance |
-| Global | 1,000 OCTO | 100 OCTO-B | §11.1 (whitepaper S11.2.4) |
-| Private | Invite-only | Inviter-determined | §11.1 |
-| Consensus | 1,000 OCTO | 200 OCTO-B | §11.1 |
+| Scope     | OCTO Global Stake | OCTO-B Role Stake  | Source                     |
+| --------- | ----------------- | ------------------ | -------------------------- |
+| Local     | 0                 | 0                  | §11.1                      |
+| Regional  | 500 OCTO          | 50 OCTO-B          | §11.1                      |
+| Mission   | Mission-defined   | Mission-defined    | MON governance             |
+| Global    | 1,000 OCTO        | 100 OCTO-B         | §11.1 (whitepaper S11.2.4) |
+| Private   | Invite-only       | Inviter-determined | §11.1                      |
+| Consensus | 1,000 OCTO        | 200 OCTO-B         | §11.1                      |
 
 **Note:** All arithmetic is integer-only per RFC-0008 Class A requirements. Floating-point is forbidden for consensus-critical operations. The 1,000 OCTO global minimum comes from `docs/01-foundation/whitepaper/v1.0-whitepaper.md` §11.2.4.
 
@@ -624,14 +631,14 @@ GDP economic integration follows RFC-0850 Section 13 and RFC-0860 Section 7. Gat
 
 GDP's `GatewayCapability` extends RFC-0850's `GatewayRoleFlags` bitmask. The base 6 capabilities (Edge=0x0001 through Translation=0x0020) are inherited from RFC-0850. GDP adds 6 extensions:
 
-| Capability | Bit Position | Description |
-|-----------|-------------|-------------|
-| Storage | 0x0040 | Decentralized storage gateway |
-| OnionRelay | 0x0080 | Onion routing relay node |
-| AIExecution | 0x0100 | AI inference gateway |
-| VectorIndex | 0x0200 | Vector search endpoint |
-| ZkVerification | 0x0400 | ZK proof verification |
-| MissionCoordinator | 0x0800 | Mission lifecycle management |
+| Capability         | Bit Position | Description                   |
+| ------------------ | ------------ | ----------------------------- |
+| Storage            | 0x0040       | Decentralized storage gateway |
+| OnionRelay         | 0x0080       | Onion routing relay node      |
+| AIExecution        | 0x0100       | AI inference gateway          |
+| VectorIndex        | 0x0200       | Vector search endpoint        |
+| ZkVerification     | 0x0400       | ZK proof verification         |
+| MissionCoordinator | 0x0800       | Mission lifecycle management  |
 
 **Note:** Bitmask positions (u64) and MissionDiscoveryScope discriminants (u16) are independent namespaces. GDP extensions use 0x0040+ to avoid overlap with MissionDiscoveryScope range (0x0100-0x0105) where ZkVerification (0x0400) and MissionCoordinator (0x0800) are clearly separated.
 
@@ -653,6 +660,7 @@ enum DiscoveryLifecycle {
 ```
 
 Transition conditions:
+
 - Bootstrap → Expansion: ≥ 5 known gateways
 - Expansion → Stabilization: < 10% new gateways per epoch
 - Any → Degraded: > 33% of known gateways unreachable
@@ -670,6 +678,7 @@ eviction_score = trust_score * 10 + utility_score * 5 + recency_score * 2
 ```
 
 Where:
+
 - `trust_score` = RFC-0860 `RelayScore.composite` (0-1000)
 - `utility_score` = number of routes using this gateway in last 100 epochs (0-1000)
 - `recency_score` = 1000 - min(1000, current_epoch - last_seen)
@@ -791,13 +800,13 @@ Y is last (2900) — lowest trust but most recent and highest utility.
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| Kademlia DHT only (RFC-0843) | Proven, efficient | No platform-agnostic discovery | Supplemented by GDP |
-| Centralized registry | Simple | Single point of failure, censorship | Rejected |
-| Blockchain-based discovery | Decentralized | High latency, expensive | Too slow for real-time |
-| mDNS-only | Zero configuration | Local only, no federation | Insufficient reach |
-| DNS-based discovery | Familiar model | Centralized, requires infrastructure | Rejected |
+| Approach                     | Pros               | Cons                                 | Decision               |
+| ---------------------------- | ------------------ | ------------------------------------ | ---------------------- |
+| Kademlia DHT only (RFC-0843) | Proven, efficient  | No platform-agnostic discovery       | Supplemented by GDP    |
+| Centralized registry         | Simple             | Single point of failure, censorship  | Rejected               |
+| Blockchain-based discovery   | Decentralized      | High latency, expensive              | Too slow for real-time |
+| mDNS-only                    | Zero configuration | Local only, no federation            | Insufficient reach     |
+| DNS-based discovery          | Familiar model     | Centralized, requires infrastructure | Rejected               |
 
 **Decision:** GDP provides sovereign, deterministic discovery that extends RFC-0843's DHT with overlay-specific capabilities.
 
@@ -835,18 +844,18 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/gdp/mod.rs` | GDP module root |
-| `crates/octo-network/src/gdp/advertisement.rs` | GatewayAdvertisement |
-| `crates/octo-network/src/gdp/identity.rs` | GatewayIdentity |
-| `crates/octo-network/src/gdp/capabilities.rs` | CapabilityAdvertisement |
-| `crates/octo-network/src/gdp/transport.rs` | TransportAdvertisement |
-| `crates/octo-network/src/gdp/route.rs` | RouteVector |
-| `crates/octo-network/src/gdp/cache.rs` | GatewayCache |
-| `crates/octo-network/src/gdp/heartbeat.rs` | GatewayHeartbeat |
-| `crates/octo-network/src/gdp/gossip.rs` | Discovery gossip |
-| `crates/octo-network/src/gdp/bootstrap.rs` | Bootstrap discovery |
+| File                                           | Change                  |
+| ---------------------------------------------- | ----------------------- |
+| `crates/octo-network/src/gdp/mod.rs`           | GDP module root         |
+| `crates/octo-network/src/gdp/advertisement.rs` | GatewayAdvertisement    |
+| `crates/octo-network/src/gdp/identity.rs`      | GatewayIdentity         |
+| `crates/octo-network/src/gdp/capabilities.rs`  | CapabilityAdvertisement |
+| `crates/octo-network/src/gdp/transport.rs`     | TransportAdvertisement  |
+| `crates/octo-network/src/gdp/route.rs`         | RouteVector             |
+| `crates/octo-network/src/gdp/cache.rs`         | GatewayCache            |
+| `crates/octo-network/src/gdp/heartbeat.rs`     | GatewayHeartbeat        |
+| `crates/octo-network/src/gdp/gossip.rs`        | Discovery gossip        |
+| `crates/octo-network/src/gdp/bootstrap.rs`     | Bootstrap discovery     |
 
 ## Future Work
 
@@ -857,11 +866,12 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-25 | Initial draft |
-| 1.1.0 | 2026-06-25 | Added §14 "Discovery-DC Integration" (cache invalidation on decommission, DC lifecycle → trust level, scope mapping, gossip mode for domain discovery). Referenced by RFC-0851p-b and RFC-0863p-a. |
-| 1.1.1 | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 1.1.0   | 2026-06-25 | Added §14 "Discovery-DC Integration" (cache invalidation on decommission, DC lifecycle → trust level, scope mapping, gossip mode for domain discovery). Referenced by RFC-0851p-b and RFC-0863p-a.                                                                                                                                                                                                                                                                                                                                                                            |
+| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                             |
+| 1.1.2   | 2026-11-26 | **Ratification — the amendment RFC-0858's adversarial review loop made to this RFC is ratified.** The ratified revision is **v1.1.1** (the three §Related Use Cases links now resolve: they said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to a directory that does not exist). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format — v1.1.1 corrected three link paths, and this revision records the ratification of that correction |
 
 ## Related RFCs
 

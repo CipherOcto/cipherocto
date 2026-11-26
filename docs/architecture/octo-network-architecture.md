@@ -22,7 +22,7 @@
 > §1.3's module graph, §2.2's table and the per-section headers — and the **§2.1 dependency
 > graph** is rebuilt from the `Requires:` lists the RFCs themselves declare: five of its edges
 > asserted dependencies that no RFC declares, eight required dependencies were missing, and PCE
-> was absent from it. The **overview diagram** no longer places **MON** in the *Crypto Layer*:
+> was absent from it. The **overview diagram** no longer places **MON** in the _Crypto Layer_:
 > MON is mission-network governance — lifecycle, membership, topology, governance — and a
 > cryptographic primitive it is not.
 
@@ -133,15 +133,15 @@ contents and §12 all carry it. The RFCs govern; this graph is generated from th
 
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>v1.7.2]
-    GDP[GDP<br/>RFC-0851<br/>v1.1.1]
+    DOT[DOT<br/>RFC-0850<br/>v1.7.3]
+    GDP[GDP<br/>RFC-0851<br/>v1.1.2]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
-    OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.1]
+    OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.2]
     DPS[DPS<br/>RFC-0854<br/>v1.1.1]
     MON[MON<br/>RFC-0855<br/>v1.2.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
-    ORR[ORR<br/>RFC-0858<br/>v1.89.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.90.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
@@ -182,18 +182,18 @@ graph TD
 
 ### 2.2 Module Summary
 
-| Module      | RFC  | Version | Files | Purpose                                                          |
-| ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
-| **DOT**     | 0850 | v1.7.2  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
-| **DGP**     | 0852 | v1.0.1  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
-| **OCrypt**  | 0853 | v1.6.1  | 10    | Encryption: session handshake, onion layers, mission keys        |
-| **GDP**     | 0851 | v1.1.1  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
-| **PoRelay** | 0860 | v1.3.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
-| **DPS**     | 0854 | v1.1.1  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation     |
-| **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
-| **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing       |
-| **DOM**     | 0857 | v1.2.1  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | v1.89.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| Module      | RFC  | Version | Files | Purpose                                                                                                                                                                                    |
+| ----------- | ---- | ------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **DOT**     | 0850 | v1.7.3  | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
+| **DGP**     | 0852 | v1.0.1  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
+| **OCrypt**  | 0853 | v1.6.2  | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
+| **GDP**     | 0851 | v1.1.2  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
+| **PoRelay** | 0860 | v1.3.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
+| **DPS**     | 0854 | v1.1.1  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation                                                                                                                               |
+| **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
+| **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
+| **DOM**     | 0857 | v1.2.1  | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
+| **ORR**     | 0858 | v1.90.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -215,9 +215,9 @@ graph TD
 > `§Related Use Cases` links were repaired after round 74 had repaired the same links in
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
-> **The pins read**: RFC-0850 **v1.7.2**, RFC-0851 **v1.1.1**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.6.1**, RFC-0854 **v1.1.1**, RFC-0855 **v1.2.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.89.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
+> **The pins read**: RFC-0850 **v1.7.3**, RFC-0851 **v1.1.2**, RFC-0852 **v1.0.1**,
+> RFC-0853 **v1.6.2**, RFC-0854 **v1.1.1**, RFC-0855 **v1.2.0**, RFC-0856 **v1.5.1**,
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.90.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -226,7 +226,7 @@ graph TD
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.7.2 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.7.3 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -341,7 +341,7 @@ pub struct RegistryEntry {
 
 ## 4. GDP — Gateway Discovery Protocol
 
-**RFC:** 0851 | **Version:** v1.1.1 | **Files:** 11
+**RFC:** 0851 | **Version:** v1.1.2 | **Files:** 11
 
 ### 4.1 Components
 
@@ -402,7 +402,7 @@ pub struct GossipDomainId {
 
 ## 6. OCrypt — Overlay Cryptography
 
-**RFC:** 0853 | **Version:** v1.6.1 | **Files:** 10
+**RFC:** 0853 | **Version:** v1.6.2 | **Files:** 10
 
 ### 6.1 Components
 
@@ -554,7 +554,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.89.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.90.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 
@@ -750,31 +750,31 @@ disagreed with each other and with RFC-0863's "**23** platform adapters".)
 the nineteen **Tests** figures were the values of **2026-05-30** and had drifted; the header's
 own totals were refreshed in RFC-0858's round 20 while these tables beside them were not.)
 
-| Crate                    | Platform  | Lines | Tests | Status      |
-| ------------------------ | --------- | ----- | ----- | ----------- |
-| `octo-adapter-telegram`  | Telegram  | 4,096 | 110   | Implemented |
-| `octo-adapter-discord`   | Discord   | 734   | 13    | Implemented |
-| `octo-adapter-matrix`    | Matrix    | 833   | 20    | Implemented |
-| `octo-adapter-whatsapp`  | WhatsApp  | 20,609| 214   | Implemented |
-| `octo-adapter-bluesky`   | Bluesky   | 533   | 11    | Implemented |
-| `octo-adapter-twitter`   | Twitter   | 465   | 10    | Implemented |
-| `octo-adapter-reddit`    | Reddit    | 522   | 10    | Implemented |
-| `octo-adapter-wechat`    | WeChat    | 450   | 8     | Implemented |
-| `octo-adapter-dingtalk`  | DingTalk  | 426   | 11    | Implemented |
-| `octo-adapter-lark`      | Lark      | 459   | 9     | Implemented |
-| `octo-adapter-qq`        | QQ        | 444   | 9     | Implemented |
-| `octo-adapter-nostr`     | Nostr     | 788   | 18    | Implemented |
-| `octo-adapter-signal`    | Signal    | 452   | 8     | Implemented |
-| `octo-adapter-irc`       | IRC       | 3,377 | 57    | Implemented |
-| `octo-adapter-slack`     | Slack     | 455   | 13    | Implemented |
-| `octo-adapter-webhook`   | Webhook   | 659   | 18    | Implemented |
-| `octo-adapter-bluetooth` | Bluetooth | 581   | 15    | Implemented |
-| `octo-adapter-lora`      | LoRa      | 543   | 16    | Implemented |
-| `octo-adapter-webrtc`    | WebRTC    | 349   | 7     | Implemented |
-| `octo-adapter-p2p`       | NativeP2P | 527   | 15    | Implemented |
-| `octo-adapter-quic`      | QUIC      | 1,495 | 36    | Implemented |
-| `octo-adapter-tcp`       | TCP       | 441   | 12    | Implemented |
-| `octo-adapter-udp`       | UDP       | 296   | 5     | Implemented |
+| Crate                    | Platform  | Lines  | Tests | Status      |
+| ------------------------ | --------- | ------ | ----- | ----------- |
+| `octo-adapter-telegram`  | Telegram  | 4,096  | 110   | Implemented |
+| `octo-adapter-discord`   | Discord   | 734    | 13    | Implemented |
+| `octo-adapter-matrix`    | Matrix    | 833    | 20    | Implemented |
+| `octo-adapter-whatsapp`  | WhatsApp  | 20,609 | 214   | Implemented |
+| `octo-adapter-bluesky`   | Bluesky   | 533    | 11    | Implemented |
+| `octo-adapter-twitter`   | Twitter   | 465    | 10    | Implemented |
+| `octo-adapter-reddit`    | Reddit    | 522    | 10    | Implemented |
+| `octo-adapter-wechat`    | WeChat    | 450    | 8     | Implemented |
+| `octo-adapter-dingtalk`  | DingTalk  | 426    | 11    | Implemented |
+| `octo-adapter-lark`      | Lark      | 459    | 9     | Implemented |
+| `octo-adapter-qq`        | QQ        | 444    | 9     | Implemented |
+| `octo-adapter-nostr`     | Nostr     | 788    | 18    | Implemented |
+| `octo-adapter-signal`    | Signal    | 452    | 8     | Implemented |
+| `octo-adapter-irc`       | IRC       | 3,377  | 57    | Implemented |
+| `octo-adapter-slack`     | Slack     | 455    | 13    | Implemented |
+| `octo-adapter-webhook`   | Webhook   | 659    | 18    | Implemented |
+| `octo-adapter-bluetooth` | Bluetooth | 581    | 15    | Implemented |
+| `octo-adapter-lora`      | LoRa      | 543    | 16    | Implemented |
+| `octo-adapter-webrtc`    | WebRTC    | 349    | 7     | Implemented |
+| `octo-adapter-p2p`       | NativeP2P | 527    | 15    | Implemented |
+| `octo-adapter-quic`      | QUIC      | 1,495  | 36    | Implemented |
+| `octo-adapter-tcp`       | TCP       | 441    | 12    | Implemented |
+| `octo-adapter-udp`       | UDP       | 296    | 5     | Implemented |
 
 ### 16.2 Media Capability vs Implementation
 
@@ -797,7 +797,7 @@ own totals were refreshed in RFC-0858's round 20 while these tables beside them 
 | Bluetooth | ❌ No      | Default      | Default        | BLE only                             |
 | LoRa      | ❌ No      | Default      | Default        | Radio only                           |
 | WebRTC    | ❌ No      | Default      | Default        | DataChannel only                     |
-| NativeP2P | ❌ No      | Default      | Default        | libp2p gossipsub, text only         |
+| NativeP2P | ❌ No      | Default      | Default        | libp2p gossipsub, text only          |
 | QUIC      | ❌ No      | Default      | Default        | Raw stream, no media                 |
 | TCP       | ❌ No      | Default      | Default        | Raw byte stream, no media            |
 | UDP       | ❌ No      | Default      | Default        | Raw datagram, no media               |
@@ -810,23 +810,23 @@ own totals were refreshed in RFC-0858's round 20 while these tables beside them 
 
 | Layer             | Description        | Coverage                                  |
 | ----------------- | ------------------ | ----------------------------------------- |
-| Unit tests        | Per-module tests   | 1,933+ tests                                |
+| Unit tests        | Per-module tests   | 1,933+ tests                              |
 | Integration tests | Cross-module tests | Envelope roundtrip, fragmentation, gossip |
 | Platform tests    | Per-adapter tests  | Config, encode/decode, capabilities       |
 
 ### 17.2 Test Count by Module
 
-| Module     | Tests   |
-| ---------- | ------- |
-| DOT (core) | 200+    |
-| DGP        | 50+     |
-| GDP        | 40+     |
-| OCrypt     | 60+     |
-| DPS        | 30+     |
-| MON        | 40+     |
-| DRS        | 30+     |
-| DOM        | 20+     |
-| ORR        | 25+     |
-| PoRelay    | 30+     |
-| Adapters   | 645     |
+| Module     | Tests    |
+| ---------- | -------- |
+| DOT (core) | 200+     |
+| DGP        | 50+      |
+| GDP        | 40+      |
+| OCrypt     | 60+      |
+| DPS        | 30+      |
+| MON        | 40+      |
+| DRS        | 30+      |
+| DOM        | 20+      |
+| ORR        | 25+      |
+| PoRelay    | 30+      |
+| Adapters   | 645      |
 | **Total**  | **2578** |

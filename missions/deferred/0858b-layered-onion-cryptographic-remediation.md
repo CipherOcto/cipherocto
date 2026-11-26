@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against eighty-six rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against eighty-seven rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.72"
+  v: "1.73"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -211,7 +211,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **eighty-six** rounds (rounds 2 through 87, in its `§Adversarial Review`), and
+  RFC records **eighty-seven** rounds (rounds 2 through 88, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -226,7 +226,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.77.0, across eighty-six review rounds.** The list below is the original
+**Done through RFC-0858 v1.78.0, across eighty-seven review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -867,6 +867,36 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-88 rules, and a diagram is a claim
+
+Round 88 re-ran the **non-claim lens** — the ten does-not-do items against the body as it
+stands after §6.2's and §6.3's later amendments — and read the document's **diagrams**.
+
+- **The HIGH was in §1.1's Mermaid architecture graph**, which gave the middle and exit relays
+  `Knows: **Prev Hop** + ...`. **No relay learns the previous hop's gateway id**: §2.3 denies it
+  in terms, §2.7.2's hop record carries **no previous-hop field**, and §3.1's layering excludes
+  it — a relay at hop `i` receives `record[i]` and `record[i+1]`, never `record[i-1]`. A prose
+  instance of the same claim was withdrawn in round 40; the diagram was never reached, because
+  it abbreviates to "Prev Hop" rather than using the phrase the sweeps searched for, **and a
+  diagram is not prose**.
+- **The first MEDIUM was §6.3 contradicting itself** — the cover payload's length MUST equal the
+  live payload's length, and three bullets later "a cover envelope's length is a function of its
+  own payload".
+- **The second MEDIUM was a claim the RFC's own body denies**: six places said "**no volume
+  equality**" and cited §6.3, while §6.2's `COVER_RATIO` is a basis-point multiple of the real
+  rate whose documented `15000` means "one-and-a-half times the real rate".
+
+**The rules an implementation must follow (round 88)**: **a diagram states what a party knows
+and is read as readily as the prose** — a claim in a picture is a claim in the document, and a
+sweep that searches for a sentence never reads a picture; **a normative rule and the summary
+that accompanies it must agree**; and **a property the body denies is withdrawn and the real
+property stated** — the protocol specifies a rate, the volume ratio is the source's to choose,
+and this RFC requires none of it.
+
+**No new code or struct defect.** Round 88 found none, so this mission's two counts are
+unchanged — eighteen live functional code defects and eighteen live documentation and struct
+defects.
 
 ### Phase 3 addendum — the round-87 rules, and a check that was asserted rather than performed
 

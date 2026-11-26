@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.77.0
+version: 1.78.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -38,7 +38,7 @@ The Onion Relay Routing (ORR) protocol defines the privacy-preserving multi-hop 
 which is itself an unlinkability cost (§2.3) — mission-scoped anonymity, and a cover-traffic
 **rate** specified per domain (§6.2). **Traffic analysis is not resisted in general**: the
 envelope's length and the route's length are public on the wire, and the source's volume per
-route is public. The cover traffic has **no timing model and no volume equality** (§6.3), so
+route is public. The cover traffic is a **rate** with **no timing model** and no jitter (§6.2, §6.3), so
 it does not hide the presence of real traffic (G4, and the list in §What This Protocol Does
 Not Do).
 
@@ -58,8 +58,8 @@ ORR provides:
   opens, and can therefore substitute the payload wholesale (§3.3). The remedy is F11 in
   §Future Work
 - Multi-transport onion paths across heterogeneous carriers
-- Cover traffic generation — a **rate**, with **no timing model, no jitter and no volume
-  equality** (§6.3), and **off by default**: both cover knobs default to 0 (§6.2,
+- Cover traffic generation — a **rate**, with **no timing model** and no jitter (§6.3), and
+  **off by default**: both cover knobs default to 0 (§6.2,
   §Operational Requirements), so a default deployment emits **no** cover traffic at all. It
   does not resist traffic analysis in general (§What This Protocol Does Not Do)
 - Mission-scoped onion domains for **smaller, focused** anonymity sets — **not isolated ones**: the envelope carries no domain identifier, so a relay cannot tell whether an envelope belongs to the mission, and the enforcement of domain membership is carried to §Future Work as F13 (§7, §Roles and Authorities)
@@ -92,13 +92,25 @@ section is **wrong**, and the fix is to the summary, not to the body.
    is item F11 in §Future Work.
 3. **No resistance to traffic analysis in general.** The envelope's length, the route's length,
    the source's volume per route and the source's per-route message **ordering** are **public
-   on the wire** (§Security Considerations, Traffic Analysis; §2.3's list of what is public). **Cover traffic is a rate with no timing model and no volume equality**
+   on the wire** (§Security Considerations, Traffic Analysis; §2.3's list of what is public). **Cover traffic is a rate with no timing model**
    (§6.3, G4), so it does **not** hide the presence of real traffic and does **not** hide the
    route's structure. There is **no jitter** in this protocol (§6.3). **The cover traffic is
    not indistinguishable from real traffic**: it is the same format, and the same **length**
    whenever it is emitted against a live message (§6.3), but
    it is not matched in timing, its size **distribution** is not matched, and its route's hop
    set MAY be the live route's own (§6.3, §Operational Requirements).
+   **The volume ratio is the source's to choose, and this RFC requires none of it.**
+   `COVER_RATIO` (§6.2) is a **basis-point multiple of the source's own real message rate** —
+   `10000` is 1.0× and `15000` is one-and-a-half times the real rate — so a source MAY
+   configure a volume equality for its own domain; both cover knobs **default to 0**
+   (§Operational Requirements), so a default deployment emits **no** cover traffic at all. What
+   this RFC does **not** provide is timing indistinguishability, a matched size distribution, or
+   a hop set distinct from the live route's (§6.3). (Corrected in v1.78.0: this item read
+   "**Cover traffic is a rate with no timing model and no volume equality**", which stated as a
+   property of the protocol something §6.2 denies — `COVER_RATIO` **is** a volume-ratio
+   mechanism — and the Summary, the Scope list, the Threat Model's Traffic analysis row and
+   the FAQ repeated the claim and cited §6.3, which specifies no timing model. The claim is
+   withdrawn in all five places and the real property is stated here.)
 4. **No protection against a global passive observer.** An observer who sees every envelope sees
    the route's entry and the route's exit, and can link a source to a destination. What ORR
    provides is that **no single relay** holds both the source and the destination — which is a
@@ -253,14 +265,14 @@ document does not claim; ORR addresses **one** of the five.)
 
 ORR assumes adversarial capabilities:
 
-| Adversary Capability           | Assumption                                                                                                                                                                                                                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Control of transport carriers  | Yes — platforms may log, censor, or modify                                                                                                                                                                                                                                                                    |
-| Control of some overlay relays | Yes — Sybil gateways are assumed                                                                                                                                                                                                                                                                              |
-| Passive global observation     | Plausible — and **not resisted**: see the exclusion list below and §What This Protocol Does Not Do, item 4                                                                                                                                                                                                    |
-| Active manipulation of routes  | Yes — route poisoning assumed                                                                                                                                                                                                                                                                                 |
-| Compromise of relay keys       | **High, and not mitigated** — the hop agreement is ephemeral-**static**, so the relay's static private key recovers that relay's past and future hop layers (§3.3 Key Freshness). The remedy is F9 in §Future Work                                                                                            |
-| Traffic analysis               | Yes — **not mitigated**. The cover traffic is a **rate with no timing model and no volume equality** (§6.3, G4), so it hides neither the presence nor the structure of real traffic. The route's length, the envelope's length and the source's volume per route are public (§What This Protocol Does Not Do) |
+| Adversary Capability           | Assumption                                                                                                                                                                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Control of transport carriers  | Yes — platforms may log, censor, or modify                                                                                                                                                                                                                                             |
+| Control of some overlay relays | Yes — Sybil gateways are assumed                                                                                                                                                                                                                                                       |
+| Passive global observation     | Plausible — and **not resisted**: see the exclusion list below and §What This Protocol Does Not Do, item 4                                                                                                                                                                             |
+| Active manipulation of routes  | Yes — route poisoning assumed                                                                                                                                                                                                                                                          |
+| Compromise of relay keys       | **High, and not mitigated** — the hop agreement is ephemeral-**static**, so the relay's static private key recovers that relay's past and future hop layers (§3.3 Key Freshness). The remedy is F9 in §Future Work                                                                     |
+| Traffic analysis               | Yes — **not mitigated**. The cover traffic is a **rate with no timing model** (§6.3, G4), so it hides neither the presence nor the structure of real traffic. The route's length, the envelope's length and the source's volume per route are public (§What This Protocol Does Not Do) |
 
 ORR does NOT protect against:
 
@@ -284,17 +296,17 @@ flowchart LR
 
     subgraph EntryRelay["Entry Relay"]
         E1[Peel Layer 1]
-        E2[Knows: Own Hop + Next Hop + Cleartext Header]
+        E2[Knows: Own Hop Record + Next Hop's Record + Cleartext Header + Transport Peer Address]
     end
 
     subgraph MiddleRelay["Middle Relay"]
         M1[Peel Layer 2]
-        M2[Knows: Prev Hop + Next Hop]
+        M2[Knows: Own Hop Record + Next Hop's Record + Transport Peer Address]
     end
 
     subgraph ExitRelay["Exit Relay"]
         X1[Peel Layer 3]
-        X2[Knows: Prev Hop + Destination Gateway + Cleartext Header]
+        X2[Knows: Own Hop Record + Destination Gateway + Cleartext Header + Transport Peer Address]
     end
 
     subgraph Destination["Destination Node"]
@@ -306,6 +318,18 @@ flowchart LR
     M1 -->|Layer 1 envelope| X1
     X1 -->|Destination-layer envelope| D
 ```
+
+**What each relay knows (corrected in v1.78.0).** The three relay nodes above state §2.3's
+knowledge rows. **No relay learns the previous hop's gateway id**: §2.7.2's hop record carries
+**no previous-hop field**, and §3.1's layering means a relay at hop `i` receives `record[i]` and,
+after peeling, `record[i+1]` — never `record[i-1]`, which was inside `payload_blob[i-1]` and was
+consumed by hop `i-1`. What a relay observes of the hop before it is the **transport peer
+address** it was handed the envelope by, which is a fact about the **carrier** and **not** an
+onion-level identity (§2.3). (Corrected in v1.78.0: this diagram told the reader that the
+**middle** and **exit** relays know the **previous hop**, which the construction denies. A prose
+instance of the same claim — an Implementation Note reading "Each relay knows ONLY: previous
+hop, next hop" — was withdrawn in round 40; the diagram was never reached, because it
+abbreviates to "Prev Hop" rather than using the phrase the earlier sweeps searched for.)
 
 ### 2. Onion Route Structure
 
@@ -3044,6 +3068,12 @@ rates. They are:
   the preceding **60 seconds** — the rate window. It is a rate of the source's own messages,
   counted over the same window, and it is **not** the rate of the network's traffic.
 - **`COVER_RATIO`** is the multiple of `real_traffic_rate` to cover, in **basis points**
+  (Corrected in v1.78.0: five places stated as a property of this RFC that it has "**no volume
+  equality**" — the Summary, the Scope list, the does-not-do item 3, the Threat Model's Traffic
+  analysis row and the FAQ — and cited §6.3 for it. §6.3 specifies **no timing model**; the
+  **volume ratio** is specified **here**, in §6.2, as `COVER_RATIO`, and a source may configure
+  an exact rate equality with it. The claim is withdrawn in the five places, and §What This
+  Protocol Does Not Do, item 3, now states the real property.)
   (10000 = 1.0×), so a value of `15000` means cover traffic is one-and-a-half times the real
   rate. It is the domain's `CoverPolicy::Proportional { ratio }` field (§2.5) and MUST be in
   the range **0 to 65535 inclusive** — the range of the `u16` that carries it. (Corrected in
@@ -3098,9 +3128,15 @@ The properties that are **not** delivered, and are stated rather than promised:
 
 - **Same timing patterns** — §6.2 specifies a rate, not a timing model. There is no jitter,
   no scheduling discipline and no burst model in this RFC.
-- **Same size distribution** — there is no padding and no size bucketing, so a cover
-  envelope's length is a function of its own payload and nothing matches a real envelope's
-  distribution.
+- **Same size distribution** — there is no padding and no size bucketing, so nothing matches a
+  real envelope's **distribution**. (Corrected in v1.78.0: this bullet said a cover envelope's
+  length is "a function of its own payload", which contradicts the rule **three bullets above**
+  it — that the cover payload's length MUST equal the live payload's length — and dropped the
+  "**where the cover traffic is the floor alone**" qualifier that §6.1's own comment carries.
+  The length of a cover envelope emitted against a live message is a function of the **live**
+  payload's length; where the cover traffic is the floor alone, there is no live message to
+  match and this RFC specifies **no** length rule at all, so the cover envelope's length is a
+  function of its own payload.)
 - **Same route construction** — §8's route selection is deterministic, so a cover route built
   from the same DRS inputs as a real route may have the **same hop set**, which is itself a
   distinguisher. A cover route must therefore be a **separate route instance**, and **the
@@ -4589,7 +4625,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.77.0** (corrected in v1.77.0: the pointer was still at revision 1.76.0 — it had itself
+1.78.0** (corrected in v1.78.0: the pointer was still at revision 1.77.0 — it had itself
+been corrected in v1.77.0: the pointer was still at revision 1.76.0 — it had itself
 been corrected in v1.76.0: the pointer was still at revision 1.75.0 — it had itself
 been corrected in v1.75.0: the pointer was still at revision 1.74.0 — it had itself
 been corrected in v1.74.0: the pointer was still at revision 1.73.0 — it had itself
@@ -4647,7 +4684,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-one** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-two** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4662,9 +4699,9 @@ governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implem
 closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures and the v1.45.0 cover-traffic closures and the v1.46.0 design-goal closures and the v1.47.0 mission-conformance closures and the v1.48.0 destination-descriptor closures and the v1.49.0 closure-propagation closures and the v1.50.0 key-lifecycle closures and the v1.51.0 lifecycle-record closures and the v1.52.0 operational-requirements closures and the v1.53.0 implicit-assumptions closures and the v1.54.0 adversary-analysis closures and the v1.55.0 determinism-requirements closures and the v1.56.0 roles-and-authorities closures and the v1.57.0 performance-targets closures and the v1.58.0 test-vector closures and the v1.59.0 error-handling closures and the v1.60.0 rationale closures and the v1.61.0 motivation closures and the v1.62.0 implementation-phase closures and the v1.63.0 key-file closures and the v1.64.0 neighbour-closure closures and the v1.65.0 documentation closures and the v1.66.0 table-integrity closures and the v1.67.0 function-level closures and the v1.68.0 struct-definition closures and the v1.69.0 research-record closures and the v1.70.0 dependency-rationale closures and the
 v1.71.0 DRS-code-module closures and the v1.72.0 neighbour-version-record closures and the v1.73.0 description-document closures and the v1.74.0 link closures and the
 v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures and the
-v1.77.0 platform-inventory closures.
+v1.77.0 platform-inventory closures and the v1.78.0 non-claim closures.
 The five
-answers below were re-checked against the v1.77.0 text).
+answers below were re-checked against the v1.78.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4917,6 +4954,7 @@ to match.
 | Round 85 (the summary-and-knowledge-partition lens: the RFC's own description of itself — its Summary, its §Alternatives Considered, and the knowledge partition they lean on)                                                                                                | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r85-summary-and-knowledge-lens.md`                                                                                                         | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was that the RFC's knowledge statements were narrower than the protocol delivers** — §2.3's table, §Summary's bullet, §Roles and Authorities' per-hop table and the **normative** Role/Authority Coverage Table all said a relay knows only "the next hop's **gateway id**", while §2.3's own paragraph says a relay "receives `record[i]` and, after peeling, `record[i+1]`", §2.7.2 says "after peeling, the next hop's record", and §3.1 step 2j says the relay "learns it only by opening that blob" — so a relay holds four fields, not one ✓. **The isolation bound does not move**: the extra `transport_vector_root` and `ephemeral_public_key` are public and the `inclusion_path` is opaque ✓. The **first MEDIUM was that the destination's header knowledge is counted as eight fields in §2.3 and seven in the other two tables**, the omitted one being the `route_nonce`, while §2.3 claims the tables agree ✓. **What the sweep found sound**: the Summary's opening claims ✓, both cover knobs defaulting to 0 ✓, §7.1's key-isolation line ✓, §Alternatives Considered ✓, §What This Protocol Does Not Do ✓, and §2.3's Exit Relay row ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Round 86 (the carrier-ceiling lens: the per-carrier maximum payload that §2.7.7 sizes an onion route against, followed out of this RFC and into the documents that own it)                                                                                                    | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r86-carrier-ceiling-lens.md`                                                                                                               | **3 findings** — **2 HIGH, 1 MEDIUM**. The **first HIGH was a contradiction in an Accepted RFC that this RFC had been quietly resolving on its own behalf**: RFC-0850's platform table says Bluetooth **512 bytes** and its §8.5 fragmentation table says BLE **244 bytes**, while the two tables give the **same** value for all twelve carriers they share — so they state the same quantity and one is wrong — and RFC-0858 §2.7.7 carried a rule reading "this RFC uses §8.5's values where the two tables disagree", which a **DOT** implementer reading RFC-0850 and no other document could not see ✓. The **second HIGH was that the wrong value had propagated** — the network architecture document's §15.1 platform table copies the Bluetooth row's **512B** ✓. The **first MEDIUM was that RFC-0850's section numbers were cited here as bare §N** — eight places name a section this RFC does not have, and one read as a claim about this document ✓. **What the sweep found sound**: the character-valued ceilings ✓, the exclusion-threshold arithmetic ✓, and the carriers the two RFC-0850 tables share ✓. **(Corrected in v1.77.0 — round 87 found two of these claims to be false.)** The **platform table's count** ✗ — RFC-0850's table has **twenty-three** rows, not twenty-one, and the architecture document's "20 total" did **not** agree with it: it stopped at `0x0014` and omitted **QUIC (`0x0015`), TCP (`0x0016`) and UDP (`0x0017`)**, a gap of three carriers that RFC-0858 §2.7.7 names. And the adapter table's **433** beside "Bluetooth" was a stale **line** count, not a file count. **A check asserted rather than performed is not a check** ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Round 87 (the counting lens: every registry, every table and every measured figure in this RFC and in the documents that describe it, checked against what it counts)                                                                                                         | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r87-counting-lens.md`                                                                                                                      | **7 findings** — **2 HIGH, 3 MEDIUM, 2 LOW**. The **first HIGH was that the architecture document's platform set had a gap in it**: its §15.1 was headed "**Platform Types (20 total)**" and ended at `0x0014`, while RFC-0850 defines **twenty-three** and RFC-0863 says "**23** platform adapters" — so **QUIC (`0x0015`), TCP (`0x0016`) and UDP (`0x0017`)** appeared **nowhere** in the document, though this RFC's §2.7.7 names all three, two of them as **Unlimited** carriers and one as the **65535-byte** ceiling one byte below Matrix's ✓. The **second HIGH was a false closure in round 86's own record**: round 86 recorded as a soundness check that "RFC-0850's twenty-one rows and the architecture document's '20 total' agree", and **both halves are false** — the table has **twenty-three** rows and the two documents did **not** agree, the difference being exactly the three-carrier gap — and it read the adapter table's **433** as a file count when the column is **Lines** ✓. The **first MEDIUM was a stale allocation map in an Accepted RFC**: RFC-0862's Appendix A reserved `0x16-0x9F` for "future RFC-0850 platform types" while RFC-0850 has assigned `TCP=0x0016` and `UDP=0x0017` since **June 2026** ✓. The **second MEDIUM was a count without a date**: the registry's derivation rule says "**Seven** of the **eighteen**" while the parenthesis beneath it says "**six** of the registry's own **fourteen**" — both true **at v1.11.0**, and the parenthesis now says so ✓. The **third MEDIUM was the document's statistics drifting from its own header**: the header was refreshed in round 20 while §16.1's per-crate figures still carried **2026-05-30**'s values — **nineteen of nineteen** stale ✓. The **LOWs**: the mission's "**thirteen** vectors" against this RFC's **fifteen** published ones, and round 86's incomplete list of the **ten** carriers that live only in the platform table ✓. **What the sweep found sound**: the registry's **eighteen** rows and the enum's **twenty-three** variants ✓, the actor arithmetic totalling **eighteen** ✓, the **fourteen** KDF labels ✓, the error table's **twenty-six** rows over **twenty-three** variants ✓, the header's **eight** fields and **172** bytes ✓, the MAC's **five** covered fields ✓, and the threshold arithmetic — **1342**, **3562**, **61974**, **-1562** — ✓                                                                                            |
+| Round 88 (the non-claim lens, second pass: the ten does-not-do items against the body as it stands after §6.2's and §6.3's later amendments, plus the document's own diagrams)                                                                                                | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r88-non-claim-lens.md`                                                                                                                     | **3 findings** — **1 HIGH, 2 MEDIUM**. The **HIGH was in the document's own architecture diagram**: §1.1's Mermaid graph gave the middle and exit relays `Knows: **Prev Hop** + ...`, which §2.3 denies in terms, §2.7.2's hop record cannot deliver (**no previous-hop field**), and §3.1's layering excludes — a relay at hop `i` receives `record[i]` and `record[i+1]`, never `record[i-1]`; a prose instance of the same claim was withdrawn in round 40 and **the diagram was never reached**, because it abbreviates to "Prev Hop" rather than using the phrase the sweeps searched for, and a diagram is not prose ✓. The **first MEDIUM was §6.3 contradicting itself**: the same section says the cover payload's length MUST equal the live payload's length and, three bullets later, that a cover envelope's length is "a function of its own payload" — and the second dropped the "**where the cover traffic is the floor alone**" qualifier §6.1's comment carries ✓. The **second MEDIUM was a claim the RFC's own body denies**: six places stated "**no volume equality**" and cited §6.3, while §6.2's `COVER_RATIO` is a basis-point multiple of the real rate whose documented value `15000` means "one-and-a-half times the real rate" — a volume-ratio mechanism; the claim is withdrawn and the **real property** stated, and the security conclusion now rests on a true premise ✓. **What the sweep found sound**: the ten items themselves — item 6's **five** off-wire preimage fields against §2.1's eight-field preimage, item 7 against §10.1's bounded duplicate set, item 9's `0x0105`, item 10's default of 0 — ✓, and the **no previous-hop** invariant, which the diagram alone contradicted ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -10629,6 +10667,83 @@ four** fields ✓, the threshold arithmetic ✓ (`282 + (320 + 370 x H)` = **134
 **3562** at `H = 8`, **61974** at `H = 8` on a 65536 carrier, **-1562** for Discord at
 `H = 8`), and the **five** carriers excluded at every hop count ✓.
 
+### Round 88 — the non-claim lens, and the abbreviation the sweeps could not reach
+
+Round 36 audited the ten **does-not-do** items against the body, at v1.26.0. Since then §6.2
+gained `COVER_RATIO`'s basis-point semantics (v1.4.6, v1.4.9) and §6.3 gained the
+**same-length MUST** (v1.45.0) — two amendments that changed what the governing list had to
+say, and the list was never re-checked against them. Round 88 re-runs the lens on the body as
+it now stands.
+
+**3 findings: 1 HIGH, 2 MEDIUM.** v1.78.0 closes them.
+
+**The HIGH was in the document's own architecture diagram.** §1.1's Mermaid graph gives each
+relay a node that states what it knows:
+
+> `M2[Knows: Prev Hop + Next Hop]`
+> `X2[Knows: Prev Hop + Destination Gateway + Cleartext Header]`
+
+**No relay learns the previous hop's gateway id.** §2.3 says so in terms, §2.7.2's hop record
+carries **no previous-hop field**, and §3.1's layering means a relay at hop `i` receives
+`record[i]` and, after peeling, `record[i+1]` — never `record[i-1]`, which was inside
+`payload_blob[i-1]` and was consumed by hop `i-1`. A relay observes of the hop before it only
+the **transport peer address** it was handed the envelope by, which is a fact about the
+**carrier** and not an onion-level identity.
+
+This is a defect the loop had already found **in prose**, in round 40: an Implementation Note
+reading "Each relay knows ONLY: previous hop, next hop" was withdrawn. **The diagram was never
+reached**, because it abbreviates to "**Prev Hop**" rather than using the phrase the sweeps
+searched for, and a diagram is not prose. Eighty-eight rounds of sweeping for the sentence
+never once read the picture. The three relay nodes now state §2.3's rows — own hop record, the
+next hop's record, the cleartext header where it applies, and the transport peer address — and
+the graph is followed by the sentence that says why the previous hop is not among them.
+
+**The first MEDIUM was §6.3 contradicting itself.** The section lists what a cover envelope
+MUST match, and among them:
+
+> the cover payload's length MUST equal the live payload's length
+
+Three bullets later, in the list of what is **not** delivered:
+
+> **Same size distribution** — there is no padding and no size bucketing, so a cover envelope's
+> length is a function of its own payload
+
+**Both cannot be true.** Under the MUST, a cover envelope's length is a function of the
+**live** payload's length. The "not delivered" bullet also dropped the "**where the cover
+traffic is the floor alone**" qualifier that §6.1's own comment carries, so it claimed the
+property even where the floor-alone case leaves the cover envelope's length unconstrained. The
+bullet now states the distribution claim without contradicting the rule, and states which case
+each half belongs to.
+
+**The second MEDIUM was a claim the RFC's own body denies.** Six places stated that this
+protocol has "**no volume equality**" — the Summary, the Scope list, the does-not-do item 3,
+the Threat Model's Traffic analysis row, the FAQ, and the round-12 narrative that withdrew the
+earlier "hides the presence of real traffic" claim. **§6.2 says the opposite.** `COVER_RATIO` is
+"the multiple of `real_traffic_rate` to cover, in **basis points** (10000 = 1.0×), so a value of
+`15000` means cover traffic is one-and-a-half times the real rate" — a **volume-ratio
+mechanism**, with a documented range of 0 to 65535 and a worked example. Five of the six
+citations pointed at **§6.3**, which specifies no **timing** model and says nothing about
+volume.
+
+The claim is **withdrawn** where it was stated as a property of the protocol, and the **real
+property** is stated instead: the protocol specifies a **rate**, the **volume ratio is the
+source's to choose**, this RFC **requires none** of it, and both cover knobs **default to 0**,
+so a default deployment emits no cover traffic at all. What the protocol does **not** provide
+is timing indistinguishability, a matched size distribution, or a hop set distinct from the
+live route's. The security conclusion is unchanged and now rests on a true premise.
+
+**What the sweep found sound.** The ten items themselves ✓ — item 1's forward-secrecy denial
+against §3.3's "past **and** future" ✓, item 2's destination-layer limit against §3.3 ✓, item 4's
+weaker property against §Summary's phrase ✓, item 5 against the Threat Model's exclusion list ✓,
+item 6's **five** off-wire preimage fields against §2.1's eight-field preimage ✓ (`mission_id`,
+`route_epoch`, `entry_gateway`, `exit_gateway` and `construction_timestamp` — the other three,
+`hop_count`, `layered_route_root` and `route_nonce`, are on the wire), item 7 against §10.1's
+bounded duplicate set ✓, item 8 against RFC-0850's proof-less envelope ✓, item 9's `0x0105`
+against §Compatibility — ✓, item 10's `min_transport_diversity` against §Operational
+Requirements' default of 0 ✓; the **four** carriers §8.5 lists that §2.7.7 does not ✓; the
+cover route's same-`hop_count` rule against §Operational Requirements ✓; and the **no
+previous-hop** invariant itself, which the diagram alone contradicted ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -12596,6 +12711,29 @@ stays `0x0105` and **no migration entry is required**.
   performed; one that was not is a defect in the record.
 - **A count that belongs to a revision says which revision.**
 
+### v1.78.0 is not a wire change, and a diagram is not prose
+
+**Added in v1.78.0.** v1.78.0 re-runs the **non-claim lens** on the body as it stands after
+§6.2's and §6.3's later amendments: §1.1's architecture **diagram** is corrected to agree with
+§2.3 on what a relay knows, §6.3's "not delivered" list no longer contradicts the rule three
+bullets above it, and the **"no volume equality"** claim is withdrawn from the five places that
+stated it as a property of the protocol and replaced with the **real property**. The wire
+version stays `0x0105` and **no migration entry is required**.
+
+**What an implementation must follow (v1.78.0).**
+
+- **Nothing changes on the wire.** v1.78.0 corrects a diagram, a self-contradiction and a
+  withdrawn claim.
+- **No relay learns the previous hop's gateway id.** A relay knows its own hop record, the next
+  hop's record where it has one, the cleartext header, and the transport peer address it was
+  handed the envelope by. §2.3's rows are the authority.
+- **A diagram is a claim.** The Mermaid graphs state what a party knows, and they are read as
+  readily as the prose — a claim in a picture is a claim in the document.
+- **A normative rule and a statement about it must agree.** Where a section says a value MUST
+  equal another, the section's own summary of what is not delivered must not say otherwise.
+- **The volume ratio is the source's to choose.** `COVER_RATIO` (§6.2) is a basis-point multiple
+  of the source's real message rate; this RFC requires no ratio, and both knobs default to 0.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -13548,7 +13686,7 @@ envelopes on a **cover route** — a second, separate route instance with the **
 evidence of inactivity.
 
 **It does NOT make real and dummy traffic indistinguishable, and it does NOT frustrate
-traffic analysis.** There is **no timing model and no volume equality** (§6.3), there is **no
+traffic analysis.** There is **no timing model** (§6.3), there is **no
 jitter**, its **size distribution** is not matched, and its route's hop set MAY be the live
 route's own (§6.3). Its envelopes are the **same length** as the live route's — the same
 `hop_count`, and the same payload length whenever a cover envelope is emitted against a live
@@ -13672,6 +13810,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.75.0 | 2026-11-25 | **Round 85 — the summary-and-knowledge-partition lens: the RFC's own description of itself, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was that the RFC's knowledge statements were narrower than the protocol delivers**: five places — §Summary's bullet, §2.3's Entry and Middle Relay rows, §Roles and Authorities' per-hop table, and the **normative** Role/Authority Coverage Table's "MUST learn" cell — said a relay knows only "the next hop's **gateway id**", while §2.3's **own paragraph** says a relay at hop `i` "receives `record[i]` and, after peeling, `record[i+1]`", §2.7.2 says "after peeling, the next hop's record — and no other", and §3.1 step 2j says the relay "learns it only by opening that blob" — so a relay holds the next hop's **whole record**: its gateway id, its `transport_vector_root`, its `ephemeral_public_key` and its `inclusion_path`. **How it got that way is the interesting part**: rounds 28, 40 and 51 each found the knowledge statements disagreeing and each **narrowed** them to match, so four places were made to agree with each other and **none of the four was checked against §2.7.2 or §3.1** — a closure that propagates a statement without testing it against the construction it describes propagates the error too. **The isolation bound does not move, and nothing is weakened**: the `transport_vector_root` and the `ephemeral_public_key` are **public** (the next hop's own cleartext header carries both), and the `inclusion_path` is a **Merkle path of opaque commitments** whose siblings reveal no hop's identity, so **no relay learns any hop beyond the next one and no relay can reconstruct the route**. The **first MEDIUM was that the destination's header knowledge is counted as eight fields in §2.3 and seven in the other two tables**: the outer header has exactly eight fields (§2.7.1), the Role/Authority Coverage Table said "**seven** of the header's values", §Roles and Authorities listed six plus the route root, and the one omitted in both was the **`route_nonce`** — while §2.3's own header claims the two tables "now agree". **What the sweep found sound**: §Summary's opening claims ✓ (the inclusion path is opaque, so the route cannot be reconstructed); "sender-receiver unlinkability" ✓ as §What This Protocol Does Not Do item 4 defines it; "mission-scoped anonymity" ✓ as §7.2's **key** isolation, with the relay-enforced domain carried as F13; both cover knobs defaulting to 0 ✓; §7.1's "smaller, focused" line ✓; §Alternatives Considered ✓; §What This Protocol Does Not Do ✓; and §2.3's Exit Relay row ✓ (the destination is not a hop and has no record). **The wire version does NOT move**: v1.75.0 corrects what the document says about itself, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.76.0 | 2026-11-25 | **Round 86 — the carrier-ceiling lens: the per-carrier maximum payload that §2.7.7 sizes an onion route against, 3 findings (2 HIGH / 1 MEDIUM), all closed here.** The **first HIGH was a contradiction in an Accepted RFC that this RFC had been quietly resolving on its own behalf**: RFC-0850 states a per-carrier `max_payload_bytes` in **two** tables — its platform table and §8.5's Carrier-Specific Fragmentation table — and they give the **same** value for all twelve carriers they share (Telegram 4096, Discord 2000, Matrix/Nostr/Signal/WhatsApp/WebRTC 65536, IRC 512, Slack 40000, Webhook and QUIC Unlimited, LoRa 256), so the two tables state **the same quantity** and the platform table's **Bluetooth 512 bytes** against §8.5's **BLE 244 bytes** is a wrong value, not a distinction; **244 bytes is correct**, being BLE's usable payload per advertisement, and §8.5's "Multi-advertisement reassembly" strategy is only coherent with it. Round 74 **found** this — its record says the platform table's "values were wrong, with **BLE at 244 bytes**, not 512" — and **never fixed it**; instead it wrote the rule into **this** RFC: "**This RFC uses §8.5's values where the two tables disagree**", which a **DOT** implementer reading RFC-0850 and no other document cannot see. **A rule that papers over a contradiction in another document is not a rule; it is the contradiction, moved.** The **second HIGH was that the wrong value had propagated**: the network architecture document's §15.1 platform table copies the Bluetooth row's **512B**, so the stale number lived in **two** documents and this RFC's sizing rule silently disagreed with both. RFC-0850 becomes v1.7.2 with the platform table corrected to **244 bytes**, the architecture document's §15.1 is corrected, and this RFC's rule is withdrawn. The **first MEDIUM was that RFC-0850's section numbers were cited here as bare `§N`**: eight places name §8.5, §8.7.2 or §8.7.3, which **this** RFC does not have — each resolvable only by inferring the owner from the clause before it, and one reading as a claim about **this** document ("**This RFC uses §8.5's values**"); the live-body instances now name RFC-0850 explicitly and the round narratives keep their historical wording. **What the sweep found sound**: the **character-valued** ceilings ✓ (QQ, WeChat, Reddit, DingTalk and Lark are not byte ceilings, and §2.7.7 bounds only the byte-valued ones); the **exclusion threshold** arithmetic ✓ (Twitter ~206, Bluesky ~221, BLE 244, LoRa 256 and IRC 512 are all below the 1342-byte threshold at `H = 2` and therefore at every `H`); and the carriers the two RFC-0850 tables share ✓. **(Corrected in v1.77.0: the platform table's count was asserted rather than performed and was false — RFC-0850's table has twenty-three rows, the architecture document's "20 total" omitted QUIC, TCP and UDP, and the adapter table's 433 beside "Bluetooth" was a stale **line** count, not a file count.)** **The wire version does NOT move**: v1.76.0 corrects a declared carrier limit and a citation, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.77.0 | 2026-11-26 | **Round 87 — the counting lens: every registry, every table and every measured figure, checked against what it counts, 7 findings (2 HIGH / 3 MEDIUM / 2 LOW), all closed here.** The **first HIGH was that the architecture document's platform set had a gap in it**: its §15.1 was headed "**Platform Types (20 total)**" and ended at `0x0014`, while RFC-0850 defines **twenty-three** platform types (`0x0001` to `0x0017`), RFC-0863 states "**23** platform adapters", and the tree carries **23** adapter crates — so **QUIC (`0x0015`), TCP (`0x0016`) and UDP (`0x0017`)** appeared **nowhere** in the document, though this RFC's §2.7.7 names all three, Webhook, NativeP2P, QUIC and TCP as the **Unlimited** carriers and UDP's ceiling as the **65535 bytes** one byte below Matrix's 65536; §16.1's adapter table omitted **NativeP2P, QUIC, TCP and UDP** for the same reason, and the document's two Mermaid subgraphs said "19" — the inventory is completed and the counts are now **23**. The **second HIGH was a false closure in round 86's own record**: round 86 recorded as a soundness check that "RFC-0850's twenty-one rows and the architecture document's '20 total' agree with their own tables", and **both halves are false** — RFC-0850's table has **twenty-three** rows and the two documents did **not** agree, the difference being exactly the three-carrier gap — while round 86 also read the adapter table's **433** beside "Bluetooth" as a **file count** when the column is **Lines** and the figure was a **2026-05-30** snapshot; **a check that is asserted rather than performed is not a check**, and round 86's narrative, review row and Version History row are corrected. The **first MEDIUM was a stale allocation map in an Accepted RFC**: RFC-0862's Appendix A allocated `0x01-0x15` to RFC-0850 platform types and reserved `0x16-0x9F` for "future RFC-0850 platform types", while RFC-0850 has assigned `PlatformType::Tcp = 0x0016` and `PlatformType::Udp = 0x0017` since **June 2026** — the ownership was never in conflict, only the **status** — and RFC-0862's diagram's "**21** platform adapters" was stale too; RFC-0862 becomes v1.3.0. The **second MEDIUM was a count without a date**: the registry's derivation rule says "**Seven** of the **eighteen**" are not the snake_case of their variant while the parenthesis beneath it says the old rule invalidated "**six** of the registry's own **fourteen** normative names" — both true **at v1.11.0**, neither true now, and the parenthesis now says which revision it describes. The **third MEDIUM was the document's statistics drifting away from its own header**: the header's totals were refreshed in round 20 while §16.1's per-crate **Lines** column still carried **2026-05-30**'s values (**nineteen of nineteen** stale, nine of the nineteen **Tests** figures too), and the document's own convention is now stated and applied. The **LOWs**: the mission's "**thirteen** vectors" against this RFC's **fifteen** published ones (Vectors 1 to 13 plus **2b** and **2c**), and round 86's incomplete list of the **ten** carriers that live only in the platform table. **What the sweep found sound**: the registry's **eighteen** rows and the enum's **twenty-three** variants, the actor arithmetic totalling **eighteen**, the **seven** non-snake_case names, the **fourteen** KDF labels, the error table's **twenty-six** rows over **twenty-three** variants, the header's **eight** fields and **172** bytes, the MAC's **five** covered fields, and the threshold arithmetic — **1342**, **3562**, **61974**, **-1562**. **The wire version does NOT move**: v1.77.0 corrects inventories, counts and citations, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.78.0 | 2026-11-26 | **Round 88 — the non-claim lens, second pass: the ten does-not-do items against the body as it stands after §6.2's and §6.3's later amendments, plus the document's own diagrams, 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was in the document's own architecture diagram**: §1.1's Mermaid graph gave the middle and exit relays `Knows: **Prev Hop** + ...`, which §2.3 denies in terms, which §2.7.2's hop record cannot deliver (**no previous-hop field**) and which §3.1's layering excludes — a relay at hop `i` receives `record[i]` and, after peeling, `record[i+1]`, never `record[i-1]`, which was inside `payload_blob[i-1]` and was consumed by hop `i-1`; a relay observes of the hop before it only the **transport peer address** it was handed the envelope by, which is a fact about the **carrier** and not an onion-level identity; a prose instance of the same claim — an Implementation Note reading "Each relay knows ONLY: previous hop, next hop" — was withdrawn in round 40, and **the diagram was never reached**, because it abbreviates to "Prev Hop" rather than using the phrase the sweeps searched for, and **a diagram is not prose**; the three relay nodes now state §2.3's rows and the graph is followed by the sentence that says why the previous hop is not among them. The **first MEDIUM was §6.3 contradicting itself**: the section says the cover payload's length MUST equal the live payload's length and, three bullets later, that a cover envelope's length is "a function of its own payload" — and the second dropped the "**where the cover traffic is the floor alone**" qualifier that §6.1's own comment carries; the bullet now states the distribution claim without contradicting the rule. The **second MEDIUM was a claim the RFC's own body denies**: six places stated that the protocol has "**no volume equality**" — the Summary, the Scope list, the does-not-do item 3, the Threat Model's Traffic analysis row, the FAQ and the round-12 narrative — and five of them cited §6.3, which specifies **no timing model** and says nothing about volume, while §6.2's `COVER_RATIO` is a basis-point multiple of the source's real message rate whose documented value `15000` means "one-and-a-half times the real rate": a **volume-ratio mechanism**; the claim is **withdrawn** in the five places and the **real property** is stated instead — the protocol specifies a **rate**, the volume ratio is **the source's to choose**, this RFC **requires none** of it, both cover knobs **default to 0**, and what the protocol does not provide is timing indistinguishability, a matched size distribution, or a hop set distinct from the live route's; the security conclusion is unchanged and now rests on a true premise. **What the sweep found sound**: the ten items themselves — item 1 against §3.3's "past **and** future", item 2 against §3.3, item 4 against §Summary's phrase, item 5 against the Threat Model's exclusion list, item 6's **five** off-wire preimage fields against §2.1's eight-field preimage, item 7 against §10.1's bounded duplicate set, item 8 against RFC-0850's proof-less envelope, item 9's `0x0105` against §Compatibility, item 10's default of 0 — and the **no previous-hop** invariant, which the diagram alone contradicted. **The wire version does NOT move**: v1.78.0 corrects a diagram, a self-contradiction and a withdrawn claim, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

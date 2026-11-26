@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.82.0
+version: 1.83.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -4625,7 +4625,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.82.0** (corrected in v1.82.0: the pointer was still at revision 1.81.0 — it had itself
+1.83.0** (corrected in v1.83.0: the pointer was still at revision 1.82.0 — it had itself
+been corrected in v1.82.0: the pointer was still at revision 1.81.0 — it had itself
 been corrected in v1.81.0: the pointer was still at revision 1.80.0 — it had itself
 been corrected in v1.80.0: the pointer was still at revision 1.79.0 — it had itself
 been corrected in v1.79.0: the pointer was still at revision 1.78.0 — it had itself
@@ -4688,7 +4689,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-six** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-seven** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4704,9 +4705,9 @@ closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire 
 v1.71.0 DRS-code-module closures and the v1.72.0 neighbour-version-record closures and the v1.73.0 description-document closures and the v1.74.0 link closures and the
 v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures and the
 v1.77.0 platform-inventory closures and the v1.78.0 non-claim closures and the
-v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures.
+v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures and the v1.83.0 compatibility-record closures.
 The five
-answers below were re-checked against the v1.82.0 text).
+answers below were re-checked against the v1.83.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4964,6 +4965,7 @@ to match.
 | Round 90 (the module-tree lens: the description surfaces' picture of the code, read against the tree)                                                                                                                                                                         | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r90-module-tree-lens.md`                                                                                                                   | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was a tree that had not been a tree for months**: the networking implementation guide's **Module Tree** block — the map an implementer uses to find the code — listed **55** files where the crate has **179**, and **fourteen of the files it named do not exist anywhere in `crates/octo-network/src`** (`network.rs`, `capabilities.rs`, `envelope_crypto.rs`, `mission_keys.rs`, `key_hierarchy.rs`, `native_p2p.rs`, `telegram.rs`, `discord.rs`, `matrix.rs`, `risc0.rs`, `mempool.rs`, `proofs.rs`, `verification.rs`, `boundary.rs`); it drew **`pce/` as a top-level directory** when it lives at `dot/pce/`, and **omitted eight directories that exist** (`common`, `dc`, `gossip`, `quota`, `reputation`, `sender`, `specialized`, `sync`). Round 33 corrected the **ORR slice** of that tree and said so in its closure; the rest was never reconciled. The guide's prose made the same claim — "**Existing code:** `crates/octo-network/src/network.rs` provides a minimal Phase 1 peer list" — and that file does not exist. The tree is regenerated from the crate with each file's own doc comment ✓. The **LOW was a phantom crate in the substrate's grand design**: the RFC-0967 row named `crates/cipherocto-policy/`, a crate that has never existed under that name — **RFC-0206 resolved the naming**: the crate is `octo-policy`, "**NOT** `cipherocto-policy`" ✓. The **gate is new**: `scripts/lint-doc-paths.py` fails the build when a document in `docs/architecture/` or `docs/07-developers/` names a crate path that does not exist, and excludes the RFCs and missions on purpose — their review narratives name files and revisions **as history**, and a deleted file is a historical fact, not a defect ✓. **What the sweep found sound**: the ORR's own slice of the tree — the seven files this RFC's §Key Files to Modify names are exactly the seven the crate has ✓ — and the crate's file count, **179**, which is the figure the architecture document's own header states ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Round 91 (the ledger lens: the mission's own record — its defect lists, its counts and its round table — checked against the code and against itself)                                                                                                                         | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r91-ledger-lens.md`                                                                                                                        | **3 findings** — **1 HIGH, 2 MEDIUM**. The **HIGH was a CRITICAL with no test**: the mission has **four** CRITICALs (C1 to C4) and two places in it say so, but the Phase 3 test plan opens "The **three** CRITICALs get tests that FAIL on the current code" and lists **three** — so **C4, "the exit sees the plaintext", has no test**, and the sentence agrees with the list, which is what makes the omission invisible. C4 is the defect the mission exists to remove — its own description says the layered onion "provides **NO confidentiality against its own relays**" — and it is still live: `orr/onion.rs` asserts `assert_eq!(peeled_exit.inner_payload, payload)` and `ocrypt/onion.rs`'s RFC-canonical KDF has **zero call sites**. **A plan that omits the failing test for its most severe defect can report "done" with the exit still reading the payload.** The plan now names four tests and says the shipped test is **replaced**, not supplemented ✓. The **first MEDIUM was a count that had not moved in months**: the mission's §The review rounds opens "**Thirteen rounds**" above a table of **sixty-eight** rows, in a mission whose RFC has recorded **ninety** rounds ✓. The **second MEDIUM was arithmetic that does not add up**: round 3's gap lens is recorded as "the 43 normative rules ... **2 satisfied, 2 partial, 22 contradicted, 18 absent**", and those four figures sum to **44** against the **43** rules claimed, with nothing recording which rule was counted twice ✓. **What the sweep found sound**: the ledger's **own claims about the code**, every one of them checked against the tree — the `orr/mod.rs` header's **forward secrecy**, the `orr/cover_traffic.rs` header's "indistinguishable" and its forbidden `"orr:cover_traffic:v1"` XOF key, the `orr/route.rs` header's "maximize censorship resistance" and "prevents long-term traffic analysis", the **four** `ROUTE_FLAG_*` constants, the "cover flag is encrypted in the innermost layer" comment, the **six-field** route-id preimage, the missing `route_nonce` and `inclusion_path`, the forbidden `"orr:*"` salts, the `drs/mission_routing.rs` header's "Stealth routing (censorship resistance, metadata minimization)" and its `PartitionMetrics` "`>` 20%" against a `>= 20` branch, the absence of AAD, of a destination layer and of any replay state in the onion path, and the MAC preimage of only the label, the session key and the two ciphertexts — **all still true** ✓, and the mission's Phase 2 file list, whose **eight paths all exist** ✓ |
 | Round 92 (the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine)                                                                                                                     | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r92-class-mapping-re-audit.md`                                                                                                             | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` has a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly. **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row it cites that "deterministic given same keys/nonces" does not discriminate. The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row ✓. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection said the two tables have "**four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows and the "other way round" list below names **four** ✓ — a sentence written when the mapping had seven rows and not re-read when it grew ✓. **What the sweep found sound**: the shipped table's **six rows** and their classes ✓, this RFC's mapping's **nine rows** against RFC-0008's definitions ✓, and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000` with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100 ✓, with RFC-0860's own worked example compositing to **1188** ✓                                                                                                                                                                                                                                                                                                                                       |
+| Round 93 (the compatibility-record lens: the section's per-revision entries against the document's own revision record)                                                                                                                                                       | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r93-compatibility-record-lens.md`                                                                                                          | **2 findings** — **1 MEDIUM, 1 LOW**. The section carries **88** entries and the Version History **94** rows; six rows have no entry (v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1, v1.4.3), and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading — so **three revisions are unaccounted for**, and one of them matters. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**: v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**, so a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so. The v1.4.0 entry mentions it in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes and now have entries that say so, because a revision without an entry is a revision whose record a reader cannot check ✓. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states that **every revision from v1.4.4 onward is a rule change carrying the same `0x0105`** ✓. **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries ✓; the **order** ✓ — the entries ascend, and the combined headings are read by their first version, so the new entries slot in ✓; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -10996,6 +10998,46 @@ re-derives exactly: the sub-scores are 0–1000 with the diversity bonus 0–500
 RFC-0860's own worked example composites to **1188** ✓, which is the figure that shows the
 scale is **not** 0-to-1000.
 
+### Round 93 — the compatibility-record lens, and the revisions with no entry
+
+§Compatibility is where a peer looks to find out what a revision broke. Round 93 counts its
+entries against the document's own revision record.
+
+**2 findings: 1 MEDIUM, 1 LOW.** v1.83.0 closes them.
+
+**The MEDIUM was a revision that changed the wire, with the same version byte as the revision
+before it, and no entry at all.** The section carries **88** entries. The Version History carries
+**94** rows. Six rows have no entry: **v1.0.0**, **v1.1.0**, **v1.3.1**, **v1.3.2**, **v1.4.1**
+and **v1.4.3** — and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading. So three
+revisions are unaccounted for, and one of them matters:
+
+**v1.3.2 changed the wire.** Its Version History row says so: the layering model was rewritten
+to agree with §2.7.5 — under the v1.3.1 text, "the hop records of hops 1 to `hop_count - 1` were
+**never transmitted**" — and the published hop-MAC values were recomputed "**with** the freshness
+witness in the preimage", where v1.3.1's "reproduced only without it". **And the version byte
+did not move**: v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**. So a v1.3.1 peer and a
+v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the
+record did not say so. The v1.4.0 entry mentions the change in passing — "**The layering model
+changed in v1.3.2**" — but treats "v1.3.x" as one wire format, and there was no entry of its
+own. **v1.3.1** and **v1.4.1** changed no bytes — the first added the template sections, the
+second corrected the _statement_ of which header fields the MAC covers — and they now have
+entries that say so, because a revision without an entry in this section is a revision whose
+record a reader cannot check.
+
+**The LOW was that the section never said which revisions matter.** With ninety-odd entries, most
+of them headed "is not a wire change", the four that broke the wire were buried. The section now
+opens with a table of them, and says plainly that **every revision from v1.4.4 onward is a rule
+change and every one of them carries the same `0x0105`** — which is what the does-not-do list's
+item 9 means by "no wire-level version distinction between behaviour".
+
+**What the sweep found sound.** The **wire claims themselves** ✓ — every entry's statement about
+the wire version agrees with its Version History row, checked mechanically across all
+eighty-eight entries, and no entry claims a wire change its row denies or the other way about ✓.
+The **order** ✓ — the entries ascend, and the two combined headings are read by their first
+version, so the new entries slot in without disturbing it ✓. And the **version values** ✓ — the
+v1.4.0 entry's `0x0104` and the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and
+v1.3.2 all carry ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -11099,6 +11141,23 @@ Registry.) Detailed specification of the `ForwardingProof` struct and its integr
 onion envelopes is defined in RFC-0860.
 
 ## Compatibility
+
+**Which revisions changed the wire (added in v1.83.0).** This section now carries an entry for
+almost every revision, and a reader looking for the ones that matter has to find them. They are:
+
+| Revision              | What changed on the wire                                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **v1.2.0**            | one nonce per purpose, the route id's preimage binds the layered route root, and the **destination layer** appears                                  |
+| **v1.3.0**            | the `protocol_version` field is **defined** — there is nothing to gate on before it                                                                 |
+| **v1.3.2**            | **the layering model** (the nesting of §2.7.5) and the **hop MAC's preimage** — and the version byte does **not** move, so the gate cannot catch it |
+| **v1.4.0**            | the `route_nonce` at header offset 132, the route id's preimage, and the hop MAC's preimage — the version moves to `0x0104`                         |
+| **v1.4.2 and v1.4.3** | the destination layer's key agreement and the **version moves to `0x0105`**                                                                         |
+
+**Every revision from v1.4.4 onward is a rule change, not a byte change**, and every one of them
+carries the same `0x0105` — which is what §What This Protocol Does Not Do, item 9, means by "no
+wire-level version distinction between behaviour". **A version gate will not catch a
+behavioural difference**, and the items F9, F10, F11, F12 and F13 in §Future Work are the changes that
+_would_ move it.
 
 ### RFC-0843 Integration
 
@@ -11240,6 +11299,26 @@ specified in one place, and read first.
 - v1.2.0 traffic is expected to drain during the upgrade window; relays drop it and count it
   as an unsupported-version drop.
 
+### v1.3.1 and v1.3.2 are not a wire change, but v1.3.2 changed the bytes
+
+**Added in v1.83.0.** v1.3.1 changed no bytes: it added the six mandatory BLUEPRINT template
+sections. **v1.3.2 changed the wire**, and it changed it **without moving the version**:
+
+- **The layering model.** The v1.3.1 text defined every layer's plaintext as
+  `destination_payload`, set the next layer to the previous ciphertext, and named a field
+  `encrypted_payload[i]` that §2.7.2's hop record does not contain — under which the hop
+  records of hops 1 to `hop_count - 1` were never transmitted. v1.3.2 states §2.7.5's
+  nesting: a hop's payload plaintext is the destination layer at the exit, and the next hop's
+  record concatenated with the next hop's payload blob everywhere else.
+- **The hop MAC's preimage.** v1.3.2 recomputes the published MAC values **with** the
+  freshness witness in the preimage; v1.3.1's reproduced only without it.
+
+**Both carry the protocol version `0x0103`**, so **the version gate cannot catch the
+difference**: a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes and then mis-parse
+them. A route is one or the other from end to end, and a source MUST NOT mix them. (The v1.4.0
+entry below notes "the layering model changed in v1.3.2" in passing, but it treats "v1.3.x" as
+one wire format, and until v1.83.0 no entry of its own said so.)
+
 ### v1.4.0 Wire Incompatibility and Migration
 
 **Added in v1.4.0.** v1.3.x onions and v1.4.0 onions are **not** interchangeable, for three
@@ -11267,6 +11346,15 @@ mix the two on one route. Because the route id is derived from the route's const
 the source's `route_nonce` (§2.1), a source that changes version draws a new route nonce, so
 the route id and therefore every key on the route change with it; there is no way to run a
 v1.3.x route through a v1.4.0 relay.
+
+### v1.4.1 is not a wire change
+
+**Added in v1.83.0.** v1.4.1 changed no bytes. It corrected the **statement** of which header
+fields the hop MAC covers — the `route_id`, the `message_id`, the `freshness_witness`, the
+`layered_route_root` and the `hop_count` — and it carried the round 6 findings. The MAC's
+preimage itself changed in **v1.4.0**, whose entry below says so; what v1.4.1 corrected was the
+document's account of it. The entry is here because the revision had none, and a revision
+without an entry in this section is a revision whose record a reader cannot check.
 
 ### v1.4.2 and v1.4.3 Wire Incompatibility and Migration
 
@@ -13057,6 +13145,22 @@ stays `0x0105` and **no migration entry is required**.
   Class A" must not cite a row that classes a different operation Class A.
 - **A reconciliation is re-read when the thing it reconciles grows.**
 
+### v1.83.0 is not a wire change, and the compatibility record says which revisions matter
+
+**Added in v1.83.0.** v1.83.0 closes two holes in the **compatibility record**: three
+revisions that had no entry of their own — one of which changed the wire without moving the
+version byte — and the absence of any statement of which revisions changed the wire at all. The
+wire version stays `0x0105` and **no migration entry is required**.
+
+**What an implementation must follow (v1.83.0).**
+
+- **Nothing changes on the wire.** v1.83.0 corrects the compatibility record.
+- **The section opens with the revisions that changed the wire.** v1.2.0, v1.3.0, **v1.3.2**,
+  v1.4.0 and v1.4.2/v1.4.3 — and everything from v1.4.4 onward is a rule change on the same
+  `0x0105` byte.
+- **v1.3.1 and v1.3.2 are not interchangeable, and the version gate cannot catch it.** Both
+  carry `0x0103`, and v1.3.2 changed the layering and the MAC preimage.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14143,6 +14247,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.80.0 | 2026-11-26 | **Round 90 — the module-tree lens: the description surfaces' picture of the code, read against the tree, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was a tree that had not been a tree for months**: the networking implementation guide's **Module Tree** block — the map an implementer uses to find the code — listed **fifty-five** files where the crate has **one hundred and seventy-nine**, and the fifty-five were not a subset of the hundred and seventy-nine: **fourteen of the files it named do not exist anywhere in `crates/octo-network/src`** (`network.rs`, `capabilities.rs`, `envelope_crypto.rs`, `mission_keys.rs`, `key_hierarchy.rs`, `native_p2p.rs`, `telegram.rs`, `discord.rs`, `matrix.rs`, `risc0.rs`, `mempool.rs`, `proofs.rs`, `verification.rs`, `boundary.rs`). The adapters named as `dot/adapters/telegram.rs`, `dot/adapters/discord.rs`, `dot/adapters/matrix.rs` and `dot/adapters/native_p2p.rs` live in separate crates now, and `dot/adapters/` holds the plugin ABI, the backoff, the registry and the WASM runtime instead; the tree drew **`pce/` as a top-level directory** when it lives at `dot/pce/`; and it **omitted eight directories that exist** — `common`, `dc`, `gossip`, `quota`, `reputation`, `sender`, `specialized` and `sync`. A developer following the guide looks for files that are not there, and does not see four modules that are. Round 33 corrected the **ORR slice** of this tree and said so in its closure — "The developer guide's ORR module tree now matches the tree" — and the rest of the tree was never reconciled. The guide's **prose** made the same claim: "**Existing code:** `crates/octo-network/src/network.rs` provides a minimal Phase 1 peer list. The DOT layer builds on top of this foundation." The file does not exist, and the sentence is corrected. The tree is regenerated from the crate, with each file's own doc comment as its description, and the guide's RFC-range sentence now says that the crate also carries the RFC-0862, RFC-0863, RFC-0870 and RFC-0871 substrates its tree shows. The **LOW was a phantom crate in the substrate's grand design**: the RFC-0967 row named `crates/cipherocto-policy/` — a crate that has never existed under that name — and **RFC-0206 resolved the naming** ("crate name is `octo-policy` (NOT `cipherocto-policy`)"), which a mission records as the same drift; the row now names the crate that is there. The **gate is new**: `scripts/lint-doc-paths.py`, wired into CI, reads the **description surfaces** — `docs/architecture/` and `docs/07-developers/` — and fails the build when a document names a crate path that does not exist. The RFCs and missions are excluded **on purpose**: their review narratives name files and revisions **as history**, and a file that was deleted is a historical fact, not a defect; the linter knows the difference by looking for the history markers in a small window around the reference, since "were deleted" is often on the following line. **What the sweep found sound**: the ORR's own slice of the tree — the seven files this RFC's §Key Files to Modify names are exactly the seven the crate has — and the crate's file count, **179**, which is the figure the network architecture document's own header states. **The wire version does NOT move**: v1.80.0 corrects a description document and a record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.81.0 | 2026-11-26 | **Round 91 — the ledger lens: the mission's own record — its defect lists, its counts and its round table — checked against the code and against itself, 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was a CRITICAL with no test**: the mission carries **four** CRITICALs — C1 (the same (key, nonce) encrypts two plaintexts), C2 (the per-hop ephemeral derived from public data), C3 (the route id does not commit to the hop list) and **C4 (the exit sees the plaintext, and the RFC's own KDF is dead code)** — and two places in the mission say "four", with four headings saying so, while the Phase 3 test plan opens "The **three** CRITICALs get tests that FAIL on the current code" and lists **three**: C1, C2 and C3. **C4 has no test**, and because the sentence agrees with the list, the omission is invisible to a reader who does not go and count the headings. C4 is the defect the mission exists to remove — its own description says the layered onion "provides **NO confidentiality against its own relays**" — and it is still live in the tree: `orr/onion.rs` asserts `assert_eq!(peeled_exit.inner_payload, payload)`, the exit recovering the plaintext, and `ocrypt/onion.rs`'s RFC-canonical KDF has **zero call sites**. **A remediation plan that omits the failing test for its most severe defect can report "done" with the exit still reading the payload.** The plan now names four tests and says that the shipped test is **replaced**, not supplemented, because a test asserting the exit reads the payload cannot stand beside one saying it must not. The **first MEDIUM was a count that had not moved in months**: the mission's §The review rounds opens "**Thirteen rounds**" above a table of **sixty-eight** rows, in a mission whose RFC has recorded **ninety** rounds; the sentence was written when there were thirteen and never revisited, and it now names both counts and says which rounds the addenda carry. The **second MEDIUM was arithmetic that does not add up**: the Phase 2 preamble records round 3's gap lens as "the 43 normative rules of RFC-0858 v1.3.0 ... **2 satisfied, 2 partial, 22 contradicted, 18 absent**", and **those four figures sum to 44** against the **43** rules the sentence claims, with nothing in the mission resolving the difference or recording which rule was counted twice; the classification is now stated as the mapping left it, with the discrepancy named rather than left to be re-derived. **What the sweep found sound**: the ledger's **own claims about the code**, every one checked against the tree and every one still true — the shipped `orr/mod.rs` header's **forward secrecy**, the shipped `orr/cover_traffic.rs` header's "indistinguishable from real relay traffic" and its forbidden `"orr:cover_traffic:v1"` XOF key, the shipped `orr/route.rs` header's "maximize censorship resistance" and "prevents long-term traffic analysis", the shipped `orr/types.rs`'s **four** `ROUTE_FLAG_*` constants this RFC does not specify and its "cover flag is encrypted in the innermost layer" comment, the **six-field** route-id preimage with no domain label, no `layered_route_root` and no `route_nonce`, the missing `route_nonce` and `inclusion_path` in the shipped structs, the forbidden `"orr:*"` salts in `orr/session.rs`, the `drs/mission_routing.rs` header's "Stealth routing (censorship resistance, metadata minimization)" and its `PartitionMetrics` "`>` 20%" against a `>= 20` branch, the absence of **AAD**, of a **destination layer** and of any **replay state in the onion path**, and the MAC preimage of only the label, the session key and the two ciphertexts; and the mission's Phase 2 file list, whose **eight paths all exist**. **No defect in this RFC was found** — the ledger's claims about the code were sound. **The wire version does NOT move**: v1.81.0 corrects a mission's record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.82.0 | 2026-11-26 | **Round 92 — the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` carries a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly ("it maps 'Onion construction' to Class C, where §RFC-0008 Execution Class Mapping makes route construction Class A"). **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped class table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row, and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row the instruction cites that the rationale is **not** "deterministic given same keys/nonces" — "that criterion does not discriminate, since the session-key and nonce derivations are equally deterministic and are Class A". The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row — "Route construction", Class A, which the shipped table does not carry because selection lives in DRS. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection opened "the two tables have **four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows by meaning and the "other way round" list immediately below names **four** RFC rows that appear in neither table — a sentence written when the mapping had seven rows and never re-read when it grew. **What the sweep found sound**: the shipped table's **six rows** and their classes (the relay-verdict rows are comparisons and set membership with no clock and no IO, the session-key derivation and the hop MAC are pure functions, and the cover **rate** is a configured value with no timing model to classify); this RFC's mapping's **nine rows** against RFC-0008's definitions; and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000`, with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100, and RFC-0860's own worked example composites to **1188**, which is the figure that shows the scale is **not** 0-to-1000. **The wire version does NOT move**: v1.82.0 corrects a reconciliation and an instruction, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.83.0 | 2026-11-26 | **Round 93 — the compatibility-record lens: the section's per-revision entries against the document's own revision record, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The section carries **88** entries and the Version History **94** rows; six rows have no entry — v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1 and v1.4.3 — and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading, so **three revisions are unaccounted for**. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**, because v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**. So a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so; the v1.4.0 entry mentions the change in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes — the first added the six template sections, the second corrected the _statement_ of which header fields the MAC covers — and they now have entries that say so, because a revision without an entry in this section is a revision whose record a reader cannot check. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most of them headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states plainly that **every revision from v1.4.4 onward is a rule change and every one of them carries the same `0x0105`**, which is what §What This Protocol Does Not Do, item 9, means by "no wire-level version distinction between behaviour". **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries, and no entry claims a wire change its row denies or the other way about; the **order** — the entries ascend, and the two combined headings are read by their first version, so the new entries slot in without disturbing it; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry. **The wire version does NOT move**: v1.83.0 corrects the compatibility record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

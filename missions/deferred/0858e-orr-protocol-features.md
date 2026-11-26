@@ -74,6 +74,25 @@ move, or the onion's minimum envelope size moves — and the second of those is 
 which would put F4 in the tranche mission `0858c` governs. **That dependency is recorded here
 so that F4 is not picked up on the strength of its one-line description.**
 
+### Type Coverage
+
+This mission adds no specification type. Every item is a feature over types the accepted RFC
+already defines, and none of them changes the wire.
+
+| RFC item                                           | Carried by | What it would touch                                               |
+| -------------------------------------------------- | ---------- | ----------------------------------------------------------------- |
+| `hop_count` — §2.7.1, range 2 to 8                 | F1         | The rule that picks the count from a threat level                 |
+| The route's length and timing — §6.2, §6.3         | F2, F8     | The decoy schedule, and the adaptive rate                         |
+| The route's hop list — §2.1                        | F3         | The shuffle's proof, if one is specified                          |
+| The carrier ceiling — §2.7.7                       | F4         | **Nothing in this RFC — both carriers are excluded today**        |
+| The construction — §2.7.5                          | F5         | The construction's API, and the crate's dependency set            |
+| The hop record — §2.7.2                            | F6         | The proof's statement, and **not** the hop index, which is public |
+| The proof submission — §Proof-of-Relay Integration | F7         | The wrapping, and what the submission carries                     |
+| The route commitment — §2.6                        | none       | No item in this tranche touches it                                |
+
+**Nothing is unaccounted for.** The eight items this mission carries are F1 to F8, and each of
+RFC-0858's fifteen future-work items is carried by exactly one of the three deferred missions.
+
 ## Acceptance criteria
 
 ### The tranche
@@ -112,6 +131,28 @@ so that F4 is not picked up on the strength of its one-line description.**
       conceal the hop index, which is public by construction.
 - [ ] If the proof is ever to conceal the hop index, the item **moves to mission `0858c`**, because
       that changes the hop record's layout and therefore the wire version.
+
+## Implementation Guide
+
+`docs/07-developers/networking-implementation-guide.md` — the companion guide. **The RFC's own
+text is the authority on the rules**, and where the two differ, the RFC wins. The guide was
+corrected in RFC-0858's round 94, which found that its Rust example did not compile and was
+weaker than the shipped code.
+
+The code these items would land in:
+
+- `crates/octo-network/src/orr/route.rs` — the route construction, which is where F1's rule and
+  F3's shuffle would live
+- `crates/octo-network/src/orr/onion.rs` — the construction and the peeling, which is where F5's
+  acceleration would live
+- `crates/octo-network/src/orr/cover_traffic.rs` — the rate, which is where F8's adaptation would
+  live
+- `crates/octo-network/src/orr/types.rs` — the hop record and the route id, which are where F6's
+  proof and F7's wrapping would land
+
+**None of this may be started before the RFC specifies the item it carries**, and F4 and F6 may
+move to mission `0858c` if either turns out to need a wire change. Mission `0858b` holds the
+shipped code's defects and is the predecessor.
 
 ## Out of scope
 

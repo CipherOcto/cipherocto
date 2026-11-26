@@ -56,6 +56,21 @@ amendment is reviewed adversarially under `docs/BLUEPRINT.md` §RFC Process.
 | F14  | Binding the transport vector's `domain_id` and `censorship_score` to directory data. The round-12 cross-RFC interface pass found that two of the five fields the pinned `transport_vector_root` is computed over have **no published source** in RFC-0851 or RFC-0860, and that a third — `bandwidth_class` — has a `u16`/`u8` width conflict with RFC-0851. v1.4.7 states the provenance that exists, fixes the width rule, and declares the two fields source-local on the grounds that nothing off the wire depends on them. | Whether the fields are bound to the directory or stay source-local, and what the comparison of two sources' route ids then means.                                                                                         |
 | F15  | A burst model for cover traffic. The round-12 operator lens found that `CoverPolicy::Burst { sensitivity }` has **no defined behaviour**: section 6.3 states in terms that the RFC specifies no burst model and no detection threshold, so the variant's `sensitivity` field has no meaning. v1.4.7 states that the variant selects **no cover traffic in this revision**.                                                                                                                                                      | What counts as a burst, over what window, and what `sensitivity` scales. RFC-0858 says a burst model "would need its own review, because a burst detector that fires on an adversary's traffic is itself a side channel". |
 
+### Type Coverage
+
+This mission adds no specification type. It changes what two of the transport vector's fields
+mean, and gives a policy variant a behaviour.
+
+| RFC item                                              | Carried by | Where the change lands                                                                       |
+| ----------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| `TransportVector` — §5.2, and the root over it — §2.6 | F14        | The provenance of `domain_id` and `censorship_score`, and what the route id is a function of |
+| `CoverPolicy::Burst { sensitivity }` — §2.5           | F15        | The variant's behaviour, and what `sensitivity` scales                                       |
+| The cover traffic's rate — §6.2, §6.3                 | F15        | The rate's definition, if a burst model changes it                                           |
+| The published test vectors — §Test Vectors            | none       | Neither item changes a byte, so no vector is recomputed                                      |
+
+**Nothing is unaccounted for.** The two items this mission carries are F14 and F15, and each of
+RFC-0858's fifteen future-work items is carried by exactly one of the three deferred missions.
+
 ## Acceptance criteria
 
 ### F14 — the transport vector's provenance
@@ -87,6 +102,23 @@ amendment is reviewed adversarially under `docs/BLUEPRINT.md` §RFC Process.
       §RFC Process, and the review record names the item it reviewed.
 - [ ] **No byte on the wire changes.** The wire version stays `0x0105`, and the §Compatibility
       entry says so.
+
+## Implementation Guide
+
+`docs/07-developers/networking-implementation-guide.md` — the companion guide. **The RFC's own
+text is the authority on the rules**, and where the two differ, the RFC wins. The guide was
+corrected in RFC-0858's round 94, which found that its Rust example did not compile and was
+weaker than the shipped code.
+
+The code these items would land in:
+
+- `crates/octo-network/src/orr/route.rs` — the transport vector, and the root computed over it
+- `crates/octo-network/src/orr/types.rs` — the route id, which is bound to that root
+- `crates/octo-network/src/orr/cover_traffic.rs` — the cover policy and the rate it produces
+- `crates/octo-network/src/orr/session.rs` — the route's key material, which the route id keys
+
+**Neither item may be started before the RFC specifies it.** Mission `0858b` holds the shipped
+code's defects and is the predecessor.
 
 ## Out of scope
 

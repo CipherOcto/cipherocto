@@ -66,6 +66,23 @@ between the options it names, and this mission does not choose for it.**
 | F12  | The destination's recognition of a cover envelope. A cover envelope is, in this revision, an ordinary envelope on a cover route with no cover-specific field, so the destination cannot tell a cover envelope from a live one. Two mechanisms are possible: the destination is told which route ids are cover routes, or the destination simply delivers cover envelopes as if they were live messages.                                                                                                                                                       | **Which of the two** — RFC-0858 says "the choice changes the protocol's observable behaviour". The first tells the destination about the source's traffic volume and trades cover traffic's unlinkability against the destination's ability to discard covers; the second preserves unlinkability and costs the destination the work. | changes |
 | F13  | A relay-enforced mission domain. Section 7's requirement that routes within one mission domain not be routable from another domain had no mechanism, and the `domain_key`, `min_trust_score`, `min_transport_diversity` and `cover_policy` fields of `OnionDomain` were consumed by nothing. If a relay is to refuse another domain's traffic, the envelope must carry something that identifies the domain — and a domain identifier on the wire is itself an unlinkability cost, because a relay that can read it can group a source's envelopes by domain. | **Whether a relay enforces the domain at all**, and if so what identifies the domain on the wire — and RFC-0858 says the trade-off "needs its own adversarial review and a wire-version bump".                                                                                                                                        | changes |
 
+### Type Coverage
+
+This mission adds no specification type. It changes types the accepted RFC already defines,
+and each change lands in the RFC first.
+
+| RFC item                                       | Carried by | Where the change lands                                                                       |
+| ---------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| Hop record — §2.7.2, 354 bytes                 | F9         | The hop record's field table, the outer header's length rule and the maximum-plaintext bound |
+| Destination descriptor — §2.7.4                | F11        | The descriptor's format, and the source authentication the destination verifies              |
+| A cover envelope's observable behaviour — §6.1 | F12        | The observable-behaviour rules, and what the destination does with a cover                   |
+| Outer header — §2.7.1                          | F13        | The outer header's field table, and the domain identifier it would carry                     |
+| The envelope's length rule — §2.7.1            | F10        | The length rule, and the bucket the payload is rounded up to                                 |
+| The published test vectors — §Test Vectors     | all five   | Recomputed against the final wire format                                                     |
+
+**Nothing is unaccounted for.** Each of RFC-0858's fifteen future-work items is carried by
+exactly one of the three deferred missions, and none of the other ten is carried by this one.
+
 ## Acceptance criteria
 
 ### F9 — the hop agreement
@@ -128,6 +145,26 @@ between the options it names, and this mission does not choose for it.**
       suite is executable against it.
 - [ ] The wire version is bumped **once** for the tranche if the five land together, and the
       §Compatibility entry states which items it covers.
+
+## Implementation Guide
+
+`docs/07-developers/networking-implementation-guide.md` — the companion guide. **The RFC's own
+text is the authority on the rules**, and where the two differ, the RFC wins. The guide was
+corrected in RFC-0858's round 94, which found that its Rust example did not compile and was
+weaker than the shipped code.
+
+The code these items would land in:
+
+- `crates/octo-network/src/orr/types.rs` — the hop record, the outer header, the destination
+  descriptor
+- `crates/octo-network/src/orr/session.rs` — the hop agreement, the KDF family, the nonce
+- `crates/octo-network/src/orr/onion.rs` — the construction and the peeling
+- `crates/octo-network/src/orr/error.rs` — the error variants and the reason names
+- `crates/octo-network/src/orr/route.rs` — the transport vector and the route construction
+
+**None of this may be started before the RFC specifies the item it carries.** Mission `0858b`
+holds the shipped code's defects and is the predecessor: this mission's work is an amendment to
+the protocol `0858b` implements.
 
 ## Out of scope
 

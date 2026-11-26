@@ -97,6 +97,22 @@ jobs:
       - name: Lint RFC type references
         run: python3 scripts/lint-rfc-type-refs.py
 
+      # A document's Version History is a record of what it is, and a record
+      # that changes direction cannot say which end holds the current
+      # revision: the row a reader reaches last is not the newest one.
+      #
+      # ORR round 82 found that this loop's OWN amendments to three neighbouring
+      # RFCs had broken exactly that — each new row was inserted one position
+      # too early — and that nothing in the tree could see it. The Status/VH
+      # sync linter beside it compares a document's Status version with the
+      # HIGHEST history row, which is the right comparison for a monotonic
+      # table and the wrong one for a broken one.
+      #
+      # It is BASELINED, like the two above: the pre-existing corpus contains
+      # six such tables, and the default run fails only on NEW breakage.
+      - name: Lint RFC version-history order
+        run: python3 scripts/lint-version-history-order.py
+
       # The ORR review record is the part of RFC-0858 that nothing else checks: it
       # states the version numbering, the round numbering and the per-round finding
       # counts, and no protocol rule has an opinion about any of it. Rounds 27 to 29

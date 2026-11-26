@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented (13 tests: per-hop encryption, relay isolation, nonce uniqueness, forward secrecy, AAD binding)
+Implemented (13 tests: per-hop encryption, relay isolation, nonce uniqueness, **forward secrecy — withdrawn**, AAD binding)
 
 ## Amendment — 2026-11-25, after RFC-0858's seventy-fourth review round
 
@@ -88,7 +88,7 @@ High
 ## Implementation Notes
 
 - Per-hop encryption: encrypt for exit → wrap for middle → wrap for entry
-- Relay sees: encrypted_next_hop + encrypted_payload_fragment (one layer)
+- Relay sees: encrypted_next_hop + encrypted_payload_fragment (one layer) — **corrected 2026-11-26**: the accepted RFC's hop record (§2.7.2) has **no `encrypted_payload_fragment` field**; it carries the inclusion path instead, and the shipped `orr/types.rs` still declares the removed field. That is a live code defect, carried by mission `0858b`
 - Deterministic randomness uses HKDF-BLAKE3 derivation per RFC-0853 §11
 - Nonce MUST be unique per message — HKDF derivation ensures this
 

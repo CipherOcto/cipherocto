@@ -93,7 +93,7 @@ Implement privacy-preserving onion routing with layered encryption (ChaCha20-Pol
 - [x] Replay protection: (route_id, sequence, logical_timestamp) in DOT envelope authenticated data
 - [x] RFC-0008 execution class mapping table
 - [x] `OrrError` enum with all error variants (per RFC §2.4)
-- [x] Unit tests: 20+ tests covering encryption round-trip, layer peeling, forward secrecy, nonce derivation, error paths
+- [x] Unit tests: 20+ tests covering encryption round-trip, layer peeling, forward secrecy, nonce derivation, error paths — **the "forward secrecy" mention is withdrawn with the claim above**: the protocol has none (§3.3), so a test of that name cannot be a test of that property
 - [x] `cargo fmt -- --check` passes
 - [x] `cargo test -p octo-network --lib` passes
 

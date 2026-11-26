@@ -26,6 +26,16 @@ made, and they are corrected here.
   traffic-analysis resistance outright (§6.3, §What This Protocol Does Not Do item 3), and a
   route's length and the source's per-route message ordering are **public**.
 
+> **The neighbouring records — 2026-11-26.** The amendments RFC-0858's review loop made to
+> the **Accepted** RFCs it touched — RFC-0850, RFC-0851, RFC-0853, RFC-0862 and RFC-0008 —
+> were **ratified by @mmacedoeu on 2026-11-26**, the same day RFC-0858 was Accepted; each
+> carries the ratification in its own §Version History, and that history is the authoritative
+> home for what was ratified in it. **RFC-0856 is not among them, because it is a Draft**:
+> the loop's amendments to it — v1.1.0, v1.2.0, v1.3.0, v1.4.0, v1.5.0 and v1.5.1 — are
+> revisions of a draft, and a draft revision needs no ratification. The withdrawal above
+> rests on RFC-0856 v1.5.0, which is the revision that gave `MissionRoutePolicy::stealth_mode`
+> a statement of what it is.
+
 ## RFC
 
 RFC-0856: Deterministic Route Selection (DRS) — §11, §13, §16, §17, §18

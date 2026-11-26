@@ -38,6 +38,14 @@ record at all.
   this mission's acceptance criteria name. The record's "**Integration with ORR (RFC-0858) for
   route construction**" is therefore not an integration: the file it names is not on ORR's path.
 
+> **Ratification — 2026-11-26.** The amendments RFC-0858's review loop made to **RFC-0853**
+> — v1.2.0, v1.3.0, v1.4.0, v1.5.0, v1.6.0 and v1.6.1 — were **ratified by @mmacedoeu on
+> 2026-11-26**, the same day RFC-0858 was Accepted. **RFC-0853's own §Version History is the
+> authoritative home for what was ratified in it**; its ratification entry is v1.6.2. The
+> corrections this amendment makes are the corrections the ratified text now carries: v1.2.0
+> is the amendment that withdrew the forward-secrecy claim from §10, and the withdrawal above
+> is the same withdrawal applied to this record.
+
 ## RFC
 
 RFC-0853: Overlay Cryptography (OCrypt) — §10

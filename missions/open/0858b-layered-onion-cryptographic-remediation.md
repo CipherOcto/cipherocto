@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against ninety-seven rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It was DEFERRED because RFC-0858 was still Draft and had to be revised and accepted first; RFC-0858 was ACCEPTED on 2026-11-26 after ninety-eight rounds of adversarial review, and this mission is now OPEN."
+description: "Remediates the layered onion (ORR) against ninety-eight rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added eight more live code defects to the five the RFC enumerated then, and round 81 added five more in the DRS path, so the mission carries eighteen live functional code defects — the thirteen RFC-0858 enumerates in `crates/octo-network/src/orr/` and five more in `drs/mission_routing.rs` — and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It was DEFERRED because RFC-0858 was still Draft and had to be revised and accepted first; RFC-0858 was ACCEPTED on 2026-11-26 after ninety-eight rounds of adversarial review, and this mission is now OPEN."
 status: Open
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.85"
+  v: "1.86"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -240,7 +240,9 @@ Accepted, and nothing else stands between this mission and a claim.
 
 ### Phase 1 — the RFC revision
 
-**Done — RFC-0858 was Accepted on 2026-11-26 at v1.89.0, after ninety-eight review rounds.** The list below is the original
+**Done — RFC-0858 was Accepted on 2026-11-26, after ninety-eight review rounds.** The
+revision it was accepted at is RFC-0858's own `version:`; this record does not repeat it, for
+the reason the banner above gives. The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -2744,7 +2746,64 @@ changed.)
 - The source reserves its message counter atomically and persists the value in use before it
   emits.
 - The relay writes its replay state only after the layer opens.
-- RFC-0858 is Accepted, with **all eighty** review rounds recorded in its §Adversarial Review.
+- RFC-0858 is Accepted, with **all ninety-eight** review rounds recorded in its
+  §Adversarial Review.
+
+### Type Coverage
+
+Every type the accepted RFC defines, and the work that implements it. The RFC's own
+`version:` is the authority on the revision; the section numbers are the ones that revision
+carries.
+
+| RFC type                                                | RFC section               | Implemented by                                                                                                             |
+| ------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Outer header — 8 fields, 172 bytes                      | §2.7.1                    | This mission, Phase 2 — `orr/types.rs`, `orr/onion.rs`                                                                     |
+| Hop record — 354 bytes, with the inclusion path         | §2.7.2                    | This mission, Phase 2 — `orr/types.rs`                                                                                     |
+| Next-hop instruction block — 96 bytes                   | §2.7.3                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
+| Destination layer descriptor (`DestinationLayer`)       | §2.7.4                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
+| Envelope assembly and sizes                             | §2.7.5                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
+| Protocol version and the version gate                   | §2.7.6                    | This mission, Phase 2 — `orr/error.rs`                                                                                     |
+| Carrier ceiling, the oversize rule, fragmentation       | §2.7.7                    | This mission, Phase 2 — `MAX_PLAINTEXT`, the source-side filter                                                            |
+| `OrrError` — 23 variants                                | §2.4                      | This mission, Phase 2 — `orr/error.rs`                                                                                     |
+| `CoverPolicy` — `Disabled`, `Proportional`, `Burst`     | §2.5                      | This mission, Phase 2 — `orr/cover_traffic.rs`; `Burst` has **no** defined behaviour and is carried to §Future Work as F15 |
+| `OnionDomain`                                           | §7                        | This mission, Phase 2 — `orr/types.rs`; the relay-enforced domain is §Future Work as F13                                   |
+| `TransportVector` — 5 fields                            | §5.2, §5.2.1              | This mission, Phase 2 — `orr/route.rs`                                                                                     |
+| Session key, nonce and MAC-key derivation (one family)  | §4.1, §4.2                | This mission, Phase 2 — `orr/session.rs`                                                                                   |
+| The keyed `message_id` and the source's counter         | §10.1                     | This mission, Phase 2 — `orr/session.rs` and the durable counter store                                                     |
+| Replay cache, high-water mark, duplicate set            | §10.2                     | This mission, Phase 2 — `orr/session.rs`, wired into `peel_layer`                                                          |
+| The reason-name registry — 18 names on 17 variants      | §Operational Requirements | This mission, Phase 2 — `orr/error.rs`'s doc comments, one name per variant                                                |
+| Route id and the layered route root (the Merkle tree)   | §2.1, §2.6                | This mission, Phase 2 — `orr/types.rs`                                                                                     |
+| `OnionHop` — the in-memory hop type                     | §2.2                      | This mission, Phase 2 — `orr/types.rs`                                                                                     |
+| Route construction via DRS, and the hop-list validation | §8, §2.1                  | This mission, Phase 2 — `orr/route.rs`                                                                                     |
+| Multi-transport onion paths                             | §5                        | Mission `0858a` (archived, implemented) and this mission's Phase 2                                                         |
+| Route rotation                                          | §9                        | Mission `0858a` (archived, implemented)                                                                                    |
+| The published test vectors — 15 of them                 | §Test Vectors             | This mission, Phase 3 — executable, one per corrected rule                                                                 |
+
+**Nothing is unaccounted for, and nothing is deferred to a mission that does not exist.** The
+two entries that carry a §Future Work reference carry it because the RFC's own text does:
+`Burst` and the relay-enforced domain are specified as _not_ specified in this revision, and
+their remedies are F15 and F13. **They are not this mission's work**, and no mission claims
+them.
+
+### Implementation Guide
+
+`docs/07-developers/networking-implementation-guide.md` — the companion guide. It was
+corrected in the RFC's round 94, which found that its Rust example did not compile and was
+weaker than the shipped code: it headed a `network.rs` with a `Network` struct holding a
+removed peer list, called `verify` with one argument where the real signature takes two,
+keyed the replay cache on the envelope's `logical_timestamp` rather than the gateway's
+current epoch, called `send_message` with two arguments where the real one takes three and
+returns a different error type, and omitted the version gate, the reserved-flags mask and the
+TTL check. **The RFC's own text is the authority on the rules**; the guide is the companion,
+and where the two differ the RFC wins.
+
+## Claimant
+
+_Unclaimed — this mission is open._
+
+## Pull Request
+
+_None — this mission is open._
 
 ## Risks
 

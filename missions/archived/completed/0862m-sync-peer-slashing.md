@@ -18,7 +18,7 @@ This is a Phase 4 requirement per RFC-0862 §Implementation Phases Phase 4: "Sla
 
 ### Slash codes
 
-New codes must avoid the `PlatformType` range (0x0001-0x0015, per `dot/domain.rs`). Use the reserved range starting at 0x0020 (per `RFC-0850p-c §6` reserved range 0x0013-0xFFFF, after PlatformType allocation).
+New codes must avoid the `PlatformType` range, which is **0x0001-0x0017** (`dot/domain.rs`: `Quic = 0x0015`, `Tcp = 0x0016`, `Udp = 0x0017`). **Corrected 2026-11-26: the range was recorded here as 0x0001-0x0015**, which stopped at `QUIC` and left **TCP and UDP unallocated** by that reckoning — RFC-0850 assigned them in June 2026, and RFC-0862's envelope subtype allocation map was amended to `0x01-0x17` for the same reason. Use the reserved range starting at 0x0020 (per `RFC-0850p-c §6` reserved range 0x0013-0xFFFF, after PlatformType allocation). The slash codes this mission allocated, 0x0020-0x0023, are outside the platform range either way.
 
 | Code   | Name                     | Trigger                                         |
 | ------ | ------------------------ | ----------------------------------------------- |

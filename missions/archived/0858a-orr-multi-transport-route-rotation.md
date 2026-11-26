@@ -1,14 +1,28 @@
 # Mission: ORR Multi-Transport Paths and Route Rotation
 
+> **SUPERSEDED by mission `0858b-layered-onion-cryptographic-remediation`** (Open, 2026-11-26).
+> Canonical execution plan: `missions/open/0858b-layered-onion-cryptographic-remediation.md`.
+>
+> **Why this record is superseded rather than merely closed.** This mission implemented
+> multi-transport onion paths and route rotation **as RFC-0858 stood when it was a draft**.
+> RFC-0858 was **Accepted** on 2026-11-26 after ninety-eight rounds of adversarial review, and
+> the accepted specification is **not** what the shipped code implements. The criteria below
+> are therefore checked against a superseded draft, and one of them asserted a property the
+> protocol does not have — the amendment below withdrew it. **The record is kept as a record of
+> that work**; it is not a statement that the accepted protocol is implemented. The
+> multi-transport path builder and the route rotation that §5 and §9 specify are carried into
+> the successor mission's Phase 2.
+
 ## Status
 
-Completed (19 tests: path builder, rotation, identity preservation, diversity)
+Completed (19 tests: path builder, rotation, identity preservation, diversity) — **against the
+draft this mission was written to**. Superseded by mission `0858b`; see the banner above.
 
 ## Amendment — 2026-11-22, after RFC-0858's twenty-first review round
 
 **This mission was written against RFC-0858 v1.2.0. The text below is the record of that
 work and is left as it was written.** One of its statements is no longer true against
-RFC-0858 v1.21.0.
+RFC-0858 as it stood after its twenty-first review round.
 
 - **"Route rotation prevents long-term traffic analysis"** is **withdrawn**. RFC-0858 does
   not claim that rotation defeats traffic analysis. The protocol's traffic-analysis attacks

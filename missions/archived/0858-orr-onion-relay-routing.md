@@ -1,14 +1,28 @@
 # Mission: ORR Onion Relay Routing
 
+> **SUPERSEDED by mission `0858b-layered-onion-cryptographic-remediation`** (Open, 2026-11-26).
+> Canonical execution plan: `missions/open/0858b-layered-onion-cryptographic-remediation.md`.
+>
+> **Why this record is superseded rather than merely closed.** This mission implemented the
+> protocol **as RFC-0858 stood when it was a draft**. RFC-0858 was **Accepted** on 2026-11-26
+> after ninety-eight rounds of adversarial review, and the accepted specification is **not**
+> what the shipped code implements: RFC-0858's own §Adversary Analysis records that "In the
+> CODE today: none of these is implemented". The criteria below are therefore checked against
+> a superseded draft, and two of them are false of the protocol as accepted — the amendment
+> below already withdrew them. **The record is kept as a record of that work**; it is not a
+> statement that the accepted protocol is implemented.
+
 ## Status
 
-Implemented (6 files, 30 tests)
+Implemented (6 files, 30 tests) — **against the draft this mission was written to**.
+Superseded by mission `0858b`; see the banner above.
 
 ## Amendment — 2026-11-22, after RFC-0858's twenty-first review round
 
 **This mission was written against RFC-0858 v1.2.0 and against the code as it stood then.
 The text below is the record of that work and is left as it was written.** Seven of its
-statements are no longer true against RFC-0858 v1.21.0, and they are corrected here, because
+statements are no longer true against RFC-0858 as it stood after its twenty-first review
+round, and they are corrected here, because
 a record that asserts a security property the protocol does not provide is worse than no
 record at all.
 
@@ -49,7 +63,7 @@ record at all.
 
 - **"`OrrError` enum with all error variants (per RFC §2.4)"** — the shipped enum carries
   **ten** of RFC-0858's **twenty-three** variants. The thirteen missing ones are listed in
-  `missions/deferred/0858b-layered-onion-cryptographic-remediation.md`, and the code is not
+  `missions/open/0858b-layered-onion-cryptographic-remediation.md`, and the code is not
   conformant.
 - **"Replay protection"** and **"Cover traffic generation"** were implemented against the
   pre-v1.2.0 rules; the deferred remediation mission carries what the shipped code must

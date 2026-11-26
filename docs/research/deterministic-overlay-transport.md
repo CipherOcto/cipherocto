@@ -10,6 +10,39 @@ This proposal treats messaging/social/group platforms not as “apps” but as d
 
 ---
 
+## Amendment — 2026-11-25, after RFC-0858's seventy-ninth review round
+
+**This document is the research proposal that RFC-0850 and RFC-0858 were written from. It
+predates both, and it is kept as it was written.** Several of its statements about the onion
+layer are **no longer true** of the protocol that RFC-0858 now specifies, and they are
+corrected here, because a record that asserts a security property the protocol does not have
+is worse than no record at all.
+
+**The ones that assert security properties the protocol does not provide.**
+
+- **§20's Threat Mitigations table** credits **Cover traffic** for metadata harvesting,
+  **Onion routing** for route correlation, and **Forward secrecy** for gateway compromise. RFC-0858
+  provides **none** of the three: the cover traffic is a **rate** with no timing model and no
+  volume equality, off by default, and it **does not resist traffic analysis**
+  (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3); the hop agreement is
+  **ephemeral-static**, so there is **no forward secrecy** against a relay's key compromise
+  (§3.3, item 1); and an observer who sees every envelope sees the route's entry and its exit,
+  so route correlation is **not** resisted (item 4).
+- **§18.2's Mitigations table** credits **Cover traffic** for timing analysis and **Forward
+  secrecy** for relay compromise, with the same two denials behind them.
+- **§14.1's "indistinguishable decoy traffic ... to resist traffic analysis"** and §13's
+  "relay indistinguishability" and "decoy route propagation for traffic analysis
+  resistance"** are withdrawn as claims about the protocol: RFC-0858's cover traffic is the
+  same format and the same **length** (§6.3), and the protocol states plainly that it **does
+  not** make real and dummy traffic indistinguishable.
+
+**What the reader should take from this document.** It is the **design record** — where the
+ideas came from, and which of them survived review. Where it and RFC-0858 disagree, **RFC-0858
+governs**, and where it and the shipped code disagree, the shipped code is not conformant
+(RFC-0858 §Key Files to Modify).
+
+---
+
 # RFC-02XX — CipherOcto Deterministic Overlay Transport (DOT)
 
 ## Status

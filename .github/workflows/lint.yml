@@ -236,6 +236,20 @@ jobs:
       - name: Lint RFC relative pointers
         run: python3 scripts/lint-orr-pointers.py
 
+      # §2.4's enum and the reason-name registry are two records of the same
+      # thing: the code-facing half and the operator-facing half. A drop
+      # variant whose doc comment names no reason name leaves the two halves
+      # disagreeing about what the variant is called.
+      #
+      # ORR round 97 found six drop variants that named no reason name, two of
+      # them with no doc comment at all, and three non-drop variants with no
+      # doc comment at all.
+      #
+      # It is BASELINED by construction: its backlog is empty, so it fails only on
+      # NEW breakage.
+      - name: Lint the enum's reason names against the registry
+        run: python3 scripts/lint-orr-enum-reasons.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

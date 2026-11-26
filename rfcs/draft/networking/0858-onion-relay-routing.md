@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.86.0
+version: 1.87.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -727,18 +727,37 @@ enum OrrError {
     /// counter that could not tell a truncated envelope from an out-of-range
     /// hop count.)
     InvalidHopIndex { index: u16, max: u16 },
+    /// Raised by a relay when the hop MAC does not verify (§3.2 step 10) — a
+    /// tampered record, a substituted envelope, or a wrong session key. The
+    /// operator-visible reason name is `mac_failure`
+    /// (§Operational Requirements -> Monitoring).
     MacVerificationFailed { hop_index: u16 },
+    /// Raised by a relay when the payload blob's AEAD does not open (§3.2 step
+    /// 14) — the layer was tampered with, or the session key is wrong. The
+    /// operator-visible reason name is `decryption_failure`
+    /// (§Operational Requirements -> Monitoring).
     DecryptionFailed { hop_index: u16 },
     /// `sequence` is the envelope's `freshness_witness` — the source's per-route
     /// message counter for this message (§2.7.1, §10.1). It is the value the
     /// relay's high-water mark is compared against, and it is NOT a transport
-    /// sequence number (stated in v1.4.6).
+    /// sequence number (stated in v1.4.6). The operator-visible reason name is
+    /// `replay` (§Operational Requirements -> Monitoring).
     ReplayDetected { route_id: [u8; 32], sequence: u64 },
     /// The route's epoch has passed. A SOURCE-side and mission-side error only:
     /// the epoch is inside the route id preimage and the route id is a one-way
     /// digest, so no relay can recover the epoch (§2.1).
     RouteExpired { route_id: [u8; 32], epoch: u64 },
+    /// A **source-side** check: the length of the hop list the source selected
+    /// is not the `hop_count` it is about to place in the outer header, so the
+    /// source refuses to construct (§2.1, §2.6). It is **not a drop** —
+    /// nothing was emitted — and it carries **no reason name**
+    /// (§Operational Requirements -> Monitoring).
     InvalidRouteCount { expected: u16, actual: u16 },
+    /// Raised by the **transport layer**, not by the relay's onion path (§5.3):
+    /// a relay's onion path never exhausts a fallback list, because it never
+    /// reads one. The variant is retained for the transport adapter's use. It is
+    /// **not a drop** of an onion envelope, and it carries **no reason name**
+    /// (§Operational Requirements -> Monitoring).
     TransportFallbackExhausted { hop_index: u16 },
     /// Raised by the **source** when it cannot produce the cover traffic its
     /// configuration calls for (§6.2, §6.3). The cover traffic is the
@@ -749,6 +768,10 @@ enum OrrError {
     /// the table in §Error Handling gave its actor as **relay**, which no party
     /// in this protocol raises.)
     CoverTrafficGenerationFailed { reason: String },
+    /// The envelope's domain is outside the mission's anonymity set (§7.2). It
+    /// is **not reachable in this revision** — the envelope carries no domain
+    /// identifier — and it carries **no reason name**
+    /// (§Operational Requirements -> Monitoring).
     DomainIsolationViolation { source_domain: [u8; 32], target_domain: [u8; 32] },
     /// A key-lifetime invariant was violated: a session, MAC or destination key
     /// was used outside the scope it was derived for. The variant NAME is
@@ -757,7 +780,9 @@ enum OrrError {
     /// (§3.3) — the name must not be read as a claim of forward secrecy. It
     /// guards key **scoping**, not key **erasure**.
     ForwardSecrecyViolation { detail: String },
-    /// Added in v1.3.0: the envelope's protocol version is not one this peer implements
+    /// Added in v1.3.0: the envelope's protocol version is not one this peer
+    /// implements. The operator-visible reason name is `unsupported_version`
+    /// (§Operational Requirements -> Monitoring).
     UnsupportedProtocolVersion { version: u16 },
     /// Added in v1.3.0: the source detected a repeated message id for a route and refused
     /// to emit (see §10 Replay Protection)
@@ -765,8 +790,9 @@ enum OrrError {
     /// (Corrected in v1.41.0: this doc comment named **one** condition, but **two**
     /// conditions raise this variant — a `message_id` that collides within the route, and a
     /// **counter rewind**, the source's counter store falling below its high-water mark
-    /// (§10.1, A12). The reason-name registry binds two names to it —
-    /// `message_id_collision` and `counter_rewind` — and the rewind is the **critical** one:
+    /// (§10.1, A12). The operator-visible reason names are `message_id_collision`
+    /// and `counter_rewind` (§Operational Requirements -> Monitoring), and the
+    /// rewind is the **critical** one:
     /// an undetected rewind repeats a `message_id` and a `(key, nonce)` pair. An
     /// implementation that read only this doc comment would implement the collision check
     /// and not the rewind check.)
@@ -811,7 +837,9 @@ enum OrrError {
     /// Added in v1.4.7: the relay's high-water mark store was lost, so the relay
     /// can no longer prove the lower bound for any route it knows (§10.2). This
     /// is a **security event for the relay**, not a performance one, and the
-    /// relay MUST expose it as a distinct signal.
+    /// relay MUST expose it as a distinct signal. The operator-visible reason
+    /// name is `high_water_state_lost` (§Operational Requirements ->
+    /// Monitoring).
     HighWaterStateLost { routes: usize },
     /// Added in v1.12.0: the hop record carried in the cleartext names a
     /// `relay_gateway` that is **none** of the gateway ids this relay is
@@ -4651,7 +4679,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.86.0** (corrected in v1.86.0: the pointer was still at revision 1.85.0 — it had itself
+1.87.0** (corrected in v1.87.0: the pointer was still at revision 1.86.0 — it had itself
+been corrected in v1.86.0: the pointer was still at revision 1.85.0 — it had itself
 been corrected in v1.85.0: the pointer was still at revision 1.84.0 — it had itself
 been corrected in v1.84.0: the pointer was still at revision 1.83.0 — it had itself
 been corrected in v1.83.0: the pointer was still at revision 1.82.0 — it had itself
@@ -4718,7 +4747,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **eighty** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **eighty-one** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4736,9 +4765,9 @@ v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures an
 v1.77.0 platform-inventory closures and the v1.78.0 non-claim closures and the
 v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures and the v1.83.0 compatibility-record closures and the
 v1.84.0 developer-guide code-claim closures and the v1.85.0 test-vector closures and the
-v1.86.0 relative-pointer closures.
+v1.86.0 relative-pointer closures and the v1.87.0 enum-doc-comment closures.
 The five
-answers below were re-checked against the v1.86.0 text).
+answers below were re-checked against the v1.87.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -5000,6 +5029,7 @@ to match.
 | Round 94 (the developer guide's code claims: its Rust example and its config schema, read against the tree)                                                                                                                                                                   | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r94-developer-guide-code-claim-lens.md`                                                                                                    | **3 findings** — **1 HIGH, 1 MEDIUM, 1 LOW**. The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". It called `envelope.verify` with **one** argument where `DeterministicEnvelope::verify` takes **two** (the algorithm the key belongs to — "**Dispatch source, not assumption (RFC-0009 AC#11)**"), passed the **envelope's own `logical_timestamp`** to the replay cache where `ReplayCache::check_and_insert` takes the **gateway's current epoch**, called `send_message` with **two** arguments where the trait takes **three** and returns a different error type, declared `Vec<Arc<dyn PlatformAdapter>>` where the field is `Vec<Box<dyn PlatformAdapter>>`, and **omitted three checks the shipped code performs** — the version gate, the reserved-flags mask and the TTL expiry. The **MEDIUM was a config schema that reads as the crate's and is not**: only the `dot:` section corresponds to a config struct in the tree, and the `orr:` section — this RFC's own — showed one knob, `cover_ratio`, matching **neither** `COVER_RATIO` **nor** the shipped `StealthConfig::cover_traffic_ratio`, with no unit, under a comment citing **two** knobs. The **LOW was two words for one thing**: **the live route** (twenty-nine) against **a real route** (once), **real envelopes** (thirteen) against none, **real traffic** (thirteen) against none, **live messages** (nine) against **real messages** (four), the symbol `real_traffic_rate` (seven), and **dummy traffic** in the FAQ — with no rule anywhere, so §6.1 now states that the live side is **live**, the cover side is **cover**, and **"real" is not a term of this RFC**. **What the sweep found sound**: the `dot:` config section key for key ✓, `GatewayIdentity` ✓, `GatewayClass::Edge` ✓, `ReplayCache::new` ✓, the adapter trait's RFC-0850 citations ✓, `BroadcastDomainId::new` ✓, and the ORR module tree round 90 regenerated ✓                                                                                                                                                                                                                                                                                              |
 | Round 95 (the published test vectors: each vector's description of the construction it was computed over, read against the construction)                                                                                                                                      | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r95-test-vector-preimage-lens.md`                                                                                                          | **4 findings** — **1 HIGH, 2 MEDIUM, 1 LOW**. The **HIGH was an enumeration that dropped two fields while claiming to be complete**: Vector 4's hop-MAC preimage enumeration omitted the 19-byte domain label `"ocrypt:onion:v2:mac"` and the 2-byte hop index, and the v1.4.5 note under it said "The enumeration above is now the full one, field for field and in the same order" — so an implementation building the preimage from it would compute a different MAC from the published one, while the text called the enumeration complete. The **second MEDIUM was the same defect in Vector 6**: the replay key's preimage was described as "computed over `route_id`, `message_id` and `hop_index`", the three fields **after** the 22-byte label `"ocrypt:onion:v2:replay"`. The **third MEDIUM was a definition filed under the wrong section**: the replay key's preimage was defined at the end of §10.1 while §4.1's family table and Vector 6 both cited §10.2 for it — the definition now lives in §10.2, next to the check that uses it. The **LOW was an enumeration that described a field in words instead of naming it**: "preceded by its 4-byte length" where §3.1 step 2k names `payload_blob_length`. **The gate**: `scripts/lint-orr-vector-preimages.py`, wired into CI with an empty baseline, fails when a §Test Vectors paragraph names two or more fields of a preimage and not all of them, the domain label included. **What the sweep found sound**: every published value ✓ — the vectors' byte lengths all agree with the counts the text states, Vector 13's twelve carrier-ceiling arithmetic checks recompute ✓, Vector 1's route id and layered route root against §2.1 and §2.6 ✓, Vector 5's commitment against the root and epoch the suite publishes ✓, and the carriers' ceilings against RFC-0850's table as it stands ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Round 96 (the relative pointers: every "the table below", "the paragraph above" and stated distance in the live text, against the thing it names)                                                                                                                             | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r96-relative-pointer-lens.md`                                                                                                              | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was a section that pointed at the wrong table three times and made its exhaustiveness claim from the wrong one**: the monitoring subsection opened with "**The table below is that place: it is the **registry of reason names**, it is **exhaustive**" — and the table below was a two-row summary of three lists; then "**The registry table below is the normative list of reason names**" — and the table below was the seven-row **exception** table; then "**A name that is not in the registry table is not a reason name**" — which, read with those pointers, excludes **eleven** of the eighteen names, while the eighteen-row normative registry sat at the subsection's end with **no sentence introducing it**. The **MEDIUM was a stated distance that had rotted**: §6.2 said v1.8.0's list offered burst matching "which its own mapping table **two paragraphs below** denies", and the mapping table is now five paragraphs below. **The gate**: `scripts/lint-orr-pointers.py`, wired into CI with an empty baseline, checks that a relative pointer resolves in the direction it names and that a stated distance is not exceeded. **What the sweep found sound**: every step reference ✓ — the source's sub-steps 0a to 0d, 1a to 1h and 2a to 2l, the relay's steps 1 to 16, the destination's steps 1 to 8 and the replay cache's 6a, 6b and 15 all exist and each reference resolves to the step it describes ✓; the label table and diversity-weights pointers ✓; the transport vector's "see below" pointers ✓; and the eighteen names' `Actor` column against the summary that follows it — ten relay-only, two relay-and-destination, one relay-and-source, one all-three, two source-only, two destination's, which is eighteen ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Round 97 (the enum's doc comments against the reason-name registry: the code-facing half and the operator-facing half of the failure record)                                                                                                                                  | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r97-enum-doc-comment-lens.md`                                                                                                              | **2 findings** — **1 MEDIUM, 1 LOW**. The **MEDIUM was six drop variants that named no reason name**: the registry binds eighteen names and says an implementation MUST expose every drop under the name it gives it, and the enum's doc comments are where an implementer looks — but `MacVerificationFailed` and `DecryptionFailed` had **no doc comment at all**, `ReplayDetected` explained `sequence` without naming `replay`, `UnsupportedProtocolVersion` and `HighWaterStateLost` had comments without their names, and `MessageIdCollision` named its two names only inside a correction note. The **LOW was three variants that say nothing at all**: `InvalidRouteCount`, `TransportFallbackExhausted` and `DomainIsolationViolation` had **no doc comment**, while the other three non-drop variants each say in their comment that they are not a drop and carry no reason name. **The gate**: `scripts/lint-orr-enum-reasons.py`, wired into CI with an empty baseline, fails when a variant the registry binds a name to does not name it in its own doc comment, and when a variant has no doc comment at all. **What the sweep found sound**: the eighteen names and their seventeen variants ✓, every one of them a variant the enum defines ✓; the `Actor` column's breakdown ✓; the six non-drop variants §2.4 lists ✓; the enum's count of twenty-three ✓; and §2.4's note that one variant carries two names ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -11264,6 +11294,65 @@ eighteen names' `Actor` column agrees with the summary that follows it — ten r
 counted by a relay and the destination, one by a relay and the source, one by all three, two
 source-only and two the destination's, which is eighteen ✓.
 
+### Round 97 — the enum's doc comments, against the registry
+
+Round 96 read the pointers. Round 97 reads **§2.4's `OrrError` enum** — the code-facing half of
+the failure record — against the **reason-name registry**, the operator-facing half.
+
+**2 findings: 1 MEDIUM, 1 LOW.** v1.87.0 closes them, and a new gate keeps them closed.
+
+**The MEDIUM was six drop variants that named no reason name.** The registry binds eighteen
+names and says "**An implementation MUST expose every drop it counts under the name this
+registry gives it**", and the enum's doc comments are where an implementer looks to find the
+name. Six variants did not carry it:
+
+- **`MacVerificationFailed`** — **no doc comment at all**. It is the registry's `mac_failure`,
+  raised at §3.2 step 10.
+- **`DecryptionFailed`** — **no doc comment at all**. It is `decryption_failure`, raised at
+  §3.2 step 14.
+- **`ReplayDetected`** — a doc comment that explains `sequence` and says it is not a transport
+  sequence number, and says nothing about the name `replay`.
+- **`UnsupportedProtocolVersion`** — a one-line comment ("the envelope's protocol version is
+  not one this peer implements"), and no `unsupported_version`.
+- **`HighWaterStateLost`** — a comment that calls the loss "a **security event for the relay**"
+  and MUST be exposed as a distinct signal, and no `high_water_state_lost`.
+- **`MessageIdCollision`** — its comment names its two names (`message_id_collision` and
+  `counter_rewind`) in a correction note about v1.41.0, and never says that those are the
+  operator-visible names.
+
+The other ten drop variants all carry the name in the registry's own formula, and the enum's
+sixteen non-drop and non-raising variants are accounted for. So the enum's doc comments and
+the registry agreed for sixteen variants and were silent for six — and the two records are
+meant to be one record seen from two sides.
+
+**The LOW was three variants that say nothing at all.** `InvalidRouteCount`,
+`TransportFallbackExhausted` and `DomainIsolationViolation` had **no doc comment**. The other
+three variants that are not drops — `RouteExpired`, `CoverTrafficGenerationFailed` and
+`ForwardSecrecyViolation` — each say in their comment that they are not a drop and carry no
+reason name, so a reader of the enum can tell. The three silent ones left a reader to assume
+that an enum variant with no comment is like the drop variants with no comment: a drop. Each
+now says what it is — `InvalidRouteCount` is a source-side check the source refuses to
+construct on, `TransportFallbackExhausted` is raised by the **transport layer** and not by the
+relay's onion path, and `DomainIsolationViolation` is **not reachable in this revision** — and
+that it carries no reason name.
+
+**The gate.** "The enum's doc comment is where the two halves of the failure record meet" is a
+class worth checking mechanically: **`scripts/lint-orr-enum-reasons.py`**, wired into CI with
+an empty baseline. It reads the enum, reads the registry's normative table and the exception
+table beside it, works out which variant each name belongs to, and fails when a variant that
+the registry binds a name to does not name it in its own doc comment, and when a variant has no
+doc comment at all. Against the text as it stood before this round it reports the five
+undocumented variants; against the text as it stands now it reports none.
+
+**What the sweep found sound.** The registry's **eighteen** names ✓, their **seventeen**
+variants ✓ — every one of them a variant §2.4's enum defines ✓; the `Actor` column's
+breakdown ✓ (ten relay-only, two relay-and-destination, one relay-and-source, one all-three,
+two source-only, two the destination's — eighteen); the six non-drop variants §2.4's note
+lists ✓ (`RouteExpired`, `InvalidRouteCount`, `TransportFallbackExhausted`,
+`CoverTrafficGenerationFailed`, `DomainIsolationViolation`, `ForwardSecrecyViolation`, which is
+six of the twenty-three variants the enum carries); the enum's own count ✓ (twenty-three); and
+§2.4's own note that one variant carries two names ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -13432,6 +13521,27 @@ definition to the section its citations already named. The wire version stays `0
   builds a preimage from §Test Vectors must build the one the section defines, field for
   field, the domain label included.
 
+### v1.87.0 is not a wire change, and the enum's doc comments name the registry's names
+
+**Added in v1.87.0.** v1.87.0 gives the enum's undocumented variants a doc comment, and puts
+the registry's reason names into the doc comments of the six drop variants that named none.
+The wire version stays `0x0105` and **no migration entry is required**.
+
+**What an implementation must follow (v1.87.0).**
+
+- **Nothing changes on the wire.** No field, size, offset, key derivation, identifier, reason
+  name or error variant changes; the enum's twenty-three variants are the same twenty-three.
+- **Every drop variant names the reason name the registry binds to it**, in its own doc
+  comment: `mac_failure`, `decryption_failure`, `replay`, `unsupported_version`,
+  `high_water_state_lost`, `message_id_collision` **and** `counter_rewind`,
+  `instruction_decryption_failure`, `invalid_instruction_block`, `transport_vector_mismatch`,
+  `destination_decryption_failure`, `invalid_shared_secret`, `descriptor_failure`,
+  `commitment_failure`, `gateway_id_mismatch`, `oversize`, `malformed_envelope` and
+  `invalid_hop_index`.
+- **The six variants that are not drops carry no reason name**: `RouteExpired`,
+  `InvalidRouteCount`, `TransportFallbackExhausted`, `CoverTrafficGenerationFailed`,
+  `DomainIsolationViolation` and `ForwardSecrecyViolation`.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14533,6 +14643,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.84.0 | 2026-11-26 | **Round 94 — the developer guide's code claims: its Rust example and its config schema, read against the tree, 3 findings (1 HIGH / 1 MEDIUM / 1 LOW), all closed here.** The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". The example called `envelope.verify(&self.identity.public_key)` with **one** argument, where `DeterministicEnvelope::verify` takes **two** — the algorithm the key belongs to, and the key — and where the shipped code's own comment says the algorithm is "**Dispatch source, not assumption (RFC-0009 AC#11)**"; it passed `envelope.logical_timestamp` to the replay cache, where `ReplayCache::check_and_insert` takes `(envelope_id: [u8; 32], current_epoch: u64)` — the **gateway's current epoch** — and where the example had no epoch parameter at all, so a replay cache keyed by the envelope's own timestamp is not a replay cache; it called `adapter.send_message(&domain, envelope)` with **two** arguments, where `PlatformAdapter::send_message` takes **three** — the payload as well — and returns `Result<DeliveryReceipt, PlatformAdapterError>`, so the `?` would not convert into `DotError`; it declared `adapters: Vec<Arc<dyn PlatformAdapter>>`, where the shipped field is `Vec<Box<dyn PlatformAdapter>>`; and it **omitted three checks the shipped code performs** — the version gate against `DOT_PROTOCOL_VERSION`, the reserved-flags mask (`DOT_VALID_FLAGS_MASK`) and the TTL expiry check. A developer implementing from the guide would have written a gateway that accepts an unsupported protocol version, accepts reserved flag bits, forwards expired envelopes, and keys its replay cache on the envelope's own clock. The example is now the shipped `DotGateway::process_envelope`, and it says where it comes from. The **MEDIUM was a config schema that reads as the crate's and is not**: the guide's `## Config Schema` block is presented as `octo-network.yaml`, and the Overview says the guide "bridges the gap between protocol specification and working Rust code", but only the `dot:` section corresponds to a configuration struct in the tree — `dot::config::DotConfig`, whose four sections and every key under them match the guide exactly — while the `gdp:`, `dgp:`, `drs:`, `dom:` and `orr:` sections correspond to **no** configuration struct at all. The `orr:` one is this RFC's own: it showed a single knob, `cover_ratio`, matching **neither** this RFC's `COVER_RATIO` **nor** the shipped `drs::mission_routing::StealthConfig::cover_traffic_ratio` — a `u8` in percent, reserved for an RFC-0856 that has no cover traffic — under a comment that cited §6.2's `COVER_RATIO` **and** `MIN_COVER_RATE`, two knobs, and stated no unit. The schema now says plainly that it is the **target** configuration and that only `dot:` is read by the crate today, and the `orr:` section names both knobs and their unit. The **LOW was two words for one thing, and no rule anywhere**: the document called the source's own route **the live route** twenty-nine times and **a real route** once, its envelopes **real envelopes** (thirteen) and never **live envelopes**, its traffic **real traffic** (thirteen) and never **live traffic**, and its messages **both** — nine **live messages** against four **real messages** — while §6.2's rate symbol was `real_traffic_rate` (seven occurrences) and the FAQ called the cover side **dummy traffic**. §6.1 now states the rule: **the live side is "live", the cover side is "cover", and "real" is not a term of this RFC**; the thirty-odd sites are corrected and the symbol is **`live_traffic_rate`**, while the places that quote the shipped code's own "real relay traffic" comment, or an earlier revision's text, keep their words. **What the sweep found sound**: the `dot:` configuration section, key for key ✓; `GatewayIdentity`'s fields and its id derivation ✓; `GatewayClass::Edge` ✓; `ReplayCache::new(window_duration, max_entries)` ✓; the adapter trait's RFC-0850 citations and its three-argument `send_message` ✓; `BroadcastDomainId::new(platform_type, platform_id)` ✓; and the guide's ORR module tree, which round 90 regenerated from the crate ✓. **The wire version does NOT move**: v1.84.0 corrects a description document, a rate symbol's name and a record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.85.0 | 2026-11-26 | **Round 95 — the published test vectors: each vector's description of the construction it was computed over, read against the construction, 4 findings (1 HIGH / 2 MEDIUM / 1 LOW), all closed here.** The **HIGH was an enumeration that dropped two fields while claiming to be complete**: Vector 4's hop-MAC preimage enumeration omitted the 19-byte domain label `"ocrypt:onion:v2:mac"` and the 2-byte hop index that §3.1 step 2k's preimage begins with, and the v1.4.5 note under the vector said "The enumeration above is now the full one, field for field and in the same order" — so an implementation that built the preimage from the enumeration would compute a different MAC from the published `hop_mac`, and the text told it the enumeration was complete. The published **value** was always right (round 26 re-derived it under the full preimage); the enumeration was the stale half. It now names the label and the hop index. The **second MEDIUM was the same defect in Vector 6**: the replay key's preimage was described as "computed over `route_id`, `message_id` and `hop_index`" — the three fields **after** the 22-byte domain label `"ocrypt:onion:v2:replay"`, which was missing. The **third MEDIUM was a definition filed under the wrong section, and two citations that followed it**: the replay key's preimage was defined at the end of **§10.1** — a section titled "Message identifier uniqueness" — while §4.1's family table ("the preimage of §10.2") and Vector 6 ("as specified in §10.2 What a relay keeps, and when it checks") both cited **§10.2** for it, and §10.2 did not define it. The definition now lives in §10.2, next to the check that uses it, and both citations are true. The **LOW was an enumeration that described a field in words instead of naming it**: "preceded by its 4-byte length" where §3.1 step 2k names the field `payload_blob_length`. **The gate**: "a published value's description of its construction is a claim" is a class the loop has now hit twice, so it gets **a mechanical check** — **`scripts/lint-orr-vector-preimages.py`**, wired into CI with an empty baseline. It reads every preimage the RFC defines and every §Test Vectors paragraph that enumerates one, and fails when such a paragraph names two or more fields of a preimage but not all of them, the domain label included; against the text as it stood before this round it reports both omissions, and against the text as it stands now it reports none. **What the sweep found sound**: every published **value** ✓ — the vectors' own lengths (the 172-byte header, the three 354-byte hop records, the 928-byte blob, the 188-byte destination layer, the 156-byte descriptor, the three 96-byte instruction blocks, the 120-byte diversity preimage) all agree with the byte counts the text states ✓; Vector 13's twelve carrier-ceiling arithmetic checks recompute ✓; Vector 1's route id and layered route root against §2.1 and §2.6 ✓; Vector 5's commitment, whose preimage §2.6 completes with the root and the epoch the suite publishes ✓; Vector 6's per-hop scoping ✓; and the carriers' ceilings, which agree with RFC-0850's table as it stands after round 86's correction (BLE 244, IRC 512, LoRa 256, Slack 40000, UDP 65535, and the five that state their ceiling in characters) ✓. **The wire version does NOT move**: v1.85.0 corrects two descriptions of constructions and moves one definition to the section its citations already named, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.86.0 | 2026-11-26 | **Round 96 — the relative pointers: every "the table below", "the paragraph above" and stated distance in the live text, against the thing it names, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was a section that pointed at the wrong table three times, and made its exhaustiveness claim from the wrong one**. The monitoring subsection of §Operational Requirements opened with "**The table below is that place: it is the **registry of reason names**, it is **exhaustive**, and **a reason name an implementation uses as a metric label MUST appear in it**" — and the table below was a **two-row summary** of three lists, one of whose rows reads "The registry below", whose answer is "**Which reason names exist?** (eighteen)". Then "**The registry table below is the normative list of reason names, and it governs.**" — and the table below was the **seven-row exception table**, the seven of the eighteen names that are not the snake_case of their variant. Then, in the paragraph under it, "**A name that is not in the registry table is not a reason name**, and an implementation MUST NOT invent one" — read with the pointers above, that sentence excludes **eleven** of the eighteen names. The eighteen-row normative registry — "Reason name (normative)", `Actor`, `Where` — was in the same subsection at its end, with **no sentence introducing it**, so an implementation that followed the section's own three pointers would have built a seven-name registry. The section now names the registry's table explicitly, the summary row reads "The registry's normative table below", the exception table's introduction says the exceptions are listed **here** and the registry is at the end, the exhaustiveness sentence says "the registry's normative table", and the eighteen-row table has an introduction that says what it is and that it was previously unintroduced; its first header cell now reads "Reason name (normative registry)". The **MEDIUM was a stated distance that had rotted**: §6.2's cover-policy paragraph said v1.8.0's list "offered burst matching as a supported mechanism, which its own mapping table **two paragraphs below** denies", and the mapping table is now **five** paragraphs below; the sentence says "further down this section" now. **The gate**: "a pointer is a claim that the thing it names is there" is a class worth checking mechanically — **`scripts/lint-orr-pointers.py`**, wired into CI with an empty baseline. It parses the document into paragraphs, tables and lists, and for every relative pointer it checks that the named object exists in the direction named — within the next six blocks for a table, the next three for a paragraph or a list — and that a **stated distance** is not exceeded; against the text as it stood before this round it reports the stale distance, and against the text as it stands now it reports none. **What the sweep found sound**: every **step reference** ✓ — the source's lettered sub-steps (0a to 0d, 1a to 1h, 2a to 2l) and its step 3, the relay's steps 1 to 16, the destination's steps 1 to 8, and the replay cache's steps 6a, 6b and 15 all exist, and every reference resolves to the step it describes ✓; the "the table below" and "the table above" pointers in §4.1 and §8 resolve to the label table and the diversity-weights table ✓; the transport vector's "see below" pointers resolve ✓; the "two rows map onto one variant" claim agrees with the exception table ✓; and the eighteen names' `Actor` column agrees with the summary that follows it — ten relay-only, two counted by a relay and by the destination, one by a relay and by the source, one by all three, two source-only and two the destination's, which is eighteen ✓. **The wire version does NOT move**: v1.86.0 corrects pointers inside the document and names one table's header, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.87.0 | 2026-11-26 | **Round 97 — the enum's doc comments against the reason-name registry: the code-facing half and the operator-facing half of the failure record, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was six drop variants that named no reason name**. The registry binds eighteen names and says "**An implementation MUST expose every drop it counts under the name this registry gives it**", and the enum's doc comments are where an implementer looks for the name: **`MacVerificationFailed`** and **`DecryptionFailed`** had **no doc comment at all** (they are `mac_failure` at §3.2 step 10 and `decryption_failure` at §3.2 step 14); **`ReplayDetected`** explained `sequence` and said nothing about `replay`; **`UnsupportedProtocolVersion`** had a one-line comment and no `unsupported_version`; **`HighWaterStateLost`** called the loss "a **security event for the relay**" and named no `high_water_state_lost`; and **`MessageIdCollision`** named its two names inside a v1.41.0 correction note and never said they were the operator-visible names. The other ten drop variants carry the name in the registry's own formula, so the enum's doc comments and the registry agreed for sixteen variants and were silent for six — and the two records are meant to be one record seen from two sides. The **LOW was three variants that say nothing at all**: `InvalidRouteCount`, `TransportFallbackExhausted` and `DomainIsolationViolation` had **no doc comment**, while the other three variants that are not drops — `RouteExpired`, `CoverTrafficGenerationFailed` and `ForwardSecrecyViolation` — each say in their comment that they are not a drop and carry no reason name, so a reader of the enum can tell. The three silent ones left a reader to assume that an enum variant with no comment is like a drop variant with no comment: a drop. Each now says what it is — `InvalidRouteCount` is a **source-side** check the source refuses to construct on, `TransportFallbackExhausted` is raised by the **transport layer** and not by the relay's onion path (§5.3), and `DomainIsolationViolation` is **not reachable in this revision** — and that it carries no reason name. **The gate**: "the enum's doc comment is where the two halves of the failure record meet" is a class worth checking mechanically — **`scripts/lint-orr-enum-reasons.py`**, wired into CI with an empty baseline. It reads the enum, reads the registry's normative table and the exception table beside it, works out which variant each name belongs to, and fails when a variant the registry binds a name to does not name it in its own doc comment, and when a variant has no doc comment at all; against the text as it stood before this round it reports the five undocumented variants, and against the text as it stands now it reports none. **What the sweep found sound**: the registry's **eighteen** names ✓ over **seventeen** variants ✓, every one of them a variant §2.4's enum defines ✓; the `Actor` column's breakdown ✓ (ten relay-only, two counted by a relay and by the destination, one by a relay and by the source, one by all three, two source-only and two the destination's — eighteen); the six non-drop variants §2.4's note lists ✓; the enum's own count of twenty-three ✓; and §2.4's note that one variant carries two names ✓. **The wire version does NOT move**: v1.87.0 adds doc comments to the enum and names the reason names they carry, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

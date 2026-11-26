@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.75.0
+version: 1.76.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -1552,11 +1552,18 @@ The encoding is `(major << 8) | minor`.
 #### 2.7.7 Carrier ceiling, the oversize rule, and fragmentation
 
 RFC-0850 defines a per-carrier maximum payload (`max_payload_bytes`) in **two** tables: its
-**§8.5** ("Carrier-Specific Fragmentation"), which lists **244 bytes (BLE)**, 256 (LoRa), 512
+**RFC-0850 §8.5** ("Carrier-Specific Fragmentation"), which lists **244 bytes (BLE)**, 256
+(LoRa), 512
 (IRC), **2000 (Discord)**, 4096 (Telegram), **40000 (Slack)** and 65536 (Matrix, Nostr, Signal,
 WhatsApp, WebRTC), and its **platform table**, which is where **NativeP2P** and **TCP** live.
-**This RFC uses §8.5's values where the two tables disagree** — the two disagree about
-**BLE**, which §8.5 gives as 244 bytes and the platform table as 512. **Four carriers have no
+**The two tables now agree** (corrected in v1.76.0). They **disagreed** about **BLE** —
+RFC-0850 §8.5 gave it 244 bytes and the platform table 512 — and the platform table's value
+was the wrong one; it is **244 bytes** in both, corrected in RFC-0850 and in the
+network architecture document's platform table. This paragraph used to carry a rule — "**this
+RFC uses §8.5's values where the two tables disagree**" — that resolved **in this RFC** a
+contradiction in **another** document, which a DOT implementer reading RFC-0850 and no other
+could not see. **A rule that papers over a contradiction in another document is not a rule;
+it is the contradiction, moved.** **Four carriers have no
 finite ceiling**: **Webhook, NativeP2P, QUIC and TCP** are listed as "Unlimited".
 
 **The platform table adds three more byte-valued ceilings, and they are covered by this
@@ -2774,8 +2781,8 @@ Example path:
 Each hop uses a different transport carrier, preventing single-carrier observation of the full
 path. (The example's carriers changed in v1.43.0: the fourth hop was "**Bluetooth Mesh**",
 which is a carrier this RFC **excludes from every onion route** — RFC-0850's platform table
-gives Bluetooth a 512-byte ceiling and §8.5 gives BLE 244, both below the 1342-byte
-threshold at the minimum permitted route of two hops (§2.7.7) — so the illustrative path was
+gives Bluetooth a 244-byte ceiling and RFC-0850 §8.5 gives BLE 244, both below the
+1342-byte threshold at the minimum permitted route of two hops (§2.7.7) — so the illustrative path was
 a route the RFC itself forbids. **Signal** (65536 bytes) can carry a four-hop onion, and the
 path's four carriers remain distinct.)
 
@@ -4577,7 +4584,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.75.0** (corrected in v1.75.0: the pointer was still at revision 1.74.0 — it had itself
+1.76.0** (corrected in v1.76.0: the pointer was still at revision 1.75.0 — it had itself
+been corrected in v1.75.0: the pointer was still at revision 1.74.0 — it had itself
 been corrected in v1.74.0: the pointer was still at revision 1.73.0 — it had itself
 been corrected in v1.73.0: the pointer was still at revision 1.72.0 — it had itself
 been corrected in v1.72.0: the pointer was still at revision 1.71.0 — it had itself
@@ -4633,7 +4641,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **sixty-nine** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4647,9 +4655,9 @@ closures, the v1.24.0 link closures, the v1.25.0 summary closures and the v1.26.
 governing-list closures, the v1.27.0 future-work closures and the v1.28.0 implementation-plan
 closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire closures and the v1.31.0 dependencies-and-targets closures and the v1.32.0 security-table closures and the v1.33.0 bounds-and-targets closures and the v1.34.0 compatibility-record closures and the v1.35.0 procedure-record closures and the v1.36.0 code-claim closures and the v1.37.0 class-mapping closures and the v1.38.0 economic-analysis closures and the v1.39.0 proof-of-relay closures and the v1.40.0 knowledge-isolation closures and the v1.41.0 error-taxonomy closures and the v1.42.0 domain-scope closures and the v1.43.0 transport-scope closures and the v1.44.0 replay-state closures and the v1.45.0 cover-traffic closures and the v1.46.0 design-goal closures and the v1.47.0 mission-conformance closures and the v1.48.0 destination-descriptor closures and the v1.49.0 closure-propagation closures and the v1.50.0 key-lifecycle closures and the v1.51.0 lifecycle-record closures and the v1.52.0 operational-requirements closures and the v1.53.0 implicit-assumptions closures and the v1.54.0 adversary-analysis closures and the v1.55.0 determinism-requirements closures and the v1.56.0 roles-and-authorities closures and the v1.57.0 performance-targets closures and the v1.58.0 test-vector closures and the v1.59.0 error-handling closures and the v1.60.0 rationale closures and the v1.61.0 motivation closures and the v1.62.0 implementation-phase closures and the v1.63.0 key-file closures and the v1.64.0 neighbour-closure closures and the v1.65.0 documentation closures and the v1.66.0 table-integrity closures and the v1.67.0 function-level closures and the v1.68.0 struct-definition closures and the v1.69.0 research-record closures and the v1.70.0 dependency-rationale closures and the
 v1.71.0 DRS-code-module closures and the v1.72.0 neighbour-version-record closures and the v1.73.0 description-document closures and the v1.74.0 link closures and the
-v1.75.0 knowledge-partition closures.
+v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures.
 The five
-answers below were re-checked against the v1.75.0 text).
+answers below were re-checked against the v1.76.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4900,6 +4908,7 @@ to match.
 | Round 83 (the documents-that-describe-the-substrate lens: the architecture document, the scenarios document, the developer guide, the deferred mission and the archived missions, asked the two questions a reader asks — does it render, and does it still say what it says) | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r83-description-document-lens.md`                                                                                                          | **6 findings** — **4 HIGH, 2 MEDIUM**. The **first HIGH was a table that did not render as a table** — six of the architecture document's Module Summary rows began with the literal text `\g<1>` instead of a pipe, because round 75's `re.sub` replacement carried a backreference Python did not expand, and a markdown table ends at the first line that does not start with a pipe, so the table rendered **empty** ✓. The **second HIGH was a document that still contradicted itself about six of its ten version records** — round 75 fixed two of the three places and left the Mermaid module table standing ✓. The **third HIGH was the deferred mission's own status line**, which pinned RFC-0858 at v1.15.0 — fifty-seven revisions behind — in the one line that says whether the mission may be un-deferred ✓. The **fourth HIGH was two archived missions claiming currency they cannot keep** — "as it now stands (v1.64.0)" — and the RFC-0856 pin in one of them was made stale **in round 82**, by this loop's own amendment ✓. The **first MEDIUM was this RFC's own dependency record**: RFC-0008 is **REQUIRED** and appeared in neither the frontmatter `related:` list nor §Related RFCs ✓. The **second MEDIUM was that no gate covered table integrity** — round 76's check was a one-off script over a hand-written file list, and a cell-count check cannot see this class at all; `scripts/lint-markdown-tables.py` and `scripts/lint-version-record-consistency.py` now read every markdown file and are wired into CI ✓. **What the sweep found sound**: the architecture document's diagram renders ✓, its ten file counts match ✓, the developer guide and the research proposal carry no version pin to rot ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Round 84 (the link lens: the relative links and the anchor fragments of the eight RFCs this RFC names as related, and of the documents that describe the substrate)                                                                                                           | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r84-link-lens.md`                                                                                                                          | **3 findings** — **2 HIGH, 1 MEDIUM**. The **first HIGH was that round 74's closure reached four documents out of eight** — it repaired the `§Related Use Cases` links in RFC-0850, RFC-0853, RFC-0855 and RFC-0856, where `../../docs/use-cases/…` resolves to `rfcs/docs/use-cases/…`, and left the identical defect standing in **four of this RFC's own §Related RFCs** — RFC-0851, RFC-0852, RFC-0854 and RFC-0857 — with **eleven** dead links between them ✓. The **second HIGH was a table of contents in which every link is dead** — the scenarios document's fourteen scenario anchors were written with one hyphen where the headings produce two, because a heading's punctuation is removed and each space then becomes a hyphen ✓. The **first MEDIUM was that nothing in the tree checked a link**: `scripts/lint-markdown-links.py` now reads every markdown file and reports a relative target that does not exist and a fragment that names no heading, and is wired into CI with the corpus's 342-link backlog baselined ✓. **What the sweep found sound**: this RFC's own four use-case links resolve ✓, the architecture document's seventeen table-of-contents anchors resolve ✓, and the scenarios document's seventeen non-scenario anchors resolve ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Round 85 (the summary-and-knowledge-partition lens: the RFC's own description of itself — its Summary, its §Alternatives Considered, and the knowledge partition they lean on)                                                                                                | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r85-summary-and-knowledge-lens.md`                                                                                                         | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was that the RFC's knowledge statements were narrower than the protocol delivers** — §2.3's table, §Summary's bullet, §Roles and Authorities' per-hop table and the **normative** Role/Authority Coverage Table all said a relay knows only "the next hop's **gateway id**", while §2.3's own paragraph says a relay "receives `record[i]` and, after peeling, `record[i+1]`", §2.7.2 says "after peeling, the next hop's record", and §3.1 step 2j says the relay "learns it only by opening that blob" — so a relay holds four fields, not one ✓. **The isolation bound does not move**: the extra `transport_vector_root` and `ephemeral_public_key` are public and the `inclusion_path` is opaque ✓. The **first MEDIUM was that the destination's header knowledge is counted as eight fields in §2.3 and seven in the other two tables**, the omitted one being the `route_nonce`, while §2.3 claims the tables agree ✓. **What the sweep found sound**: the Summary's opening claims ✓, both cover knobs defaulting to 0 ✓, §7.1's key-isolation line ✓, §Alternatives Considered ✓, §What This Protocol Does Not Do ✓, and §2.3's Exit Relay row ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Round 86 (the carrier-ceiling lens: the per-carrier maximum payload that §2.7.7 sizes an onion route against, followed out of this RFC and into the documents that own it)                                                                                                    | 2026-11-25 | `docs/reviews/orr-layered-onion-review-r86-carrier-ceiling-lens.md`                                                                                                               | **3 findings** — **2 HIGH, 1 MEDIUM**. The **first HIGH was a contradiction in an Accepted RFC that this RFC had been quietly resolving on its own behalf**: RFC-0850's platform table says Bluetooth **512 bytes** and its §8.5 fragmentation table says BLE **244 bytes**, while the two tables give the **same** value for all twelve carriers they share — so they state the same quantity and one is wrong — and RFC-0858 §2.7.7 carried a rule reading "this RFC uses §8.5's values where the two tables disagree", which a **DOT** implementer reading RFC-0850 and no other document could not see ✓. The **second HIGH was that the wrong value had propagated** — the network architecture document's §15.1 platform table copies the Bluetooth row's **512B** ✓. The **first MEDIUM was that RFC-0850's section numbers were cited here as bare §N** — eight places name a section this RFC does not have, and one read as a claim about this document ✓. **What the sweep found sound**: the platform table's count ✓, the carriers the two RFC-0850 tables share but §2.7.7 does not list ✓, the character-valued ceilings ✓, the exclusion-threshold arithmetic ✓, and the architecture document's adapter table's 433 — a file count, not a third ceiling ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -10431,6 +10440,75 @@ traffic-analysis resistance and a global passive observer ✓. §What This Proto
 **Exit Relay** row ✓ — the exit learns the **destination's** gateway id and no next-hop
 record, because the destination is not a hop and has no record ✓.
 
+### Round 86 — the carrier-ceiling lens, and the rule that papered over a contradiction in another document
+
+Round 85 corrected what the RFC says about its own knowledge. Round 86 follows one **number**
+out of this RFC and into the documents that own it: the per-carrier maximum payload that
+§2.7.7 sizes an onion route against.
+
+**3 findings: 2 HIGH, 1 MEDIUM.** v1.76.0 closes them. **The first HIGH is a contradiction in
+an Accepted RFC that this RFC had been quietly resolving on its own behalf.**
+
+**The first HIGH was that RFC-0850's two tables still disagree about BLE.** RFC-0850 states a
+per-carrier `max_payload_bytes` in **two** tables — its **platform table** and §8.5's
+**Carrier-Specific Fragmentation** table. They give the **same** value for every carrier they
+share:
+
+| Carrier                                 | Platform table | RFC-0850 §8.5 |     |
+| --------------------------------------- | -------------- | ------------- | --- |
+| Telegram                                | 4096 bytes     | 4096 bytes    | ✓   |
+| Discord                                 | 2000 bytes     | 2000 bytes    | ✓   |
+| Matrix, Nostr, Signal, WhatsApp, WebRTC | 65536 bytes    | 65536 bytes   | ✓   |
+| IRC                                     | 512 bytes      | 512 bytes     | ✓   |
+| Slack                                   | 40000 bytes    | 40000 bytes   | ✓   |
+| Webhook, QUIC                           | Unlimited      | Unlimited     | ✓   |
+| LoRa                                    | 256 bytes      | 256 bytes     | ✓   |
+| **Bluetooth / BLE**                     | **512 bytes**  | **244 bytes** | ✗   |
+
+So the two tables state **the same quantity**, and one of them is wrong. **244 bytes is
+correct**: it is BLE's usable payload per advertisement, and §8.5's fragmentation strategy for
+BLE is "Multi-advertisement reassembly", which is only coherent if a single advertisement
+carries at most 244 bytes.
+
+Round 74 **found** this — its own record says the platform table's "values were wrong, with
+**BLE at 244 bytes**, not 512" — and **never fixed it**. What it did instead was write the
+rule into **this** RFC:
+
+> **This RFC uses §8.5's values where the two tables disagree** — the two disagree about
+> **BLE**, which §8.5 gives as 244 bytes and the platform table as 512.
+
+**A DOT implementer reading RFC-0850 and no other document has no way to see that rule.** They
+read a platform table saying 512 and a fragmentation table saying 244, with nothing to say
+which wins. **A rule that papers over a contradiction in another document is not a rule; it is
+the contradiction, moved.**
+
+**The second HIGH was that the wrong value had propagated.** The network architecture
+document's §15.1 platform table copies RFC-0850's platform table, wrong value and all:
+
+> | 0x000B | Bluetooth | **512B** | No | No |
+
+So the stale number lived in **two** documents, and this RFC's sizing rule silently disagreed
+with both.
+
+**The first MEDIUM was that RFC-0850's section numbers were cited here as bare `§N`.** Eight
+places in this document say "§8.5", "§8.7.2" or "§8.7.3" where the section is **RFC-0850's**
+— and this RFC has **no** §8.5, §8.7.2 or §8.7.3. Each was resolvable only by inferring the
+owner from the clause before it, and one of them read as a claim about **this** document:
+"**This RFC uses §8.5's values**". A reference that resolves in no tool, and that a reader
+can misread as local, is not a reference. The live-body instances now name RFC-0850
+explicitly; the round narratives keep their historical wording.
+
+**What the sweep found sound.** The platform table's own **count** ✓ — RFC-0850's twenty-one
+rows and the architecture document's "20 total" agree with their own tables. Every carrier the
+two RFC-0850 tables share but §2.7.7 **does not** list ✓ — NativeP2P and TCP live only in the
+platform table, and RFC-0858 §2.7.7 says so. The **character-valued** ceilings ✓ — QQ,
+WeChat, Reddit, DingTalk and Lark are stated in characters and are **not** byte ceilings, and
+§2.7.7 says exactly that and bounds only the byte-valued ones. The **exclusion threshold**
+arithmetic ✓ — Twitter (~206), Bluesky (~221), BLE (244), LoRa (256) and IRC (512) are all
+below the 1342-byte threshold at `H = 2` and therefore at every `H`. And the **adapter table**
+in the architecture document ✓ — its 433 beside "Bluetooth" is a **file count**, not a third
+ceiling.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -12358,6 +12436,24 @@ version stays `0x0105` and **no migration entry is required**.
 - **A closure that propagates a statement tests it against the construction it describes**,
   and not only against the other statements it agrees with.
 
+### v1.76.0 is not a wire change, and the carrier ceiling is one number
+
+**Added in v1.76.0.** v1.76.0 closes a contradiction between **two tables in RFC-0850** — its
+platform table and its §8.5 fragmentation table gave **BLE** two different maximum payloads,
+512 and 244 bytes — corrects the number in both RFC-0850 and the network architecture
+document, and withdraws this RFC's rule that had been resolving the contradiction in RFC-0858
+rather than in the document that owns it. The wire version stays `0x0105` and **no migration
+entry is required**.
+
+**What an implementation must follow (v1.76.0).**
+
+- **Nothing changes on the wire.** v1.76.0 corrects a declared carrier limit and a citation.
+- **BLE's maximum payload is 244 bytes.** RFC-0850's platform table said 512; §8.5 said 244;
+  the two tables state the same quantity for every other carrier they share, and 244 is the
+  correct one.
+- **A cross-reference to another document's section names the document.** A bare `§N` that
+  this RFC does not have resolves in no tool.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -13432,6 +13528,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.73.0 | 2026-11-25 | **Round 83 — the documents-that-describe-the-substrate lens: the architecture document, the scenarios document, the developer guide, the deferred mission and the archived missions, 6 findings (4 HIGH / 2 MEDIUM), all closed here.** The **first HIGH was a table that did not render as a table**: six of the architecture document's Module Summary rows began with the literal text `\g<1>` instead of a pipe, because **round 75's amendment** wrote a `re.sub` replacement containing a backreference Python did not expand; the substitution consumed each row's module-name and RFC-number cells, and **a markdown table ends at the first line that does not start with a pipe**, so the table rendered **empty** and the ten modules appeared as ten paragraphs of garbage. The **second HIGH was a document that still contradicted itself about six of its ten version records**: the Mermaid module table said RFC-0858 v1.18.0, RFC-0850 v1.4.0, RFC-0853 v1.2.0, RFC-0855 v1.1.0, RFC-0856 v1.1.0 and RFC-0860 v1.2.0, while the Module Summary table and the per-section headings said v1.64.0, v1.6.0, v1.6.0, v1.2.0, v1.4.0 and v1.3.0 — round 75 had found this contradiction once, fixed two of the three places and left the third standing, and the document's own note asserted the pins agreed. The **third HIGH was the deferred mission's own status line**, which read "RFC-0858 must be revised (now at v1.15.0) and Accepted first" — **fifty-seven revisions behind** — in the one line that says whether the mission may leave `missions/deferred/`; the pin is removed rather than updated, because **the subject document's own frontmatter is the authority**. The **fourth HIGH was two archived missions claiming currency they cannot keep**: "no longer true against RFC-0858 **as it now stands** (v1.64.0)" and its RFC-0856 twin, and the RFC-0856 pin was made stale **in round 82**, when this loop bumped RFC-0856 to v1.5.1 while repairing the records that pin belonged to — **the loop broke its own record in the same round it repaired the neighbours'**. The **first MEDIUM was this RFC's own dependency record**: §Dependencies lists **RFC-0008** as **REQUIRED** — §Determinism Requirements and the Execution Class Mapping section rely on it — and it appeared in neither the frontmatter `related:` list nor §Related RFCs; measured across the corpus, RFC-0858 is one of only **two** RFCs whose `related:` omits an entry its own Requires list names. The **second MEDIUM was that no gate covered table integrity**: round 76's check was a one-off script over a hand-written file list, so a file not on the list was never examined, and a **cell-count** check cannot see this class at all, because the corrupted rows do not start with a pipe — they terminate the table. **The checks are now mechanical**: `scripts/lint-markdown-tables.py` reads every markdown file and reports a line that interrupts a table and a row whose cell count differs from its header's, and `scripts/lint-version-record-consistency.py` reports a document that records one RFC at more than one revision; both are wired into `.github/workflows/lint.yml` and both are baselined against the corpus's pre-existing backlog. **The wire version does NOT move**: v1.73.0 repairs documents and adds checks, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.74.0 | 2026-11-25 | **Round 84 — the link lens: the relative links and the anchor fragments of the eight RFCs this RFC names as related, 3 findings (2 HIGH / 1 MEDIUM), all closed here.** The **first HIGH was that round 74's closure reached four documents out of eight**: round 74 repaired the `§Related Use Cases` links in RFC-0850, RFC-0853, RFC-0855 and RFC-0856, where the links said `../../docs/use-cases/…` and so resolved to `rfcs/docs/use-cases/…` — a directory that does not exist — and recorded the closure as done. It left the identical defect standing in **four of the RFCs named in this RFC's §Related RFCs** — RFC-0851 (3 links), RFC-0852 (2), RFC-0854 (3) and RFC-0857 (3), **eleven dead links** between them, every target present at `docs/use-cases/`. **A closure is not closed until every place that repeated the old claim has been found**, and round 74 found the four documents it had amended and not the four it had not. All eleven links are repaired and the four documents are amended: RFC-0851 becomes v1.1.1, RFC-0852 v1.0.1, RFC-0854 v1.1.1 and RFC-0857 v1.2.1. The **second HIGH was a table of contents in which every link is dead**: the end-to-end scenarios document's fourteen scenario anchors were written with a single hyphen where the headings produce two, because a heading's punctuation is removed and **each** space then becomes a hyphen, so `## Scenario 1 — Hello world (single provider, no network)` is `#scenario-1--hello-world-single-provider-no-network`; Scenario 10's label was stale as well, the heading reading "Streaming response + settlement" where the table of contents still said "Streaming + settlement". That one is **pre-existing** — the anchors date from commit `a04bc588` and no round of this loop changed a heading in that document. The **first MEDIUM was that nothing in the tree checked a link**: neither a relative path nor an anchor fragment was verified by any gate, which is how round 74's closure could be recorded as done on the strength of the four documents it happened to touch; `scripts/lint-markdown-links.py` now reads **every** markdown file and reports a relative target that does not exist and a fragment that names no heading, in the same document or in the document a relative link points at, and it is wired into `.github/workflows/lint.yml` with the corpus's 342-link backlog baselined. **What the sweep found sound**: this RFC's own four `§Related Use Cases` links resolve ✓, the architecture document's seventeen table-of-contents anchors resolve ✓, the scenarios document's seventeen non-scenario anchors resolve ✓, and the developer guide, the research proposal, the deferred mission and the archived missions carry no relative link that does not resolve ✓. **The wire version does NOT move**: v1.74.0 repairs links and adds a check, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.75.0 | 2026-11-25 | **Round 85 — the summary-and-knowledge-partition lens: the RFC's own description of itself, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was that the RFC's knowledge statements were narrower than the protocol delivers**: five places — §Summary's bullet, §2.3's Entry and Middle Relay rows, §Roles and Authorities' per-hop table, and the **normative** Role/Authority Coverage Table's "MUST learn" cell — said a relay knows only "the next hop's **gateway id**", while §2.3's **own paragraph** says a relay at hop `i` "receives `record[i]` and, after peeling, `record[i+1]`", §2.7.2 says "after peeling, the next hop's record — and no other", and §3.1 step 2j says the relay "learns it only by opening that blob" — so a relay holds the next hop's **whole record**: its gateway id, its `transport_vector_root`, its `ephemeral_public_key` and its `inclusion_path`. **How it got that way is the interesting part**: rounds 28, 40 and 51 each found the knowledge statements disagreeing and each **narrowed** them to match, so four places were made to agree with each other and **none of the four was checked against §2.7.2 or §3.1** — a closure that propagates a statement without testing it against the construction it describes propagates the error too. **The isolation bound does not move, and nothing is weakened**: the `transport_vector_root` and the `ephemeral_public_key` are **public** (the next hop's own cleartext header carries both), and the `inclusion_path` is a **Merkle path of opaque commitments** whose siblings reveal no hop's identity, so **no relay learns any hop beyond the next one and no relay can reconstruct the route**. The **first MEDIUM was that the destination's header knowledge is counted as eight fields in §2.3 and seven in the other two tables**: the outer header has exactly eight fields (§2.7.1), the Role/Authority Coverage Table said "**seven** of the header's values", §Roles and Authorities listed six plus the route root, and the one omitted in both was the **`route_nonce`** — while §2.3's own header claims the two tables "now agree". **What the sweep found sound**: §Summary's opening claims ✓ (the inclusion path is opaque, so the route cannot be reconstructed); "sender-receiver unlinkability" ✓ as §What This Protocol Does Not Do item 4 defines it; "mission-scoped anonymity" ✓ as §7.2's **key** isolation, with the relay-enforced domain carried as F13; both cover knobs defaulting to 0 ✓; §7.1's "smaller, focused" line ✓; §Alternatives Considered ✓; §What This Protocol Does Not Do ✓; and §2.3's Exit Relay row ✓ (the destination is not a hop and has no record). **The wire version does NOT move**: v1.75.0 corrects what the document says about itself, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.76.0 | 2026-11-25 | **Round 86 — the carrier-ceiling lens: the per-carrier maximum payload that §2.7.7 sizes an onion route against, 3 findings (2 HIGH / 1 MEDIUM), all closed here.** The **first HIGH was a contradiction in an Accepted RFC that this RFC had been quietly resolving on its own behalf**: RFC-0850 states a per-carrier `max_payload_bytes` in **two** tables — its platform table and §8.5's Carrier-Specific Fragmentation table — and they give the **same** value for all twelve carriers they share (Telegram 4096, Discord 2000, Matrix/Nostr/Signal/WhatsApp/WebRTC 65536, IRC 512, Slack 40000, Webhook and QUIC Unlimited, LoRa 256), so the two tables state **the same quantity** and the platform table's **Bluetooth 512 bytes** against §8.5's **BLE 244 bytes** is a wrong value, not a distinction; **244 bytes is correct**, being BLE's usable payload per advertisement, and §8.5's "Multi-advertisement reassembly" strategy is only coherent with it. Round 74 **found** this — its record says the platform table's "values were wrong, with **BLE at 244 bytes**, not 512" — and **never fixed it**; instead it wrote the rule into **this** RFC: "**This RFC uses §8.5's values where the two tables disagree**", which a **DOT** implementer reading RFC-0850 and no other document cannot see. **A rule that papers over a contradiction in another document is not a rule; it is the contradiction, moved.** The **second HIGH was that the wrong value had propagated**: the network architecture document's §15.1 platform table copies the Bluetooth row's **512B**, so the stale number lived in **two** documents and this RFC's sizing rule silently disagreed with both. RFC-0850 becomes v1.7.2 with the platform table corrected to **244 bytes**, the architecture document's §15.1 is corrected, and this RFC's rule is withdrawn. The **first MEDIUM was that RFC-0850's section numbers were cited here as bare `§N`**: eight places name §8.5, §8.7.2 or §8.7.3, which **this** RFC does not have — each resolvable only by inferring the owner from the clause before it, and one reading as a claim about **this** document ("**This RFC uses §8.5's values**"); the live-body instances now name RFC-0850 explicitly and the round narratives keep their historical wording. **What the sweep found sound**: the platform table's count ✓; the carriers the two RFC-0850 tables share but §2.7.7 does not list ✓ (NativeP2P and TCP live only in the platform table, and §2.7.7 says so); the **character-valued** ceilings ✓ (QQ, WeChat, Reddit, DingTalk and Lark are not byte ceilings, and §2.7.7 bounds only the byte-valued ones); the **exclusion threshold** arithmetic ✓ (Twitter ~206, Bluesky ~221, BLE 244, LoRa 256 and IRC 512 are all below the 1342-byte threshold at `H = 2` and therefore at every `H`); and the architecture document's adapter table ✓ — its 433 beside "Bluetooth" is a **file count**, not a third ceiling. **The wire version does NOT move**: v1.76.0 corrects a declared carrier limit and a citation, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

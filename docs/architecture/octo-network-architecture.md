@@ -650,7 +650,7 @@ All modules share these core types from `octo-core`:
 | 0x0008 | WhatsApp  | 65536B        | No       | No    |
 | 0x0009 | Webhook   | Unlimited     | No       | No    |
 | 0x000A | NativeP2P | Unlimited     | Yes      | No    |
-| 0x000B | Bluetooth | 512B          | No       | No    |
+| 0x000B | Bluetooth | 244B          | No       | No    |
 | 0x000C | LoRa      | 256B          | Yes      | No    |
 | 0x000D | WebRTC    | 65536B        | No       | No    |
 | 0x000E | Bluesky   | 300 graphemes | Yes      | Yes   |

@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.87"
+  v: "1.88"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -56,6 +56,13 @@ reading §Compatibility were given opposite instructions about the same number.*
 v1.91.0** corrects the paragraph, and the round-88 narrative's repetition of the stale figure is
 annotated with the same correction. **The BLE ceiling and the five excluded carriers — Twitter,
 Bluesky, BLE, LoRa and IRC — are unchanged, and the wire version stays `0x0105`.**
+
+**The RFC's future work is now tracked in missions, and it is not this mission's work.** RFC-0858
+v1.92.0 names the three deferred missions that carry its fifteen future-work items:
+`0858c` for F9 to F13, the five that change the wire, `0858d` for F14 and F15, and `0858e` for
+F1 to F8. **None of the fifteen may be built before the RFC specifies it**, and the two items the
+Type Coverage table above mentions by name — `Burst` (F15) and the relay-enforced domain (F13) —
+are among them.
 
 ## RFC
 

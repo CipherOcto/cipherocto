@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.91.0
+version: 1.92.0
 created: 2026-05-25
 updated: 2026-11-26
 authors:
@@ -4690,7 +4690,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.91.0** (corrected in v1.91.0: the pointer was still at revision 1.90.0 — it had itself
+1.92.0** (corrected in v1.92.0: the pointer was still at revision 1.91.0 — it had itself
+been corrected in v1.91.0: the pointer was still at revision 1.90.0 — it had itself
 been corrected in v1.90.0: the pointer was still at revision 1.89.0 — it had itself
 been corrected in v1.89.0: the pointer was still at revision 1.88.0 — it had itself
 been corrected in v1.88.0: the pointer was still at revision 1.87.0 — it had itself
@@ -13694,6 +13695,25 @@ opposite instructions about the same number.**
 - **A peer that implemented RFC-0850's platform table at its earlier 512-byte value is
   non-conformant against the ratified text**, as v1.90.0 already recorded.
 
+### v1.92.0 is not a wire change, and the future-work items name the missions that carry them
+
+**Added in v1.92.0.** v1.92.0 points the fifteen items in §Future Work at the three deferred
+missions that carry them. The wire version stays `0x0105` and **no migration entry is
+required**.
+
+**What an implementation must follow (v1.92.0).**
+
+- **Nothing changes on the wire.** v1.92.0 is a cross-reference. No rule, field, size, offset,
+  key derivation, identifier, reason name or error variant changes.
+- **The fifteen future-work items are not implemented work, and they may not be built before
+  this RFC specifies them.** Each is named in one line above, and a feature or an amendment
+  built from a one-line description is one nobody reviewed. **The three missions are the record
+  of what each item is, what it leaves open, and what lifts the deferral.**
+- **Two of the fifteen are blocked twice over, and the missions say so.** F9 to F13 change the
+  wire and need a wire-version bump and their own adversarial review. F4 names two carriers —
+  **BLE and LoRa** — that §2.7.7's exclusion list bars from every onion route, so it cannot be
+  built by an amendment to this RFC alone.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14520,6 +14540,17 @@ subset, and until v1.37.0 nothing said so.
 
 ## Future Work
 
+**The fifteen items below are carried by three deferred missions** (added in v1.92.0). Each
+mission records what the RFC names, what the RFC leaves open, and the condition that lifts the
+deferral; **none of them is implemented work, and none may be built before the RFC specifies
+the item it carries.**
+
+| Mission                                                            | Items     | Why it is deferred                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md` | F9 to F13 | **Each changes the wire.** F9 changes the hop record, F11 the destination descriptor, F12 what the destination can distinguish, F13 the outer header, and F10 the length rule — and this RFC says of each that it needs **its own adversarial review**. The wire version is frozen at `0x0105`. |
+| `missions/deferred/0858d-orr-directory-binding-and-cover-burst.md` | F14, F15  | **F14 needs its own adversarial review**, because binding the transport vector's fields to directory data would make two sources' route ids comparable in a way they currently are not.                                                                                                         |
+| `missions/deferred/0858e-orr-protocol-features.md`                 | F1 to F8  | **Each is named here in one line and specified nowhere.** A feature built from a one-line description is a feature nobody reviewed.                                                                                                                                                             |
+
 - F1: Threat-level-driven **selection** of a route's hop count. (Stated in v1.27.0: the item
   used to read "**Variable-length** onion routes", but the onion's routes are **already**
   variable-length — `hop_count` is 2 to 8 on the wire (§2.7.1) — so what is missing is not
@@ -14801,6 +14832,8 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.90.0 | 2026-11-26 | **The neighbour amendments are ratified.** On 2026-11-26, with this RFC's acceptance, @mmacedoeu ratified the amendments this loop made to the **Accepted** RFCs it touched: **RFC-0850** (v1.4.0, v1.5.0, v1.6.0, v1.7.0, v1.7.1, v1.7.2), **RFC-0851** (v1.1.1), **RFC-0853** (v1.2.0, v1.3.0, v1.4.0, v1.5.0, v1.6.0, v1.6.1), **RFC-0862** (v1.3.0) and **RFC-0008** (v1.2). Each of those RFCs carries the ratification in its own §Version History, and each of them is the authoritative home for what was ratified in it — this row is the index. **The one ratified amendment that changes a published number is RFC-0850's v1.7.2**, which corrects the platform table's Bluetooth ceiling from 512 bytes to the 244 bytes §8.5 already published. **Nothing changes in this revision**: no rule, field, size or wire format — it records a governance act, not a specification change. Status remains **Accepted**. |
 
 | 1.91.0 | 2026-11-26 | **§2.7.7's fourth paragraph is corrected, because the ratification of RFC-0850 v1.7.2 made it false.** The paragraph still said "One number in RFC-0850 disagrees with itself, and this RFC uses §8.5's", naming the platform table's Bluetooth ceiling as **512 bytes** — while the section's own first paragraph said "**The two tables now agree (corrected in v1.76.0)**", and §Compatibility's v1.90.0 entry recorded that RFC-0850's v1.7.2 had corrected that table to **244 bytes** and was ratified. **The two paragraphs gave an implementer opposite instructions about the same number**, and the contradiction entered this document when the neighbour amendments were ratified, two revisions after v1.76.0 added the paragraph that says the tables agree. The paragraph is rewritten to state that the two tables agree at **244 bytes**, that the "use §8.5's" rule was withdrawn in v1.76.0, and that the exclusion list is unchanged; the round-88 narrative's repetition of the stale 512 figure is annotated with the same correction. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`.** The BLE ceiling and the five excluded carriers — Twitter, Bluesky, BLE, LoRa and IRC — are exactly as before |
+
+| 1.92.0 | 2026-11-26 | **The fifteen items in §Future Work now name the three deferred missions that carry them.** The section listed F1 through F15 with no pointer to any mission, so the items were named in this RFC and tracked nowhere else. **Mission `0858c`** carries F9 to F13, the five that change the wire and therefore need a wire-version bump and their own adversarial review; **mission `0858d`** carries F14 and F15, the two that change the source's behaviour rather than the wire, with F14 needing its own review because binding the transport vector's fields to directory data would make two sources' route ids comparable in a way they currently are not; and **mission `0858e`** carries F1 to F8, the eight features each named here in one line and specified nowhere. Each mission records what this RFC leaves open and the condition that lifts the deferral, and **none of the fifteen may be built before this RFC specifies it**. The mission records also carry two dependencies this section does not state on its own: F4 names BLE and LoRa, and §2.7.7's exclusion list bars both from every onion route, so F4 cannot be built by an amendment to this RFC alone; and F6's proof would prove forwarding, not conceal the hop index, which is public by construction. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`.** |
 
 ## Related RFCs
 

@@ -118,8 +118,8 @@ Current test coverage (876 tests) consists entirely of unit tests within individ
 
 ## Location
 
-- `crates/octo-network/src/test_utils/mock_adapter.rs` — MockPlatformAdapter
-- `crates/octo-network/src/test_utils/mock_network.rs` — MockNetwork
+- `crates/octo-network/tests/common/mock_adapter.rs` — MockPlatformAdapter
+- `crates/octo-network/tests/common/mock_network.rs` — MockNetwork
 - `crates/octo-network/tests/` — Integration tests
 
 ## Complexity

@@ -190,7 +190,7 @@ defects from plateau declaration 2026-09-14)".
 
 ## Acceptance Criteria
 
-- [x] RFC-0015-b drafted at `rfcs/draft/process/0015-b-substrate-defects.md`
+- [x] RFC-0015-b drafted at `rfcs/accepted/process/0015-b-substrate-defects.md`
 - [x] Each of 7 defects restated as numbered §X.1-§X.7 requirements
 - [x] Layer-model annotations on each §X.x (Layer B substrate mutation; CLI behavior unchanged for §X.1, §X.2, §X.4, §X.5, §X.6, §X.7; CLI security posture improvement for §X.3)
 - [x] Cross-references to parent RFC-0015 + RFC-0015-a + RFC-0016 sections

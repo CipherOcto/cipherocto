@@ -13,7 +13,7 @@ RFC-0855p-c (Networking): Domain Coordinator Discipline — Accepted
 
 ## Summary
 
-Bridge the canonical `SyncSlash` struct (owned by `crates/octo-sync/src/slash.rs`) to the network-layer `SlashEnvelope` (owned by `crates/octo-network/src/mon/slash.rs`) at the DC boundary. Author an integration test that drives a misbehaving sync peer through the slash emission path and asserts the resulting `SlashEnvelope` reaches the DC's slash aggregator.
+Bridge the canonical `SyncSlash` struct (owned by `octo-sync/src/slash.rs`) to the network-layer `SlashEnvelope` (owned by `crates/octo-network/src/mon/slash.rs`) at the DC boundary. Author an integration test that drives a misbehaving sync peer through the slash emission path and asserts the resulting `SlashEnvelope` reaches the DC's slash aggregator.
 
 The `0862m` Band A closure deferred this work because (a) the sync→network dep direction is one-way (sync engine does NOT import `octo-network`; the bridge must live in `octo-network/src/dc/`); (b) the `octo-network::mon::slash::SlashEnvelope` shape is owned by the slashing economics layer; (c) the integration test requires a running mock sync session.
 

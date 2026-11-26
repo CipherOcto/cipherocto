@@ -23,7 +23,7 @@ AC#17. Land 4 cross-instance TV.
 ### Mission scope
 
 1. **Substrate types** — port v1.3 §Specification §Substrate types to
-   `crates/octo-sync/src/types.rs` (or `octo-sync/src/types.rs` if
+   `octo-sync/src/types.rs` (or `octo-sync/src/types.rs` if
    moving the crate under `crates/`). Newtypes + impls:
    - `HlcTimestamp`, `HlcClock`, `WriterNodeId`, `ShardMissionId`,
      `ShardKey`, `ChainId`, `OperatorId`, `OperatorSignature`,
@@ -48,7 +48,7 @@ AC#17. Land 4 cross-instance TV.
    drops `"octo-sync"` (per v1.4 AC#17). The existing
    `/home/mmacedoeu/_w/ai/cipherocto/octo-sync/Cargo.toml` stays at
    the same path; only the workspace exclusion changes.
-9. **4 cross-instance TV** — `crates/octo-sync/tests/cross_instance_tv.rs`
+9. **4 cross-instance TV** — `octo-sync/tests/cross_instance_tv.rs`
    (or `octo-sync/tests/cross_instance_tv.rs` if workspace-stays at
    root):
    - TV-1 atomic_register — 3 instances concurrent register

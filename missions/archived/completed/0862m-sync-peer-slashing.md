@@ -2,7 +2,7 @@
 
 ## Status
 
-Closed (Band A — 2026-08-06; audit-closure rolled up 2026-08-07). Claimed 2026-07-27 — initial slice landed: slash codes 0x0020-0x0023 in `crates/octo-sync/src/slash.rs`; `verify_summary_hmac` function + tests in `crates/octo-sync/src/summary.rs`; CRC32 helper for WAL entry payload checks. **7/7 ACs GREEN** as of 2026-08-07 audit-closure: 5/7 closed 2026-08-06 (Band A); 2/7 flipped GREEN via Path B body rewrite citing `missions/archived/completed/0862m1-slash-event-emit-and-integration-test.md` Band A closure (commit landed 2026-08-07; 11/11 ACs GREEN) — SlashEvent DC bridge + SlashEnvelope transcoding + bad-peer integration test all landed.
+Closed (Band A — 2026-08-06; audit-closure rolled up 2026-08-07). Claimed 2026-07-27 — initial slice landed: slash codes 0x0020-0x0023 in `octo-sync/src/slash.rs`; `verify_summary_hmac` function + tests in `octo-sync/src/summary.rs`; CRC32 helper for WAL entry payload checks. **7/7 ACs GREEN** as of 2026-08-07 audit-closure: 5/7 closed 2026-08-06 (Band A); 2/7 flipped GREEN via Path B body rewrite citing `missions/archived/completed/0862m1-slash-event-emit-and-integration-test.md` Band A closure (commit landed 2026-08-07; 11/11 ACs GREEN) — SlashEvent DC bridge + SlashEnvelope transcoding + bad-peer integration test all landed.
 
 ## RFC
 

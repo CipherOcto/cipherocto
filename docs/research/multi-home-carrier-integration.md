@@ -111,7 +111,7 @@ See §8.2 for the phased approach.
 | Use Case                                 | Consumer               | What It Needs                               | File                                                          |
 | ---------------------------------------- | ---------------------- | ------------------------------------------- | ------------------------------------------------------------- |
 | DGP gossip (RFC-0852)                    | `SyncNode` (dead code) | Gossip objects riding platform adapters     | `rfcs/draft/networking/0852-deterministic-gossip-protocol.md` |
-| Onion relay routing (RFC-0858)           | ORR module             | Multi-transport onion paths across carriers | `rfcs/draft/networking/0858-onion-relay-routing.md`           |
+| Onion relay routing (RFC-0858)           | ORR module             | Multi-transport onion paths across carriers | `rfcs/accepted/networking/0858-onion-relay-routing.md`        |
 | Proof-of-Relay (RFC-0860)                | PoRelay module         | Cross-platform relay forwarding             | `rfcs/draft/networking/0860-proof-of-relay.md`                |
 | Overlay mempool (RFC-0857)               | DOM module             | Multi-transport mempool propagation         | `rfcs/draft/networking/0857-deterministic-overlay-mempool.md` |
 | Deterministic route selection (RFC-0856) | DRS module             | Route across multiple PlatformAdapters      | `rfcs/draft/networking/0856-deterministic-route-selection.md` |

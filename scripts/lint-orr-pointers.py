@@ -25,9 +25,20 @@ import re
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TARGET = os.path.join(
-    REPO_ROOT, "rfcs", "draft", "networking", "0858-onion-relay-routing.md"
-)
+def _target() -> str:
+    """The RFC wherever it lives: draft while it is being reviewed, accepted after."""
+    for folder in ("accepted", "draft"):
+        candidate = os.path.join(
+            REPO_ROOT, "rfcs", folder, "networking", "0858-onion-relay-routing.md"
+        )
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(
+        REPO_ROOT, "rfcs", "accepted", "networking", "0858-onion-relay-routing.md"
+    )
+
+
+TARGET = _target()
 BASELINE = os.path.join(REPO_ROOT, "scripts", "lint-orr-pointers-baseline.txt")
 
 REVIEW_HEADING = "## Adversarial Review"

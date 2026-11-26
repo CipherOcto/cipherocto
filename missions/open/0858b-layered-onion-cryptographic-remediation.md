@@ -1,46 +1,52 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against ninety-seven rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
-status: DEFERRED
+description: "Remediates the layered onion (ORR) against ninety-seven rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It was DEFERRED because RFC-0858 was still Draft and had to be revised and accepted first; RFC-0858 was ACCEPTED on 2026-11-26 after ninety-eight rounds of adversarial review, and this mission is now OPEN."
+status: Open
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.83"
+  v: "1.84"
   depends_on:
     - RFC-0858
+    - RFC-0850
     - RFC-0853
     - RFC-0856
+    - RFC-0008
+    - RFC-0860
 ---
 
-# Mission `0858b-layered-onion-cryptographic-remediation` — DEFERRED 2026-11-20
+# Mission `0858b-layered-onion-cryptographic-remediation` — OPEN 2026-11-26
 
-> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised and Accepted first.**
+> **STATUS: OPEN — RFC-0858 was Accepted on 2026-11-26, so this mission may be claimed.**
 > RFC-0858's own frontmatter `version:` is the authority on which revision that is. This
-> record does not repeat it: a pin here is stale the moment the next review round lands,
+> record does not repeat it: a pin here is stale the moment the next revision lands,
 > and a status line that names a revision the subject has long since passed is worse than
 > one that names none.
 >
-> A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 is still a Draft,
-> and the round-2 review below found four CRITICAL defects **in the shipped code today**. The
-> mission therefore exists to carry the remediation, and it is parked in `missions/deferred/`
-> until the RFC revision lands and the RFC is Accepted. It then moves to `missions/open/` and
-> is claimed.
+> A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 was a Draft
+> when this mission was written, and the round-2 review below found four CRITICAL defects
+> **in the shipped code today**. The mission therefore existed to carry the remediation, and
+> it was parked in `missions/deferred/` until the RFC revision landed and the RFC was
+> Accepted. **That is what happened: RFC-0858 was Accepted on 2026-11-26 after ninety-eight
+> rounds of adversarial review, and the mission moved to `missions/open/` on the same day.**
 >
-> This is a DEFER, not a rejection: the findings are confirmed, cross-verified, and the work is
-> specified below.
+> **What the acceptance did and did not do.** It did not close any of the findings below:
+> they are confirmed, cross-verified, and the work is still specified here. The **shipped
+> code does not implement the accepted specification yet**, and the wire version has stayed
+> `0x0105` across every revision since v1.4.4 — a deployment MUST pin the behaviour it
+> assumes, because the version gate will not catch a behavioural difference.
 
 ## Status
 
-Deferred (2026-11-20) — pending the RFC-0858 revision and its acceptance. Reviewer: @mmacedoeu.
+Open (2026-11-26) — RFC-0858 Accepted on 2026-11-26; available to claim. Reviewer: @mmacedoeu.
 
 ## RFC
 
-RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft**, to be Accepted as the
-precondition of this mission. The revision is RFC-0858's own `version:`; this record does
-not repeat it.
+RFC-0858 (Networking): Onion Relay Routing (ORR) — **Accepted** (2026-11-26). The revision is
+RFC-0858's own `version:`; this record does not repeat it.
 
-## Why this is deferred
+## Why this was deferred, and what lifted it
 
 The layered onion is the substrate's strongest privacy claim, and it currently provides no
 confidentiality against the relays it passes through. Four defects, each confirmed
@@ -206,7 +212,7 @@ from.
 ### The RFC's acceptance-readiness gaps — all closed (stated in v1.15.0)
 
 This list was written against RFC-0858 v1.2.0 and described the RFC's gaps as open. **Every
-item on it has been closed**, and the mission is deferred on the RFC being **accepted**, not on
+item on it has been closed**, and the mission was deferred on the RFC being **accepted**, not on
 any of them:
 
 - ~~Six mandatory BLUEPRINT sections are missing~~ — Roles and Authorities (with the
@@ -221,14 +227,15 @@ any of them:
   implementation, and the suite has grown to fifteen vectors.
 - ~~The layer statement is missing~~ — the layering model is pinned in §2.7.5 and §3.1.
 
-**What still blocks the mission** is the RFC's **status**: it is Draft, and BLUEPRINT makes
-acceptance a human decision.
+**What blocked the mission** was the RFC's **status**: it was a Draft, and BLUEPRINT makes
+acceptance a human decision. **That decision was taken on 2026-11-26** — RFC-0858 is
+Accepted, and nothing else stands between this mission and a claim.
 
-## What the mission does, once it is unblocked
+## What the mission does
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.88.0, across ninety-seven review rounds.** The list below is the original
+**Done — RFC-0858 was Accepted on 2026-11-26 at v1.89.0, after ninety-eight review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -2750,7 +2757,8 @@ changed.)
   implementation that adopts some of them and not the others is **worse than one that adopts
   none**, because it looks conformant. The acceptance criteria therefore name each rule
   individually rather than pointing at the RFC.
-- **The specification is still a Draft.** Thirteen rounds have closed every finding this
-  mission carries, but "closed in the text" is not "implemented", and the wire version has
-  stayed `0x0105` across five revisions that differ in rules. A deployment MUST pin the
-  behaviour it assumes, because the version gate will not catch a behavioural difference.
+- **The specification is Accepted, and the code does not implement it.** Ninety-eight rounds
+  closed every finding this mission carries, but "closed in the text" is not "implemented", and
+  the wire version has stayed `0x0105` across every revision since v1.4.4 — revisions that
+  differ in rules. A deployment MUST pin the behaviour it assumes, because the version gate
+  will not catch a behavioural difference.

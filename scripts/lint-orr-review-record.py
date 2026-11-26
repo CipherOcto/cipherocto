@@ -72,7 +72,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-RFC_REL = Path("rfcs/draft/networking/0858-onion-relay-routing.md")
+def _rfc_rel() -> Path:
+    """The RFC wherever it lives: draft while it is being reviewed, accepted after."""
+    for folder in ("accepted", "draft"):
+        candidate = Path(f"rfcs/{folder}/networking/0858-onion-relay-routing.md")
+        if candidate.exists():
+            return candidate
+    return Path("rfcs/accepted/networking/0858-onion-relay-routing.md")
+
+
+RFC_REL = _rfc_rel()
 MISSION_REL = Path("missions/deferred/0858b-layered-onion-cryptographic-remediation.md")
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")

@@ -1,9 +1,9 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
-status: Draft
-version: 1.88.0
+status: Accepted
+version: 1.89.0
 created: 2026-05-25
-updated: 2026-11-25
+updated: 2026-11-26
 authors:
   - CipherOcto Core Team
 related:
@@ -22,7 +22,11 @@ related:
 
 ## Status
 
-Draft
+Accepted (2026-11-26) — after **ninety-eight rounds** of adversarial review (rounds 2 through
+98), the last of which found **nothing**. The wire format is frozen at `0x0105`: every revision
+from v1.4.4 onward is a rule change on that version byte, and the §Compatibility section
+records which of the earlier revisions broke the wire. The implementation work is carried by
+mission `0858b-layered-onion-cryptographic-remediation`, which this acceptance unblocks.
 
 ## Authors
 
@@ -4679,7 +4683,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.88.0** (corrected in v1.88.0: the pointer was still at revision 1.87.0 — it had itself
+1.89.0** (corrected in v1.89.0: the pointer was still at revision 1.88.0 — it had itself
+been corrected in v1.88.0: the pointer was still at revision 1.87.0 — it had itself
 been corrected in v1.87.0: the pointer was still at revision 1.86.0 — it had itself
 been corrected in v1.86.0: the pointer was still at revision 1.85.0 — it had itself
 been corrected in v1.85.0: the pointer was still at revision 1.84.0 — it had itself
@@ -4770,7 +4775,7 @@ v1.86.0 relative-pointer closures and the v1.87.0 enum-doc-comment closures. Rou
 landed **no** change at all: it is the loop's first **dry** round, and its record is in
 §Adversarial Review.
 The five
-answers below were re-checked against the v1.88.0 text).
+answers below were re-checked against the v1.89.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -13607,6 +13612,25 @@ The wire version stays `0x0105` and **no migration entry is required**.
   a later revision that breaks it is a change an implementation can detect by reading this
   revision's entry.
 
+### v1.89.0 is not a wire change, and RFC-0858 is Accepted
+
+**Added in v1.89.0.** RFC-0858 is **Accepted** as of 2026-11-26, after ninety-eight rounds of
+adversarial review. The wire version stays `0x0105` and **no migration entry is required**.
+
+**What an implementation must follow (v1.89.0).**
+
+- **Nothing changes on the wire.** v1.89.0 changes the document's **status** and records the
+  acceptance. No rule, field, size, offset, key derivation, identifier, reason name or error
+  variant changes.
+- **The accepted specification is the one this revision carries**, and its wire version is
+  `0x0105`.
+- **The implementation work is carried by mission `0858b-layered-onion-cryptographic-remediation`**,
+  which this acceptance unblocks: the mission moves from `missions/deferred/` to
+  `missions/open/` and may be claimed. The **shipped code does not implement this
+  specification yet** — §Key Files to Modify says which files must change, and the mission
+  carries the eighteen live functional code defects and the eighteen live documentation and
+  struct defects.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14710,6 +14734,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.86.0 | 2026-11-26 | **Round 96 — the relative pointers: every "the table below", "the paragraph above" and stated distance in the live text, against the thing it names, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was a section that pointed at the wrong table three times, and made its exhaustiveness claim from the wrong one**. The monitoring subsection of §Operational Requirements opened with "**The table below is that place: it is the **registry of reason names**, it is **exhaustive**, and **a reason name an implementation uses as a metric label MUST appear in it**" — and the table below was a **two-row summary** of three lists, one of whose rows reads "The registry below", whose answer is "**Which reason names exist?** (eighteen)". Then "**The registry table below is the normative list of reason names, and it governs.**" — and the table below was the **seven-row exception table**, the seven of the eighteen names that are not the snake_case of their variant. Then, in the paragraph under it, "**A name that is not in the registry table is not a reason name**, and an implementation MUST NOT invent one" — read with the pointers above, that sentence excludes **eleven** of the eighteen names. The eighteen-row normative registry — "Reason name (normative)", `Actor`, `Where` — was in the same subsection at its end, with **no sentence introducing it**, so an implementation that followed the section's own three pointers would have built a seven-name registry. The section now names the registry's table explicitly, the summary row reads "The registry's normative table below", the exception table's introduction says the exceptions are listed **here** and the registry is at the end, the exhaustiveness sentence says "the registry's normative table", and the eighteen-row table has an introduction that says what it is and that it was previously unintroduced; its first header cell now reads "Reason name (normative registry)". The **MEDIUM was a stated distance that had rotted**: §6.2's cover-policy paragraph said v1.8.0's list "offered burst matching as a supported mechanism, which its own mapping table **two paragraphs below** denies", and the mapping table is now **five** paragraphs below; the sentence says "further down this section" now. **The gate**: "a pointer is a claim that the thing it names is there" is a class worth checking mechanically — **`scripts/lint-orr-pointers.py`**, wired into CI with an empty baseline. It parses the document into paragraphs, tables and lists, and for every relative pointer it checks that the named object exists in the direction named — within the next six blocks for a table, the next three for a paragraph or a list — and that a **stated distance** is not exceeded; against the text as it stood before this round it reports the stale distance, and against the text as it stands now it reports none. **What the sweep found sound**: every **step reference** ✓ — the source's lettered sub-steps (0a to 0d, 1a to 1h, 2a to 2l) and its step 3, the relay's steps 1 to 16, the destination's steps 1 to 8, and the replay cache's steps 6a, 6b and 15 all exist, and every reference resolves to the step it describes ✓; the "the table below" and "the table above" pointers in §4.1 and §8 resolve to the label table and the diversity-weights table ✓; the transport vector's "see below" pointers resolve ✓; the "two rows map onto one variant" claim agrees with the exception table ✓; and the eighteen names' `Actor` column agrees with the summary that follows it — ten relay-only, two counted by a relay and by the destination, one by a relay and by the source, one by all three, two source-only and two the destination's, which is eighteen ✓. **The wire version does NOT move**: v1.86.0 corrects pointers inside the document and names one table's header, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.87.0 | 2026-11-26 | **Round 97 — the enum's doc comments against the reason-name registry: the code-facing half and the operator-facing half of the failure record, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The **MEDIUM was six drop variants that named no reason name**. The registry binds eighteen names and says "**An implementation MUST expose every drop it counts under the name this registry gives it**", and the enum's doc comments are where an implementer looks for the name: **`MacVerificationFailed`** and **`DecryptionFailed`** had **no doc comment at all** (they are `mac_failure` at §3.2 step 10 and `decryption_failure` at §3.2 step 14); **`ReplayDetected`** explained `sequence` and said nothing about `replay`; **`UnsupportedProtocolVersion`** had a one-line comment and no `unsupported_version`; **`HighWaterStateLost`** called the loss "a **security event for the relay**" and named no `high_water_state_lost`; and **`MessageIdCollision`** named its two names inside a v1.41.0 correction note and never said they were the operator-visible names. The other ten drop variants carry the name in the registry's own formula, so the enum's doc comments and the registry agreed for sixteen variants and were silent for six — and the two records are meant to be one record seen from two sides. The **LOW was three variants that say nothing at all**: `InvalidRouteCount`, `TransportFallbackExhausted` and `DomainIsolationViolation` had **no doc comment**, while the other three variants that are not drops — `RouteExpired`, `CoverTrafficGenerationFailed` and `ForwardSecrecyViolation` — each say in their comment that they are not a drop and carry no reason name, so a reader of the enum can tell. The three silent ones left a reader to assume that an enum variant with no comment is like a drop variant with no comment: a drop. Each now says what it is — `InvalidRouteCount` is a **source-side** check the source refuses to construct on, `TransportFallbackExhausted` is raised by the **transport layer** and not by the relay's onion path (§5.3), and `DomainIsolationViolation` is **not reachable in this revision** — and that it carries no reason name. **The gate**: "the enum's doc comment is where the two halves of the failure record meet" is a class worth checking mechanically — **`scripts/lint-orr-enum-reasons.py`**, wired into CI with an empty baseline. It reads the enum, reads the registry's normative table and the exception table beside it, works out which variant each name belongs to, and fails when a variant the registry binds a name to does not name it in its own doc comment, and when a variant has no doc comment at all; against the text as it stood before this round it reports the five undocumented variants, and against the text as it stands now it reports none. **What the sweep found sound**: the registry's **eighteen** names ✓ over **seventeen** variants ✓, every one of them a variant §2.4's enum defines ✓; the `Actor` column's breakdown ✓ (ten relay-only, two counted by a relay and by the destination, one by a relay and by the source, one by all three, two source-only and two the destination's — eighteen); the six non-drop variants §2.4's note lists ✓; the enum's own count of twenty-three ✓; and §2.4's note that one variant carries two names ✓. **The wire version does NOT move**: v1.87.0 adds doc comments to the enum and names the reason names they carry, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.88.0 | 2026-11-26 | **Round 98 — the three failure records against each other: §2.4's `OrrError` enum, the operator-facing table in §Error Handling, and the reason-name registry, 0 findings — the first dry round in ninety-eight rounds, and the loop's stopping condition is met.** The **variant set** agrees: the enum defines **twenty-three** variants, the error table has a row for **twenty-three**, and the set difference is empty in both directions ✓. The **reason names** agree: **eighteen** in the registry, **eighteen** in the error table, the set difference empty in both ways, and every name appears in the row for the variant the registry binds it to ✓. The **fields** agree: every variant syntax in the table matches the enum's field list, with two rows differing in form only — `InvalidHopIndex { index: hop_count, max: 8 }` annotates the values and `DomainIsolationViolation { .. }` elides them ✓. The **actors** agree for all eighteen names, including `oversize`, which the registry records as "relay and source" and the table splits into a relay row and a source row ✓. The **cross-references** agree: the registry's `Where` column and the table's `Source/Ref` column cite the same section for every name ✓. The **vocabulary** holds: every one of the table's twenty-six rows uses one of the six values the section says the `Who acts` column takes — `relay`, `source`, `destination`, `relay and destination`, `all three` and `node` ✓. The **non-drops** agree: the six variants that carry **no** reason name in the error table are exactly the six §2.4 lists as "errors that are not drops at all" — `RouteExpired`, `InvalidRouteCount`, `TransportFallbackExhausted`, `CoverTrafficGenerationFailed`, `DomainIsolationViolation` and `ForwardSecrecyViolation` ✓. **What this round does not claim**: a dry round is a statement about the lens, not about the document. It is not a statement that the RFC has no defects left — ninety-seven rounds before it each found some — and the loop's standing rule holds, that the next revision of this document can be the one that introduces the defect this lens would catch. The gates this loop built — `lint-orr-review-record.py`, `lint-version-pins.py`, `lint-doc-paths.py`, `lint-orr-vector-preimages.py`, `lint-orr-pointers.py` and `lint-orr-enum-reasons.py` — run on every change, and the dry round is what makes them load-bearing rather than decorative. **The wire version does NOT move**: v1.88.0 is a record-only revision. Status remains **Draft**. |
+| 1.89.0 | 2026-11-26 | **Accepted. RFC-0858 is promoted from Draft to Accepted after ninety-eight rounds of adversarial review (rounds 2 through 98), the last of which found nothing.** The wire format is frozen at `0x0105` — every revision from v1.4.4 onward is a rule change on that version byte, and §Compatibility records which of the earlier revisions broke the wire. **Nothing in this revision changes a rule, a field, a size or a wire format**: it changes the document's **status**, and adds the acceptance record. The implementation work is carried by mission `0858b-layered-onion-cryptographic-remediation`, which this acceptance unblocks — the mission moves from `missions/deferred/` to `missions/open/` and becomes claimable. The consistency checklist was checked at acceptance: the required sections are present (the RFC-0008 execution class mapping, the Role/Authority Coverage Table, the Implicit Assumptions Audit, the 5-Question Adversary Test, and the lifecycle requirements), the **dependency graph is acyclic** (RFC-0856 lists RFC-0858 as an **optional** dependency, not a required one), and the mission's prerequisites now match this RFC's `Requires:` list — RFC-0850, RFC-0853, RFC-0856, RFC-0008 and RFC-0860, alongside the RFC itself. Status is now **Accepted**. |
 
 ## Related RFCs
 

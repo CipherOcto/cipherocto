@@ -4,6 +4,39 @@
 
 Implemented (13 tests: per-hop encryption, relay isolation, nonce uniqueness, forward secrecy, AAD binding)
 
+## Amendment — 2026-11-25, after RFC-0858's seventy-fourth review round
+
+**This mission was written against RFC-0853 v1.1.0 and against the code as it stood then. The
+text below is the record of that work and is left as it was written.** Three of its statements
+are no longer true against RFC-0858 as it now stands (v1.64.0), and they are corrected here,
+because a record that asserts a security property the protocol does not provide is worse than no
+record at all.
+
+**The one that asserts a security property the protocol does not have.**
+
+- **"Forward secrecy: compromise of one relay doesn't expose full route"** is **withdrawn**.
+  RFC-0853 §10's Onion Relay Extension — the extension this mission implements — has **no**
+  forward secrecy against a relay's key compromise: the hop agreement is **ephemeral-static**,
+  so a relay's static key compromise exposes that relay's **past and future** hop layers
+  (RFC-0858 §3.3, §What This Protocol Does Not Do item 1). RFC-0853 v1.2.0 withdrew the same
+  claim from §10, and the remedy is RFC-0858's F9. The status line's "forward secrecy" among
+  the thirteen tests is withdrawn with it.
+
+**The two that state rules the protocol has changed.**
+
+- **"Relay knowledge isolation: each relay knows only previous/next hop"** is **false in both
+  directions**. A relay does **not** learn the previous hop's gateway id — §2.7.2's hop record
+  carries no previous-hop field (RFC-0858's correction of round 20) — and it **does** observe
+  the source's per-route message **ordering** through the cleartext `freshness_witness`, which
+  is a public fact (RFC-0858 §2.3, A10, and RFC-0853 v1.4.0's completion of the public-facts
+  list).
+- **The `Location` line names `crates/octo-network/src/ocrypt/onion.rs`**, which RFC-0858's
+  §Key Files to Modify requires to be **removed**: it is a dead, incompatible parallel onion
+  implementation with **zero** call sites, using the forbidden `"ocrypt:onion:v1"` and
+  `"ocrypt:nonce:v1"` domains that RFC-0858 §4.1 forbids by name — the same nonce derivation
+  this mission's acceptance criteria name. The record's "**Integration with ORR (RFC-0858) for
+  route construction**" is therefore not an integration: the file it names is not on ORR's path.
+
 ## RFC
 
 RFC-0853: Overlay Cryptography (OCrypt) — §10

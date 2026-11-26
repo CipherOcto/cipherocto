@@ -1,7 +1,7 @@
 ---
 title: "RFC-0853: Overlay Cryptography (OCrypt)"
 status: Accepted
-version: 1.5.0
+version: 1.6.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -62,16 +62,16 @@ The core invariant: **External platforms MUST NEVER be trusted for confidentiali
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Sovereign Identity | Platform-independent identity | Zero platform dependency |
-| G2: Deterministic Verification | Consensus-safe validation | 100% identical verification |
-| G3: Forward Secrecy | Session compromise isolation | Past traffic protected |
-| G4: Transport Independence | Carrier-agnostic encryption | Works across all carriers |
-| G5: Replay Resistance | Cryptographic replay prevention | Zero replay acceptance |
-| G6: Mission Isolation | Scoped cryptographic overlays | Zero cross-mission leakage |
-| G7: Multi-Hop Privacy | Onion-capable routing | Relay knowledge isolation |
-| G8: Cryptographic Agility | Upgradeable algorithms | Algorithm migration support |
+| Goal                           | Target                          | Metric                      |
+| ------------------------------ | ------------------------------- | --------------------------- |
+| G1: Sovereign Identity         | Platform-independent identity   | Zero platform dependency    |
+| G2: Deterministic Verification | Consensus-safe validation       | 100% identical verification |
+| G3: Forward Secrecy            | Session compromise isolation    | Past traffic protected      |
+| G4: Transport Independence     | Carrier-agnostic encryption     | Works across all carriers   |
+| G5: Replay Resistance          | Cryptographic replay prevention | Zero replay acceptance      |
+| G6: Mission Isolation          | Scoped cryptographic overlays   | Zero cross-mission leakage  |
+| G7: Multi-Hop Privacy          | Onion-capable routing           | Relay knowledge isolation   |
+| G8: Cryptographic Agility      | Upgradeable algorithms          | Algorithm migration support |
 
 ## Motivation
 
@@ -115,15 +115,15 @@ graph TD
 
 ### 1. Cryptographic Primitives
 
-| Function | Algorithm | Notes |
-|----------|-----------|-------|
-| Hashing | BLAKE3-256 | Fast, parallelizable, deterministic |
-| Signatures | Ed25519 | 64-byte signatures, fast verification |
-| Key Exchange | X25519 | Ephemeral key agreement |
-| AEAD | ChaCha20-Poly1305 | Authenticated encryption |
-| KDF | HKDF-BLAKE3 | Key derivation (see §1.1) |
-| Merkle Trees | BLAKE3 | State commitments |
-| Randomness | Deterministic CSPRNG profile | Consensus-safe randomness |
+| Function     | Algorithm                    | Notes                                 |
+| ------------ | ---------------------------- | ------------------------------------- |
+| Hashing      | BLAKE3-256                   | Fast, parallelizable, deterministic   |
+| Signatures   | Ed25519                      | 64-byte signatures, fast verification |
+| Key Exchange | X25519                       | Ephemeral key agreement               |
+| AEAD         | ChaCha20-Poly1305            | Authenticated encryption              |
+| KDF          | HKDF-BLAKE3                  | Key derivation (see §1.1)             |
+| Merkle Trees | BLAKE3                       | State commitments                     |
+| Randomness   | Deterministic CSPRNG profile | Consensus-safe randomness             |
 
 ### 1.1 HKDF-BLAKE3 Definition
 
@@ -162,11 +162,11 @@ struct CryptoSuiteId {
 
 ### 2. Cryptographic Domains
 
-| Domain | Lifetime | Use Case |
-|--------|----------|----------|
-| Identity | Long-lived | Gateway identity, validator identity, governance |
-| Session | Ephemeral | Relay encryption, forward secrecy |
-| Mission | Mission-scoped | Temporary overlays, AI swarms, compartmentalization |
+| Domain   | Lifetime       | Use Case                                            |
+| -------- | -------------- | --------------------------------------------------- |
+| Identity | Long-lived     | Gateway identity, validator identity, governance    |
+| Session  | Ephemeral      | Relay encryption, forward secrecy                   |
+| Mission  | Mission-scoped | Temporary overlays, AI swarms, compartmentalization |
 
 ### 3. Sovereign Identity Model
 
@@ -420,18 +420,18 @@ Session keys SHOULD rotate aggressively, especially for high-value missions and 
 
 **RFC-0008 Execution Class Mapping:**
 
-| OCrypt Operation | Execution Class | Rationale |
-|-----------------|-----------------|-----------|
-| BLAKE3-256 hash | Class A (Protocol Deterministic) | Consensus-critical state root |
-| Ed25519 signature verify | Class A | Consensus-critical authentication |
-| Ed25519 signature sign | Class B (Deterministic Off-Chain) | Deterministic but not consensus-ordered |
-| X25519 key exchange | Class B | Session establishment, not consensus |
-| ChaCha20-Poly1305 encrypt | Class C (Probabilistic) | Nonce may use OS randomness |
-| ChaCha20-Poly1305 decrypt | Class B | Deterministic given key+nonce |
-| HKDF-BLAKE3 key derivation | Class A | Deterministic derivation |
-| Merkle tree construction | Class A | Consensus-critical commitments |
-| Nonce generation (consensus) | Class A | Deterministic derivation required |
-| Nonce generation (non-consensus) | Class C | OS randomness acceptable |
+| OCrypt Operation                 | Execution Class                   | Rationale                               |
+| -------------------------------- | --------------------------------- | --------------------------------------- |
+| BLAKE3-256 hash                  | Class A (Protocol Deterministic)  | Consensus-critical state root           |
+| Ed25519 signature verify         | Class A                           | Consensus-critical authentication       |
+| Ed25519 signature sign           | Class B (Deterministic Off-Chain) | Deterministic but not consensus-ordered |
+| X25519 key exchange              | Class B                           | Session establishment, not consensus    |
+| ChaCha20-Poly1305 encrypt        | Class C (Probabilistic)           | Nonce may use OS randomness             |
+| ChaCha20-Poly1305 decrypt        | Class B                           | Deterministic given key+nonce           |
+| HKDF-BLAKE3 key derivation       | Class A                           | Deterministic derivation                |
+| Merkle tree construction         | Class A                           | Consensus-critical commitments          |
+| Nonce generation (consensus)     | Class A                           | Deterministic derivation required       |
+| Nonce generation (non-consensus) | Class C                           | OS randomness acceptable                |
 
 **Consensus Boundary Enforcement:**
 
@@ -485,26 +485,26 @@ enum CryptoError {
 
 ## Performance Targets
 
-| Metric | Target |
-|--------|--------|
-| Ed25519 sign | <1ms |
-| Ed25519 verify | <5ms |
-| X25519 key exchange | <1ms |
+| Metric                    | Target    |
+| ------------------------- | --------- |
+| Ed25519 sign              | <1ms      |
+| Ed25519 verify            | <5ms      |
+| X25519 key exchange       | <1ms      |
 | ChaCha20-Poly1305 encrypt | <1µs/byte |
-| BLAKE3 hash | <1µs/KB |
-| Session establishment | <10ms |
+| BLAKE3 hash               | <1µs/KB   |
+| Session establishment     | <10ms     |
 
 ## Security Considerations
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| MITM | Critical | Signed key exchange |
-| Replay | High | Replay cache |
-| Route correlation | High | Onion routing (RFC-0858) |
-| Metadata harvesting | Medium | Cover traffic |
-| Gateway compromise | High | Forward secrecy |
-| Carrier censorship | Medium | Multi-transport propagation |
-| Payload mutation | Critical | Canonical signatures |
+| Threat              | Impact   | Mitigation                                                                                                                                                                                                                                                                                                            |
+| ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MITM                | Critical | Signed key exchange                                                                                                                                                                                                                                                                                                   |
+| Replay              | High     | Replay cache                                                                                                                                                                                                                                                                                                          |
+| Route correlation   | High     | **The knowledge partition, not the routing**: RFC-0858's no single relay holds both the source and the destination (RFC-0858 §2.3). **Route correlation is NOT resisted**: an observer who sees every envelope sees the route's entry and its exit (RFC-0858 §What This Protocol Does Not Do item 4)                  |
+| Metadata harvesting | Medium   | Metadata minimization. **Cover traffic is NOT a control here**: it is off by default, it is a rate with no timing model and no volume equality, and it does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3)                                                                 |
+| Gateway compromise  | High     | Forward secrecy **for this RFC's own session layer** (ephemeral per-session keys, §3). **Not** for RFC-0858's onion path, where the hop agreement is **ephemeral-static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1) |
+| Carrier censorship  | Medium   | Multi-transport propagation                                                                                                                                                                                                                                                                                           |
+| Payload mutation    | Critical | Canonical signatures                                                                                                                                                                                                                                                                                                  |
 
 ## Implementation Phases
 
@@ -532,23 +532,23 @@ enum CryptoError {
 ### Phase 4: Onion and Privacy (Months 8-12)
 
 - Onion layer construction (RFC-0858 integration)
-- Cover traffic generation
+- Cover traffic generation — **RFC-0858's**, and only as a **rate**: it is off by default, has no timing model and no volume equality, and does not resist traffic analysis (RFC-0858 §6.2, §6.3)
 - Stealth mission support
 - Post-quantum readiness (Dilithium, Kyber)
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation | Verification |
-|--------|--------|------------|--------------|
-| Key compromise (long-term) | Critical | Forward secrecy via ephemeral session keys | Compromise simulation test |
-| Replay attack | High | `(envelope_id, sequence, logical_timestamp)` in authenticated data | Replay cache exhaustion test |
-| Metadata leakage | Medium | Metadata minimization. **Cover traffic is NOT a control here**: it is off by default and does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3) | Metadata minimization tests |
-| Forward secrecy violation | Critical | Ephemeral X25519 per session, key rotation with successor linkage | Past-session decryption attempt after key compromise |
-| Consensus isolation breach | Critical | Canonical plaintext hash verification, ciphertext excluded from consensus state | Fuzz test with mutated ciphertext |
-| Sybil via identity forgery | High | Ed25519 signature verification at every gateway, peer_id derivation from public key | Forged identity rejection test |
-| Onion routing de-anonymization | High | Layered encryption and RFC-0858 §2.3's knowledge partition. **Not** cover traffic (off by default; does not resist traffic analysis), and **not** forward secrecy (the hop agreement is ephemeral-static — a relay's static key compromise exposes its past and future layers, RFC-0858 §3.3). **Nor** the per-route message ordering: RFC-0858's `freshness_witness` is cleartext, so an observer learns the order and spacing of a route's messages (RFC-0858 §2.3, §Security Considerations → Traffic Analysis, A10) | Correlation attack simulation |
-| Mission cross-contamination | High | Mission-scoped key hierarchy, compartmentalized derivation | Cross-mission key leak test |
-| Platform metadata injection | Medium | Transport isolation rule — platform IDs never in authenticated data | Injection attack test |
+| Threat                         | Impact   | Mitigation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Verification                                         |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Key compromise (long-term)     | Critical | Forward secrecy via ephemeral session keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Compromise simulation test                           |
+| Replay attack                  | High     | `(envelope_id, sequence, logical_timestamp)` in authenticated data                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Replay cache exhaustion test                         |
+| Metadata leakage               | Medium   | Metadata minimization. **Cover traffic is NOT a control here**: it is off by default and does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3)                                                                                                                                                                                                                                                                                                                                 | Metadata minimization tests                          |
+| Forward secrecy violation      | Critical | Ephemeral X25519 per session, key rotation with successor linkage                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Past-session decryption attempt after key compromise |
+| Consensus isolation breach     | Critical | Canonical plaintext hash verification, ciphertext excluded from consensus state                                                                                                                                                                                                                                                                                                                                                                                                                                         | Fuzz test with mutated ciphertext                    |
+| Sybil via identity forgery     | High     | Ed25519 signature verification at every gateway, peer_id derivation from public key                                                                                                                                                                                                                                                                                                                                                                                                                                     | Forged identity rejection test                       |
+| Onion routing de-anonymization | High     | Layered encryption and RFC-0858 §2.3's knowledge partition. **Not** cover traffic (off by default; does not resist traffic analysis), and **not** forward secrecy (the hop agreement is ephemeral-static — a relay's static key compromise exposes its past and future layers, RFC-0858 §3.3). **Nor** the per-route message ordering: RFC-0858's `freshness_witness` is cleartext, so an observer learns the order and spacing of a route's messages (RFC-0858 §2.3, §Security Considerations → Traffic Analysis, A10) | Correlation attack simulation                        |
+| Mission cross-contamination    | High     | Mission-scoped key hierarchy, compartmentalized derivation                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Cross-mission key leak test                          |
+| Platform metadata injection    | Medium   | Transport isolation rule — platform IDs never in authenticated data                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Injection attack test                                |
 
 ## Test Vectors
 
@@ -645,13 +645,13 @@ Derivation:
 
 ### Token Integration
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
-| Relay crypto overhead | OCTO-B | Bandwidth consumed by encrypted envelope relay |
-| Gateway crypto operations | OCTO-N | Ed25519 sign/verify, X25519 key exchange compute cost |
+| Activity                    | Token  | Rationale                                                |
+| --------------------------- | ------ | -------------------------------------------------------- |
+| Relay crypto overhead       | OCTO-B | Bandwidth consumed by encrypted envelope relay           |
+| Gateway crypto operations   | OCTO-N | Ed25519 sign/verify, X25519 key exchange compute cost    |
 | Key management coordination | OCTO-O | Mission key hierarchy derivation, rotation orchestration |
-| Identity registration | OCTO-N | Gateway identity staking for Sybil resistance |
-| Onion relay participation | OCTO-B | Multi-hop relay bandwidth premium |
+| Identity registration       | OCTO-N | Gateway identity staking for Sybil resistance            |
+| Onion relay participation   | OCTO-B | Multi-hop relay bandwidth premium                        |
 
 ### Crypto Cost Model
 
@@ -659,13 +659,13 @@ Derivation:
 crypto_cost_per_envelope = sign_cost + verify_cost + encrypt_cost + kex_cost
 ```
 
-| Operation | Relative Cost | Token |
-|-----------|--------------|-------|
-| Ed25519 sign | 1x | OCTO-N |
-| Ed25519 verify | 0.2x | OCTO-N |
-| X25519 key exchange | 0.5x | OCTO-N |
-| ChaCha20-Poly1305 encrypt | 0.01x | OCTO-B |
-| BLAKE3 hash | 0.001x | OCTO-B |
+| Operation                 | Relative Cost | Token  |
+| ------------------------- | ------------- | ------ |
+| Ed25519 sign              | 1x            | OCTO-N |
+| Ed25519 verify            | 0.2x          | OCTO-N |
+| X25519 key exchange       | 0.5x          | OCTO-N |
+| ChaCha20-Poly1305 encrypt | 0.01x         | OCTO-B |
+| BLAKE3 hash               | 0.001x        | OCTO-B |
 
 ### Stake Requirements
 
@@ -694,23 +694,23 @@ OCrypt extends RFC-0843's libp2p security model:
 
 ### Interoperability
 
-| Protocol | Integration Point |
-|----------|-------------------|
-| Noise Protocol | libp2p transport security (RFC-0843) |
+| Protocol                       | Integration Point                         |
+| ------------------------------ | ----------------------------------------- |
+| Noise Protocol                 | libp2p transport security (RFC-0843)      |
 | MLS (Messaging Layer Security) | Group key management for mission overlays |
-| libp2p security | Native P2P transport encryption |
-| Matrix Olm/Megolm | Matrix room encryption bridging |
-| Nostr NIP-04/44 | Nostr relay encryption bridging |
+| libp2p security                | Native P2P transport encryption           |
+| Matrix Olm/Megolm              | Matrix room encryption bridging           |
+| Nostr NIP-04/44                | Nostr relay encryption bridging           |
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| Noise Protocol only | Proven, libp2p native | No mission compartmentalization, no onion routing | Supplemented by OCrypt |
-| MLS (Messaging Layer Security) | Group key management, forward secrecy | Complex, not designed for overlay routing | Partial adoption for mission groups |
-| Custom crypto | Full control | Risky, untested, slow development | Rejected — use proven primitives |
-| Signal Protocol | Double ratchet, forward secrecy | Synchronous model, no overlay routing fit | Rejected — wrong abstraction |
-| NaCl/libsodium | Simple, proven | No algorithm agility, limited KDF options | Rejected — insufficient flexibility |
+| Approach                       | Pros                                  | Cons                                              | Decision                            |
+| ------------------------------ | ------------------------------------- | ------------------------------------------------- | ----------------------------------- |
+| Noise Protocol only            | Proven, libp2p native                 | No mission compartmentalization, no onion routing | Supplemented by OCrypt              |
+| MLS (Messaging Layer Security) | Group key management, forward secrecy | Complex, not designed for overlay routing         | Partial adoption for mission groups |
+| Custom crypto                  | Full control                          | Risky, untested, slow development                 | Rejected — use proven primitives    |
+| Signal Protocol                | Double ratchet, forward secrecy       | Synchronous model, no overlay routing fit         | Rejected — wrong abstraction        |
+| NaCl/libsodium                 | Simple, proven                        | No algorithm agility, limited KDF options         | Rejected — insufficient flexibility |
 
 **Decision:** OCrypt uses proven primitives (Ed25519, X25519, ChaCha20-Poly1305, BLAKE3) composed into an overlay-specific cryptographic model.
 
@@ -753,16 +753,16 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/ocrypt/mod.rs` | OCrypt module root |
-| `crates/octo-network/src/ocrypt/envelope.rs` | EncryptedEnvelope |
-| `crates/octo-network/src/ocrypt/session.rs` | Session key establishment |
-| `crates/octo-network/src/ocrypt/identity.rs` | OverlayIdentity |
-| `crates/octo-network/src/ocrypt/mission.rs` | MissionKeyHierarchy |
-| `crates/octo-network/src/ocrypt/attestation.rs` | GatewayAttestation |
-| `crates/octo-network/src/ocrypt/onion.rs` | Onion layer construction |
-| `crates/octo-network/src/ocrypt/randomness.rs` | Deterministic CSPRNG |
+| File                                            | Change                    |
+| ----------------------------------------------- | ------------------------- |
+| `crates/octo-network/src/ocrypt/mod.rs`         | OCrypt module root        |
+| `crates/octo-network/src/ocrypt/envelope.rs`    | EncryptedEnvelope         |
+| `crates/octo-network/src/ocrypt/session.rs`     | Session key establishment |
+| `crates/octo-network/src/ocrypt/identity.rs`    | OverlayIdentity           |
+| `crates/octo-network/src/ocrypt/mission.rs`     | MissionKeyHierarchy       |
+| `crates/octo-network/src/ocrypt/attestation.rs` | GatewayAttestation        |
+| `crates/octo-network/src/ocrypt/onion.rs`       | Onion layer construction  |
+| `crates/octo-network/src/ocrypt/randomness.rs`  | Deterministic CSPRNG      |
 
 ## Future Work
 
@@ -777,15 +777,16 @@ OCrypt ensures that **all cryptographic trust is sovereign** — independent of 
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-25 | Initial draft |
-| 1.1.0 | 2026-05-27 | Round 1 adversarial review fixes — 20 issues (1C, 5H, 5M, 3L) |
-| 1.2.0 | 2026-11-22 | **Amendment — §10's Onion Relay Extension is corrected against RFC-0858 as it now stands (v1.9.0).** The layer construction order now names the destination layer and the per-hop instruction and payload encryptions; the session-key and nonce derivation now uses the **`v2`** labels and includes the **`message_id`** in the info string, where v1.1.0 carried a **`v1`** recipe that omitted it and would have derived incompatible keys; the relay-knowledge sentence no longer claims a relay knows the **previous** hop's gateway id, which RFC-0858 §2.7.2 denies; and the **forward-secrecy claim is withdrawn** — the hop agreement is ephemeral-**static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1, and RFC-0858's item F9 for the remedy). **No OCrypt primitive changed**: this amendment corrects §10's _description_ of RFC-0858, and OCrypt's own API and labels are untouched |
+| Version    | Date                                                                                                                                                                                                                                                                                                                                                       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0      | 2026-05-25                                                                                                                                                                                                                                                                                                                                                 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.1.0      | 2026-05-27                                                                                                                                                                                                                                                                                                                                                 | Round 1 adversarial review fixes — 20 issues (1C, 5H, 5M, 3L)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.2.0      | 2026-11-22                                                                                                                                                                                                                                                                                                                                                 | **Amendment — §10's Onion Relay Extension is corrected against RFC-0858 as it now stands (v1.9.0).** The layer construction order now names the destination layer and the per-hop instruction and payload encryptions; the session-key and nonce derivation now uses the **`v2`** labels and includes the **`message_id`** in the info string, where v1.1.0 carried a **`v1`** recipe that omitted it and would have derived incompatible keys; the relay-knowledge sentence no longer claims a relay knows the **previous** hop's gateway id, which RFC-0858 §2.7.2 denies; and the **forward-secrecy claim is withdrawn** — the hop agreement is ephemeral-**static**, so a relay's static key compromise exposes that relay's past and future hop layers (RFC-0858 §3.3, §What This Protocol Does Not Do item 1, and RFC-0858's item F9 for the remedy). **No OCrypt primitive changed**: this amendment corrects §10's _description_ of RFC-0858, and OCrypt's own API and labels are untouched                                                                                                                                                                               |
 | 2026-07-20 | **Promoted to Accepted.** 7-day review + 2 maintainer approvals (@mmacedoeu + @cipherocto); no blocking objections. Status header + YAML frontmatter `status` field updated; file moved via `git mv` from `rfcs/draft/networking/` to `rfcs/accepted/networking/` (R100 rename). Pre-acceptance completeness fixes applied (see prior 1.2.0 / 1.2.1 rows). |
-| 1.3.0 | 2026-11-22 | **Amendment — §10's derivation block now says what it covers and what it does not.** The block derived `shared_secret`, `session_key`, `nonce_payload` and `nonce_instructions`, but step 1 named `dest_key` and "the destination's AAD" and never derived either — and an implementer reading an **accepted** substrate would have had a `dest_key` with no derivation and an AAD with no definition. The block now states that it covers the **per-hop derivations only**, and names the destination-layer derivations — `dest_key`, the destination nonce, the ephemeral private key with its `0xFFFF` destination rule, and the destination's AAD — as **RFC-0858 §4.1's**, which is normative for them. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
-| 1.4.0 | 2026-11-22 | **Amendment — §10's statements about RFC-0858 are corrected against RFC-0858 as it now stands (v1.17.0).** Two claims had gone stale. **The exhaustiveness claim**: §10 said "RFC-0858 §4.1's family table is exhaustive", but RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations — five **unlabelled** `BLAKE3-256` constructions (the `transport_vector_root`, the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and `diversity_hash`) sit outside the table and are single digests with no label, no salt and no info string — so the claim is now scoped, and the scope is stated. **The public-facts list**: §10 said "Two further facts are public" and named the route length and the previous hop's transport peer address; RFC-0858 v1.12.0 added a **third** — the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field — so the list is completed, the relay-knowledge list is completed with it, and the **Onion routing de-anonymization** row of this RFC's threat table now accounts for it. **No derivation, label, key, nonce, byte count or wire format changed.** |
-| 1.5.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
+| 1.3.0      | 2026-11-22                                                                                                                                                                                                                                                                                                                                                 | **Amendment — §10's derivation block now says what it covers and what it does not.** The block derived `shared_secret`, `session_key`, `nonce_payload` and `nonce_instructions`, but step 1 named `dest_key` and "the destination's AAD" and never derived either — and an implementer reading an **accepted** substrate would have had a `dest_key` with no derivation and an AAD with no definition. The block now states that it covers the **per-hop derivations only**, and names the destination-layer derivations — `dest_key`, the destination nonce, the ephemeral private key with its `0xFFFF` destination rule, and the destination's AAD — as **RFC-0858 §4.1's**, which is normative for them. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                                                                                                                                                                                                                                                                                            |
+| 1.4.0      | 2026-11-22                                                                                                                                                                                                                                                                                                                                                 | **Amendment — §10's statements about RFC-0858 are corrected against RFC-0858 as it now stands (v1.17.0).** Two claims had gone stale. **The exhaustiveness claim**: §10 said "RFC-0858 §4.1's family table is exhaustive", but RFC-0858 v1.12.0 scoped that obligation to the **labelled** derivations — five **unlabelled** `BLAKE3-256` constructions (the `transport_vector_root`, the Merkle tree's internal node, and the `relay_hash`, `transport_hash` and `diversity_hash`) sit outside the table and are single digests with no label, no salt and no info string — so the claim is now scoped, and the scope is stated. **The public-facts list**: §10 said "Two further facts are public" and named the route length and the previous hop's transport peer address; RFC-0858 v1.12.0 added a **third** — the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field — so the list is completed, the relay-knowledge list is completed with it, and the **Onion routing de-anonymization** row of this RFC's threat table now accounts for it. **No derivation, label, key, nonce, byte count or wire format changed.** |
+| 1.6.0      | 2026-11-22                                                                                                                                                                                                                                                                                                                                                 | **Amendment — the three rows of the security table are corrected against RFC-0858 as it now stands (v1.64.0), and the earlier amendment of this document's own §Adversarial Review table is carried through to the table that was missed.** The **HIGH was a row that credited cover traffic with a mitigation it does not provide**: "Metadata harvesting                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Medium | Cover traffic", while this document's own §Adversarial Review table — amended in v1.4.0 — says "**Cover traffic is NOT a control here**: it is off by default and does not resist traffic analysis (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3)". The row now says that. The **first MEDIUM was a row that credited onion routing with route-correlation resistance**: "Route correlation | High | Onion routing (RFC-0858)", while RFC-0858's own does-not-do list says "**No protection against a global passive observer**" — an observer who sees every envelope sees the route's entry and its exit (item 4). The row now names the knowledge partition that ORR does provide and says what it does not. The **second MEDIUM was an unqualified forward-secrecy row**: "Gateway compromise | High | Forward secrecy", which is true of this RFC's own session layer and false of RFC-0858's onion path, where the hop agreement is **ephemeral-static** (§3.3, item 1); the row now says which is which. The **LOW was a task in this RFC's own scope that belongs to another RFC**: Phase 4 listed "Cover traffic generation" unqualified, and cover traffic is RFC-0858 §6.2's source-side rate, which does not resist traffic analysis; the task now says so. **A closure is not closed until every place that repeated the old claim has been found**, and here two places had not been: this table and this document's Phase 4. **No primitive, label, key, nonce, byte count, size, platform identifier or wire format changed** — this is a documentation correction. |
+| 1.5.0      | 2026-11-22                                                                                                                                                                                                                                                                                                                                                 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Related RFCs
 

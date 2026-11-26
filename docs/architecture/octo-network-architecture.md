@@ -17,6 +17,14 @@
 > Matrix's 65536 — so the omission removed carriers this stack reasons about. §16.1's **Lines**
 > and **Tests** columns and §17's totals are recomputed under this document's own convention
 > (total `.rs` lines under the crate's `src/`).
+>
+> The **version records** are refreshed at the same time, in all three places that keep them —
+> §1.3's module graph, §2.2's table and the per-section headers — and the **§2.1 dependency
+> graph** is rebuilt from the `Requires:` lists the RFCs themselves declare: five of its edges
+> asserted dependencies that no RFC declares, eight required dependencies were missing, and PCE
+> was absent from it. The **overview diagram** no longer places **MON** in the *Crypto Layer*:
+> MON is mission-network governance — lifecycle, membership, topology, governance — and a
+> cryptographic primitive it is not.
 
 ## Table of Contents
 
@@ -87,12 +95,12 @@ graph TB
         G4[DOM - Overlay Mempool]
         G5[ORR - Onion Relay]
         G6[PoRelay - Proof of Relay]
+        G7[MON - Mission Networks]
     end
 
     subgraph Crypto["Crypto Layer"]
         C1[OCrypt - Encryption]
         C2[DPS - Proof Substrate]
-        C3[MON - Mission Networks]
     end
 
     Platforms --> DOT
@@ -112,9 +120,20 @@ graph TB
 
 ### 2.1 Module Dependency Graph
 
+**An arrow `X --> Y` means X **requires** Y** — the `Requires:` list of X's own
+`## Dependencies` section. The graph draws the **required** dependencies among the network
+modules; the **optional** ones are listed in each RFC's `## Dependencies` section and are not
+drawn. (Corrected in v1.1.0: the graph's edges did not match the RFCs' own dependency lists.
+**Five edges asserted dependencies that no RFC declares** — `DOT --> OCrypt`, `DOT --> DPS`,
+`GDP --> DGP`, `DGP --> DRS` and `PoRelay --> DGP`, none of which appears in the corresponding
+RFC's `Requires:` or `Optional:` list — and **eight required dependencies were missing**,
+including `ORR --> PoRelay`, which RFC-0858 states is "**REQUIRED, not optional**". The graph
+also **omitted PCE (RFC-0859)** entirely, although the overview diagram above, the table of
+contents and §12 all carry it. The RFCs govern; this graph is generated from them.)
+
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>v1.7.1]
+    DOT[DOT<br/>RFC-0850<br/>v1.7.2]
     GDP[GDP<br/>RFC-0851<br/>v1.1.1]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.1]
@@ -122,29 +141,42 @@ graph TD
     MON[MON<br/>RFC-0855<br/>v1.2.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
-    ORR[ORR<br/>RFC-0858<br/>v1.74.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.79.0]
+    PCE[PCE<br/>RFC-0859<br/>v1.1.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
-    DOT --> GDP
-    DOT --> DGP
-    DOT --> OCrypt
-    DOT --> DPS
-    GDP --> DGP
-    DGP --> DRS
+    GDP --> DOT
+    DGP --> DOT
+    DGP --> GDP
+    OCrypt --> DOT
+    OCrypt --> GDP
+    DPS --> DOT
+    DPS --> OCrypt
     MON --> DOT
     MON --> GDP
     MON --> DGP
     MON --> OCrypt
     DRS --> DOT
     DRS --> GDP
+    DRS --> DGP
+    DRS --> OCrypt
+    DRS --> MON
     DOM --> DOT
+    DOM --> GDP
     DOM --> DGP
+    DOM --> OCrypt
+    DOM --> MON
+    DOM --> DRS
     ORR --> DOT
     ORR --> OCrypt
     ORR --> DRS
+    ORR --> PoRelay
+    PCE --> DOT
+    PCE --> OCrypt
+    PCE --> DPS
     PoRelay --> DOT
     PoRelay --> GDP
-    PoRelay --> DGP
+    PoRelay --> OCrypt
     PoRelay --> DPS
 ```
 
@@ -152,7 +184,7 @@ graph TD
 
 | Module      | RFC  | Version | Files | Purpose                                                          |
 | ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
-| **DOT**     | 0850 | v1.7.1  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
+| **DOT**     | 0850 | v1.7.2  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
 | **DGP**     | 0852 | v1.0.1  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
 | **OCrypt**  | 0853 | v1.6.1  | 10    | Encryption: session handshake, onion layers, mission keys        |
 | **GDP**     | 0851 | v1.1.1  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
@@ -161,7 +193,7 @@ graph TD
 | **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
 | **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | v1.2.1  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | v1.74.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.79.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -183,9 +215,9 @@ graph TD
 > `§Related Use Cases` links were repaired after round 74 had repaired the same links in
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
-> **The pins read**: RFC-0850 **v1.7.1**, RFC-0851 **v1.1.1**, RFC-0852 **v1.0.1**,
+> **The pins read**: RFC-0850 **v1.7.2**, RFC-0851 **v1.1.1**, RFC-0852 **v1.0.1**,
 > RFC-0853 **v1.6.1**, RFC-0854 **v1.1.1**, RFC-0855 **v1.2.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.74.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.79.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -194,7 +226,7 @@ graph TD
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.7.1 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.7.2 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -225,6 +257,8 @@ graph LR
         T9[shutdown]
         T10[upload_media]
         T11[download_media]
+        T12[replay_protection]
+        T13[as_coordinator_admin]
     end
 
     subgraph Adapters["23 Adapters"]
@@ -520,7 +554,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.74.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.79.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 
@@ -566,7 +600,7 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Version:** (under DOT) | **Files:** 7
+**RFC:** 0859 | **Version:** v1.1.0 | **Files:** 7
 
 ### 12.1 Proof-Carrying Envelope
 

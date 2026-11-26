@@ -1,0 +1,2 @@
+# Baseline of stale RFC revision pins. One entry per finding: <file>:<line>	<what the document says>	<what the RFC actually is>.
+# A stale pin is a record that no longer matches the RFC it names.

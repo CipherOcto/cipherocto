@@ -169,6 +169,25 @@ jobs:
       - name: Lint the ORR review record
         run: python3 scripts/lint-orr-review-record.py
 
+      # A pin is a record: it says which revision of an RFC a document describes.
+      # A stale pin is a claim the reader cannot audit — the document says one
+      # revision and the RFC is at another.
+      #
+      # ORR round 89 found the network architecture document holding three
+      # version-record sets (a Mermaid diagram, the module table and the
+      # per-section headers) that had all rotted at once: RFC-0850 at v1.7.1
+      # (it stands at v1.7.2) and RFC-0858 at v1.74.0 (it stands at v1.79.0).
+      # The document's own note says the pins are corrected whenever a sweep
+      # finds them stale — and this loop amends RFC-0858 in every round, so the
+      # rot is manufactured here and must be caught mechanically rather than by
+      # luck.
+      #
+      # It is BASELINED by construction: every finding it reports is a pin that
+      # no longer matches the RFC it names, so its backlog is empty and it fails
+      # only on NEW breakage.
+      - name: Lint RFC revision pins
+        run: python3 scripts/lint-version-pins.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

@@ -4,6 +4,44 @@
 
 Implemented (18 integration tests: 5 DOT pipeline, 6 DGP gossip, 7 failure scenarios)
 
+## Amendment — 2026-11-26, after RFC-0858's acceptance
+
+RFC-0858 was **Accepted** on 2026-11-26 after ninety-eight rounds of adversarial review. Two of
+this mission's criteria are checked against a property the accepted protocol **forbids**, and
+they are corrected here. The record is kept as a record of that work; the corrections say what
+the shipped tests actually assert.
+
+**The one that asserts a knowledge isolation the protocol requires the exit not to have.**
+
+- **"3-hop onion: construct → peel at each hop → final payload recovered"** — the shipped test
+  asserts that **the exit recovers the plaintext**. `crates/octo-network/tests/e2e_live_scenarios.rs`
+  (`scenario10_onion_routed_delivery_3_hops`) ends with `assert_eq!(peeled_exit.inner_payload, payload)`,
+  and the unit test beside it at `crates/octo-network/src/orr/onion.rs:505` asserts the same.
+  RFC-0858 §2.3's knowledge table gives the **payload to the destination alone** — the exit
+  relay's row lists its own hop record, the destination gateway id, the destination layer's
+  ephemeral public key, the route length, the transport address it received the envelope from
+  and the destination's advertised static public key, and **not the payload**. The exit is
+  supposed to recover the **destination layer's instructions**, and the payload is sealed to
+  the destination. **This is defect C4 of mission `0858b`**: the shipped code encrypts the bare
+  payload, there is no destination layer, and the exit recovers the plaintext directly. The
+  criterion is checked because the test passes, and the test passes because the code is wrong.
+  **The fix is carried by mission `0858b`**, which is where the destination layer lands.
+
+**The one that names a property no shipped test measures and the accepted RFC denies.**
+
+- **"Cover traffic indistinguishable from real traffic"** — RFC-0858 §6.3 specifies a cover
+  traffic that is a **rate** with **no timing model** and **no volume equality**, that is **off
+  by default**, and that **does not resist traffic analysis**; the row in RFC-0853's security
+  table that credited cover traffic with a mitigation was corrected by the amendment ratified
+  on 2026-11-26. **No shipped test measures indistinguishability**: the cover-traffic unit
+  tests in `crates/octo-network/src/orr/cover_traffic.rs` assert determinism, the correct size,
+  distinct seeds and non-zero payloads, and none of them compares a cover envelope against a
+  live one. The criterion names a property the protocol does not have and the suite does not
+  test.
+
+**What this amendment does not do.** It does not change the mission's status, its criterion
+checkboxes, or its text.
+
 ## RFC
 
 RFC-0850 through RFC-0860: Full networking stack integration testing

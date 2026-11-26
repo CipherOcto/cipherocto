@@ -88,7 +88,7 @@ Implement privacy-preserving onion routing with layered encryption (ChaCha20-Pol
 - [x] Layered encryption: payload → encrypt for exit → wrap for intermediate → wrap for entry
 - [x] Session key derivation: X25519 → HKDF-BLAKE3(secret, salt="ocrypt:onion:v1", info=hop_index||route_id) per RFC-0853 §10
 - [x] Forward secrecy via ephemeral X25519 keys per session
-- [x] Layer peeling: each relay decrypts one layer, sees next hop only
+- [x] Layer peeling: each relay decrypts one layer, sees next hop only — **corrected 2026-11-26**: in the shipped code the **exit sees the payload**, not the next hop, because there is no destination layer; that is defect C4 of mission `0858b`
 - [x] Cover traffic generation with configurable ratio (default 20%), indistinguishable from real traffic
 - [x] Replay protection: (route_id, sequence, logical_timestamp) in DOT envelope authenticated data
 - [x] RFC-0008 execution class mapping table

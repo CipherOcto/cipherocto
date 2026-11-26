@@ -99,16 +99,16 @@ graph TB
 
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>v1.4.0]
+    DOT[DOT<br/>RFC-0850<br/>v1.7.1]
     GDP[GDP<br/>RFC-0851<br/>v1.1.0]
     DGP[DGP<br/>RFC-0852<br/>v1.0.0]
-    OCrypt[OCrypt<br/>RFC-0853<br/>v1.2.0]
+    OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.1]
     DPS[DPS<br/>RFC-0854<br/>v1.1.0]
-    MON[MON<br/>RFC-0855<br/>v1.1.0]
-    DRS[DRS<br/>RFC-0856<br/>v1.1.0]
+    MON[MON<br/>RFC-0855<br/>v1.2.0]
+    DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.0]
-    ORR[ORR<br/>RFC-0858<br/>v1.18.0]
-    PoRelay[PoRelay<br/>RFC-0860<br/>v1.2.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.72.0]
+    PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
     DOT --> GDP
     DOT --> DGP
@@ -137,16 +137,16 @@ graph TD
 
 | Module      | RFC  | Version | Files | Purpose                                                          |
 | ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
-\g<1>v1.6.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
+| **DOT**     | 0850 | v1.7.1  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
 | **DGP**     | 0852 | v1.0.0  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
-\g<1>v1.6.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
+| **OCrypt**  | 0853 | v1.6.1  | 10    | Encryption: session handshake, onion layers, mission keys        |
 | **GDP**     | 0851 | v1.1.0  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
-\g<1>v1.3.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
+| **PoRelay** | 0860 | v1.3.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
 | **DPS**     | 0854 | v1.1.0  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation     |
-\g<1>v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
-\g<1>v1.4.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
+| **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
+| **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | v1.2.0  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-\g<1>v1.64.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.72.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -157,15 +157,25 @@ graph TD
 > v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind; and
 > again on **2026-11-25**, when the round-75 sweep found **six** pins stale and the document
 > **contradicting itself** about RFC-0858 — the module table said v1.18.0 while §11 said
-> v1.10.0, and RFC-0858 stood at **v1.64.0**. The pins now read: RFC-0850 **v1.6.0**, RFC-0853
-> **v1.6.0**, RFC-0860 **v1.3.0**, RFC-0855 **v1.2.0**, RFC-0856 **v1.4.0** and RFC-0858
-> **v1.64.0**; RFC-0851, RFC-0852, RFC-0854 and RFC-0857 were already current).
+> v1.10.0, and RFC-0858 stood at **v1.64.0**; and again on **2026-11-25**, when the round-83
+> sweep found that round 75's correction had reached the Module Summary table and the
+> per-section headings but **not** the Mermaid module table, so the document still
+> contradicted itself about six RFCs — and that six of the Module Summary's ten rows had
+> begun with the literal text `\g<1>` and did not render as table rows at all, because a
+> markdown table ends at the first line that does not start with a pipe).
+>
+> **The pins read**: RFC-0850 **v1.7.1**, RFC-0853 **v1.6.1**, RFC-0855 **v1.2.0**,
+> RFC-0856 **v1.5.1**, RFC-0858 **v1.72.0** and RFC-0860 **v1.3.0**; RFC-0851, RFC-0852,
+> RFC-0854 and RFC-0857 were already current. **The three places that record them — the
+> Mermaid module table, the Module Summary table and the per-section headings — now
+> agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
+> agreeing.
 
 ---
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.6.0 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.7.1 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -335,7 +345,7 @@ pub struct GossipDomainId {
 
 ## 6. OCrypt — Overlay Cryptography
 
-**RFC:** 0853 | **Version:** v1.6.0 | **Files:** 10
+**RFC:** 0853 | **Version:** v1.6.1 | **Files:** 10
 
 ### 6.1 Components
 
@@ -437,7 +447,7 @@ pub enum MissionType {
 
 ## 9. DRS — Deterministic Route Selection
 
-**RFC:** 0856 | **Version:** v1.4.0 | **Files:** 8
+**RFC:** 0856 | **Version:** v1.5.1 | **Files:** 8
 
 ### 9.1 Trust Score Components
 
@@ -487,7 +497,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.64.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.72.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 

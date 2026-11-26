@@ -8,7 +8,8 @@ Implemented (13 tests: per-hop encryption, relay isolation, nonce uniqueness, fo
 
 **This mission was written against RFC-0853 v1.1.0 and against the code as it stood then. The
 text below is the record of that work and is left as it was written.** Three of its statements
-are no longer true against RFC-0858 as it now stands (v1.64.0), and they are corrected here,
+are no longer true against RFC-0858 as it stood when this amendment was made, and they
+are corrected here,
 because a record that asserts a security property the protocol does not provide is worse than no
 record at all.
 

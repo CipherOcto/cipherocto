@@ -8,8 +8,8 @@ Implemented (part of DRS module, 61 total DRS tests)
 
 **This mission was written against RFC-0856 v1.0.0 and against the code as it stood then. The
 text below is the record of that work and is left as it was written.** Two of its statements
-are no longer true against RFC-0856 as it now stands (v1.5.0) and RFC-0858 as it now stands
-(v1.64.0), and they are corrected here.
+are no longer true against RFC-0856 and RFC-0858 as they stood when this amendment was
+made, and they are corrected here.
 
 **The one that asserts a mechanism the specification does not define.**
 

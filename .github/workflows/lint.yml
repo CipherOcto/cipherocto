@@ -113,6 +113,34 @@ jobs:
       - name: Lint RFC version-history order
         run: python3 scripts/lint-version-history-order.py
 
+      # A table that does not render as a table is a document that has lost
+      # content, and the loss is invisible in the source: the row is still
+      # there, as a paragraph.
+      #
+      # ORR round 83 found that this loop's OWN round-75 amendment had left
+      # six rows of the network architecture document's Module Summary table
+      # beginning with the literal text `\g<1>` — an unexpanded regex
+      # backreference. A markdown table ends at the first line that does not
+      # start with a pipe, so the table rendered empty and the ten modules
+      # appeared as ten paragraphs of garbage. A cell-count check cannot see
+      # this class at all: those rows are not rows of the table.
+      #
+      # It is BASELINED: the corpus carries a backlog of rows whose cell count
+      # differs from their header's, and the default run fails only on NEW
+      # breakage.
+      - name: Lint markdown table integrity
+        run: python3 scripts/lint-markdown-tables.py
+
+      # One document, one record per RFC. A document that records the revision
+      # of an RFC in two places has a copy that will drift — or one that
+      # already has.
+      #
+      # ORR round 83 found the network architecture document recording six of
+      # its ten RFCs at two different revisions, because round 75's correction
+      # reached two of the three places and left the third standing.
+      - name: Lint version-record consistency
+        run: python3 scripts/lint-version-record-consistency.py
+
       # The ORR review record is the part of RFC-0858 that nothing else checks: it
       # states the version numbering, the round numbering and the per-round finding
       # counts, and no protocol rule has an opinion about any of it. Rounds 27 to 29

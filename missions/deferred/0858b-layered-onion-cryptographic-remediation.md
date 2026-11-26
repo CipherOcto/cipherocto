@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against eighty-one rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against eighty-two rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.67"
+  v: "1.68"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -15,7 +15,11 @@ metadata:
 
 # Mission `0858b-layered-onion-cryptographic-remediation` — DEFERRED 2026-11-20
 
-> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised (now at v1.15.0) and Accepted first.**
+> **STATUS: DEFERRED — upstream blocker: RFC-0858 must be revised and Accepted first.**
+> RFC-0858's own frontmatter `version:` is the authority on which revision that is. This
+> record does not repeat it: a pin here is stale the moment the next review round lands,
+> and a status line that names a revision the subject has long since passed is worse than
+> one that names none.
 >
 > A mission requires an approved RFC (BLUEPRINT §Mission Lifecycle). RFC-0858 is still a Draft,
 > and the round-2 review below found four CRITICAL defects **in the shipped code today**. The
@@ -32,8 +36,9 @@ Deferred (2026-11-20) — pending the RFC-0858 revision and its acceptance. Revi
 
 ## RFC
 
-RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft v1.15.0**, to be Accepted as the
-precondition of this mission.
+RFC-0858 (Networking): Onion Relay Routing (ORR) — **Draft**, to be Accepted as the
+precondition of this mission. The revision is RFC-0858's own `version:`; this record does
+not repeat it.
 
 ## Why this is deferred
 
@@ -206,7 +211,7 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **eighty-one** rounds (rounds 2 through 82, in its `§Adversarial Review`), and
+  RFC records **eighty-two** rounds (rounds 2 through 83, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
@@ -221,7 +226,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.72.0, across eighty-one review rounds.** The list below is the original
+**Done through RFC-0858 v1.73.0, across eighty-two review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -862,6 +867,45 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-83 rules, and the table that did not render
+
+Round 83 read the documents that describe the substrate, and found that **round 75's own
+amendment had destroyed a table** in the network architecture document.
+
+- **The HIGH was a table that did not render as a table.** Six of the Module Summary's ten
+  rows began with the literal text `\g<1>` instead of a pipe, because round 75's replacement
+  string contained a backreference that Python did not expand. A markdown table ends at the
+  first line that does not start with a pipe, so the table rendered **empty** and the ten
+  modules appeared as ten paragraphs of garbage. **The rules an implementation must follow
+  (round 83)**: **a row begins with a pipe**, and **a row has as many cells as its header** —
+  a missing cell shifts every column to its right.
+- **The second HIGH was a document that still contradicted itself about six of its ten
+  version records.** Round 75 found the contradiction once, fixed two of the three places
+  that carried it, and left the Mermaid module table standing. **The rule**: **one document,
+  one record per RFC**, and the three places that record it must agree.
+- **The third HIGH was this mission's own status line**, which pinned RFC-0858 at v1.15.0 —
+  fifty-seven revisions behind — in the one line that says whether the mission may be
+  un-deferred. The pin is gone: **the subject document's own frontmatter is the authority**,
+  and a record that repeats it is a record that will be stale.
+- **The fourth HIGH was two archived missions claiming currency they cannot keep** — "no
+  longer true against RFC-0858 **as it now stands** (v1.64.0)" — and the RFC-0856 pin in one
+  of them became stale **in round 82**, when this loop bumped RFC-0856 to v1.5.1. **The
+  rule**: a record names the revision it was written against **in the past tense**, and
+  never claims currency.
+- **The first MEDIUM was RFC-0858's own dependency record**: its frontmatter `related:` and
+  its §Related RFCs omitted **RFC-0008**, which its §Dependencies lists as **REQUIRED**.
+- **The second MEDIUM was that no gate covered table integrity.** Round 76's check was a
+  one-off script over a hand-written file list, so a file that was not on the list was never
+  examined — and a **cell-count** check cannot see this class at all, because the corrupted
+  rows do not start with a pipe.
+
+**The checks are now mechanical.** `scripts/lint-markdown-tables.py` reads every markdown
+file in the repository and reports a line that interrupts a table and a row whose cell count
+differs from its header's. `scripts/lint-version-record-consistency.py` reads every markdown
+file and reports a document that records one RFC at more than one revision. Both are wired
+into `.github/workflows/lint.yml`, and both are BASELINED against the corpus's pre-existing
+backlog so that they fail on new breakage and not on arrival.
 
 ### Phase 3 addendum — the round-82 rules, and the loop's own record was broken
 

@@ -141,6 +141,21 @@ jobs:
       - name: Lint version-record consistency
         run: python3 scripts/lint-version-record-consistency.py
 
+      # A link that resolves to nothing is a document that says something the
+      # reader cannot follow.
+      #
+      # ORR round 84 found that round 74's own closure — the repair of the
+      # `§Related Use Cases` links — had reached the four neighbouring RFCs it
+      # amended and left the identical defect in four of RFC-0858's own
+      # §Related RFCs, with eleven dead links between them. It also found a
+      # table of contents in which every one of fourteen scenario links was
+      # dead. Nothing in the tree checked either.
+      #
+      # It is BASELINED: the corpus carries a backlog of broken relative links
+      # and dangling fragments, and the default run fails only on NEW breakage.
+      - name: Lint markdown links
+        run: python3 scripts/lint-markdown-links.py
+
       # The ORR review record is the part of RFC-0858 that nothing else checks: it
       # states the version numbering, the round numbering and the per-round finding
       # counts, and no protocol rule has an opinion about any of it. Rounds 27 to 29

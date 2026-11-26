@@ -1,9 +1,9 @@
 ---
 title: "RFC-0851: Gateway Discovery Protocol (GDP)"
 status: Accepted
-version: 1.1.0
+version: 1.1.1
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-25
 authors:
   - CipherOcto Core Team
 related:
@@ -861,6 +861,7 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft |
 | 1.1.0 | 2026-06-25 | Added §14 "Discovery-DC Integration" (cache invalidation on decommission, DC lifecycle → trust level, scope mapping, gossip mode for domain discovery). Referenced by RFC-0851p-b and RFC-0863p-a. |
+| 1.1.1 | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -880,6 +881,6 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 
 ## Related Use Cases
 
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
-- [Hybrid AI-Blockchain Runtime](../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
-- [Node Operations](../../docs/use-cases/node-operations.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Hybrid AI-Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
+- [Node Operations](../../../docs/use-cases/node-operations.md)

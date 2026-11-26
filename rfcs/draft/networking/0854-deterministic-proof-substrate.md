@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.0
+version: 1.1.1
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-25
 authors:
   - CipherOcto Core Team
 related:
@@ -731,6 +731,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 |---------|------|---------|
 | 1.0.0 | 2026-05-25 | Initial draft |
 | 1.1.0 | 2026-05-27 | Round 1 adversarial review — 24 fixes (3C, 8H, 8M, 5L) |
+| 1.1.1 | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -744,6 +745,6 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 
 ## Related Use Cases
 
-- [Verifiable AI Agents DeFi](../../docs/use-cases/verifiable-ai-agents-defi.md)
-- [Verifiable Reasoning Traces](../../docs/use-cases/verifiable-reasoning-traces.md)
-- [Probabilistic Verification Markets](../../docs/use-cases/probabilistic-verification-markets.md)
+- [Verifiable AI Agents DeFi](../../../docs/use-cases/verifiable-ai-agents-defi.md)
+- [Verifiable Reasoning Traces](../../../docs/use-cases/verifiable-reasoning-traces.md)
+- [Probabilistic Verification Markets](../../../docs/use-cases/probabilistic-verification-markets.md)

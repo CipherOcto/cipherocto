@@ -1,9 +1,9 @@
 ---
 title: "RFC-0852: Deterministic Gossip Protocol (DGP)"
 status: Draft
-version: 1.0.0
+version: 1.0.1
 created: 2026-05-25
-updated: 2026-05-25
+updated: 2026-11-25
 authors:
   - CipherOcto Core Team
 related:
@@ -589,6 +589,7 @@ pub enum DgpError {
 | Version | Date | Changes |
 |---------|------|---------|
 | 1.0.0 | 2026-05-27 | Initial draft with Round 1 adversarial review fixes |
+| 1.0.1 | 2026-11-25 | **Amendment — the two `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. Both target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
 
 ## Related RFCs
 
@@ -602,5 +603,5 @@ pub enum DgpError {
 
 ## Related Use Cases
 
-- [Decentralized Mission Execution](../../docs/use-cases/decentralized-mission-execution.md)
-- [Agent Marketplace](../../docs/use-cases/agent-marketplace.md)
+- [Decentralized Mission Execution](../../../docs/use-cases/decentralized-mission-execution.md)
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md)

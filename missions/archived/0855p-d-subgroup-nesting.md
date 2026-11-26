@@ -8,7 +8,7 @@ Completed (Archived 2026-07-30 — Path B)
 
 ## RFC
 
-RFC-0855p-d (Networking): Sub-Domain / Sub-Group Nesting — `rfcs/draft/networking/0855p-d-subgroup-nesting.md`
+RFC-0855p-d (Networking): Sub-Domain / Sub-Group Nesting — `rfcs/accepted/networking/0855p-d-subgroup-nesting.md`
 
 ## Summary
 

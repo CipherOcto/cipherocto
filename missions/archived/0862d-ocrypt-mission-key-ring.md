@@ -92,7 +92,7 @@ impl MissionKeyRing {
 
 ### RFC-0853 amendment
 
-The new HKDF context `"sync:v1"` must be documented in `rfcs/draft/networking/0853-overlay-cryptography.md` §6 (Mission Cryptography). This is a **§10.3 amendment** to RFC-0853.
+The new HKDF context `"sync:v1"` must be documented in `rfcs/accepted/networking/0853-overlay-cryptography.md` §6 (Mission Cryptography). This is a **§10.3 amendment** to RFC-0853.
 
 The amendment text:
 > **HKDF Context `"sync:v1"`:** The Stoolap Data Sync Protocol (RFC-0862) uses `HKDF-BLAKE3(mission_root_key, "sync:v1", mission_id)` to derive two 32-byte subkeys per mission:

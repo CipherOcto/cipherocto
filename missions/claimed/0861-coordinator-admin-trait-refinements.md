@@ -21,7 +21,7 @@ claim sequence, but no longer reflects the current state of the RFC.
 ## RFC
 
 RFC-0861 (Networking): CoordinatorAdmin Adapter Contract Refinements
-(`rfcs/draft/networking/0861-coordinator-admin-trait-refinements.md`)
+(`rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md`)
 
 ## Summary
 

@@ -110,7 +110,7 @@ For platforms supporting native file upload (Telegram, Discord, Matrix), envelop
 
 ## Location
 
-`rfcs/draft/networking/0850-deterministic-overlay-transport.md`
+`rfcs/accepted/networking/0850-deterministic-overlay-transport.md`
 
 ## Complexity
 

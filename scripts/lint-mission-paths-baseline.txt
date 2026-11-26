@@ -15,15 +15,11 @@ missions/archived/0850i-dot-wasm-plugin-runtime.md:17	docs/plans/2026-05-28-soci
 missions/archived/0850ii-network-integration-tests.md:121	crates/octo-network/src/test_utils/mock_adapter.rs
 missions/archived/0850ii-network-integration-tests.md:122	crates/octo-network/src/test_utils/mock_network.rs
 missions/archived/0850p-f-group-decommission.md:80	crates/octo-network/src/dot/audit_log.rs
-missions/archived/0850w-rfc0850-update.md:113	rfcs/draft/networking/0850-deterministic-overlay-transport.md
 missions/archived/0851p-a-bootstrap-slashing.md:59	crates/octo-bootstrap/src/seed_list.rs
 missions/archived/0851p-a-bootstrap-slashing.md:78	crates/octo-bootstrap/src/seed_list.rs
 missions/archived/0853a-ocrypt-attestation-key-rotation.md:34	crates/octo-network/src/ocrypt/key_rotation.rs
 missions/archived/0854a-dps-recursive-aggregation.md:34	crates/octo-network/src/dps/aggregation.rs
-missions/archived/0855p-d-subgroup-nesting.md:11	rfcs/draft/networking/0855p-d-subgroup-nesting.md
-missions/archived/0855p-e-handover-request-envelope.md:11	rfcs/draft/networking/0855p-e-handover-request-envelope.md
 missions/archived/0855p-e-handover-request-envelope.md:80	crates/octo-network/src/dot/coordinator.rs
-missions/archived/0862d-ocrypt-mission-key-ring.md:95	rfcs/draft/networking/0853-overlay-cryptography.md
 missions/archived/0903-a-ledger-based-budget-enforcement.md:265	crates/quota-router-core/src/errors.rs
 missions/archived/0909-f-tokenizer-helpers.md:25	crates/quota-router-core/src/tokenizer.rs
 missions/archived/0913-a-wal-pubsub-core.md:13	docs/plans/2026-03-14-wal-pubsub-core-implementation.md
@@ -309,7 +305,6 @@ missions/claimed/0206-006-cipherocto-policy-rename-alignment.md:3	crates/ciphero
 missions/claimed/0206-006-cipherocto-policy-rename-alignment.md:36	crates/cipherocto-policy/
 missions/claimed/0206-011-rfc-0206-v21-amendment.md:23	docs/audits/missions-r3-findings-2026-08-20.md
 missions/claimed/0206-011-rfc-0206-v21-amendment.md:66	docs/audits/missions-r3-findings-2026-08-20.md
-missions/claimed/0850ab-a-telegram-auth-onboarding.md:31	rfcs/draft/networking/0850ab-a-telegram-auth-onboarding.md
 missions/claimed/0850ab-c-pure-rust-mtproto-telegram-adapter.md:170	crates/octo-adapter-telegram-mtproto/src/mtproto_client.rs
 missions/claimed/0850ab-c-pure-rust-mtproto-telegram-adapter.md:175	crates/octo-adapter-telegram-mtproto/src/groups.rs
 missions/claimed/0850ab-c-pure-rust-mtproto-telegram-adapter.md:176	crates/octo-adapter-telegram-mtproto/src/files.rs
@@ -327,7 +322,6 @@ missions/claimed/0851p-a-seed-health-check.md:46	crates/octo-bootstrap/src/seed_
 missions/claimed/0851p-a-seed-health-check.md:5	crates/octo-bootstrap/
 missions/claimed/0851p-a-seed-health-check.md:70	crates/octo-bootstrap/src/config.rs
 missions/claimed/0851p-a-seed-health-check.md:70	crates/octo-bootstrap/src/seed_list.rs
-missions/claimed/0861-coordinator-admin-trait-refinements.md:24	rfcs/draft/networking/0861-coordinator-admin-trait-refinements.md
 missions/claimed/0862-c11-tv-coverage-gap.md:106	crates/octo-paid-query/src/handlers/
 missions/claimed/0862-c6-fixture-keyspace.md:121	crates/octo-paid-query/handlers/
 missions/claimed/0862-c6-fixture-keyspace.md:88	rfcs/accepted/identity/0010-did-method.md

@@ -8,7 +8,7 @@ Completed (Archived 2026-07-30 — Path B)
 
 ## RFC
 
-RFC-0855p-e (Networking): HandoverRequest Envelope & Coordinator Term Handover — `rfcs/draft/networking/0855p-e-handover-request-envelope.md`
+RFC-0855p-e (Networking): HandoverRequest Envelope & Coordinator Term Handover — `rfcs/accepted/networking/0855p-e-handover-request-envelope.md`
 
 ## Summary
 

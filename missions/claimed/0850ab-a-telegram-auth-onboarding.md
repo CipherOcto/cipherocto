@@ -28,7 +28,7 @@ Standalone `octo-telegram-onboard` binary + sibling `octo-telegram-onboard-core`
 
 ## Design
 
-See RFC-0850ab-a (`rfcs/draft/networking/0850ab-a-telegram-auth-onboarding.md`) for the full specification.
+See RFC-0850ab-a (`rfcs/accepted/networking/0850ab-a-telegram-auth-onboarding.md`) for the full specification.
 
 ## Acceptance Criteria
 

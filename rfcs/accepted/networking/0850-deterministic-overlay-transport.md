@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.6.0
+version: 1.7.0
 created: 2026-05-25
 updated: 2026-11-22
 authors:
@@ -190,31 +190,31 @@ A broadcast domain is any shared communication surface that can carry DOT envelo
 
 **Supported Platform Types:**
 
-| Platform Type | Identifier | Transport Mechanism | Max Payload |
-|--------------|------------|---------------------|-------------|
-| Telegram | `0x0001` | Bot API / Group messages | 4096 bytes |
-| Discord | `0x0002` | Webhook / Channel messages | 2000 bytes |
-| Matrix | `0x0003` | Room events / Federation | 65536 bytes |
-| Nostr | `0x0004` | Relay events (NIP-01) | 65536 bytes |
-| Signal | `0x0005` | Group messages | 65536 bytes |
-| IRC | `0x0006` | Channel PRIVMSG | 512 bytes |
-| Slack | `0x0007` | Webhook / Channel API | 40000 bytes |
-| WhatsApp | `0x0008` | WhatsApp Web protocol (whatsapp-rust) | 65536 bytes |
-| Webhook | `0x0009` | HTTP POST callback | Unlimited |
-| NativeP2P | `0x000A` | libp2p gossipsub | Unlimited |
-| Bluetooth | `0x000B` | BLE mesh | 512 bytes |
-| LoRa | `0x000C` | LoRa radio | 256 bytes |
-| WebRTC | `0x000D` | DataChannel | 65536 bytes |
-| Bluesky | `0x000E` | AT Protocol posts | 300 graphemes (~221B) | Yes | Images (1MB) |
-| Twitter | `0x000F` | Twitter API v2 tweets | 280 chars (~206B) | Yes | Images (5MB) |
-| Reddit | `0x0010` | Reddit API posts/comments | 10000 chars | No | Images (20MB) |
-| WeChat | `0x0011` | WeChat Official Account API | 2048 chars | Yes | Images (10MB) |
-| DingTalk | `0x0012` | DingTalk robot webhook | 20000 chars | No | None |
-| Lark | `0x0013` | Lark/Feishu bot API | 30000 chars | No | Images/Files (50MB) |
-| QQ | `0x0014` | QQ Official Bot API | 2000 chars | Yes | Images (10MB) |
-| QUIC | `0x0015` | QUIC streams (RFC 9000) | Unlimited | — | See §8.7 |
-| TCP | `0x0016` | Raw TCP streams | Unlimited | — | See §8.8 |
-| UDP | `0x0017` | Raw UDP datagrams | 65535 bytes | — | See §8.9 |
+| Platform Type | Identifier | Transport Mechanism                   | Max Payload           | Media Support | Attachment Limit    |
+|---------------|------------|---------------------------------------|-----------------------|---------------|---------------------|
+| Telegram      | `0x0001`   | Bot API / Group messages              | 4096 bytes            |               |                     |
+| Discord       | `0x0002`   | Webhook / Channel messages            | 2000 bytes            |               |                     |
+| Matrix        | `0x0003`   | Room events / Federation              | 65536 bytes           |               |                     |
+| Nostr         | `0x0004`   | Relay events (NIP-01)                 | 65536 bytes           |               |                     |
+| Signal        | `0x0005`   | Group messages                        | 65536 bytes           |               |                     |
+| IRC           | `0x0006`   | Channel PRIVMSG                       | 512 bytes             |               |                     |
+| Slack         | `0x0007`   | Webhook / Channel API                 | 40000 bytes           |               |                     |
+| WhatsApp      | `0x0008`   | WhatsApp Web protocol (whatsapp-rust) | 65536 bytes           |               |                     |
+| Webhook       | `0x0009`   | HTTP POST callback                    | Unlimited             |               |                     |
+| NativeP2P     | `0x000A`   | libp2p gossipsub                      | Unlimited             |               |                     |
+| Bluetooth     | `0x000B`   | BLE mesh                              | 512 bytes             |               |                     |
+| LoRa          | `0x000C`   | LoRa radio                            | 256 bytes             |               |                     |
+| WebRTC        | `0x000D`   | DataChannel                           | 65536 bytes           |               |                     |
+| Bluesky       | `0x000E`   | AT Protocol posts                     | 300 graphemes (~221B) | Yes           | Images (1MB)        |
+| Twitter       | `0x000F`   | Twitter API v2 tweets                 | 280 chars (~206B)     | Yes           | Images (5MB)        |
+| Reddit        | `0x0010`   | Reddit API posts/comments             | 10000 chars           | No            | Images (20MB)       |
+| WeChat        | `0x0011`   | WeChat Official Account API           | 2048 chars            | Yes           | Images (10MB)       |
+| DingTalk      | `0x0012`   | DingTalk robot webhook                | 20000 chars           | No            | None                |
+| Lark          | `0x0013`   | Lark/Feishu bot API                   | 30000 chars           | No            | Images/Files (50MB) |
+| QQ            | `0x0014`   | QQ Official Bot API                   | 2000 chars            | Yes           | Images (10MB)       |
+| QUIC          | `0x0015`   | QUIC streams (RFC 9000)               | Unlimited             | —             | See §8.7            |
+| TCP           | `0x0016`   | Raw TCP streams                       | Unlimited             | —             | See §8.8            |
+| UDP           | `0x0017`   | Raw UDP datagrams                     | 65535 bytes           | —             | See §8.9            |
 
 **Canonical Domain Identifier:**
 
@@ -1603,6 +1603,7 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.3.0 | 2026-06-28 | Fixed payload transport gap: renamed `send_envelope` → `send_message(domain, envelope, payload)` in `PlatformAdapter` trait. Added `payload: &[u8]` parameter so adapters receive the actual data alongside routing metadata. Updated §8.6 encoding mode descriptions to reference payload parameter. This fixes a design gap where `PlatformAdapterBridge` discarded payload bytes after computing `payload_hash`. |
 | 1.4.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** **§8.7.3's onion-hop frame is withdrawn**: it carried only `encrypted_layer` plus a cleartext `hop_index`, with no outer header and no hop record, which is structurally incompatible with RFC-0858 — a relay built to it could not read the `route_id`, the `hop_count` or the `protocol_version`, and could not verify the hop MAC — and the per-route bidirectional stream is wrong for ORR, whose hops are all different peers. The onion envelope is carried **verbatim as the carrier envelope's payload**, one carrier envelope per ORR message, addressed to the next hop's gateway id, and §8.7.3's stream table row now says so. **§7.3's `RouteCommitment` is marked as a different object from RFC-0858 §2.6's**, which is source-local and recomputable by no one but the source. And the overlay layer's forward-secrecy column now records that the onion path's ephemerals are **per-message** while the hop agreement remains **ephemeral-static**. **No envelope field, size or platform identifier changed**: the 282-byte `DeterministicEnvelope` and the carrier ceilings are untouched |
 | 1.5.0 | 2026-11-22 | **Amendment — the per-route onion stream is withdrawn everywhere, not only in §8.7.3.** §8.7.3 withdrew it, but the **Onion** row of the normative stream table, the framing sentence, the §8.7.5 integration row and the **Phase 5 implementation task 5.5** ("Implement onion stream protocol (bidirectional, per-route)") all still prescribed it — so an implementer working from this RFC's task table would build the withdrawn protocol. The **Onion** row is marked withdrawn, the subsection heading is now "**Onion transport:**", the §8.7.5 row says the onion travels as a carrier envelope on the **Envelope** stream, and task 5.5 is now "Implement ORR carrier-envelope forwarding (per-message, per-hop)". §7.3's note no longer cites "§What This Protocol Does Not Do item 6" for the route commitment's non-recomputability — that item is about the route **id**, and §2.6 states the commitment's property directly. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
+| 1.7.0 | 2026-11-25 | **Amendment — the platform table's two unnamed columns are named, so that the table renders.** The **Supported Platform Types** table's header carried **four** column names — Platform Type, Identifier, Transport Mechanism, Max Payload — while **ten** of its rows carried **six** cells: the seven rows that name a media-support flag and an attachment limit (Bluesky, Twitter, Reddit, WeChat, DingTalk, Lark, QQ) and the three that name a transport note (QUIC, TCP, UDP). A renderer takes the header's column count and **drops** the extra cells, so the media-support flag and the attachment limit were **invisible** in every one of those ten rows, and the fourteen four-cell rows had two empty columns the header never named. The header now names **Media Support** and **Attachment Limit**, and the fourteen rows that have neither carry two empty cells. **No identifier, ceiling, transport mechanism or wire format changed** — the ceilings RFC-0858 §2.7.7 cites (Twitter ~206 bytes, Bluesky ~221 bytes, UDP 65535 bytes and the rest) are unchanged, and they are the values in the fourth column. |
 | 1.6.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs

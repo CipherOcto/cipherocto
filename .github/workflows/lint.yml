@@ -222,6 +222,20 @@ jobs:
       - name: Lint the published vectors' preimage enumerations
         run: python3 scripts/lint-orr-vector-preimages.py
 
+      # A relative pointer — "the table below", "the paragraph above", "two
+      # paragraphs below" — is a claim that the thing it names is there.
+      #
+      # ORR round 96 found three sentences in the monitoring subsection that
+      # pointed "at the registry table below" when the table below was a two-row
+      # summary and a seven-row exception table, while the eighteen-row normative
+      # registry sat below them with nothing introducing it; and a stated distance
+      # that no longer held.
+      #
+      # It is BASELINED by construction: its backlog is empty, so it fails only on
+      # NEW breakage.
+      - name: Lint RFC relative pointers
+        run: python3 scripts/lint-orr-pointers.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

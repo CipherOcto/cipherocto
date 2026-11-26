@@ -52,8 +52,9 @@ PATH = re.compile(
 # exists now.
 HISTORY = re.compile(
     r"(removed|deleted|no longer|was deleted|were deleted|renamed|git show"
-    r"|formerly|previously|before v|since v[0-9]|superseded|does not exist"
-    r"|does not exist|named .* did not|never existed)",
+    r"|formerly|previously|before v|since v[0-9]|superseded|does not exist|do not exist"
+    r"|never existed|never created|was not created|no longer exists"
+    r"|named .* did not)",
     re.IGNORECASE,
 )
 

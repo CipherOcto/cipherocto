@@ -2,9 +2,9 @@
 # One entry per finding: <file>:<line>	<path that does not exist>.
 missions/archived/0009-l1-lifecycle-state-machine.md:237	crates/octo-wallet/src/test_util.rs
 missions/archived/0850-dot-core-envelope.md:50	crates/octo-network/src/network.rs
-missions/archived/0850aa-dot-quic-adapter.md:81	crates/octo-adapter-quic/src/stream.rs
-missions/archived/0850aa-dot-quic-adapter.md:82	crates/octo-adapter-quic/src/session.rs
-missions/archived/0850aa-dot-quic-adapter.md:83	crates/octo-adapter-quic/src/control.rs
+missions/archived/0850aa-dot-quic-adapter.md:39	crates/octo-adapter-quic/src/session.rs
+missions/archived/0850aa-dot-quic-adapter.md:39	crates/octo-adapter-quic/src/stream.rs
+missions/archived/0850aa-dot-quic-adapter.md:40	crates/octo-adapter-quic/src/control.rs
 missions/archived/0850d-dot-failure-reliability.md:33	crates/octo-network/src/dot/economics.rs
 missions/archived/0850e-dot-adapter-registry.md:17	docs/plans/2026-05-28-social-platform-transport-adapters-design.md
 missions/archived/0850g-dot-discord-adapter.md:17	docs/plans/2026-05-28-social-platform-transport-adapters-design.md

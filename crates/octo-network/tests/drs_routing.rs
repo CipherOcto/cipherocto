@@ -5,7 +5,6 @@
 
 use octo_network::drs::cache::RouteCache;
 use octo_network::drs::domain::{RouteDomain, RouteScopeFlag};
-use octo_network::drs::mission_routing::{derive_hop_key, OnionHopKey, OnionRoute};
 use octo_network::drs::route::{compare_routes, DeterministicRoute};
 use octo_network::drs::scoring::{compute_route_score, ScoringWeights};
 use octo_network::drs::trust::{compute_trust_score, TrustScore};
@@ -327,52 +326,6 @@ fn test_route_commitment_deterministic() {
     // Different epoch → different commitment
     let c3 = compute_route_commitment(&[0xAA; 32], 5, 101);
     assert_ne!(c1, c3);
-}
-
-// ── Onion-compatible routing ──
-
-#[test]
-fn test_onion_route_construction() {
-    let hop_keys = vec![
-        OnionHopKey {
-            hop_index: 0,
-            ephemeral_public: [0x01; 32],
-            shared_secret_hash: [0x02; 32],
-            session_key: [0x03; 32],
-        },
-        OnionHopKey {
-            hop_index: 1,
-            ephemeral_public: [0x04; 32],
-            shared_secret_hash: [0x05; 32],
-            session_key: [0x06; 32],
-        },
-    ];
-
-    let route = OnionRoute::new([0xAA; 32], hop_keys.clone(), 1);
-    assert_eq!(route.hop_count(), 2);
-    assert_ne!(route.hop_keys_root, [0u8; 32]);
-
-    // Deterministic
-    let route2 = OnionRoute::new([0xAA; 32], hop_keys, 1);
-    assert_eq!(route.hop_keys_root, route2.hop_keys_root);
-}
-
-#[test]
-fn test_derive_hop_key_deterministic() {
-    let key1 = derive_hop_key(0, [0x01; 32], &[0xAA; 32], &[0xBB; 32]);
-    let key2 = derive_hop_key(0, [0x01; 32], &[0xAA; 32], &[0xBB; 32]);
-
-    assert_eq!(key1.hop_index, 0);
-    assert_eq!(key1.session_key, key2.session_key);
-    assert_eq!(key1.shared_secret_hash, key2.shared_secret_hash);
-}
-
-#[test]
-fn test_derive_hop_key_per_hop_isolation() {
-    let k0 = derive_hop_key(0, [0x01; 32], &[0xAA; 32], &[0xBB; 32]);
-    let k1 = derive_hop_key(1, [0x01; 32], &[0xAA; 32], &[0xBB; 32]);
-
-    assert_ne!(k0.session_key, k1.session_key);
 }
 
 // ── Route expiry ──

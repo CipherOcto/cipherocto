@@ -8,7 +8,7 @@
 //! - Session key establishment (X25519 + HKDF-BLAKE3)
 //! - Mission-scoped key hierarchy
 //! - Gateway attestation
-//! - Onion relay extension
+//! - Onion relay extension (`orr::`, RFC-0858)
 //! - Deterministic randomness derivation
 //!
 //! Core invariant: External platforms MUST NEVER be trusted for
@@ -19,7 +19,6 @@ pub mod envelope;
 pub mod error;
 pub mod identity;
 pub mod mission;
-pub mod onion;
 pub mod randomness;
 pub mod session;
 pub mod suite;
@@ -36,11 +35,32 @@ pub use session::{
 };
 pub use suite::{CryptoSuiteId, DEFAULT_SUITE};
 
-/// HKDF-BLAKE3 key derivation (RFC-0853).
+/// HKDF-BLAKE3 key derivation (RFC-0853 §1.1, RFC-0858 §4.1).
 ///
-/// Uses BLAKE3 keyed hashing as the PRF for HKDF extract-then-expand.
-/// This replaces HKDF-SHA256 to maintain CipherOcto's BLAKE3-only policy.
-pub fn hkdf_blake3(salt: &[u8], ikm: &[u8], info: &[u8], output: &mut [u8]) {
+/// **This is BLAKE3's extract-and-expand construction, not RFC 5869's HKDF.**
+/// The extract step is BLAKE3's **keyed** mode and the expand step is
+/// BLAKE3's keyed XOF; neither is an HMAC. RFC-0853 was amended to v1.2.0
+/// precisely so that this construction is the normative one, and RFC-0858
+/// §4.1 forbids substituting RFC 5869's HKDF for it: the substitution
+/// changes every derived value and every published test vector.
+///
+/// ```text
+/// salt_key = salt padded with 0x00 to 32 bytes (truncated to 32 if longer)
+/// prk      = BLAKE3-keyed(salt_key, ikm)                  -- 32 bytes
+/// T(1)     = BLAKE3-keyed(prk, info || 0x01)              -- XOF stream
+/// T(2)     = BLAKE3-keyed(prk, info || 0x02)              -- XOF stream
+/// output   = first `length` bytes of T(1) || T(2) || ...  -- truncated
+/// ```
+///
+/// The output length is **fallible**: the construction can produce at most
+/// 255 blocks of 32 bytes, and a request beyond that returns an error rather
+/// than panicking. A Class A derivation MUST NOT abort the process.
+pub fn hkdf_blake3(
+    salt: &[u8],
+    ikm: &[u8],
+    info: &[u8],
+    output: &mut [u8],
+) -> Result<(), CryptoError> {
     // Extract: PRK = BLAKE3::keyed(salt, ikm)
     let mut salt_key = [0u8; 32];
     let len = salt.len().min(32);
@@ -52,11 +72,11 @@ pub fn hkdf_blake3(salt: &[u8], ikm: &[u8], info: &[u8], output: &mut [u8]) {
     // Expand: use BLAKE3 XOF for arbitrary-length output
     // T(counter) = BLAKE3::keyed(PRK, info || counter)
     // Max output: 255 * 32 = 8160 bytes (u8 counter limit)
-    assert!(
-        output.len() <= 255 * 32,
-        "hkdf_blake3 output too large: {} > 8160",
-        output.len()
-    );
+    if output.len() > 255 * 32 {
+        return Err(CryptoError::KeyDerivationFailure {
+            stage: "hkdf_blake3_output_length",
+        });
+    }
     let mut offset = 0;
     let mut counter = 1u8;
     while offset < output.len() {
@@ -71,4 +91,5 @@ pub fn hkdf_blake3(salt: &[u8], ikm: &[u8], info: &[u8], output: &mut [u8]) {
         offset += chunk_len;
         counter = counter.wrapping_add(1);
     }
+    Ok(())
 }

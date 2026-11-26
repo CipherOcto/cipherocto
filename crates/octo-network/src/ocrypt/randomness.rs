@@ -15,7 +15,7 @@ pub fn derive_deterministic_random(
 ) -> Result<Vec<u8>, CryptoError> {
     let info = epoch.to_be_bytes();
     let mut output = vec![0u8; output_len];
-    super::hkdf_blake3(context, seed, &info, &mut output);
+    super::hkdf_blake3(context, seed, &info, &mut output)?;
     Ok(output)
 }
 

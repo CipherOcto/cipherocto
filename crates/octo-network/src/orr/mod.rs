@@ -1,7 +1,31 @@
-//! Onion Relay Routing (RFC-0858)
+//! Onion Relay Routing — the substrate's private transport (RFC-0858).
 //!
-//! Privacy-preserving multi-hop relay architecture with layered encryption,
-//! per-relay knowledge isolation, forward secrecy, and cover traffic generation.
+//! An onion is a message encrypted in layers, one layer per relay hop, with
+//! the payload sealed to the **destination** rather than to the exit relay.
+//! A relay opens exactly one layer and forwards what it finds; it never sees
+//! the payload, and the exit relay is not the destination.
+//!
+//! **What the protocol provides.** The payload's confidentiality against the
+//! relays on the path, and the destination's identity isolation from them.
+//!
+//! **What it does not provide.** It provides **no forward secrecy** against a
+//! relay's key compromise: §3.3's hop agreement is ephemeral-**static**, so
+//! a relay's static key compromise exposes that relay's past **and** future
+//! hop layers. It provides **no** resistance to traffic analysis (§6.3): the
+//! cover traffic is a rate that is off by default, and §6.3 says plainly
+//! that the cover traffic is **not** indistinguishable from live traffic.
+//! Neither this header nor any module in it says otherwise.
+//!
+//! The modules divide by the RFC's own structure:
+//!
+//! | Module       | RFC section | What it holds                                            |
+//! | ------------ | ----------- | -------------------------------------------------------- |
+//! | [`session`]  | §4.1, §4.2, §10 | The labelled derivation family, the keyed MAC, the replay state, the duplicate set and the source's counter store. |
+//! | [`types`]    | §2.1, §2.2, §2.6, §2.7 | The wire structures and the local records, the layered route root, the inclusion paths and the route commitment. |
+//! | [`onion`]    | §3.1, §3.2  | Construction at the source and peeling at each relay.   |
+//! | [`route`]    | §2.7.7, §5, §8, §9 | The carrier ceiling and the maximum plaintext, multi-transport paths and route rotation. |
+//! | [`cover_traffic`] | §6   | The cover rate, the cover payload and the cover route's constraints. |
+//! | [`error`]    | §2.4, §2.7.6 | The twenty-three variants, the eighteen reason names and the version gate. |
 
 pub mod cover_traffic;
 pub mod error;
@@ -10,16 +34,5 @@ pub mod route;
 pub mod session;
 pub mod types;
 
-pub use cover_traffic::{check_replay, generate_cover_payload, ORR_EXECUTION_CLASS_TABLE};
 pub use error::OrrError;
-pub use onion::{construct_onion, peel_layer, HopConstructionParams, PeeledLayer};
-pub use route::{
-    compute_transport_diversity_score, verify_identity_preservation, CarrierSelectionStrategy,
-    MultiTransportPathBuilder, RotationConfig, RotationTrigger, RouteRotator,
-};
-pub use session::{compute_hop_mac, derive_hop_nonce, derive_hop_session_key};
-pub use types::{
-    CoverEnvelope, CoverPolicy, OnionDomain, OnionHop, OnionRoute, RouteCommitment,
-    TransportVector, ROUTE_FLAG_COVER, ROUTE_FLAG_HIGH_LATENCY, ROUTE_FLAG_MISSION_SCOPED,
-    ROUTE_FLAG_STEALTH,
-};
+pub use types::{PROTOCOL_VERSION, DestinationDescriptor, HopRecord, NextHopInstructions, OuterHeader};

@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use octo_network::orr::PeeledLayer;
+use octo_network::orr::onion::PeeledLayer;
 
 use crate::discovery::TransportDiscovery;
 use crate::node_transport::NodeTransport;
@@ -43,7 +43,7 @@ impl OrrTransportBridge {
             source_peer: peeled.next_gateway,
             origin_gateway: [0u8; 32],
         };
-        self.transport.send_best(&peeled.inner_payload, &ctx).await
+        self.transport.send_best(&peeled.plaintext, &ctx).await
     }
 
     /// Check if a specific transport type is supported for routing.
@@ -99,20 +99,55 @@ mod tests {
         OrrTransportBridge::new(transport, discovery)
     }
 
-    #[tokio::test]
-    async fn forward_hop_succeeds() {
-        let bridge = make_bridge();
-        let peeled = PeeledLayer {
-            next_gateway: [0x05; 32],
-            transport: octo_network::orr::TransportVector {
+    /// A `PeeledLayer` with the fields the bridge does not read filled in.
+    fn peeled_layer() -> PeeledLayer {
+        PeeledLayer {
+            header: octo_network::orr::types::OuterHeader {
+                route_id: [0u8; 32],
+                message_id: [0u8; 32],
+                layered_route_root: [0u8; 32],
+                protocol_version: octo_network::orr::types::PROTOCOL_VERSION,
+                hop_count: 3,
+                dest_ephemeral_public: [0u8; 32],
+                route_nonce: [0u8; 32],
+                freshness_witness: 0,
+            },
+            record: octo_network::orr::types::HopRecord {
+                hop_index: 0,
+                relay_gateway: [0u8; 32],
+                transport_vector_root: [0u8; 32],
+                ephemeral_public_key: [0u8; 32],
+                inclusion_path: [[0u8; 32]; 3],
+                encrypted_next_hop: [0u8; 128],
+                hop_mac: [0u8; 32],
+            },
+            next_gateway: [0u8; 32],
+            transport: octo_network::orr::types::TransportVector {
                 transport_type: 0x0009,
                 domain_id: [0u8; 32],
                 priority: 100,
                 bandwidth_class: 0,
                 censorship_score: 0,
             },
-            inner_payload: vec![0x01, 0x02, 0x03],
-            hop_index: 1,
+            plaintext: vec![],
+            is_exit: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn forward_hop_succeeds() {
+        let bridge = make_bridge();
+        let peeled = PeeledLayer {
+            next_gateway: [0x05; 32],
+            transport: octo_network::orr::types::TransportVector {
+                transport_type: 0x0009,
+                domain_id: [0u8; 32],
+                priority: 100,
+                bandwidth_class: 0,
+                censorship_score: 0,
+            },
+            plaintext: vec![0x01, 0x02, 0x03],
+            ..peeled_layer()
         };
         let mission_id = [0xAB; 32];
         let result = bridge.forward_hop(&peeled, &mission_id).await;
@@ -130,15 +165,15 @@ mod tests {
         let bridge = make_bridge();
         let peeled = PeeledLayer {
             next_gateway: [0x05; 32],
-            transport: octo_network::orr::TransportVector {
+            transport: octo_network::orr::types::TransportVector {
                 transport_type: 0x0009,
                 domain_id: [0u8; 32],
                 priority: 100,
                 bandwidth_class: 0,
                 censorship_score: 0,
             },
-            inner_payload: vec![],
-            hop_index: 0,
+            plaintext: vec![],
+            ..peeled_layer()
         };
         let mission_id = [0xAB; 32];
         let result = bridge.forward_hop(&peeled, &mission_id).await;

@@ -62,8 +62,6 @@ use octo_network::mon::governance::{
     LegacyEmergency, ProposalState, VotingTally,
 };
 use octo_network::mon::rebind::{PrepareVote, RebindCoordinator};
-use octo_network::orr::onion::{construct_onion, peel_layer, HopConstructionParams};
-use octo_network::orr::types::{OnionRoute, TransportVector};
 use octo_network::reputation::{
     DcRootedSlashReputationStoreCompat, HARD_THRESHOLD as DC_HARD_THRESHOLD,
 };
@@ -840,127 +838,157 @@ async fn scenario9_governance_federated_and_dao() {
 
 #[tokio::test]
 async fn scenario10_onion_routed_delivery_3_hops() {
+    use octo_network::orr::onion::{self, HopPlan, SourcePlan};
+    use octo_network::orr::session::{self, DestinationDuplicateSet, RelayReplayState};
+    use octo_network::orr::types::{DiversityScores, TransportVector};
     use x25519_dalek::{PublicKey, StaticSecret};
 
-    // 3 hops: entry, middle, exit.
+    // 3 hops: entry, middle, exit, plus a destination the exit forwards to.
     let entry_secret = StaticSecret::from([0x11; 32]);
     let middle_secret = StaticSecret::from([0x22; 32]);
     let exit_secret = StaticSecret::from([0x33; 32]);
-    let entry_pk_bytes = PublicKey::from(&entry_secret).to_bytes();
-    let middle_pk_bytes = PublicKey::from(&middle_secret).to_bytes();
-    let exit_pk_bytes = PublicKey::from(&exit_secret).to_bytes();
+    let destination_secret = StaticSecret::from([0x44; 32]);
 
-    let route = OnionRoute {
-        route_id: [0xAA; 32],
-        mission_id: [0u8; 32],
-        route_epoch: 100,
-        hop_count: 3,
-        entry_gateway: [0x01; 32],
-        exit_gateway: [0x03; 32],
-        layered_route_root: [0u8; 32],
-        construction_timestamp: 500,
-        flags: 0,
+    let entry_pk = PublicKey::from(&entry_secret).to_bytes();
+    let middle_pk = PublicKey::from(&middle_secret).to_bytes();
+    let exit_pk = PublicKey::from(&exit_secret).to_bytes();
+    let destination_pk = PublicKey::from(&destination_secret).to_bytes();
+
+    let transport = |kind: u16, domain: u8| TransportVector {
+        transport_type: kind,
+        domain_id: [domain; 32],
+        priority: 1,
+        bandwidth_class: 100,
+        censorship_score: 50,
     };
 
     let hops = vec![
-        HopConstructionParams {
-            hop_index: 0,
-            relay_public_key: entry_pk_bytes,
-            relay_gateway_id: [0x01; 32],
-            next_gateway: [0x12; 32],
-            transport_vector: TransportVector {
-                transport_type: 0x0001,
-                domain_id: [0xAA; 32],
-                priority: 1,
-                bandwidth_class: 100,
-                censorship_score: 50,
-            },
+        HopPlan {
+            relay_gateway: [0x01; 32],
+            relay_static_public: entry_pk,
+            transport: transport(0x0001, 0xAA),
         },
-        HopConstructionParams {
-            hop_index: 1,
-            relay_public_key: middle_pk_bytes,
-            relay_gateway_id: [0x02; 32],
-            next_gateway: [0x23; 32],
-            transport_vector: TransportVector {
-                transport_type: 0x0002,
-                domain_id: [0xAA; 32],
-                priority: 1,
-                bandwidth_class: 100,
-                censorship_score: 50,
-            },
+        HopPlan {
+            relay_gateway: [0x02; 32],
+            relay_static_public: middle_pk,
+            transport: transport(0x0002, 0xAA),
         },
-        HopConstructionParams {
-            hop_index: 2,
-            relay_public_key: exit_pk_bytes,
-            relay_gateway_id: [0x03; 32],
-            next_gateway: [0x00; 32], // exit has no next
-            transport_vector: TransportVector {
-                transport_type: 0x0003,
-                domain_id: [0xAA; 32],
-                priority: 1,
-                bandwidth_class: 100,
-                censorship_score: 50,
-            },
+        HopPlan {
+            relay_gateway: [0x03; 32],
+            relay_static_public: exit_pk,
+            transport: transport(0x0003, 0xAA),
         },
     ];
+    let scores = vec![DiversityScores::default(); hops.len()];
 
+    let source_onion_secret = [0x55u8; 32];
+    let mission_id = [0x66u8; 32];
+    let route_nonce = [0x77u8; 32];
+    let destination_gateway = [0x09u8; 32];
     let payload = b"onion payload";
-    let (onion_layers, layered_payload) =
-        construct_onion(&route, &hops, payload, &route.route_id).expect("construct_onion");
-    assert_eq!(onion_layers.len(), 3);
-    // layered_payload is the encrypted outer blob (not the plaintext).
-    assert!(!layered_payload.is_empty());
-    assert_ne!(layered_payload, payload);
 
-    // Entry hop peels: reveals next-hop instructions for middle.
-    let peeled_entry = peel_layer(
-        &onion_layers[0],
-        &entry_secret.to_bytes(),
-        &route.route_id,
-        &layered_payload,
-    )
-    .expect("entry peels");
-    assert_eq!(peeled_entry.next_gateway, [0x12; 32]);
-
-    // Middle hop peels: reveals instructions for exit.
-    let peeled_middle = peel_layer(
-        &onion_layers[1],
-        &middle_secret.to_bytes(),
-        &route.route_id,
-        &peeled_entry.inner_payload,
-    )
-    .expect("middle peels");
-    assert_eq!(peeled_middle.next_gateway, [0x23; 32]);
-
-    // Exit hop peels: reveals final payload (no next gateway).
-    let peeled_exit = peel_layer(
-        &onion_layers[2],
-        &exit_secret.to_bytes(),
-        &route.route_id,
-        &peeled_middle.inner_payload,
-    )
-    .expect("exit peels");
-    assert_eq!(peeled_exit.next_gateway, [0x00; 32]); // exit has no next
-    assert_eq!(peeled_exit.inner_payload, payload);
-
-    // Empty hops: error.
-    let result = construct_onion(
-        &OnionRoute {
-            route_id: [0; 32],
-            mission_id: [0; 32],
-            route_epoch: 0,
-            hop_count: 0,
-            entry_gateway: [0; 32],
-            exit_gateway: [0; 32],
-            layered_route_root: [0; 32],
-            construction_timestamp: 0,
-            flags: 0,
-        },
-        &[],
+    let plan = SourcePlan {
+        source_onion_secret: &source_onion_secret,
+        mission_id: &mission_id,
+        route_epoch: 100,
+        construction_timestamp: 500,
+        route_nonce: &route_nonce,
+        hops: &hops,
+        entry_gateway: &[0x01; 32],
+        exit_gateway: &[0x03; 32],
+        destination_gateway: &destination_gateway,
+        destination_static_public: &destination_pk,
         payload,
-        &[0; 32],
+        counter: 0,
+        diversity_scores: &scores,
+    };
+
+    let built = onion::construct(&plan).expect("the source constructs the onion");
+    assert_eq!(built.route.hop_count, 3);
+    // 320 + 370 * 3 + 13
+    assert_eq!(built.envelope.len(), 1443);
+
+    // Each relay opens exactly one layer and forwards
+    // `outer_header || record[i+1] || blob[i+1]` (§2.7.5).
+    let header = &built.envelope[..172];
+    let mut current = built.envelope.clone();
+    let mut forwarded = Vec::new();
+    let relay_secrets = [
+        entry_secret.to_bytes(),
+        middle_secret.to_bytes(),
+        exit_secret.to_bytes(),
+    ];
+    for (hop_index, secret) in relay_secrets.iter().enumerate() {
+        let mut state = RelayReplayState::new(1000);
+        let peeled = onion::peel(
+            &current,
+            secret,
+            &[hops[hop_index].relay_gateway],
+            &mut state,
+            None,
+        )
+        .expect("the relay opens its layer");
+        // No relay learns the payload.
+        assert_ne!(peeled.plaintext, payload);
+        forwarded.clear();
+        forwarded.extend_from_slice(header);
+        forwarded.extend_from_slice(&peeled.plaintext);
+        current = forwarded.clone();
+    }
+
+    // The destination alone recovers the payload.
+    let mut duplicates = DestinationDuplicateSet::new();
+    let opened = onion::open_destination(
+        &current,
+        &destination_secret.to_bytes(),
+        &mut duplicates,
+    )
+    .expect("the destination opens the destination layer");
+    assert_eq!(opened.payload, payload);
+    assert_eq!(opened.route_id, built.route.route_id);
+
+    // An empty hop list is an error.
+    let empty = SourcePlan {
+        source_onion_secret: &source_onion_secret,
+        mission_id: &mission_id,
+        route_epoch: 100,
+        construction_timestamp: 500,
+        route_nonce: &route_nonce,
+        hops: &[],
+        entry_gateway: &[0x01; 32],
+        exit_gateway: &[0x03; 32],
+        destination_gateway: &destination_gateway,
+        destination_static_public: &destination_pk,
+        payload,
+        counter: 0,
+        diversity_scores: &[],
+    };
+    assert!(onion::construct(&empty).is_err());
+
+    // The replay state is the defence: a re-send of the same envelope is
+    // rejected by the relay that has already opened it (§10.2).
+    let mut state = RelayReplayState::new(1000);
+    let first = onion::peel(
+        &built.envelope,
+        &entry_secret.to_bytes(),
+        &[hops[0].relay_gateway],
+        &mut state,
+        None,
     );
-    assert!(result.is_err());
+    assert!(first.is_ok());
+    let second = onion::peel(
+        &built.envelope,
+        &entry_secret.to_bytes(),
+        &[hops[0].relay_gateway],
+        &mut state,
+        None,
+    );
+    assert!(matches!(
+        second,
+        Err(octo_network::orr::OrrError::ReplayDetected { .. })
+    ));
+
+    let _ = session::LABEL_SESSION;
 }
 
 // ─────────────────────────────────────────────────────────────────────

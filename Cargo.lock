@@ -7601,10 +7601,14 @@ dependencies = [
 name = "octo-auth-spike"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "bs58",
  "ed25519-dalek",
+ "getrandom 0.3.4",
  "octo-algo-ed25519",
  "octo-cap-macaroon",
  "octo-ident",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -8011,6 +8015,7 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
+ "subtle",
  "thiserror 2.0.18",
  "tokio",
  "toml 0.8.23",
@@ -8018,6 +8023,7 @@ dependencies = [
  "unicode-normalization",
  "wasmtime",
  "x25519-dalek 2.0.1",
+ "zeroize",
 ]
 
 [[package]]

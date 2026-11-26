@@ -73,7 +73,8 @@ Implement the onion relay cryptographic extension with per-hop encryption, relay
 
 ## Location
 
-`crates/octo-network/src/ocrypt/onion.rs`
+`crates/octo-network/src/ocrypt/onion.rs` — removed, because RFC-0858's remediation
+deleted the dead parallel implementation this mission created.
 
 ## Complexity
 

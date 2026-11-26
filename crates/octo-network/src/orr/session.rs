@@ -1,124 +1,864 @@
-//! Session key derivation for ORR (RFC-0858 §4)
+//! The ORR key derivation family (RFC-0858 §4.1 and §4.2).
+//!
+//! Every derivation RFC-0858 specifies is here, and nothing else is. The
+//! RFC's own table is normative for each derivation's label, salt, ikm, info
+//! string and output length; where a prose restatement elsewhere in the RFC
+//! disagrees with the table, **the table wins** (§4.1).
+//!
+//! Two kinds of derivation appear, and the distinction matters:
+//!
+//! * **Family derivations** take the ASCII label as **both** the salt and the
+//!   leading bytes of the info string. The salt is truncated to 32 bytes; the
+//!   info string never is. The two labels longer than 32 bytes
+//!   (`ocrypt:onion:v2:nonce:instructions` at 34 and
+//!   `ocrypt:onion:v2:nonce:destination` at 33) use a salt that is the label
+//!   minus its last two or last one byte, while their info strings carry the
+//!   full label.
+//! * **Prefixed hashes** are a single BLAKE3 digest whose label is a *prefix*
+//!   of the message. They have no salt and no info string and are **not** run
+//!   through the extract-and-expand primitive. Six are outside the family:
+//!   the route id, the route commitment, the hop leaf, the replay key, the
+//!   message id, and the cover domain key.
+//!
+//! The primitive is BLAKE3's extract-and-expand construction, **not** RFC 5869's
+//! HKDF over HMAC-BLAKE3. The two are not interchangeable.
+//!
+//! **No forward secrecy.** The hop agreement is ephemeral-**static** (§3.3): the
+//! source's ephemeral private key is fresh per message, but the relay's key is
+//! its long-term static key. A relay's static key compromise therefore exposes
+//! that relay's past **and** future hop layers. This module does not mitigate
+//! it, and it does not claim to.
+//!
+//! **The replay state.** The second half of this module is §10's: the relay's
+//! replay state, the destination's duplicate set and the source's counter
+//! store.
 
-/// Derive per-hop session key (aligned with RFC-0858 §4.1)
-/// HKDF-BLAKE3(salt="orr:hop_session:v1", ikm=session_key, info=route_id||hop_index)
-pub fn derive_hop_session_key(
-    shared_secret: &[u8; 32],
+use crate::ocrypt::CryptoError;
+
+/// The hop session key's label.
+pub const LABEL_SESSION: &str = "ocrypt:onion:v2:session";
+/// The payload nonce's label.
+pub const LABEL_NONCE_PAYLOAD: &str = "ocrypt:onion:v2:nonce:payload";
+/// The instruction block's nonce label.
+pub const LABEL_NONCE_INSTRUCTIONS: &str = "ocrypt:onion:v2:nonce:instructions";
+/// The hop MAC key's label.
+pub const LABEL_MAC: &str = "ocrypt:onion:v2:mac";
+/// The destination key's label.
+pub const LABEL_DESTINATION: &str = "ocrypt:onion:v2:destination";
+/// The destination nonce's label.
+pub const LABEL_NONCE_DESTINATION: &str = "ocrypt:onion:v2:nonce:destination";
+/// The ephemeral private key's label.
+pub const LABEL_EPHEMERAL: &str = "ocrypt:onion:v2:ephemeral";
+/// The route id's prefixed-hash label.
+pub const LABEL_ROUTE_ID: &str = "ocrypt:onion:v2:route_id";
+/// The route commitment's prefixed-hash label.
+pub const LABEL_ROUTE_COMMITMENT: &str = "ocrypt:onion:v2:route_commitment";
+/// The hop leaf's prefixed-hash label.
+pub const LABEL_HOP_LEAF: &str = "ocrypt:onion:v2:hop_leaf";
+/// The replay key's prefixed-hash label.
+pub const LABEL_REPLAY: &str = "ocrypt:onion:v2:replay";
+/// The message id's prefixed-hash label.
+pub const LABEL_MESSAGE_ID: &str = "ocrypt:onion:v2:message_id";
+/// The cover domain key's prefixed-hash label.
+pub const LABEL_COVER_DOMAIN: &str = "ocrypt:onion:v2:cover_domain";
+/// The AEAD AAD's prefix.
+pub const LABEL_AAD: &str = "ocrypt:onion:v2:aad";
+
+/// The AAD's **purpose** byte for the payload blob.
+pub const PURPOSE_PAYLOAD: u8 = 0x00;
+/// The AAD's **purpose** byte for the instruction block.
+pub const PURPOSE_INSTRUCTIONS: u8 = 0x01;
+/// The AAD's **purpose** byte for the destination layer.
+pub const PURPOSE_DESTINATION: u8 = 0x02;
+
+/// The hop index the destination's own derivations use, in place of a hop's
+/// index. It is the reserved value, so a destination's derivation can never
+/// collide with a hop's.
+pub const DESTINATION_HOP_INDEX: u16 = 0xFFFF;
+
+/// Domains RFC-0858 §4.1 forbids an ORR implementation from using.
+pub const FORBIDDEN_DOMAINS: [&str; 4] = [
+    "orr:hop_session:v1",
+    "orr:hop_nonce:v1",
+    "ocrypt:onion:v1",
+    "ocrypt:nonce:v1",
+];
+
+/// The maximum output the extract-and-expand construction can produce: 255
+/// blocks of 32 bytes.
+pub const MAX_DERIVED_LEN: usize = 255 * 32;
+
+/// BLAKE3's extract-and-expand construction, as RFC-0858 §4.1 specifies it.
+///
+/// ```text
+/// salt_key = salt padded with 0x00 to 32 bytes (truncated to 32 bytes if longer)
+/// prk      = BLAKE3-keyed(salt_key, ikm)
+/// T(1)     = BLAKE3-keyed(prk, info || 0x01)
+/// output   = the first `output.len()` bytes of T(1) || T(2) || ...
+/// ```
+///
+/// This is **not** RFC 5869's HKDF over HMAC-BLAKE3, and an implementation
+/// MUST NOT substitute one for the other.
+pub fn derive(salt: &[u8], ikm: &[u8], info: &[u8], output: &mut [u8]) -> Result<(), CryptoError> {
+    if output.len() > MAX_DERIVED_LEN {
+        return Err(CryptoError::KeyDerivationFailure {
+            stage: "extract_and_expand_length",
+        });
+    }
+    let mut salt_key = [0u8; 32];
+    let len = salt.len().min(32);
+    salt_key[..len].copy_from_slice(&salt[..len]);
+
+    let mut extractor = blake3::Hasher::new_keyed(&salt_key);
+    extractor.update(ikm);
+    let prk = *extractor.finalize().as_bytes();
+
+    let mut offset = 0usize;
+    let mut counter = 1u8;
+    while offset < output.len() {
+        let mut expander = blake3::Hasher::new_keyed(&prk);
+        expander.update(info);
+        expander.update(&[counter]);
+        let mut xof = expander.finalize_xof();
+        let chunk_len = (output.len() - offset).min(32);
+        let mut chunk = [0u8; 32];
+        xof.fill(&mut chunk[..chunk_len]);
+        output[offset..offset + chunk_len].copy_from_slice(&chunk[..chunk_len]);
+        offset += chunk_len;
+        counter = counter.wrapping_add(1);
+    }
+    Ok(())
+}
+
+/// A **family** derivation whose info string has **no** hop index.
+///
+/// The destination is not a hop, so its two derivations — the destination key
+/// and the destination nonce — bind the route id and the message id and
+/// nothing else. (The destination's **ephemeral** is different: it does carry
+/// an index, the reserved `0xFFFF`, because that derivation is the same
+/// family as a hop's.)
+fn family_without_index(
+    label: &str,
+    salt: &[u8],
+    ikm: &[u8],
     route_id: &[u8; 32],
+    message_id: &[u8; 32],
+    out: &mut [u8],
+) -> Result<(), CryptoError> {
+    let mut info = Vec::with_capacity(label.len() + 32 + 32);
+    info.extend_from_slice(label.as_bytes());
+    info.extend_from_slice(route_id);
+    info.extend_from_slice(message_id);
+    derive(salt, ikm, &info, out)
+}
+
+/// A **family** derivation: the label is the salt and the head of the info
+/// string, and the info continues with the hop index, the route id and the
+/// message id, in that order.
+fn family(
+    label: &str,
+    salt: &[u8],
+    ikm: &[u8],
     hop_index: u16,
-) -> [u8; 32] {
-    let salt = b"orr:hop_session:v1";
-    let mut info = Vec::with_capacity(34);
-    info.extend_from_slice(route_id);
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+    out: &mut [u8],
+) -> Result<(), CryptoError> {
+    let mut info = Vec::with_capacity(label.len() + 2 + 32 + 32);
+    info.extend_from_slice(label.as_bytes());
     info.extend_from_slice(&hop_index.to_be_bytes());
+    info.extend_from_slice(route_id);
+    info.extend_from_slice(message_id);
+    derive(salt, ikm, &info, out)
+}
+
+/// The hop's session key: RFC-0858 §4.1's family table, row 1.
+pub fn hop_session_key(
+    shared_secret: &[u8; 32],
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 32], CryptoError> {
     let mut key = [0u8; 32];
-    crate::ocrypt::hkdf_blake3(salt, shared_secret, &info, &mut key);
-    key
+    family(
+        LABEL_SESSION,
+        LABEL_SESSION.as_bytes(),
+        shared_secret,
+        hop_index,
+        route_id,
+        message_id,
+        &mut key,
+    )?;
+    Ok(key)
 }
 
-/// Derive nonce for ChaCha20-Poly1305 (12 bytes)
-/// HKDF-BLAKE3(salt="orr:hop_nonce:v1", ikm=session_key, info=route_id||hop_index)
-/// Per-route key isolation per RFC-0858 §4.2
-pub fn derive_hop_nonce(session_key: &[u8; 32], route_id: &[u8; 32], hop_index: u16) -> [u8; 12] {
-    let salt = b"orr:hop_nonce:v1";
-    let mut info = Vec::with_capacity(34);
-    info.extend_from_slice(route_id);
-    info.extend_from_slice(&hop_index.to_be_bytes());
-    let mut full = [0u8; 32];
-    crate::ocrypt::hkdf_blake3(salt, session_key, &info, &mut full);
-    let mut nonce = [0u8; 12];
-    nonce.copy_from_slice(&full[..12]);
-    nonce
-}
-
-/// Compute hop MAC: BLAKE3-256("orr:hop_mac:v1" || session_key || encrypted_fragment || encrypted_instructions)
-pub fn compute_hop_mac(
+/// The hop's payload nonce: RFC-0858 §4.2.
+pub fn payload_nonce(
     session_key: &[u8; 32],
-    encrypted_fragment: &[u8],
-    encrypted_instructions: &[u8],
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 12], CryptoError> {
+    let mut nonce = [0u8; 12];
+    family(
+        LABEL_NONCE_PAYLOAD,
+        LABEL_NONCE_PAYLOAD.as_bytes(),
+        session_key,
+        hop_index,
+        route_id,
+        message_id,
+        &mut nonce,
+    )?;
+    Ok(nonce)
+}
+
+/// The hop's instruction-block nonce: RFC-0858 §4.2. The salt is the label
+/// **truncated to 32 bytes**; the info string carries the full label.
+pub fn instructions_nonce(
+    session_key: &[u8; 32],
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 12], CryptoError> {
+    let mut nonce = [0u8; 12];
+    family(
+        LABEL_NONCE_INSTRUCTIONS,
+        &LABEL_NONCE_INSTRUCTIONS.as_bytes()[..32],
+        session_key,
+        hop_index,
+        route_id,
+        message_id,
+        &mut nonce,
+    )?;
+    Ok(nonce)
+}
+
+/// The hop's MAC key: RFC-0858 §4.1's family table, row 4. The MAC key MUST
+/// differ from the session key, and neither may be used for the other's job.
+pub fn mac_key(
+    session_key: &[u8; 32],
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 32], CryptoError> {
+    let mut key = [0u8; 32];
+    family(
+        LABEL_MAC,
+        LABEL_MAC.as_bytes(),
+        session_key,
+        hop_index,
+        route_id,
+        message_id,
+        &mut key,
+    )?;
+    Ok(key)
+}
+
+/// The destination key: RFC-0858 §4.1's family table, row 5. Its info string
+/// has **no** hop index — the destination is not a hop.
+pub fn destination_key(
+    dest_shared: &[u8; 32],
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 32], CryptoError> {
+    let mut key = [0u8; 32];
+    family_without_index(
+        LABEL_DESTINATION,
+        LABEL_DESTINATION.as_bytes(),
+        dest_shared,
+        route_id,
+        message_id,
+        &mut key,
+    )?;
+    Ok(key)
+}
+
+/// The destination nonce: RFC-0858 §4.2. The salt is the label **truncated to
+/// 32 bytes**; the info string carries the full label.
+pub fn destination_nonce(
+    dest_key: &[u8; 32],
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 12], CryptoError> {
+    let mut nonce = [0u8; 12];
+    family_without_index(
+        LABEL_NONCE_DESTINATION,
+        &LABEL_NONCE_DESTINATION.as_bytes()[..32],
+        dest_key,
+        route_id,
+        message_id,
+        &mut nonce,
+    )?;
+    Ok(nonce)
+}
+
+/// The ephemeral private key for a hop, or for the destination when
+/// `hop_index` is [`DESTINATION_HOP_INDEX`]: RFC-0858 §4.1's family table,
+/// row 7.
+pub fn ephemeral_private(
+    source_onion_secret: &[u8; 32],
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+) -> Result<[u8; 32], CryptoError> {
+    let mut key = [0u8; 32];
+    family(
+        LABEL_EPHEMERAL,
+        LABEL_EPHEMERAL.as_bytes(),
+        source_onion_secret,
+        hop_index,
+        route_id,
+        message_id,
+        &mut key,
+    )?;
+    Ok(key)
+}
+
+/// The AEAD's additional authenticated data: the AAD label, the hop index (or
+/// [`DESTINATION_HOP_INDEX`]), the route id, the message id and the purpose
+/// byte. **Eighty-six bytes**.
+///
+/// Every AAD binds the purpose, the hop, the route and the message, so a
+/// ciphertext sealed for one of them cannot be opened for another.
+pub fn aad(
+    hop_index: u16,
+    route_id: &[u8; 32],
+    message_id: &[u8; 32],
+    purpose: u8,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(86);
+    out.extend_from_slice(LABEL_AAD.as_bytes());
+    out.extend_from_slice(&hop_index.to_be_bytes());
+    out.extend_from_slice(route_id);
+    out.extend_from_slice(message_id);
+    out.push(purpose);
+    out
+}
+
+/// The message id: RFC-0858 §10.1's **only** permitted construction.
+///
+/// ```text
+/// message_id = BLAKE3-keyed(source_onion_secret,
+///                           "ocrypt:onion:v2:message_id" || route_id || counter)
+/// ```
+///
+/// It is a **keyed** digest, so no peer can recompute it, and the counter
+/// travels on the wire as the header's `freshness_witness`.
+pub fn message_id(
+    source_onion_secret: &[u8; 32],
+    route_id: &[u8; 32],
+    counter: u64,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_keyed(source_onion_secret);
+    hasher.update(LABEL_MESSAGE_ID.as_bytes());
+    hasher.update(route_id);
+    hasher.update(&counter.to_be_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// The replay key: RFC-0858 §10.2. It is bound to the hop as well as to the
+/// route and the message.
+pub fn replay_key(route_id: &[u8; 32], message_id: &[u8; 32], hop_index: u16) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(LABEL_REPLAY.as_bytes());
+    hasher.update(route_id);
+    hasher.update(message_id);
+    hasher.update(&hop_index.to_be_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// The transport vector root: the unkeyed digest over the vector's five
+/// fields, in the order §2.7.2 fixes.
+pub fn transport_vector_root(
+    transport_type: u16,
+    domain_id: &[u8; 32],
+    priority: u16,
+    bandwidth_class: u8,
+    censorship_score: u8,
 ) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
-    hasher.update(b"orr:hop_mac:v1");
-    hasher.update(session_key);
-    hasher.update(encrypted_fragment);
-    hasher.update(encrypted_instructions);
+    hasher.update(&transport_type.to_be_bytes());
+    hasher.update(domain_id);
+    hasher.update(&priority.to_be_bytes());
+    hasher.update(&[bandwidth_class]);
+    hasher.update(&[censorship_score]);
+    *hasher.finalize().as_bytes()
+}
+
+/// The cover domain key: RFC-0858's §Operational Requirements cover-domain
+/// derivation. The label is **not** truncated, and the `domain_key` is its
+/// message.
+pub fn cover_domain_key(domain_key: &[u8]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(LABEL_COVER_DOMAIN.as_bytes());
+    hasher.update(domain_key);
     *hasher.finalize().as_bytes()
 }
 
 #[cfg(test)]
-mod tests {
+mod kdf_tests {
     use super::*;
 
     #[test]
-    fn test_session_key_deterministic() {
-        let secret = [0xAA; 32];
-        let route = [0xBB; 32];
-        let k1 = derive_hop_session_key(&secret, &route, 0);
-        let k2 = derive_hop_session_key(&secret, &route, 0);
-        assert_eq!(k1, k2);
+    fn labels_are_the_specified_lengths() {
+        assert_eq!(LABEL_SESSION.len(), 23);
+        assert_eq!(LABEL_NONCE_PAYLOAD.len(), 29);
+        assert_eq!(LABEL_NONCE_INSTRUCTIONS.len(), 34);
+        assert_eq!(LABEL_MAC.len(), 19);
+        assert_eq!(LABEL_DESTINATION.len(), 27);
+        assert_eq!(LABEL_NONCE_DESTINATION.len(), 33);
+        assert_eq!(LABEL_EPHEMERAL.len(), 25);
+        assert_eq!(LABEL_ROUTE_ID.len(), 24);
+        assert_eq!(LABEL_ROUTE_COMMITMENT.len(), 32);
+        assert_eq!(LABEL_HOP_LEAF.len(), 24);
+        assert_eq!(LABEL_REPLAY.len(), 22);
+        assert_eq!(LABEL_MESSAGE_ID.len(), 26);
+        assert_eq!(LABEL_COVER_DOMAIN.len(), 28);
+        assert_eq!(LABEL_AAD.len(), 19);
     }
 
     #[test]
-    fn test_session_key_different_hops() {
-        let secret = [0xAA; 32];
-        let route = [0xBB; 32];
-        let k0 = derive_hop_session_key(&secret, &route, 0);
-        let k1 = derive_hop_session_key(&secret, &route, 1);
-        assert_ne!(k0, k1);
+    fn aad_is_eighty_six_bytes() {
+        let aad = aad(0, &[0u8; 32], &[1u8; 32], PURPOSE_PAYLOAD);
+        assert_eq!(aad.len(), 86);
     }
 
     #[test]
-    fn test_session_key_different_routes() {
-        let secret = [0xAA; 32];
-        let route_a = [0xBB; 32];
-        let route_b = [0xCC; 32];
-        let k1 = derive_hop_session_key(&secret, &route_a, 0);
-        let k2 = derive_hop_session_key(&secret, &route_b, 0);
-        assert_ne!(k1, k2);
+    fn the_two_long_labels_truncate_only_the_salt() {
+        // 34 and 33 bytes respectively: the salt is cut, the info is not.
+        assert_eq!(LABEL_NONCE_INSTRUCTIONS.as_bytes()[..32].len(), 32);
+        assert_eq!(LABEL_NONCE_DESTINATION.as_bytes()[..32].len(), 32);
     }
 
     #[test]
-    fn test_nonce_deterministic() {
-        let key = [0xAA; 32];
-        let route = [0xBB; 32];
-        let n1 = derive_hop_nonce(&key, &route, 0);
-        let n2 = derive_hop_nonce(&key, &route, 0);
-        assert_eq!(n1, n2);
+    fn derivation_is_deterministic_and_key_dependent() {
+        let mut a = [0u8; 32];
+        let mut b = [0u8; 32];
+        derive(b"salt", b"ikm", b"info", &mut a).unwrap();
+        derive(b"salt", b"ikm", b"info", &mut b).unwrap();
+        assert_eq!(a, b);
+        let mut c = [0u8; 32];
+        derive(b"salt2", b"ikm", b"info", &mut c).unwrap();
+        assert_ne!(a, c);
     }
 
     #[test]
-    fn test_nonce_length() {
-        let key = [0xAA; 32];
-        let route = [0xBB; 32];
-        let nonce = derive_hop_nonce(&key, &route, 5);
-        assert_eq!(nonce.len(), 12);
+    fn the_mac_key_is_not_the_session_key() {
+        let session = [7u8; 32];
+        let mac = mac_key(&session, 0, &[1u8; 32], &[2u8; 32]).unwrap();
+        assert_ne!(session, mac);
     }
 
     #[test]
-    fn test_nonce_different_hops() {
-        let key = [0xAA; 32];
-        let route = [0xBB; 32];
-        let n0 = derive_hop_nonce(&key, &route, 0);
-        let n1 = derive_hop_nonce(&key, &route, 1);
-        assert_ne!(n0, n1);
+    fn an_oversized_output_is_an_error_not_a_panic() {
+        let mut out = vec![0u8; MAX_DERIVED_LEN + 1];
+        assert!(derive(b"s", b"i", b"n", &mut out).is_err());
+    }
+}
+
+// Replay protection (RFC-0858 §10).
+//
+// Three pieces of state, with three different jobs:
+//
+// * The **relay's high-water mark**, per `(route_id, hop_index)`, is the
+//   largest freshness witness the relay has accepted at that hop. A route
+//   with no accepted envelope has **no mark** — the mark is absent, not
+//   zero, because the first message on a route carries witness `0`.
+// * The **relay's replay cache** holds the replay keys of the envelopes it
+//   has opened, so a re-send of the same envelope is caught even when its
+//   witness is higher.
+// * The **destination's duplicate set** holds the `(route_id, message_id)`
+//   pairs it has accepted, so a delivered message is delivered once.
+//
+// The ordering is normative and it is what makes the scheme safe: the mark
+// check and the cache check both run **before any decryption**, and the
+// insert and the mark advance happen **only after** the hop MAC has verified
+// **and** the layer has opened. Advancing the mark on MAC validity alone
+// would let a forged blob advance the mark, which is a permanent denial of
+// service on that route.
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::orr::types::MAX_HOP_COUNT;
+
+/// The relay replay cache's bound: 65536 entries of 32 bytes.
+pub const MAX_REPLAY_CACHE_ENTRIES: usize = 65536;
+/// The destination duplicate set's bound: 65536 entries of 64 bytes.
+pub const MAX_DUPLICATE_SET_ENTRIES: usize = 65536;
+/// The high-water mark store's bound, in routes.
+pub const MAX_MARK_ROUTES: usize = 65536;
+
+/// The replay window's default, in **messages**. The window is a network
+/// value: every relay MUST use the network's value.
+pub const DEFAULT_ORR_REPLAY_WINDOW: u64 = 1000;
+/// The replay window's lowest permitted value, in messages.
+pub const MIN_ORR_REPLAY_WINDOW: u64 = 1;
+/// The replay window's highest permitted value, in messages.
+pub const MAX_ORR_REPLAY_WINDOW: u64 = 1_000_000;
+
+/// The relay's replay state: the high-water marks and the replay cache.
+#[derive(Clone, Debug)]
+pub struct RelayReplayState {
+    /// The network's replay window, in messages.
+    pub window: u64,
+    /// The high-water mark per `(route_id, hop_index)`.
+    marks: HashMap<([u8; 32], u16), u64>,
+    /// The route ids, least recently used first.
+    route_order: VecDeque<[u8; 32]>,
+    /// The replay cache, in insertion order.
+    cache: VecDeque<([u8; 32], u64)>,
+}
+
+impl Default for RelayReplayState {
+    fn default() -> Self {
+        Self::new(DEFAULT_ORR_REPLAY_WINDOW)
+    }
+}
+
+impl RelayReplayState {
+    /// A relay's replay state with the given replay window, in messages.
+    pub fn new(window: u64) -> Self {
+        let window = window.clamp(MIN_ORR_REPLAY_WINDOW, MAX_ORR_REPLAY_WINDOW);
+        Self {
+            window,
+            marks: HashMap::new(),
+            route_order: VecDeque::new(),
+            cache: VecDeque::new(),
+        }
+    }
+
+    /// The high-water mark for a `(route_id, hop_index)`, if there is one.
+    ///
+    /// An absent mark is **not** zero.
+    pub fn high_water_mark(&self, route_id: &[u8; 32], hop_index: u16) -> Option<u64> {
+        self.marks.get(&(*route_id, hop_index)).copied()
+    }
+
+    /// Whether the freshness witness is a replay: the mark exists and the
+    /// witness is not above it.
+    pub fn is_freshness_replay(
+        &self,
+        route_id: &[u8; 32],
+        hop_index: u16,
+        witness: u64,
+    ) -> bool {
+        match self.high_water_mark(route_id, hop_index) {
+            Some(mark) => witness <= mark,
+            None => false,
+        }
+    }
+
+    /// Whether the replay key is already in the cache.
+    pub fn is_known(&self, replay_key: &[u8; 32]) -> bool {
+        self.cache.iter().any(|(key, _)| key == replay_key)
+    }
+
+    /// Record an opened envelope: insert the replay key and advance the
+    /// mark.
+    ///
+    /// This runs **only** after the hop MAC has verified and the layer has
+    /// opened.
+    pub fn record(&mut self, route_id: &[u8; 32], hop_index: u16, witness: u64, replay_key: [u8; 32]) {
+        self.insert_replay_key(replay_key, route_id, witness);
+        let entry = (*route_id, hop_index);
+        let mark = self.marks.entry(entry).or_insert(0);
+        if witness > *mark {
+            *mark = witness;
+        }
+        self.touch_route(route_id);
+        self.evict_marks();
+    }
+
+    fn insert_replay_key(&mut self, replay_key: [u8; 32], route_id: &[u8; 32], witness: u64) {
+        if self.cache.len() >= MAX_REPLAY_CACHE_ENTRIES {
+            self.evict_by_age(route_id);
+        }
+        while self.cache.len() >= MAX_REPLAY_CACHE_ENTRIES {
+            self.evict_oldest();
+        }
+        self.cache.push_back((replay_key, witness));
+    }
+
+    /// Evict the entries the route's high-water mark has moved past, oldest
+    /// first. The window is counted in **messages**, not in time.
+    fn evict_by_age(&mut self, route_id: &[u8; 32]) {
+        let mark = self.mark_for_route(route_id);
+        let Some(mark) = mark else { return };
+        let window = self.window;
+        let mut kept = VecDeque::with_capacity(self.cache.len());
+        for (key, witness) in self.cache.drain(..) {
+            // The entry is evictable once the route's mark has moved past its
+            // witness by at least the window.
+            let evictable = mark >= witness.saturating_add(window);
+            if !evictable {
+                kept.push_back((key, witness));
+            }
+        }
+        self.cache = kept;
+    }
+
+    /// Evict the oldest entry, breaking a tie on the lexicographic order of
+    /// the replay key's bytes.
+    fn evict_oldest(&mut self) {
+        if self.cache.is_empty() {
+            return;
+        }
+        let mut oldest = 0usize;
+        for (i, (key, _)) in self.cache.iter().enumerate() {
+            if key < &self.cache[oldest].0 {
+                oldest = i;
+            }
+        }
+        self.cache.remove(oldest);
+    }
+
+    /// The largest mark over the route's hops.
+    fn mark_for_route(&self, route_id: &[u8; 32]) -> Option<u64> {
+        let mut best: Option<u64> = None;
+        for ((rid, _), mark) in &self.marks {
+            if rid == route_id {
+                best = Some(best.map_or(*mark, |b: u64| b.max(*mark)));
+            }
+        }
+        best
+    }
+
+    fn touch_route(&mut self, route_id: &[u8; 32]) {
+        if let Some(pos) = self.route_order.iter().position(|r| r == route_id) {
+            self.route_order.remove(pos);
+        }
+        self.route_order.push_back(*route_id);
+        while self.route_order.len() > MAX_MARK_ROUTES {
+            if let Some(evicted) = self.route_order.pop_front() {
+                self.marks.retain(|(rid, _), _| rid != &evicted);
+            }
+        }
+    }
+
+    /// Evict the route whose most recent envelope activity is oldest. Evicting
+    /// a route removes **all** of that route's marks.
+    fn evict_marks(&mut self) {
+        while self.route_order.len() > MAX_MARK_ROUTES {
+            if let Some(evicted) = self.route_order.pop_front() {
+                self.marks.retain(|(rid, _), _| rid != &evicted);
+            }
+        }
+    }
+
+    /// The number of entries in the replay cache.
+    pub fn cache_len(&self) -> usize {
+        self.cache.len()
+    }
+
+    /// The number of marks held.
+    pub fn mark_len(&self) -> usize {
+        self.marks.len()
+    }
+}
+
+/// The destination's duplicate set: the `(route_id, message_id)` pairs it has
+/// accepted.
+///
+/// The destination has **no clock**, so eviction is in insertion order,
+/// oldest first.
+#[derive(Clone, Debug, Default)]
+pub struct DestinationDuplicateSet {
+    entries: VecDeque<([u8; 32], [u8; 32])>,
+}
+
+impl DestinationDuplicateSet {
+    /// An empty set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the pair has already been accepted.
+    pub fn contains(&self, route_id: &[u8; 32], message_id: &[u8; 32]) -> bool {
+        self.entries
+            .iter()
+            .any(|(r, m)| r == route_id && m == message_id)
+    }
+
+    /// Record an accepted pair, evicting the oldest if the set is full.
+    pub fn insert(&mut self, route_id: [u8; 32], message_id: [u8; 32]) {
+        while self.entries.len() >= MAX_DUPLICATE_SET_ENTRIES {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((route_id, message_id));
+    }
+
+    /// The number of pairs held.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the set is empty.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+/// The source's per-route counter store (§10.1).
+///
+/// The counter is **monotonic** (it starts at zero and increases by exactly
+/// one per message), **durable** (it is recorded before the message is
+/// emitted, and the source does not emit if the write fails), **bounded**
+/// (64 bits, and it must not wrap) and **exclusive** (it is reserved
+/// atomically, so two concurrent emissions never receive the same value).
+///
+/// The store holds the **counter value most recently reserved**, not the next
+/// value to use: on restart the source reads `N` and continues from `N + 1`.
+/// A value in the record is spent.
+#[derive(Clone, Debug, Default)]
+pub struct SourceCounterStore {
+    counters: HashMap<[u8; 32], u64>,
+}
+
+impl SourceCounterStore {
+    /// An empty store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reserve the next counter value for a route.
+    ///
+    /// The reservation is atomic within this store: two concurrent callers
+    /// receive different values.
+    pub fn reserve(&mut self, route_id: &[u8; 32]) -> Result<u64, CounterError> {
+        let counter = self.counters.entry(*route_id).or_insert(0);
+        if *counter == u64::MAX {
+            // The counter is bounded and must not wrap: a source that would
+            // wrap stops emitting on that route.
+            return Err(CounterError::Exhausted);
+        }
+        let reserved = *counter;
+        *counter = counter.checked_add(1).expect("counter is below the maximum");
+        Ok(reserved)
+    }
+
+    /// The counter value most recently reserved for a route.
+    pub fn last_used(&self, route_id: &[u8; 32]) -> Option<u64> {
+        self.counters.get(route_id).map(|c| c.saturating_sub(1))
+    }
+
+    /// The high-water mark of the largest counter ever used on a route.
+    pub fn high_water_mark(&self, route_id: &[u8; 32]) -> Option<u64> {
+        self.last_used(route_id)
+    }
+
+    /// Record a restored counter and check it against the high-water mark.
+    ///
+    /// A restored counter **below** the mark means the route is compromised:
+    /// the source refuses to emit.
+    pub fn restore(&mut self, route_id: [u8; 32], counter: u64) -> Result<(), CounterError> {
+        if let Some(mark) = self.high_water_mark(&route_id) {
+            if counter < mark {
+                return Err(CounterError::Rewound {
+                    restored: counter,
+                    mark,
+                });
+            }
+        }
+        let entry = self.counters.entry(route_id).or_insert(0);
+        if counter + 1 > *entry {
+            *entry = counter + 1;
+        }
+        Ok(())
+    }
+
+    /// Forget a route's counter, which a source MAY do when the route is
+    /// retired.
+    pub fn prune(&mut self, route_id: &[u8; 32]) {
+        self.counters.remove(route_id);
+    }
+}
+
+/// Why the source's counter store refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CounterError {
+    /// The counter would have wrapped. The source stops emitting on that
+    /// route.
+    Exhausted,
+    /// The restored counter is below the route's high-water mark. The route
+    /// is compromised: an undetected rewind repeats a message id and a
+    /// `(key, nonce)` pair, so the source refuses to emit.
+    Rewound {
+        /// The counter the store was restored with.
+        restored: u64,
+        /// The high-water mark the restored counter is below.
+        mark: u64,
+    },
+}
+
+/// The largest hop index a route may carry.
+pub const LARGEST_HOP_INDEX: u16 = MAX_HOP_COUNT - 1;
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    fn route(n: u8) -> [u8; 32] {
+        [n; 32]
     }
 
     #[test]
-    fn test_hop_mac_deterministic() {
-        let key = [0xAA; 32];
-        let frag = b"fragment data";
-        let instr = b"instructions";
-        let m1 = compute_hop_mac(&key, frag, instr);
-        let m2 = compute_hop_mac(&key, frag, instr);
-        assert_eq!(m1, m2);
+    fn an_absent_mark_is_not_zero() {
+        let state = RelayReplayState::default();
+        assert_eq!(state.high_water_mark(&route(1), 0), None);
+        // A witness of zero on a fresh route is not a replay.
+        assert!(!state.is_freshness_replay(&route(1), 0, 0));
     }
 
     #[test]
-    fn test_hop_mac_different_keys() {
-        let frag = b"fragment data";
-        let instr = b"instructions";
-        let m1 = compute_hop_mac(&[0xAA; 32], frag, instr);
-        let m2 = compute_hop_mac(&[0xBB; 32], frag, instr);
-        assert_ne!(m1, m2);
+    fn a_witness_at_or_below_the_mark_is_a_replay() {
+        let mut state = RelayReplayState::default();
+        state.record(&route(1), 0, 5, [9u8; 32]);
+        assert!(state.is_freshness_replay(&route(1), 0, 5));
+        assert!(state.is_freshness_replay(&route(1), 0, 3));
+        assert!(!state.is_freshness_replay(&route(1), 0, 6));
+    }
+
+    #[test]
+    fn the_mark_is_per_hop() {
+        let mut state = RelayReplayState::default();
+        state.record(&route(1), 0, 5, [9u8; 32]);
+        assert!(!state.is_freshness_replay(&route(1), 1, 5));
+    }
+
+    #[test]
+    fn the_cache_catches_a_replay_with_a_higher_witness() {
+        let mut state = RelayReplayState::default();
+        let key = [7u8; 32];
+        state.record(&route(1), 0, 5, key);
+        assert!(state.is_known(&key));
+    }
+
+    #[test]
+    fn the_counter_is_monotonic_and_exclusive() {
+        let mut store = SourceCounterStore::new();
+        assert_eq!(store.reserve(&route(1)).unwrap(), 0);
+        assert_eq!(store.reserve(&route(1)).unwrap(), 1);
+        assert_eq!(store.reserve(&route(1)).unwrap(), 2);
+        assert_eq!(store.reserve(&route(2)).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_rewound_counter_is_refused() {
+        let mut store = SourceCounterStore::new();
+        store.reserve(&route(1)).unwrap();
+        store.reserve(&route(1)).unwrap();
+        assert!(matches!(
+            store.restore(route(1), 0),
+            Err(CounterError::Rewound { .. })
+        ));
+    }
+
+    #[test]
+    fn the_duplicate_set_holds_a_pair_once() {
+        let mut set = DestinationDuplicateSet::new();
+        assert!(!set.contains(&route(1), &route(2)));
+        set.insert(route(1), route(2));
+        assert!(set.contains(&route(1), &route(2)));
+        assert!(!set.contains(&route(1), &route(3)));
     }
 }

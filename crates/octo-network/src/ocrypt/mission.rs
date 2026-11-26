@@ -72,7 +72,7 @@ impl MissionKeyHierarchy {
         info: &[u8; 32],
     ) -> Result<[u8; 32], CryptoError> {
         let mut output = [0u8; 32];
-        super::hkdf_blake3(domain.as_bytes(), ikm, info, &mut output);
+        super::hkdf_blake3(domain.as_bytes(), ikm, info, &mut output)?;
         Ok(output)
     }
 }

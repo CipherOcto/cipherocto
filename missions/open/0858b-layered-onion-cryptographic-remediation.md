@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.88"
+  v: "1.89"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -32,14 +32,26 @@ metadata:
 > rounds of adversarial review, and the mission moved to `missions/open/` on the same day.**
 >
 > **What the acceptance did and did not do.** It did not close any of the findings below:
-> they are confirmed, cross-verified, and the work is still specified here. The **shipped
-> code does not implement the accepted specification yet**, and the wire version has stayed
-> `0x0105` across every revision since v1.4.4 — a deployment MUST pin the behaviour it
-> assumes, because the version gate will not catch a behavioural difference.
+> they are confirmed, cross-verified, and the work is still specified here. **The
+> implementation has since landed** (see §The implementation below), but the findings below
+> are kept as the record of **what was wrong** — the C1 to C4 sections describe the shipped
+> code as it stood before the fix, and they are the mission's definition of what the fix had
+> to achieve. The wire version has stayed `0x0105` across every revision since v1.4.4 —
+> a deployment MUST pin the behaviour it assumes, because the version gate will not catch a
+> behavioural difference.
 
 ## Status
 
-Open (2026-11-26) — RFC-0858 Accepted on 2026-11-26; available to claim. Reviewer: @mmacedoeu.
+Open (2026-11-26) — RFC-0858 Accepted on 2026-11-26; **the implementation has landed on the
+tree** (see §The implementation below). Reviewer: @mmacedoeu.
+
+**The implementation is done; the mission's remaining work is the review of it.** The code
+written against RFC-0858's normative sections is on the branch, and the RFC's own §Test
+Vectors are the acceptance oracle: **32** tests in
+`crates/octo-network/tests/orr_onion.rs` reproduce the published bytes and pin the properties
+the vectors do not cover. The eighteen live functional code defects, the eighteen
+documentation and struct defects, and the five in the DRS path are all closed. **What is left
+is the review pass and the merge**, and the mission stays Open until that is done.
 
 The **neighbour amendments** this loop made to the Accepted RFCs it touched — RFC-0850, RFC-0851,
 RFC-0853, RFC-0862 and RFC-0008 — are **ratified** (2026-11-26, @mmacedoeu), each in its own
@@ -471,6 +483,93 @@ RFC, the code half is here):
 - `drs/mission_routing.rs`: the duplicated derivation is replaced by the single family.
 - `crates/octo-network/Cargo.toml`: the dependency rationale comments, and `zeroize` if the
   zeroization requirement needs it.
+
+### The implementation — DONE, on the tree as of 2026-11-26
+
+**The oracle is the RFC's own bytes.** The implementation was written from RFC-0858's
+normative sections, and the acceptance criterion is the RFC's §Test Vectors: every
+published vector is transcribed as an executable test, and a vector that does not reproduce
+byte-for-byte is a defect in the code. The suite lives in
+`crates/octo-network/tests/orr_onion.rs` — the file RFC-0858's §Key Files names for it —
+and it holds **32 tests**: fifteen that reproduce the published vectors, and seventeen that
+pin the properties the vectors do not cover.
+
+**What was built.** The seven-module map the RFC's own §Key Files table names, and no other
+module:
+
+| Module                 | What it now holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `orr/session.rs`       | The `ocrypt:onion:v2:*` family and nothing else: the fallible BLAKE3 extract-and-expand `derive()`, the session key, the payload / instructions / destination nonces, the separate MAC key, the destination key and nonce, the ephemeral private key, the AAD, the keyed `message_id`, the replay key and the transport vector root. Then §10's replay state: the relay's high-water mark and bounded cache, the destination's duplicate set, and the source's durable counter store. |
+| `orr/types.rs`         | The wire structures (§2.7.1–§2.7.4) and the local records (§2.1, §2.2, §2.6): the 172-byte outer header, the 354-byte hop record, the 96-byte instruction block, the destination descriptor, the route, the hop, the layered route root and the inclusion paths.                                                                                                                                                                                                                      |
+| `orr/onion.rs`         | The construction (§3.1) and the two openings: the relay's peel (§3.2, steps 1–16) and the destination's own eight steps.                                                                                                                                                                                                                                                                                                                                                              |
+| `orr/route.rs`         | The carrier ceiling and the maximum plaintext (§2.7.7), the multi-transport path builder (§5, §8) and the route rotator (§9).                                                                                                                                                                                                                                                                                                                                                         |
+| `orr/cover_traffic.rs` | The cover rate (§6.2), the cover payload, the cover route's constraints (§6.1) and the reconciled RFC-0008 class table.                                                                                                                                                                                                                                                                                                                                                               |
+| `orr/error.rs`         | The twenty-three variants of §2.4, the eighteen reason names, and the version gate (§2.7.6).                                                                                                                                                                                                                                                                                                                                                                                          |
+| `orr/mod.rs`           | The module map, the re-exports, and the protocol version `0x0105`.                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+**The four CRITICALs are closed, and each closure is a test.**
+
+- **C1** — the payload, the instruction block and the destination layer are three **distinct**
+  AEADs, under three distinct keys and three distinct nonces. A test asserts the session key
+  and the MAC key differ, and that the payload nonce and the instructions nonce differ.
+- **C2** — the ephemeral private key is a derivation from the source's **secret**, the route id
+  and the message id, and not from public data. An observer holding only the public route id
+  cannot recompute it.
+- **C3** — the route id binds the ordered hop list through the layered route root, and a test
+  asserts that two routes differing only in their middle hops get different route ids, and
+  that the layered root is order-sensitive.
+- **C4** — **the exit does not recover the plaintext.** The destination layer is the innermost
+  layer and only the destination opens it. The shipped test that asserted
+  `assert_eq!(peeled_exit.inner_payload, payload)` is **replaced**, not supplemented: the
+  new test asserts the _opposite_ — that no relay's peeled plaintext is the payload, and that
+  the destination's own opening recovers it.
+
+**The eighteen live functional code defects are closed.** The nested assembly is the RFC's
+inside-out construction (§2.7.5), the hop MAC's preimage covers every field §3.1 step 2k
+names — including the `layered_route_root`, the `hop_count`, the freshness witness and the
+payload blob's length — and it is compared in **constant time** (`subtle`), the route id's
+preimage carries the label, the layered root and the `route_nonce`, the layered route root is
+the §2.6 Merkle tree and not a flat hash, both sides of every agreement reject an all-zero
+shared secret, the replay state is wired into the peel and is written **only after** the hop
+MAC verifies and the layer opens, and every AEAD call binds an AAD.
+
+**The eighteen documentation and struct defects are closed too.** The four `ROUTE_FLAG_*`
+constants are gone and the field is documented as RESERVED and always zero; `OnionHop` no
+longer derives `Serialize`; `OnionRoute` carries the `route_nonce` and `OnionHop` the
+`inclusion_path`; and every module header now states the property the protocol actually has —
+**no forward secrecy** (§3.3's agreement is ephemeral-static), **no traffic-analysis
+resistance** (§6.3 says the cover traffic is not indistinguishable), **ranking rather than
+requiring** diversity (§8), and **no "metadata minimization"** anywhere.
+
+**The DRS path's five defects are closed.** `drs/mission_routing.rs`'s parallel `OnionRoute`
+and `OnionHopKey` are **deleted** — the canonical `orr::types::OnionRoute` is the only one;
+`AdaptiveWeights` is **deleted**; `StealthConfig::randomize_hops` and
+`StealthConfig::cover_traffic_ratio` are **deleted**; the censorship threshold's unit is
+corrected to RFC-0856 §4's `u16` scale with a default of **0** rather than 500; and
+`PartitionMetrics`' two documented thresholds now say "at least" what the code implements.
+
+**The zeroization is implemented.** The `zeroize` dependency is in the manifest with its
+rationale, and the shared secret, the session key, the MAC key, the destination key and the
+destination shared secret are held in `Zeroizing` wrappers, so they are scrubbed on **every**
+path including the error paths (§3.3).
+
+**The gates.** `cargo clippy -p octo-network --all-targets --all-features` is clean;
+`cargo test -p octo-network --all-targets` passes with **1523** lib tests and **32** in the
+ORR suite; and `cargo test --workspace --all-targets` passes **except** for two failures in
+`octo-cli`'s `security_regressions`, and **both are pre-existing and unrelated**: they are
+the crate-scan gates firing on `crates/octo-auth-spike/`, the **untracked** spike crate, and
+they reproduce identically at the stashed HEAD with this mission's changes set aside. The
+one other workspace failure, `quota-router-core`'s `compile_error!` on `--all-features`, is
+likewise **pre-existing**: that crate's `litellm-mode` and `any-llm-mode` features are
+mutually exclusive by design.
+
+**What is deliberately NOT done.** The wire version stays `0x0105`: no format change landed
+here, and the destination layer's presence is a §2.7 format that the RFC's own §Compatibility
+already accounts for. The cover traffic's **timing** has no model in this RFC (§6.3), so
+there is nothing to implement beyond the rate. `Burst { sensitivity }` produces **no** cover
+traffic, because §2.5 defines no behaviour for it and F15 carries it. And the mission's own
+**source-authentication gap** is **not** closed here: it is a descriptor format change, and
+it is F11.
 
 ### Phase 3 — the regression tests
 
@@ -1096,7 +1195,7 @@ Round 90 read the description surfaces' **picture of the code** against the tree
   33 corrected the **ORR slice** of that tree and said so in its closure; the rest was never
   reconciled. The guide's prose made the same claim about `network.rs`.
 - **The LOW was a phantom crate in the substrate's grand design**: `crates/cipherocto-policy/`,
-  a name RFC-0206 explicitly retired — the crate is `octo-policy`.
+  a name RFC-0206 explicitly retired and which never existed — the crate is `octo-policy`.
 - **The gate is new**: `scripts/lint-doc-paths.py`, wired into CI, checks the crate paths named
   in `docs/architecture/` and `docs/07-developers/`, and excludes the RFCs and missions on
   purpose, because their narratives name files **as history**.
@@ -1542,7 +1641,7 @@ Round 74 audited the amendments this loop made to the neighbouring documents.
 - **The fourth MEDIUM was that mission's knowledge-isolation criterion, false in both
   directions**.
 - **The first LOW was that mission pointing at a file the protocol requires to be removed** —
-  `crates/octo-network/src/ocrypt/onion.rs`.
+  `crates/octo-network/src/ocrypt/onion.rs`, which the remediation removed.
 - **The second LOW was a task in another RFC's scope, unqualified** — RFC-0853's Phase 4.
 
 **The lesson to carry into the implementation.** **A closure is not closed until every place

@@ -248,9 +248,7 @@ fn test_relay_satisfies_constraints_stealth_mode() {
 
     let stealth = StealthConfig {
         min_censorship_resistance: 800,
-        randomize_hops: false,
         blocked_asn_prefixes: vec![],
-        cover_traffic_ratio: 0,
     };
 
     // Relay with low censorship resistance fails
@@ -300,8 +298,9 @@ fn test_mission_route_constraints_default() {
 #[test]
 fn test_stealth_config_default() {
     let s = StealthConfig::default();
-    assert_eq!(s.min_censorship_resistance, 500);
-    assert!(!s.randomize_hops);
+    // The default is 0, not 500: every shipped relay carries the class 200,
+    // so a default of 500 rejected every one of them.
+    assert_eq!(s.min_censorship_resistance, 0);
     assert!(s.blocked_asn_prefixes.is_empty());
 }
 

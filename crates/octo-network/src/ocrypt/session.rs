@@ -50,7 +50,7 @@ pub fn derive_session_key(
         shared_secret,
         &info,
         &mut session_key,
-    );
+    )?;
 
     Ok(SessionKeyMaterial { session_key })
 }
@@ -68,7 +68,7 @@ pub fn derive_nonce(
         session_key,
         context,
         &mut full_nonce,
-    );
+    )?;
 
     let mut nonce = [0u8; NONCE_SIZE];
     nonce.copy_from_slice(&full_nonce[..NONCE_SIZE]);
@@ -86,7 +86,7 @@ pub fn derive_envelope_key(
         shared_secret,
         envelope_id,
         &mut key,
-    );
+    )?;
     Ok(key)
 }
 

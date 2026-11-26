@@ -601,7 +601,6 @@ missions/open/0855p-b-governance-rfc.md:80	rfcs/accepted/networking/0855p-d-gove
 missions/open/0855p-b-vdf-election.md:29	crates/octo-network/src/election/vdf.rs
 missions/open/0855p-b-vdf-election.md:47	crates/octo-network/src/election/vdf.rs
 missions/open/0855p-b-vdf-election.md:69	crates/octo-network/src/election/vdf.rs
-missions/open/0858b-layered-onion-cryptographic-remediation.md:1098	crates/cipherocto-policy/
 missions/open/0951-h-realtime-endpoint.md:192	crates/quota-router-core/src/ws/mod.rs
 missions/open/0951-h-realtime-endpoint.md:193	crates/quota-router-core/src/ws/client.rs
 missions/open/0951-h-realtime-endpoint.md:194	crates/quota-router-core/src/handlers/realtime.rs

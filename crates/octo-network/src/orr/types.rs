@@ -1,12 +1,730 @@
-//! Core ORR types (RFC-0858 §2)
+//! The ORR's wire types and route types (RFC-0858 §2.1, §2.2, §2.6, §2.7).
+//!
+//! This module owns three things that are one thing: **the shapes the ORR
+//! puts on the wire and the shapes it keeps locally**. The outer header
+//! (§2.7.1), the hop record (§2.7.2), the next-hop instruction block
+//! (§2.7.3) and the destination descriptor (§2.7.4) are the wire forms; the
+//! route, the hop and the commitment are the source's local records.
+//!
+//! **Two of these are not the wire.** [`OnionRoute`] is the source's local
+//! record (§2.1), and [`OnionHop`] is the in-memory hop type (§2.2): §2.2
+//! says it **MUST NOT** be serialised field-by-field, because its field order
+//! is not the wire order — §2.7.2 is the only place that order is defined.
+
+use crate::orr::error::OrrError;
+
+/// The protocol version this implementation speaks: major 1, minor 5.
+pub const PROTOCOL_VERSION: u16 = 0x0105;
+
+/// The outer header's size in bytes.
+pub const OUTER_HEADER_LEN: usize = 172;
+/// The hop record's size in bytes.
+pub const HOP_RECORD_LEN: usize = 354;
+/// The next-hop instruction block's size in bytes.
+pub const INSTRUCTION_BLOCK_LEN: usize = 96;
+/// The destination descriptor's fixed part, before the payload.
+pub const DESTINATION_DESCRIPTOR_FIXED_LEN: usize = 132;
+/// The `encrypted_next_hop` field's size in bytes: the instruction
+/// ciphertext, its tag, and sixteen zero padding bytes.
+pub const ENCRYPTED_NEXT_HOP_LEN: usize = 128;
+/// The zero padding at the end of the `encrypted_next_hop` field.
+pub const ENCRYPTED_NEXT_HOP_PADDING: usize = 16;
+/// The inclusion path's fixed size: three slots of thirty-two bytes.
+pub const INCLUSION_PATH_LEN: usize = 96;
+/// The number of inclusion-path slots on the wire.
+pub const INCLUSION_PATH_SLOTS: usize = 3;
+/// The minimum hop count a route may have.
+pub const MIN_HOP_COUNT: u16 = 2;
+/// The maximum hop count a route may have.
+pub const MAX_HOP_COUNT: u16 = 8;
+/// The protocol's maximum payload, in bytes.
+pub const MAX_PAYLOAD: usize = 65536;
+
+/// The outer header (RFC-0858 §2.7.1). Every field is cleartext.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OuterHeader {
+    /// The route's identifier (§2.1).
+    pub route_id: [u8; 32],
+    /// This message's identifier (§10.1).
+    pub message_id: [u8; 32],
+    /// The Merkle root of the ordered hop leaves (§2.6).
+    pub layered_route_root: [u8; 32],
+    /// The onion protocol version. `0x0105` for this revision.
+    pub protocol_version: u16,
+    /// The number of relay hops in the route, 2 to 8.
+    pub hop_count: u16,
+    /// The destination layer's ephemeral public key (§3.1 step 1b).
+    pub dest_ephemeral_public: [u8; 32],
+    /// The source's per-route-instance nonce (§2.1). Binds the route id to
+    /// this source.
+    pub route_nonce: [u8; 32],
+    /// This message's per-route counter (§10.1).
+    pub freshness_witness: u64,
+}
+
+impl OuterHeader {
+    /// The header's serialised size.
+    pub const LEN: usize = OUTER_HEADER_LEN;
+
+    /// Serialise the header into its 172 bytes.
+    pub fn to_bytes(&self) -> [u8; OUTER_HEADER_LEN] {
+        let mut out = [0u8; OUTER_HEADER_LEN];
+        out[0..32].copy_from_slice(&self.route_id);
+        out[32..64].copy_from_slice(&self.message_id);
+        out[64..96].copy_from_slice(&self.layered_route_root);
+        out[96..98].copy_from_slice(&self.protocol_version.to_be_bytes());
+        out[98..100].copy_from_slice(&self.hop_count.to_be_bytes());
+        out[100..132].copy_from_slice(&self.dest_ephemeral_public);
+        out[132..164].copy_from_slice(&self.route_nonce);
+        out[164..172].copy_from_slice(&self.freshness_witness.to_be_bytes());
+        out
+    }
+
+    /// Parse a header from the first 172 bytes of an envelope.
+    ///
+    /// This is a **cleartext** read and it validates nothing beyond the
+    /// length: the version gate and the bounds checks are the relay's, and
+    /// they run in the order §3.2 fixes.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OrrError> {
+        if bytes.len() < OUTER_HEADER_LEN {
+            return Err(OrrError::MalformedEnvelope {
+                expected_min: OUTER_HEADER_LEN,
+                actual: bytes.len(),
+            });
+        }
+        let mut route_id = [0u8; 32];
+        route_id.copy_from_slice(&bytes[0..32]);
+        let mut message_id = [0u8; 32];
+        message_id.copy_from_slice(&bytes[32..64]);
+        let mut layered_route_root = [0u8; 32];
+        layered_route_root.copy_from_slice(&bytes[64..96]);
+        let protocol_version = u16::from_be_bytes([bytes[96], bytes[97]]);
+        let hop_count = u16::from_be_bytes([bytes[98], bytes[99]]);
+        let mut dest_ephemeral_public = [0u8; 32];
+        dest_ephemeral_public.copy_from_slice(&bytes[100..132]);
+        let mut route_nonce = [0u8; 32];
+        route_nonce.copy_from_slice(&bytes[132..164]);
+        let mut witness = [0u8; 8];
+        witness.copy_from_slice(&bytes[164..172]);
+        Ok(Self {
+            route_id,
+            message_id,
+            layered_route_root,
+            protocol_version,
+            hop_count,
+            dest_ephemeral_public,
+            route_nonce,
+            freshness_witness: u64::from_be_bytes(witness),
+        })
+    }
+
+    /// Read the protocol version from an envelope without parsing the rest.
+    ///
+    /// §3.2 step 2: a peer that does not implement the version MUST drop the
+    /// envelope and MUST NOT parse the rest, so this is the **only** read a
+    /// version gate may perform.
+    pub fn peek_version(bytes: &[u8]) -> Result<u16, OrrError> {
+        if bytes.len() < 100 {
+            return Err(OrrError::MalformedEnvelope {
+                expected_min: 100,
+                actual: bytes.len(),
+            });
+        }
+        Ok(u16::from_be_bytes([bytes[96], bytes[97]]))
+    }
+}
+
+/// A hop's record (RFC-0858 §2.7.2). Cleartext, and addressed to one hop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HopRecord {
+    /// This hop's index in the route.
+    pub hop_index: u16,
+    /// The gateway id of this hop.
+    pub relay_gateway: [u8; 32],
+    /// The root of this hop's transport vector (§2.7.2).
+    pub transport_vector_root: [u8; 32],
+    /// The source's ephemeral public key for this hop.
+    pub ephemeral_public_key: [u8; 32],
+    /// The Merkle inclusion path from this hop's leaf to the route root.
+    pub inclusion_path: [[u8; 32]; INCLUSION_PATH_SLOTS],
+    /// The encrypted next-hop instructions: the ciphertext, its tag, and
+    /// sixteen zero padding bytes.
+    pub encrypted_next_hop: [u8; ENCRYPTED_NEXT_HOP_LEN],
+    /// This hop's MAC over its record and its payload blob.
+    pub hop_mac: [u8; 32],
+}
+
+impl HopRecord {
+    /// The record's serialised size.
+    pub const LEN: usize = HOP_RECORD_LEN;
+
+    /// Serialise the record into its 354 bytes.
+    pub fn to_bytes(&self) -> [u8; HOP_RECORD_LEN] {
+        let mut out = [0u8; HOP_RECORD_LEN];
+        out[0..2].copy_from_slice(&self.hop_index.to_be_bytes());
+        out[2..34].copy_from_slice(&self.relay_gateway);
+        out[34..66].copy_from_slice(&self.transport_vector_root);
+        out[66..98].copy_from_slice(&self.ephemeral_public_key);
+        for (slot, path) in self.inclusion_path.iter().enumerate() {
+            let start = 98 + slot * 32;
+            out[start..start + 32].copy_from_slice(path);
+        }
+        out[194..322].copy_from_slice(&self.encrypted_next_hop);
+        out[322..354].copy_from_slice(&self.hop_mac);
+        out
+    }
+
+    /// Parse a record from its 354 bytes.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OrrError> {
+        if bytes.len() < HOP_RECORD_LEN {
+            return Err(OrrError::MalformedEnvelope {
+                expected_min: HOP_RECORD_LEN,
+                actual: bytes.len(),
+            });
+        }
+        let mut relay_gateway = [0u8; 32];
+        relay_gateway.copy_from_slice(&bytes[2..34]);
+        let mut transport_vector_root = [0u8; 32];
+        transport_vector_root.copy_from_slice(&bytes[34..66]);
+        let mut ephemeral_public_key = [0u8; 32];
+        ephemeral_public_key.copy_from_slice(&bytes[66..98]);
+        let mut inclusion_path = [[0u8; 32]; INCLUSION_PATH_SLOTS];
+        for (slot, path) in inclusion_path.iter_mut().enumerate() {
+            let start = 98 + slot * 32;
+            path.copy_from_slice(&bytes[start..start + 32]);
+        }
+        let mut encrypted_next_hop = [0u8; ENCRYPTED_NEXT_HOP_LEN];
+        encrypted_next_hop.copy_from_slice(&bytes[194..322]);
+        let mut hop_mac = [0u8; 32];
+        hop_mac.copy_from_slice(&bytes[322..354]);
+        Ok(Self {
+            hop_index: u16::from_be_bytes([bytes[0], bytes[1]]),
+            relay_gateway,
+            transport_vector_root,
+            ephemeral_public_key,
+            inclusion_path,
+            encrypted_next_hop,
+            hop_mac,
+        })
+    }
+}
+
+/// The next-hop instruction block (RFC-0858 §2.7.3). It is carried **inside**
+/// the encrypted `encrypted_next_hop` field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextHopInstructions {
+    /// The next hop's gateway id.
+    pub next_gateway: [u8; 32],
+    /// The transport type to use for the next hop.
+    pub transport_type: u16,
+    /// The broadcast domain for the next hop.
+    pub domain_id: [u8; 32],
+    /// The priority within the transport class.
+    pub priority: u16,
+    /// The bandwidth class, 0 to 255.
+    pub bandwidth_class: u8,
+    /// The censorship-resistance score, 0 to 255.
+    pub censorship_score: u8,
+}
+
+impl NextHopInstructions {
+    /// The block's serialised size.
+    pub const LEN: usize = INSTRUCTION_BLOCK_LEN;
+
+    /// Serialise the block into its 96 bytes, with the 26 reserved bytes
+    /// zero.
+    pub fn to_bytes(&self) -> [u8; INSTRUCTION_BLOCK_LEN] {
+        let mut out = [0u8; INSTRUCTION_BLOCK_LEN];
+        out[0..32].copy_from_slice(&self.next_gateway);
+        out[32..34].copy_from_slice(&self.transport_type.to_be_bytes());
+        out[34..66].copy_from_slice(&self.domain_id);
+        out[66..68].copy_from_slice(&self.priority.to_be_bytes());
+        out[68] = self.bandwidth_class;
+        out[69] = self.censorship_score;
+        // bytes 70..96 are the reserved field, and stay zero.
+        out
+    }
+
+    /// Parse a block from its 96 bytes.
+    ///
+    /// The 26 reserved bytes MUST be zero, and a block whose reserved bytes
+    /// are not is a protocol violation by the sender, not a cryptographic
+    /// failure (§3.2 step 11).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OrrError> {
+        if bytes.len() < INSTRUCTION_BLOCK_LEN {
+            return Err(OrrError::MalformedEnvelope {
+                expected_min: INSTRUCTION_BLOCK_LEN,
+                actual: bytes.len(),
+            });
+        }
+        if bytes[70..96].iter().any(|b| *b != 0) {
+            return Err(OrrError::InvalidInstructionBlock { hop_index: 0 });
+        }
+        let mut next_gateway = [0u8; 32];
+        next_gateway.copy_from_slice(&bytes[0..32]);
+        let mut domain_id = [0u8; 32];
+        domain_id.copy_from_slice(&bytes[34..66]);
+        Ok(Self {
+            next_gateway,
+            transport_type: u16::from_be_bytes([bytes[32], bytes[33]]),
+            domain_id,
+            priority: u16::from_be_bytes([bytes[66], bytes[67]]),
+            bandwidth_class: bytes[68],
+            censorship_score: bytes[69],
+        })
+    }
+}
+
+/// The destination descriptor (RFC-0858 §2.7.4). It is the plaintext the
+/// destination layer seals.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DestinationDescriptor {
+    /// The route's identifier, which the destination checks against the
+    /// header's.
+    pub route_id: [u8; 32],
+    /// The message's identifier, which the destination checks against the
+    /// header's.
+    pub message_id: [u8; 32],
+    /// The destination layer's ephemeral public key.
+    pub dest_ephemeral_public: [u8; 32],
+    /// The route's Merkle root.
+    pub layered_route_root: [u8; 32],
+    /// The payload's length in bytes.
+    pub payload_length: u32,
+}
+
+impl DestinationDescriptor {
+    /// The descriptor's fixed part's size, before the payload.
+    pub const FIXED_LEN: usize = DESTINATION_DESCRIPTOR_FIXED_LEN;
+
+    /// Serialise the descriptor and its payload.
+    pub fn to_bytes(&self, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(Self::FIXED_LEN + payload.len());
+        out.extend_from_slice(&self.route_id);
+        out.extend_from_slice(&self.message_id);
+        out.extend_from_slice(&self.dest_ephemeral_public);
+        out.extend_from_slice(&self.layered_route_root);
+        out.extend_from_slice(&self.payload_length.to_be_bytes());
+        out.extend_from_slice(payload);
+        out
+    }
+
+    /// Parse a descriptor from the destination layer's plaintext.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, OrrError> {
+        if bytes.len() < Self::FIXED_LEN {
+            return Err(OrrError::DescriptorFailure { check: 4 });
+        }
+        let mut route_id = [0u8; 32];
+        route_id.copy_from_slice(&bytes[0..32]);
+        let mut message_id = [0u8; 32];
+        message_id.copy_from_slice(&bytes[32..64]);
+        let mut dest_ephemeral_public = [0u8; 32];
+        dest_ephemeral_public.copy_from_slice(&bytes[64..96]);
+        let mut layered_route_root = [0u8; 32];
+        layered_route_root.copy_from_slice(&bytes[96..128]);
+        let payload_length = u32::from_be_bytes([bytes[128], bytes[129], bytes[130], bytes[131]]);
+        Ok(Self {
+            route_id,
+            message_id,
+            dest_ephemeral_public,
+            layered_route_root,
+            payload_length,
+        })
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+
+    #[test]
+    fn the_header_round_trips() {
+        let header = OuterHeader {
+            route_id: [1u8; 32],
+            message_id: [2u8; 32],
+            layered_route_root: [3u8; 32],
+            protocol_version: PROTOCOL_VERSION,
+            hop_count: 3,
+            dest_ephemeral_public: [4u8; 32],
+            route_nonce: [5u8; 32],
+            freshness_witness: 7,
+        };
+        let bytes = header.to_bytes();
+        assert_eq!(bytes.len(), 172);
+        assert_eq!(OuterHeader::from_bytes(&bytes).unwrap(), header);
+    }
+
+    #[test]
+    fn the_version_is_read_without_parsing_the_rest() {
+        let mut bytes = vec![0u8; 120];
+        bytes[96..98].copy_from_slice(&PROTOCOL_VERSION.to_be_bytes());
+        assert_eq!(OuterHeader::peek_version(&bytes).unwrap(), PROTOCOL_VERSION);
+        // Fewer than 100 bytes is a malformed envelope, not a version.
+        assert!(matches!(
+            OuterHeader::peek_version(&bytes[..99]),
+            Err(OrrError::MalformedEnvelope { .. })
+        ));
+    }
+
+    #[test]
+    fn the_record_round_trips() {
+        let record = HopRecord {
+            hop_index: 2,
+            relay_gateway: [1u8; 32],
+            transport_vector_root: [2u8; 32],
+            ephemeral_public_key: [3u8; 32],
+            inclusion_path: [[4u8; 32]; 3],
+            encrypted_next_hop: [5u8; 128],
+            hop_mac: [6u8; 32],
+        };
+        let bytes = record.to_bytes();
+        assert_eq!(bytes.len(), 354);
+        assert_eq!(HopRecord::from_bytes(&bytes).unwrap(), record);
+    }
+
+    #[test]
+    fn the_instruction_block_round_trips_and_rejects_reserved_bytes() {
+        let instructions = NextHopInstructions {
+            next_gateway: [1u8; 32],
+            transport_type: 3,
+            domain_id: [2u8; 32],
+            priority: 7,
+            bandwidth_class: 2,
+            censorship_score: 4,
+        };
+        let bytes = instructions.to_bytes();
+        assert_eq!(bytes.len(), 96);
+        assert_eq!(NextHopInstructions::from_bytes(&bytes).unwrap(), instructions);
+        let mut bad = bytes;
+        bad[95] = 1;
+        assert!(matches!(
+            NextHopInstructions::from_bytes(&bad),
+            Err(OrrError::InvalidInstructionBlock { .. })
+        ));
+    }
+}
+
+use crate::orr::session::{self, LABEL_HOP_LEAF, LABEL_ROUTE_COMMITMENT, LABEL_ROUTE_ID};
+
+/// One hop's leaf: `BLAKE3-256("ocrypt:onion:v2:hop_leaf" || relay_gateway ||
+/// transport_vector_root)`.
+pub fn hop_leaf(relay_gateway: &[u8; 32], transport_vector_root: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(LABEL_HOP_LEAF.as_bytes());
+    hasher.update(relay_gateway);
+    hasher.update(transport_vector_root);
+    *hasher.finalize().as_bytes()
+}
+
+/// The layered route root over the ordered leaves.
+///
+/// The odd-level rule applies at every level: a level holding an odd number
+/// of nodes has its **last node duplicated** and continues.
+pub fn layered_route_root(leaves: &[[u8; 32]]) -> [u8; 32] {
+    assert!(!leaves.is_empty(), "a route has at least one hop");
+    let mut level: Vec<[u8; 32]> = leaves.to_vec();
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut i = 0;
+        while i < level.len() {
+            let left = level[i];
+            let right = if i + 1 < level.len() {
+                level[i + 1]
+            } else {
+                // The odd-level rule: the last node is duplicated.
+                left
+            };
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&left);
+            hasher.update(&right);
+            next.push(*hasher.finalize().as_bytes());
+            i += 2;
+        }
+        level = next;
+    }
+    level[0]
+}
+
+/// The significant length of an inclusion path: `ceil(log2(hop_count))`.
+///
+/// Derived only from the public `hop_count`. The unused slots of the
+/// three-slot field MUST be ignored by a verifier and MUST be zero on the
+/// wire.
+pub fn inclusion_path_length(hop_count: usize) -> usize {
+    if hop_count <= 1 {
+        return 0;
+    }
+    let mut len = 0usize;
+    let mut n = hop_count;
+    while n > 1 {
+        n = n.div_ceil(2);
+        len += 1;
+    }
+    len
+}
+
+/// The inclusion path of leaf `index`, bottom-up, in the three-slot field.
+///
+/// Slots beyond the path's significant length are zero.
+pub fn inclusion_path(leaves: &[[u8; 32]], index: usize) -> [[u8; 32]; INCLUSION_PATH_SLOTS] {
+    let mut path = [[0u8; 32]; INCLUSION_PATH_SLOTS];
+    let mut level: Vec<[u8; 32]> = leaves.to_vec();
+    let mut idx = index;
+    let mut slot = 0usize;
+    while level.len() > 1 && slot < INCLUSION_PATH_SLOTS {
+        // The odd-level rule applies to the sibling lookup too.
+        let mut padded = level.clone();
+        if padded.len() % 2 == 1 {
+            let last = *padded.last().expect("level is not empty");
+            padded.push(last);
+        }
+        let sibling = padded[idx ^ 1];
+        path[slot] = sibling;
+        slot += 1;
+
+        let mut next = Vec::with_capacity(padded.len().div_ceil(2));
+        let mut i = 0;
+        while i < padded.len() {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(&padded[i]);
+            hasher.update(&padded[i + 1]);
+            next.push(*hasher.finalize().as_bytes());
+            i += 2;
+        }
+        level = next;
+        idx >>= 1;
+    }
+    path
+}
+
+/// Recompute the route root from a leaf and its inclusion path.
+///
+/// This is the relay's check: the recomputed root MUST equal the
+/// `layered_route_root` in the outer header.
+///
+/// `leaf_index` is the leaf's own index in the route. The direction of each
+/// step is carried by that index's low bit, and no direction byte travels on
+/// the wire.
+pub fn recompute_root(
+    leaf: &[u8; 32],
+    path: &[[u8; 32]],
+    path_length: usize,
+    leaf_index: usize,
+) -> [u8; 32] {
+    let mut node = *leaf;
+    let mut index = leaf_index;
+    for sibling in path.iter().take(path_length) {
+        let mut hasher = blake3::Hasher::new();
+        if index.is_multiple_of(2) {
+            hasher.update(&node);
+            hasher.update(sibling);
+        } else {
+            hasher.update(sibling);
+            hasher.update(&node);
+        }
+        node = *hasher.finalize().as_bytes();
+        index >>= 1;
+    }
+    node
+}
+
+/// The route id (RFC-0858 §2.1).
+///
+/// ```text
+/// route_id = BLAKE3-256(
+///     "ocrypt:onion:v2:route_id" || mission_id || route_epoch || hop_count ||
+///     entry_gateway || exit_gateway || construction_timestamp ||
+///     layered_route_root || route_nonce)
+/// ```
+#[allow(clippy::too_many_arguments)]
+pub fn route_id(
+    mission_id: &[u8; 32],
+    route_epoch: u64,
+    hop_count: u16,
+    entry_gateway: &[u8; 32],
+    exit_gateway: &[u8; 32],
+    construction_timestamp: u64,
+    layered_route_root: &[u8; 32],
+    route_nonce: &[u8; 32],
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(LABEL_ROUTE_ID.as_bytes());
+    hasher.update(mission_id);
+    hasher.update(&route_epoch.to_be_bytes());
+    hasher.update(&hop_count.to_be_bytes());
+    hasher.update(entry_gateway);
+    hasher.update(exit_gateway);
+    hasher.update(&construction_timestamp.to_be_bytes());
+    hasher.update(layered_route_root);
+    hasher.update(route_nonce);
+    *hasher.finalize().as_bytes()
+}
+
+/// The five diversity scores of one hop, each a `u64` in `0..=1_000_000`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiversityScores {
+    /// Transport-type diversity.
+    pub transport: u64,
+    /// Geographic diversity.
+    pub geo: u64,
+    /// Trust-source diversity.
+    pub trust: u64,
+    /// Organizational diversity.
+    pub org: u64,
+    /// Temporal diversity.
+    pub temporal: u64,
+}
+
+impl DiversityScores {
+    /// The score's preimage: five `u64` big-endian values, in the order
+    /// transport, geo, trust, org, temporal.
+    pub fn preimage(&self) -> [u8; 40] {
+        let mut out = [0u8; 40];
+        out[0..8].copy_from_slice(&self.transport.to_be_bytes());
+        out[8..16].copy_from_slice(&self.geo.to_be_bytes());
+        out[16..24].copy_from_slice(&self.trust.to_be_bytes());
+        out[24..32].copy_from_slice(&self.org.to_be_bytes());
+        out[32..40].copy_from_slice(&self.temporal.to_be_bytes());
+        out
+    }
+}
+
+/// The route commitment (RFC-0858 §2.6).
+///
+/// ```text
+/// relay_hash     = BLAKE3-256(hop_leaf[0] || ... || hop_leaf[n-1])
+/// transport_hash = BLAKE3-256(tvr[0] || ... || tvr[n-1])
+/// diversity_hash = BLAKE3-256(scores, in hop order)
+/// commitment     = BLAKE3-256("ocrypt:onion:v2:route_commitment" ||
+///                              relay_hash || transport_hash || diversity_hash ||
+///                              layered_route_root || epoch)
+/// ```
+///
+/// The commitment never travels on the wire in any revision.
+pub fn route_commitment(
+    leaves: &[[u8; 32]],
+    transport_vector_roots: &[[u8; 32]],
+    diversity_scores: &[DiversityScores],
+    layered_route_root: &[u8; 32],
+    epoch: u64,
+) -> [u8; 32] {
+    let mut relay_hasher = blake3::Hasher::new();
+    for leaf in leaves {
+        relay_hasher.update(leaf);
+    }
+    let relay_hash = relay_hasher.finalize();
+
+    let mut transport_hasher = blake3::Hasher::new();
+    for tvr in transport_vector_roots {
+        transport_hasher.update(tvr);
+    }
+    let transport_hash = transport_hasher.finalize();
+
+    let mut diversity_hasher = blake3::Hasher::new();
+    for scores in diversity_scores {
+        diversity_hasher.update(&scores.preimage());
+    }
+    let diversity_hash = diversity_hasher.finalize();
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(LABEL_ROUTE_COMMITMENT.as_bytes());
+    hasher.update(relay_hash.as_bytes());
+    hasher.update(transport_hash.as_bytes());
+    hasher.update(diversity_hash.as_bytes());
+    hasher.update(layered_route_root);
+    hasher.update(&epoch.to_be_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// The transport vector root of one hop (§2.7.2). It is **not** RFC-0856
+/// §5.3's route-level root, which is a different object that happens to have
+/// the same name.
+pub fn transport_vector_root(
+    transport_type: u16,
+    domain_id: &[u8; 32],
+    priority: u16,
+    bandwidth_class: u8,
+    censorship_score: u8,
+) -> [u8; 32] {
+    session::transport_vector_root(
+        transport_type,
+        domain_id,
+        priority,
+        bandwidth_class,
+        censorship_score,
+    )
+}
+
+#[cfg(test)]
+mod merkle_tests {
+    use super::*;
+
+    fn leaf(n: u8) -> [u8; 32] {
+        [n; 32]
+    }
+
+    #[test]
+    fn the_root_of_one_leaf_is_the_leaf() {
+        assert_eq!(layered_route_root(&[leaf(1)]), leaf(1));
+    }
+
+    #[test]
+    fn the_odd_level_rule_duplicates_the_last_node() {
+        // Three leaves: the third is duplicated, so the level has four nodes.
+        let leaves = [leaf(1), leaf(2), leaf(3)];
+        let root = layered_route_root(&leaves);
+        let _padded = [leaf(1), leaf(2), leaf(3), leaf(3)];
+        let mut expected = [0u8; 32];
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&leaf(1));
+        hasher.update(&leaf(2));
+        let l = *hasher.finalize().as_bytes();
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&leaf(3));
+        hasher.update(&leaf(3));
+        let r = *hasher.finalize().as_bytes();
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&l);
+        hasher.update(&r);
+        expected.copy_from_slice(hasher.finalize().as_bytes());
+        assert_eq!(root, expected);
+    }
+
+    #[test]
+    fn the_inclusion_path_recomputes_the_root() {
+        for hop_count in 2..=8usize {
+            let leaves: Vec<[u8; 32]> = (0..hop_count).map(|i| leaf(i as u8 + 1)).collect();
+            let root = layered_route_root(&leaves);
+            for (i, leaf) in leaves.iter().enumerate() {
+                let path = inclusion_path(&leaves, i);
+                let len = inclusion_path_length(hop_count);
+                assert_eq!(recompute_root(leaf, &path, len, i), root);
+            }
+        }
+    }
+
+    #[test]
+    fn the_path_length_is_ceil_log2_of_the_hop_count() {
+        assert_eq!(inclusion_path_length(1), 0);
+        assert_eq!(inclusion_path_length(2), 1);
+        assert_eq!(inclusion_path_length(3), 2);
+        assert_eq!(inclusion_path_length(4), 2);
+        assert_eq!(inclusion_path_length(5), 3);
+        assert_eq!(inclusion_path_length(8), 3);
+    }
+
+    #[test]
+    fn unused_path_slots_are_zero() {
+        let leaves = [leaf(1), leaf(2)];
+        let path = inclusion_path(&leaves, 0);
+        assert_eq!(path[1], [0u8; 32]);
+        assert_eq!(path[2], [0u8; 32]);
+    }
+}
 
 use serde::{Deserialize, Serialize};
 
-/// Route flags bitmask
-pub const ROUTE_FLAG_MISSION_SCOPED: u64 = 0x0001;
-pub const ROUTE_FLAG_COVER: u64 = 0x0002;
-pub const ROUTE_FLAG_HIGH_LATENCY: u64 = 0x0004;
-pub const ROUTE_FLAG_STEALTH: u64 = 0x0008;
+use crate::orr::cover_traffic::CoverPolicy;
 
 /// OnionRoute — top-level route descriptor (RFC-0858 §2.1)
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,13 +746,27 @@ pub struct OnionRoute {
     pub layered_route_root: [u8; 32],
     /// Route construction timestamp (logical, not wall-clock)
     pub construction_timestamp: u64,
-    /// Route flags (bitmask)
+    /// Route flags — **RESERVED**, and **MUST** be zero in this revision.
+    ///
+    /// §2.1 excludes the field from the route id's preimage and from the
+    /// wire. It carries no bit this RFC defines, so there is no bitmask
+    /// constant to set.
     pub flags: u64,
+    /// The source's per-route-instance nonce: 32 CSPRNG bytes, fresh per
+    /// route instance and **never reused**. It is the last field of the
+    /// route id's preimage (RFC-0858 §2.1), and it is what binds the route
+    /// id to this source: two sources that choose the same route's hops and
+    /// the same epoch still get different route ids.
+    pub route_nonce: [u8; 32],
 }
 
 impl OnionRoute {
-    /// Derive route_id from construction inputs.
-    /// route_id = BLAKE3-256(mission_id || route_epoch || hop_count || entry_gateway || exit_gateway || construction_timestamp)
+    /// Derive the route id from the construction inputs (RFC-0858 §2.1).
+    ///
+    /// The preimage is the RFC's: the label, the mission id, the epoch, the
+    /// hop count, the entry and exit gateways, the construction timestamp,
+    /// the layered route root and the route nonce.
+    #[allow(clippy::too_many_arguments)]
     pub fn derive_route_id(
         mission_id: &[u8; 32],
         route_epoch: u64,
@@ -42,29 +774,43 @@ impl OnionRoute {
         entry_gateway: &[u8; 32],
         exit_gateway: &[u8; 32],
         construction_timestamp: u64,
+        layered_route_root: &[u8; 32],
+        route_nonce: &[u8; 32],
     ) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(mission_id);
-        hasher.update(&route_epoch.to_be_bytes());
-        hasher.update(&hop_count.to_be_bytes());
-        hasher.update(entry_gateway);
-        hasher.update(exit_gateway);
-        hasher.update(&construction_timestamp.to_be_bytes());
-        *hasher.finalize().as_bytes()
+        crate::orr::types::route_id(
+            mission_id,
+            route_epoch,
+            hop_count,
+            entry_gateway,
+            exit_gateway,
+            construction_timestamp,
+            layered_route_root,
+            route_nonce,
+        )
     }
 
-    /// Compute layered_route_root from hop hashes.
-    pub fn compute_layered_route_root(hop_hashes: &[[u8; 32]]) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        for hash in hop_hashes {
-            hasher.update(hash);
-        }
-        *hasher.finalize().as_bytes()
+    /// The layered route root over the ordered hop leaves (RFC-0858 §2.6).
+    ///
+    /// The root is a **Merkle** root with the odd-level rule, not a digest
+    /// over the concatenation: a level holding an odd number of nodes
+    /// duplicates its last node.
+    pub fn compute_layered_route_root(hop_leaves: &[[u8; 32]]) -> [u8; 32] {
+        crate::orr::types::layered_route_root(hop_leaves)
     }
 }
 
-/// OnionHop — per-hop encrypted routing instructions (RFC-0858 §2.2)
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// OnionHop — a hop's record, as a logical view (RFC-0858 §2.2).
+///
+/// **This struct is not the wire format.** The wire form of a hop's record is
+/// [`HopRecord`], and its field order is not this struct's:
+/// the wire order is `hop_index`, `relay_gateway`, `transport_vector_root`,
+/// `ephemeral_public_key`, `inclusion_path`, `encrypted_next_hop`, `hop_mac`
+/// (RFC-0858 §2.7.2). An implementation MUST NOT serialise this struct
+/// field-by-field.
+///
+/// The hop's payload blob is **not** a field of this struct: it is the layer
+/// the relay peels, and it is covered by the hop MAC as it was received.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OnionHop {
     /// Hop index in the route (0 = entry, hop_count-1 = exit)
     pub hop_index: u16,
@@ -72,15 +818,16 @@ pub struct OnionHop {
     pub relay_gateway: [u8; 32],
     /// Merkle root of remaining route's transport vectors
     pub transport_vector_root: [u8; 32],
-    /// Encrypted next-hop instructions (128 bytes = 96 plaintext + 16 MAC + 16 padding)
-    #[serde(with = "serde_bytes")]
+    /// Encrypted next-hop instructions (128 bytes = 96 ciphertext + 16 tag +
+    /// 16 zero padding bytes)
     pub encrypted_next_hop: [u8; 128],
-    /// Encrypted payload fragment (peeled at this hop)
-    pub encrypted_payload_fragment: Vec<u8>,
-    /// Hop-level MAC for integrity (BLAKE3-256)
+    /// Hop-level MAC for integrity (BLAKE3-keyed over the MAC preimage)
     pub hop_mac: [u8; 32],
     /// Ephemeral public key for this hop's key derivation (X25519)
     pub ephemeral_public_key: [u8; 32],
+    /// The Merkle inclusion path from this hop's leaf to the route root:
+    /// three slots of thirty-two bytes, zero-padded.
+    pub inclusion_path: [[u8; 32]; 3],
 }
 
 /// TransportVector — transport selection for each hop (RFC-0858 §5.2)
@@ -109,48 +856,46 @@ pub struct RouteCommitment {
     pub transport_hash: [u8; 32],
     /// BLAKE3-256 of diversity scores
     pub diversity_hash: [u8; 32],
+    /// Merkle root over the ordered hop list (§2.6)
+    pub layered_route_root: [u8; 32],
     /// Network epoch
     pub epoch: u64,
-    /// Final commitment = BLAKE3-256(relay_hash || transport_hash || diversity_hash || epoch)
+    /// Final commitment = BLAKE3-256("ocrypt:onion:v2:route_commitment" ||
+    ///                                relay_hash || transport_hash || diversity_hash ||
+    ///                                layered_route_root || epoch_be)
     pub commitment: [u8; 32],
 }
 
 impl RouteCommitment {
-    /// Compute the route commitment deterministically.
+    /// Compute the route commitment deterministically (RFC-0858 §2.6).
+    ///
+    /// The preimage carries the label **and** the layered route root: without
+    /// the root the commitment would not bind the ordered hop list, and two
+    /// different routes would share a commitment.
     pub fn compute(
         relay_hash: [u8; 32],
         transport_hash: [u8; 32],
         diversity_hash: [u8; 32],
+        layered_route_root: [u8; 32],
         epoch: u64,
     ) -> Self {
         let mut hasher = blake3::Hasher::new();
+        hasher.update(crate::orr::session::LABEL_ROUTE_COMMITMENT.as_bytes());
         hasher.update(&relay_hash);
         hasher.update(&transport_hash);
         hasher.update(&diversity_hash);
+        hasher.update(&layered_route_root);
         hasher.update(&epoch.to_be_bytes());
         let commitment = *hasher.finalize().as_bytes();
         Self {
             relay_hash,
             transport_hash,
             diversity_hash,
+            layered_route_root,
             epoch,
             commitment,
         }
     }
-}
-
-/// CoverPolicy — cover traffic generation policy (RFC-0858 §2.5)
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(u16)]
-pub enum CoverPolicy {
-    /// Constant rate: minimum envelopes per time period
-    Constant { min_rate: u32 } = 0x0001,
-    /// Proportional: cover traffic as ratio of real traffic (basis points, 100 = 1%)
-    Proportional { ratio: u16 } = 0x0002,
-    /// Burst matching: cover traffic during detected bursts
-    Burst { sensitivity: u8 } = 0x0003,
-    /// Disabled: no cover traffic (testing only)
-    Disabled = 0x0004,
 }
 
 /// CoverEnvelope — cover traffic envelope (RFC-0858 §6.1)
@@ -160,8 +905,6 @@ pub struct CoverEnvelope {
     pub route: OnionRoute,
     /// Same layered encryption as real traffic
     pub layered_payload: Vec<u8>,
-    // Note: cover flag is encrypted in the innermost layer, visible only to the destination.
-    // Cover envelopes MUST be indistinguishable from real envelopes at every relay.
 }
 
 /// OnionDomain — mission-scoped anonymity domain (RFC-0858 §7.1)
@@ -181,20 +924,56 @@ pub struct OnionDomain {
 }
 
 #[cfg(test)]
-mod tests {
+mod types_tests {
     use super::*;
 
     #[test]
     fn test_onion_route_derive_id_deterministic() {
-        let id1 = OnionRoute::derive_route_id(&[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500);
-        let id2 = OnionRoute::derive_route_id(&[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500);
+        let id1 = OnionRoute::derive_route_id(
+            &[1u8; 32],
+            100,
+            3,
+            &[2u8; 32],
+            &[3u8; 32],
+            500,
+            &[4u8; 32],
+            &[5u8; 32],
+        );
+        let id2 = OnionRoute::derive_route_id(
+            &[1u8; 32],
+            100,
+            3,
+            &[2u8; 32],
+            &[3u8; 32],
+            500,
+            &[4u8; 32],
+            &[5u8; 32],
+        );
         assert_eq!(id1, id2);
     }
 
     #[test]
     fn test_onion_route_derive_id_different_inputs() {
-        let id1 = OnionRoute::derive_route_id(&[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500);
-        let id2 = OnionRoute::derive_route_id(&[1u8; 32], 100, 4, &[2u8; 32], &[3u8; 32], 500);
+        let id1 = OnionRoute::derive_route_id(
+            &[1u8; 32],
+            100,
+            3,
+            &[2u8; 32],
+            &[3u8; 32],
+            500,
+            &[4u8; 32],
+            &[5u8; 32],
+        );
+        let id2 = OnionRoute::derive_route_id(
+            &[1u8; 32],
+            100,
+            4,
+            &[2u8; 32],
+            &[3u8; 32],
+            500,
+            &[4u8; 32],
+            &[5u8; 32],
+        );
         assert_ne!(id1, id2);
     }
 
@@ -208,15 +987,15 @@ mod tests {
 
     #[test]
     fn test_route_commitment_deterministic() {
-        let c1 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], 100);
-        let c2 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], 100);
+        let c1 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], [0xDD; 32], 100);
+        let c2 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], [0xDD; 32], 100);
         assert_eq!(c1.commitment, c2.commitment);
     }
 
     #[test]
     fn test_route_commitment_different_epoch() {
-        let c1 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], 100);
-        let c2 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], 200);
+        let c1 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], [0xDD; 32], 100);
+        let c2 = RouteCommitment::compute([0xAA; 32], [0xBB; 32], [0xCC; 32], [0xDD; 32], 200);
         assert_ne!(c1.commitment, c2.commitment);
     }
 
@@ -258,6 +1037,7 @@ mod tests {
             layered_route_root: [0u8; 32],
             construction_timestamp: 0,
             flags: 0,
+            route_nonce: [0u8; 32],
         };
         let cover = CoverEnvelope {
             route,
@@ -268,7 +1048,9 @@ mod tests {
     }
 
     #[test]
-    fn test_onion_route_flags() {
+    fn the_route_flags_are_reserved_and_zero() {
+        // §2.5 reserves the field and requires it always zero in this
+        // revision, so there is no bitmask constant to set.
         let route = OnionRoute {
             route_id: [0u8; 32],
             mission_id: [0u8; 32],
@@ -278,10 +1060,9 @@ mod tests {
             exit_gateway: [2u8; 32],
             layered_route_root: [0u8; 32],
             construction_timestamp: 0,
-            flags: ROUTE_FLAG_COVER | ROUTE_FLAG_HIGH_LATENCY,
+            flags: 0,
+            route_nonce: [0u8; 32],
         };
-        assert!(route.flags & ROUTE_FLAG_COVER != 0);
-        assert!(route.flags & ROUTE_FLAG_HIGH_LATENCY != 0);
-        assert!(route.flags & ROUTE_FLAG_STEALTH == 0);
+        assert_eq!(route.flags, 0);
     }
 }

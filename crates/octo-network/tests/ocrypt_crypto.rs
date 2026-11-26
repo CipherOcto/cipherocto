@@ -17,8 +17,8 @@ use octo_network::ocrypt::suite::DEFAULT_SUITE;
 fn test_hkdf_blake3_deterministic() {
     let mut out1 = [0u8; 32];
     let mut out2 = [0u8; 32];
-    octo_network::ocrypt::hkdf_blake3(b"salt", b"ikm", b"info", &mut out1);
-    octo_network::ocrypt::hkdf_blake3(b"salt", b"ikm", b"info", &mut out2);
+    octo_network::ocrypt::hkdf_blake3(b"salt", b"ikm", b"info", &mut out1).expect("the derivation succeeds");
+    octo_network::ocrypt::hkdf_blake3(b"salt", b"ikm", b"info", &mut out2).expect("the derivation succeeds");
     assert_eq!(out1, out2);
 }
 
@@ -26,8 +26,8 @@ fn test_hkdf_blake3_deterministic() {
 fn test_hkdf_blake3_different_inputs_different_output() {
     let mut out1 = [0u8; 32];
     let mut out2 = [0u8; 32];
-    octo_network::ocrypt::hkdf_blake3(b"salt1", b"ikm", b"info", &mut out1);
-    octo_network::ocrypt::hkdf_blake3(b"salt2", b"ikm", b"info", &mut out2);
+    octo_network::ocrypt::hkdf_blake3(b"salt1", b"ikm", b"info", &mut out1).expect("the derivation succeeds");
+    octo_network::ocrypt::hkdf_blake3(b"salt2", b"ikm", b"info", &mut out2).expect("the derivation succeeds");
     assert_ne!(out1, out2);
 }
 
@@ -35,8 +35,8 @@ fn test_hkdf_blake3_different_inputs_different_output() {
 fn test_hkdf_blake3_variable_length() {
     let mut out_16 = [0u8; 16];
     let mut out_64 = [0u8; 64];
-    octo_network::ocrypt::hkdf_blake3(b"s", b"i", b"n", &mut out_16);
-    octo_network::ocrypt::hkdf_blake3(b"s", b"i", b"n", &mut out_64);
+    octo_network::ocrypt::hkdf_blake3(b"s", b"i", b"n", &mut out_16).expect("the derivation succeeds");
+    octo_network::ocrypt::hkdf_blake3(b"s", b"i", b"n", &mut out_64).expect("the derivation succeeds");
     // First 16 bytes should match
     assert_eq!(&out_16[..], &out_64[..16]);
 }

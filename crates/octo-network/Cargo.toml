@@ -7,6 +7,9 @@ edition = "2021"
 tokio = { version = "1.35", features = ["sync", "rt-multi-thread", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { workspace = true }
+# Byte-exact serialisation of byte-vector fields, where a `Vec<u8>` would
+# otherwise serialise as a sequence of numbers. It is a Layer B serialisation
+# convenience and carries no cryptographic property.
 serde_bytes = "0.11"
 # Mission 0011-h-s-a-local-gateway-identity-state: TOML persistence for
 # local gateway identity state at <octo_home>/network/local-gateway-identity.toml
@@ -18,11 +21,40 @@ tracing = { workspace = true }
 # Mission 0855p-c-sub-admins
 bitflags = { workspace = true }
 
-# DOT (RFC-0850) dependencies
+# Layer A cryptographic substrate (RFC-0853). These are the primitives the
+# whole substrate's cryptography is built on; RFC-0850 is the Layer B
+# transport envelope, not the source of these.
+#
+# BLAKE3: the hash and the key-derivation primitive. RFC-0853 §1.1 makes it
+# the substrate's single hash, and RFC-0858 §4.1 makes it the ORR's: the
+# `ocrypt:onion:v2:*` family's extract-and-expand construction, the layered
+# route root, the hop leaf and the route commitment are all BLAKE3.
 blake3 = "1.5"
+# Ed25519: the substrate's signature algorithm, serving RFC-0009's identity
+# substrate and RFC-0850's envelope signing. It is the relay's *identity*
+# key, never the ORR's hop agreement.
 ed25519-dalek = { version = "2.1", features = ["serde"] }
+# X25519: the Diffie-Hellman primitive of RFC-0858 §3.1's hop agreement, and
+# of the destination's static and ephemeral keypair. `static_secrets` is what
+# lets the relay hold its long-term static private key.
 x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+# Constant-time comparison for the hop MAC (RFC-0858 §4.1): a byte-by-byte
+# equality test short-circuits on the first differing byte and leaks the
+# position of the difference.
+subtle = "2.6"
+# ChaCha20-Poly1305: the AEAD of RFC-0858 §3.1's three layers. The payload,
+# the instruction block and the destination layer are each sealed under a
+# **distinct** key and a **distinct** nonce.
 chacha20poly1305 = "0.10"
+# Zeroization of secret material (RFC-0858 §3.3 Key Freshness): the shared
+# secret, the session key, the MAC key, the destination key and the
+# destination shared secret MUST be zeroized after use, on every path
+# including error paths. `Zeroize` gives the drop-time scrub that a plain
+# `[u8; 32]` cannot.
+zeroize = { version = "1.8", features = ["derive"] }
+# Dynamic loading of the transport adapter implementations, dispatched by the
+# Layer B transport trait (RFC-0850's carrier set). It is a Layer B runtime
+# mechanism, not a cryptographic primitive.
 libloading = "0.8"
 # RFC-0009 AC#11 (mission 0009-c7): transport-envelope verification dispatches
 # on the algorithm the caller's key belongs to instead of a hardcoded Ed25519.
@@ -37,8 +69,15 @@ libloading = "0.8"
 # not one until this line.
 octo-ident = { path = "../octo-ident" }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
+# The WebAssembly runtime for the optional `wasm` feature: the Layer C
+# execution node's sandbox. It is optional and off by default, because
+# pulling a Wasm runtime into every build of a transport crate is not free.
 wasmtime = { version = "36.0", optional = true }
-# Mission 0850p-d: nonce generation for DcOrchestrator
+# A CSPRNG, for RFC-0850p-d's DcOrchestrator nonce generation. It is a Layer
+# A randomness source; the ORR does **not** draw its nonce from it: RFC-0858
+# §3.1 derives the payload nonce deterministically from the session key and
+# the message id, and §3.3's ephemeral private key is a deterministic function
+# of the source's secret, the route id and the message id.
 rand = "0.9"
 
 # Stoolap Data Sync (RFC-0862) — leaf workspace dependency

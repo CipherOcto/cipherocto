@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.83.0
+version: 1.84.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -39,7 +39,7 @@ which is itself an unlinkability cost (§2.3) — mission-scoped anonymity, and 
 **rate** specified per domain (§6.2). **Traffic analysis is not resisted in general**: the
 envelope's length and the route's length are public on the wire, and the source's volume per
 route is public. The cover traffic is a **rate** with **no timing model** and no jitter (§6.2, §6.3), so
-it does not hide the presence of real traffic (G4, and the list in §What This Protocol Does
+it does not hide the presence of live traffic (G4, and the list in §What This Protocol Does
 Not Do).
 
 ORR provides:
@@ -93,15 +93,15 @@ section is **wrong**, and the fix is to the summary, not to the body.
 3. **No resistance to traffic analysis in general.** The envelope's length, the route's length,
    the source's volume per route and the source's per-route message **ordering** are **public
    on the wire** (§Security Considerations, Traffic Analysis; §2.3's list of what is public). **Cover traffic is a rate with no timing model**
-   (§6.3, G4), so it does **not** hide the presence of real traffic and does **not** hide the
+   (§6.3, G4), so it does **not** hide the presence of live traffic and does **not** hide the
    route's structure. There is **no jitter** in this protocol (§6.3). **The cover traffic is
-   not indistinguishable from real traffic**: it is the same format, and the same **length**
+   not indistinguishable from live traffic**: it is the same format, and the same **length**
    whenever it is emitted against a live message (§6.3), but
    it is not matched in timing, its size **distribution** is not matched, and its route's hop
    set MAY be the live route's own (§6.3, §Operational Requirements).
    **The volume ratio is the source's to choose, and this RFC requires none of it.**
-   `COVER_RATIO` (§6.2) is a **basis-point multiple of the source's own real message rate** —
-   `10000` is 1.0× and `15000` is one-and-a-half times the real rate — so a source MAY
+   `COVER_RATIO` (§6.2) is a **basis-point multiple of the source's own live message rate** —
+   `10000` is 1.0× and `15000` is one-and-a-half times the live rate — so a source MAY
    configure a volume equality for its own domain; both cover knobs **default to 0**
    (§Operational Requirements), so a default deployment emits **no** cover traffic at all. What
    this RFC does **not** provide is timing indistinguishability, a matched size distribution, or
@@ -272,7 +272,7 @@ ORR assumes adversarial capabilities:
 | Passive global observation     | Plausible — and **not resisted**: see the exclusion list below and §What This Protocol Does Not Do, item 4                                                                                                                                                                             |
 | Active manipulation of routes  | Yes — route poisoning assumed                                                                                                                                                                                                                                                          |
 | Compromise of relay keys       | **High, and not mitigated** — the hop agreement is ephemeral-**static**, so the relay's static private key recovers that relay's past and future hop layers (§3.3 Key Freshness). The remedy is F9 in §Future Work                                                                     |
-| Traffic analysis               | Yes — **not mitigated**. The cover traffic is a **rate with no timing model** (§6.3, G4), so it hides neither the presence nor the structure of real traffic. The route's length, the envelope's length and the source's volume per route are public (§What This Protocol Does Not Do) |
+| Traffic analysis               | Yes — **not mitigated**. The cover traffic is a **rate with no timing model** (§6.3, G4), so it hides neither the presence nor the structure of live traffic. The route's length, the envelope's length and the source's volume per route are public (§What This Protocol Does Not Do) |
 
 ORR does NOT protect against:
 
@@ -856,7 +856,7 @@ enum OrrError {
 enum CoverPolicy {
     /// Constant rate: minimum envelopes per time period
     Constant { min_rate: u32 },
-    /// Proportional: cover traffic as ratio of real traffic (basis points, 10000 = 1.0x;
+    /// Proportional: cover traffic as ratio of live traffic (basis points, 10000 = 1.0x;
     /// the field is a u16, so the representable range is 0 to 65535)
     Proportional { ratio: u16 },
     /// Burst matching: cover traffic during detected bursts
@@ -1210,7 +1210,7 @@ anything.
   lets an observer correlate two envelopes that carry the **same** destination layer (which is
   one envelope). It does not correlate envelopes of different messages, because the value is
   derived per message from the source's per-message ephemeral key (§3.3 Key Freshness).
-- The **intermediate relays** learn the existence of a destination layer and nothing more: they
+- The **middle relays** learn the existence of a destination layer and nothing more: they
   do not learn the destination's gateway id (it is inside the layer they cannot open) and they
   do not learn the destination's identity.
 
@@ -2957,17 +2957,27 @@ Two consequences follow, and v1.4.3 stated neither:
 
 #### 6.1 Cover Envelope Format
 
-Cover envelopes use the same format as real envelopes:
+**The two names this section uses, and the one it does not.** The route a source actually uses
+for its own traffic is **the live route**; the route it uses to emit cover traffic is **a cover
+route**. Its envelopes are **live envelopes** and **cover envelopes**, and the traffic on them is
+**live traffic** and **cover traffic**. (Stated in v1.84.0: the document used **"real"** for the
+live side in **forty-odd** places — "a real route", "a real message", "real envelopes", "real
+traffic" — and **"live"** for it in as many again, with no rule anywhere, so a reader had to
+guess which word a given paragraph meant. **"Real" is not a term of this RFC.** From v1.84.0 the
+live side is **live**, and the cover side is **cover**, throughout, and §6.2's rate symbol is
+**`live_traffic_rate`**.)
+
+Cover envelopes use the same format as live envelopes:
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 struct CoverEnvelope {
-    /// The same structure as a real envelope's outer header and hop records
+    /// The same structure as a live envelope's outer header and hop records
     /// (§2.7.1, §2.7.2), including the cover envelope's own route id and
     /// freshness witness.
     outer_header: [u8; 172],
-    /// The same nested layer assembly as real traffic (§2.7.5): the record of
+    /// The same nested layer assembly as live traffic (§2.7.5): the record of
     /// each hop followed by the payload blob of the next hop, with the
     /// destination layer at the bottom.
     hop_records: Vec<[u8; 354]>,
@@ -2976,24 +2986,24 @@ struct CoverEnvelope {
     // Note: a cover envelope is an ordinary envelope on a COVER ROUTE —
     // one whose route_nonce is disjoint from the live route's — and it MUST NOT
     // be emitted on the live route's id (§6.1). Its length follows the same
-    // formula as a real envelope's, `320 + 370 x hop_count + payload`, and the
+    // formula as a live envelope's, `320 + 370 x hop_count + payload`, and the
     // cover route's `hop_count` MUST equal the live route's, so that the cover
     // envelope's length is the same: a cover envelope of a DIFFERENT length
     // would be a size-analysis oracle, which is what an observer separates
-    // cover from real traffic by (§Security Considerations, Traffic Analysis;
+    // cover from live traffic by (§Security Considerations, Traffic Analysis;
     // §Operational Requirements).
     // The same length holds when the cover envelope is emitted against a live
     // message, because the cover payload's length MUST equal the live
     // payload's length (stated in v1.45.0, when the same-length property was
     // asserted in five places and the rule that makes it true was nowhere).
-    // Where the cover traffic is the floor alone — the source has no real
+    // Where the cover traffic is the floor alone — the source has no live
     // traffic to match — this RFC specifies NO length rule, and the cover
     // envelope's length is a function of its own payload (§6.3).
 }
 ```
 
 **This struct is the source's local assembly, not a wire form** (stated in v1.45.0). The
-**wire** form of a cover envelope is §2.7's assembly, exactly as for a real envelope, and
+**wire** form of a cover envelope is §2.7's assembly, exactly as for a live envelope, and
 this struct's `Vec` fields and its `#[repr(C)]` describe the **logical** nesting, not a
 layout any peer parses — a `#[repr(C)]` struct holding `Vec`s cannot be a serialised layout.
 §2.1's `OnionRoute` and §7.1's `OnionDomain` carry the same note.
@@ -3006,7 +3016,7 @@ field of the destination descriptor (§2.7.4), of the outer header (§2.7.1) or 
 record (§2.7.2). Two conforming implementations could have encoded it differently and no
 published value could have caught it, because there is no cover-envelope vector at all. The
 comment is **withdrawn** and the field is **not** part of the format. **How the destination
-distinguishes a cover envelope from a real one — if it must — is not specified by this RFC**
+distinguishes a cover envelope from a live one — if it must — is not specified by this RFC**
 and is carried to §Future Work as F12. Until it is specified, a cover envelope is an ordinary
 envelope on a cover route, and the destination MUST treat it as an ordinary message.
 
@@ -3015,7 +3025,7 @@ revision's review).** A cover envelope is an **ordinary envelope**: it MUST sati
 §10.1 construction, so its `message_id` is the §10.1 **keyed** digest of **its own** route id
 and its own counter, under the same `source_onion_secret`. No peer recomputes that digest —
 the message id is keyed and the peer-side recomputation rule was withdrawn in v1.4.3 (§10.1,
-§Error Handling) — so a cover envelope is accepted on exactly the same terms as a real one:
+§Error Handling) — so a cover envelope is accepted on exactly the same terms as a live one:
 its hop MAC MUST verify and its `freshness_witness` MUST be above the receiver's high-water
 mark. The namespace separation therefore comes from the **route**, not from a second digest:
 the cover route's `route_nonce` MUST be disjoint from the live route's, so the cover route's
@@ -3035,7 +3045,7 @@ envelope would have been rejected.
 **The source** generates cover traffic based on:
 
 - **Constant rate:** Minimum cover envelopes per time period
-- **Proportional rate:** Cover traffic proportional to the source's own real message **rate**
+- **Proportional rate:** Cover traffic proportional to the source's own live message **rate**
   (not its volume — the quantity is a rate in messages per second)
 - **Burst matching:** **not in this revision.** §6.3 specifies no burst model and no detection
   threshold, and the mapping table below gives `Burst { sensitivity }` **no cover traffic at
@@ -3046,35 +3056,36 @@ envelope would have been rejected.
 ```text
 cover_rate = max(
     MIN_COVER_RATE,
-    real_traffic_rate * COVER_RATIO / 10000
+    live_traffic_rate * COVER_RATIO / 10000
 )
 ```
 
 **The scale, and the rounding (corrected in v1.5.0).** `COVER_RATIO` is a **basis-point**
 quantity, so the division by **10000** is part of the formula, not an implementation detail:
-v1.4.9 printed `real_traffic_rate * COVER_RATIO` with no division, which — read against the
+v1.4.9 printed the proportional term as `live_traffic_rate * COVER_RATIO` with no division
+(the symbol was named `real_traffic_rate` then), which — read against the
 same section's statement that 10000 = 1.0× — is **four orders of magnitude** wrong. The
 division is by integer division and the result is **rounded down** (floor), so a domain's
-cover rate is never larger than the proportional term implies. `real_traffic_rate` is a
+cover rate is never larger than the proportional term implies. `live_traffic_rate` is a
 message count per second and `cover_rate` is a message count per second; the product is
 divided by 10000 to restore the unit.
 
 **The constants, their units, and who sets them (stated in v1.4.6).** v1.4.5 printed the
-formula without saying what either constant is, in what unit `real_traffic_rate` is measured,
+formula without saying what either constant is, in what unit `live_traffic_rate` is measured,
 or over what period — so two gateways configured the same way could emit different cover
 rates. They are:
 
-- **`real_traffic_rate`** is the source's **real** message rate **per second**, measured over
+- **`live_traffic_rate`** is the source's **live** message rate **per second**, measured over
   the preceding **60 seconds** — the rate window. It is a rate of the source's own messages,
   counted over the same window, and it is **not** the rate of the network's traffic.
-- **`COVER_RATIO`** is the multiple of `real_traffic_rate` to cover, in **basis points**
+- **`COVER_RATIO`** is the multiple of `live_traffic_rate` to cover, in **basis points**
   (Corrected in v1.78.0: five places stated as a property of this RFC that it has "**no volume
   equality**" — the Summary, the Scope list, the does-not-do item 3, the Threat Model's Traffic
   analysis row and the FAQ — and cited §6.3 for it. §6.3 specifies **no timing model**; the
   **volume ratio** is specified **here**, in §6.2, as `COVER_RATIO`, and a source may configure
   an exact rate equality with it. The claim is withdrawn in the five places, and §What This
   Protocol Does Not Do, item 3, now states the real property.)
-  (10000 = 1.0×), so a value of `15000` means cover traffic is one-and-a-half times the real
+  (10000 = 1.0×), so a value of `15000` means cover traffic is one-and-a-half times the live
   rate. It is the domain's `CoverPolicy::Proportional { ratio }` field (§2.5) and MUST be in
   the range **0 to 65535 inclusive** — the range of the `u16` that carries it. (Corrected in
   v1.4.9: v1.4.8 stated a range of 0 to 100000, and the upper half of that range is not
@@ -3083,7 +3094,7 @@ rates. They are:
   §2.5's field comment. Its **default is 0** — with no ratio configured, the proportional term
   is zero and only the floor applies.
 - **`MIN_COVER_RATE`** is the floor, in **messages per second**, that the source emits even
-  when it has no real traffic at all. It is the domain's `CoverPolicy::Constant { min_rate }`
+  when it has no live traffic at all. It is the domain's `CoverPolicy::Constant { min_rate }`
   field (§2.5), and it MUST be in the range **0 to 1000000 inclusive** — the range of the
   §Operational Requirements table. Its **default is 0** — a source that is not configured for a
   floor emits no cover traffic below the proportional term.
@@ -3095,7 +3106,7 @@ variants were inputs to nothing. The mapping is now:
 | `CoverPolicy` variant    | `MIN_COVER_RATE` | `COVER_RATIO` | Effect                                                                                                                                                                                                                                        |
 | ------------------------ | ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Constant { min_rate }`  | `min_rate`       | 0             | A fixed floor; the proportional term is ignored                                                                                                                                                                                               |
-| `Proportional { ratio }` | 0                | `ratio`       | A multiple of the real rate, with no floor                                                                                                                                                                                                    |
+| `Proportional { ratio }` | 0                | `ratio`       | A multiple of the live rate, with no floor                                                                                                                                                                                                    |
 | `Burst { sensitivity }`  | 0                | 0             | **No cover traffic in this revision** — §6.3 specifies no burst model and no detection threshold, so the variant has no defined behaviour here. It is carried to §Future Work as F15, and `sensitivity` has **no defined meaning** until then |
 | `Disabled`               | —                | —             | No cover traffic at all; the source MUST NOT emit cover envelopes                                                                                                                                                                             |
 
@@ -3115,7 +3126,7 @@ which it cannot. The list that is actually implemented is:
   vector, from the cover route's own hops: a cover route is a **separate route instance**
   (§Operational Requirements → The cover route's construction), so its transport vectors are
   its own, not the live route's.
-- **Same length formula** — `320 + 370 × hop_count + payload`, the same as a real envelope's.
+- **Same length formula** — `320 + 370 × hop_count + payload`, the same as a live envelope's.
   The **length** matches as well whenever the cover envelope is emitted **against a live
   message**: the cover payload's length MUST equal the live payload's length (stated in
   v1.45.0, when the same-length property was asserted in five places — here, in §6.1's
@@ -3129,7 +3140,7 @@ The properties that are **not** delivered, and are stated rather than promised:
 - **Same timing patterns** — §6.2 specifies a rate, not a timing model. There is no jitter,
   no scheduling discipline and no burst model in this RFC.
 - **Same size distribution** — there is no padding and no size bucketing, so nothing matches a
-  real envelope's **distribution**. (Corrected in v1.78.0: this bullet said a cover envelope's
+  live envelope's **distribution**. (Corrected in v1.78.0: this bullet said a cover envelope's
   length is "a function of its own payload", which contradicts the rule **three bullets above**
   it — that the cover payload's length MUST equal the live payload's length — and dropped the
   "**where the cover traffic is the floor alone**" qualifier that §6.1's own comment carries.
@@ -3138,7 +3149,7 @@ The properties that are **not** delivered, and are stated rather than promised:
   match and this RFC specifies **no** length rule at all, so the cover envelope's length is a
   function of its own payload.)
 - **Same route construction** — §8's route selection is deterministic, so a cover route built
-  from the same DRS inputs as a real route may have the **same hop set**, which is itself a
+  from the same DRS inputs as a live route may have the **same hop set**, which is itself a
   distinguisher. A cover route must therefore be a **separate route instance**, and **the
   construction is specified in §Operational Requirements**: the cover route MUST have the
   **same `hop_count`** as the live route's and a **fresh `route_nonce`**, so it has a different
@@ -3148,19 +3159,19 @@ The properties that are **not** delivered, and are stated rather than promised:
   is emitted against a live message (stated in v1.45.0, when the same-length property was
   asserted here and in four other places and the rule that makes it true was nowhere). (Corrected in v1.6.0: v1.5.0 required
   a **different** `hop_count`, which made every cover envelope a multiple of 370 bytes away
-  from every real envelope and handed the observer a length oracle; and v1.4.9 still said here
+  from every live envelope and handed the observer a length oracle; and v1.4.9 still said here
   that "this RFC does not specify how a source produces one", which was stale — v1.4.7 had
   already specified the construction, and round 14's closure corrected the §Operational
   section's quotation of this sentence but not the sentence itself.)
 
   **The cover traffic is NOT indistinguishable, and this RFC does not claim that it is.**
   "Indistinguishable" is a property of a **deployment** at best, and this RFC states the
-  properties it does provide: a cover envelope is **structurally identical** to a real one, it
+  properties it does provide: a cover envelope is **structurally identical** to a live one, it
   is the **same length** whenever it is emitted against a live message (§6.3), and it travels
   on a **separate route instance** with its own keys
   and its own replay namespace. What it does **not** provide is timing indistinguishability, a
   matched size **distribution**, or a hop set that is distinct from the live route's — and an
-  observer who correlates a cover envelope's route, its timing and its size against the real
+  observer who correlates a cover envelope's route, its timing and its size against the live
   traffic can separate the two. §What This Protocol Does Not Do, item 3, **governs over this
   section**.
 
@@ -3971,7 +3982,7 @@ that is dropped at any hop is dropped, never retried by the protocol.
 seen for that route and advanced only **after the layer has opened** (§3.2 step 15, §10.2) —
 that is, after the hop MAC has verified (step 10) _and_ the layer has decrypted (step 14). A
 relay that advanced the mark on the MAC alone would let a forged blob poison the mark and
-lock out the real envelope. It is evicted when the route ages out of the relay's route set.
+lock out the live envelope. It is evicted when the route ages out of the relay's route set.
 The replay cache is bounded and evicted deterministically (§10.2). **The cache's age criterion
 (stated in v1.4.8).** The eviction window `ORR_REPLAY_WINDOW` is a **network value**, and the
 relay MUST use the network's, not a local one (§Operational Requirements). The relay ages an
@@ -4226,8 +4237,8 @@ means an entry becomes evictable as soon as the mark has moved past it, and the 
 **The cover overhead target is a ratio of cover to _total_, and `COVER_RATIO` is a ratio of
 cover to _real_.** The cover-overhead target in §Performance Targets is **30 percent of the total**
 — cover envelopes over **all** the envelopes the domain emits — and §6.2's `COVER_RATIO` is
-unambiguously cover over real. Stated exactly: **`COVER_RATIO` MUST NOT exceed 4285 basis
-points** if the domain is to meet the overhead target, because cover over real of `r` is a
+unambiguously cover over live. Stated exactly: **`COVER_RATIO` MUST NOT exceed 4285 basis
+points** if the domain is to meet the overhead target, because cover over live of `r` is a
 fraction `r / (1 + r)` of the total, and `r / (1 + r) ≤ 0.30` is `r ≤ 3 / 7 ≈ 0.42857`, that
 is **4285 basis points** (`COVER_RATIO` is an integer count of basis points, so the largest
 value that still meets the target is 4285). For comparison, `r = 0.3` — 3000 basis points —
@@ -4245,8 +4256,8 @@ more cover traffic than that is choosing to exceed the target, and MUST record t
 `Proportional { ratio }` a `MIN_COVER_RATE` of **0**, so the two knobs are alternative ways
 to set the same cover rate, and the `COVER_RATIO ≤ 4285` condition bounds only the
 `Proportional` one. A `Constant` domain's cover fraction of the total is
-`min_rate / (real + min_rate)`, which this document does **not** bound at all: a domain that
-sets `min_rate` above its own real rate is at or over **100%** overhead, and the ratio
+`min_rate / (live + min_rate)`, which this document does **not** bound at all: a domain that
+sets `min_rate` above its own live rate is at or over **100%** overhead, and the ratio
 condition is satisfied vacuously because its `COVER_RATIO` is 0. The target is a constraint
 on the domain's **cover fraction of the total**, and a `Constant` domain discharges it by
 choosing `min_rate`, not by choosing a ratio.
@@ -4271,8 +4282,8 @@ The three together left the source unable to run cover traffic at all. The const
    **different** `hop_count` — to guarantee the difference by construction, and that was
    **wrong in a way that handed the observer an oracle**: the envelope's length is
    `320 + 370 × hop_count + payload` (§2.7.5), so a cover route of a different length makes
-   **every cover envelope a multiple of 370 bytes away from every real envelope**, and an
-   observer separates cover from real traffic **by length alone**. §6.1's own comment names
+   **every cover envelope a multiple of 370 bytes away from every live envelope**, and an
+   observer separates cover from live traffic **by length alone**. §6.1's own comment names
    that oracle. v1.4.9 also had the non-termination defect v1.4.8 had: the `cover_domain_key`
    alone cannot be relied on to produce a different hop list, because this RFC does not
    specify the DRS input set (A13) and RFC-0856's selection is not required to consume a
@@ -4625,7 +4636,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.83.0** (corrected in v1.83.0: the pointer was still at revision 1.82.0 — it had itself
+1.84.0** (corrected in v1.84.0: the pointer was still at revision 1.83.0 — it had itself
+been corrected in v1.83.0: the pointer was still at revision 1.82.0 — it had itself
 been corrected in v1.82.0: the pointer was still at revision 1.81.0 — it had itself
 been corrected in v1.81.0: the pointer was still at revision 1.80.0 — it had itself
 been corrected in v1.80.0: the pointer was still at revision 1.79.0 — it had itself
@@ -4689,7 +4701,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-seven** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-eight** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4705,9 +4717,10 @@ closures and the v1.29.0 closure-audit closures and the v1.30.0 struct-and-wire 
 v1.71.0 DRS-code-module closures and the v1.72.0 neighbour-version-record closures and the v1.73.0 description-document closures and the v1.74.0 link closures and the
 v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures and the
 v1.77.0 platform-inventory closures and the v1.78.0 non-claim closures and the
-v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures and the v1.83.0 compatibility-record closures.
+v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures and the v1.83.0 compatibility-record closures and the
+v1.84.0 developer-guide code-claim closures.
 The five
-answers below were re-checked against the v1.83.0 text).
+answers below were re-checked against the v1.84.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4807,7 +4820,7 @@ applied, and §Capacity planning still held the only statement of it.)
 | Onion construction     | <10ms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 5-hop route with ChaCha20-Poly1305                                                                                                                              |
 | Per-hop decryption     | <2ms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Single layer peel + forward, **measured on an envelope of 1024 payload bytes at the maximum permitted hop count** (§Operational Requirements states this basis) |
 | End-to-end latency     | <1s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 5-hop route across 3 transport types, on a **1024-byte payload**                                                                                                |
-| Cover traffic overhead | **≤ 30% of the total** (cover envelopes ÷ all envelopes the domain emits; the denominator is the **total**). For a **`Proportional`** domain this is `COVER_RATIO ≤ 4285` basis points (`r/(1+r) ≤ 0.30`), because `COVER_RATIO` is cover over **real**. **A `Constant { min_rate }` domain sets `COVER_RATIO` to 0** (§6.2's mapping table), and its overhead is set entirely by `MIN_COVER_RATE` — `min_rate / (real + min_rate)` — which this target does **not** bound: an idle source emits cover at 100% of its envelopes. The target constrains the domain's **cover fraction of the total**, whichever variant sets it (corrected in v1.31.0: the row stated the target as _equivalent_ to `COVER_RATIO ≤ 4285`, which holds only for the `Proportional` variant). A cover-over-real ratio of 0.3 — 3000 basis points — is 23% of the total. The **target** is this row's, and §Operational Requirements derives the cap from it | Cover envelopes and real envelopes counted over the domain's configured rate window (§6.2), per domain                                                          |
+| Cover traffic overhead | **≤ 30% of the total** (cover envelopes ÷ all envelopes the domain emits; the denominator is the **total**). For a **`Proportional`** domain this is `COVER_RATIO ≤ 4285` basis points (`r/(1+r) ≤ 0.30`), because `COVER_RATIO` is cover over **live**. **A `Constant { min_rate }` domain sets `COVER_RATIO` to 0** (§6.2's mapping table), and its overhead is set entirely by `MIN_COVER_RATE` — `min_rate / (live + min_rate)` — which this target does **not** bound: an idle source emits cover at 100% of its envelopes. The target constrains the domain's **cover fraction of the total**, whichever variant sets it (corrected in v1.31.0: the row stated the target as _equivalent_ to `COVER_RATIO ≤ 4285`, which holds only for the `Proportional` variant). A cover-over-live ratio of 0.3 — 3000 basis points — is 23% of the total. The **target** is this row's, and §Operational Requirements derives the cap from it | Cover envelopes and live envelopes counted over the domain's configured rate window (§6.2), per domain                                                          |
 | Key derivation         | <1ms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | HKDF-BLAKE3 per hop                                                                                                                                             |
 | Route construction     | <5ms                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | DRS-based 5-hop selection                                                                                                                                       |
 | Throughput per gateway | >500 onion/s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Sustained onion processing, on a **1024-byte payload**                                                                                                          |
@@ -4830,7 +4843,7 @@ applied, and §Capacity planning still held the only statement of it.)
 | Attack                                     | Impact | Mitigation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Timing correlation                         | High   | **Stated, not mitigated.** Cover traffic is a **rate** (§6.2) and this protocol has **no jitter and no timing model** (§6.3), so a timing correlation is not mitigated                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Size analysis                              | Medium | **Stated, not mitigated.** The envelope's length is `320 + 370 × hop_count + payload` (§2.7.5), so the **hop count and the payload length are public** to every relay and to a passive observer. **Cover traffic does not hide the presence of real traffic** in this RFC — it is a rate with no timing model and no volume equality (§6.3) — and nothing in this RFC pads the envelope to a fixed size; the fixed-size padding the v1.1.x text claimed does not exist. §2.3 states the route length as public                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Size analysis                              | Medium | **Stated, not mitigated.** The envelope's length is `320 + 370 × hop_count + payload` (§2.7.5), so the **hop count and the payload length are public** to every relay and to a passive observer. **Cover traffic does not hide the presence of live traffic** in this RFC — it is a rate with no timing model and no volume equality (§6.3) — and nothing in this RFC pads the envelope to a fixed size; the fixed-size padding the v1.1.x text claimed does not exist. §2.3 states the route length as public                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Volume analysis                            | Medium | **Stated, not mitigated.** The source's volume per route is public (§What This Protocol Does Not Do, item 3). The cover traffic's proportional term scales the **rate** a source emits, it is **off by default** (§6.2), and it neither equalizes the volume nor hides it (§6.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Intersection attack                        | Medium | Mission-scoped anonymity sets — **smaller and focused, not separate**: §7.2's isolation is a property of the **keys** (a route is scoped to a mission by its `mission_id`), the relay sets may be **shared**, and the domain key's contribution to route selection is a **SHOULD** that RFC-0856 is not required to accept (§7.2, A13) (corrected in v1.32.0: the domains give smaller, focused sets, not separate ones)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Per-route message volume                   | Medium | **Stated, not mitigated.** The `message_id` is in the cleartext header, so any observer can count a source's messages per route. The relay's hop index is in the cleartext hop record, so the route length is public too (§2.3). The route commitment does not hide either. **The `freshness_witness` leaks more precisely than the `message_id`**: it is the source's **per-route counter** (§10.1) and it is in the cleartext, so an observer sees not only how many messages a route carries but **their order and their spacing** — and can therefore separate two sources' interleaved traffic on the same carrier and detect a route's traffic gaps. The `message_id` is a **keyed** digest and so leaks only the count, not the order; the witness leaks the order. **This is not mitigated** — the witness is on the wire because §10.2's replay defence depends on it (§Implicit Assumptions Audit A10)                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -4966,6 +4979,7 @@ to match.
 | Round 91 (the ledger lens: the mission's own record — its defect lists, its counts and its round table — checked against the code and against itself)                                                                                                                         | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r91-ledger-lens.md`                                                                                                                        | **3 findings** — **1 HIGH, 2 MEDIUM**. The **HIGH was a CRITICAL with no test**: the mission has **four** CRITICALs (C1 to C4) and two places in it say so, but the Phase 3 test plan opens "The **three** CRITICALs get tests that FAIL on the current code" and lists **three** — so **C4, "the exit sees the plaintext", has no test**, and the sentence agrees with the list, which is what makes the omission invisible. C4 is the defect the mission exists to remove — its own description says the layered onion "provides **NO confidentiality against its own relays**" — and it is still live: `orr/onion.rs` asserts `assert_eq!(peeled_exit.inner_payload, payload)` and `ocrypt/onion.rs`'s RFC-canonical KDF has **zero call sites**. **A plan that omits the failing test for its most severe defect can report "done" with the exit still reading the payload.** The plan now names four tests and says the shipped test is **replaced**, not supplemented ✓. The **first MEDIUM was a count that had not moved in months**: the mission's §The review rounds opens "**Thirteen rounds**" above a table of **sixty-eight** rows, in a mission whose RFC has recorded **ninety** rounds ✓. The **second MEDIUM was arithmetic that does not add up**: round 3's gap lens is recorded as "the 43 normative rules ... **2 satisfied, 2 partial, 22 contradicted, 18 absent**", and those four figures sum to **44** against the **43** rules claimed, with nothing recording which rule was counted twice ✓. **What the sweep found sound**: the ledger's **own claims about the code**, every one of them checked against the tree — the `orr/mod.rs` header's **forward secrecy**, the `orr/cover_traffic.rs` header's "indistinguishable" and its forbidden `"orr:cover_traffic:v1"` XOF key, the `orr/route.rs` header's "maximize censorship resistance" and "prevents long-term traffic analysis", the **four** `ROUTE_FLAG_*` constants, the "cover flag is encrypted in the innermost layer" comment, the **six-field** route-id preimage, the missing `route_nonce` and `inclusion_path`, the forbidden `"orr:*"` salts, the `drs/mission_routing.rs` header's "Stealth routing (censorship resistance, metadata minimization)" and its `PartitionMetrics` "`>` 20%" against a `>= 20` branch, the absence of AAD, of a destination layer and of any replay state in the onion path, and the MAC preimage of only the label, the session key and the two ciphertexts — **all still true** ✓, and the mission's Phase 2 file list, whose **eight paths all exist** ✓ |
 | Round 92 (the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine)                                                                                                                     | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r92-class-mapping-re-audit.md`                                                                                                             | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` has a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly. **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row it cites that "deterministic given same keys/nonces" does not discriminate. The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row ✓. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection said the two tables have "**four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows and the "other way round" list below names **four** ✓ — a sentence written when the mapping had seven rows and not re-read when it grew ✓. **What the sweep found sound**: the shipped table's **six rows** and their classes ✓, this RFC's mapping's **nine rows** against RFC-0008's definitions ✓, and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000` with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100 ✓, with RFC-0860's own worked example compositing to **1188** ✓                                                                                                                                                                                                                                                                                                                                       |
 | Round 93 (the compatibility-record lens: the section's per-revision entries against the document's own revision record)                                                                                                                                                       | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r93-compatibility-record-lens.md`                                                                                                          | **2 findings** — **1 MEDIUM, 1 LOW**. The section carries **88** entries and the Version History **94** rows; six rows have no entry (v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1, v1.4.3), and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading — so **three revisions are unaccounted for**, and one of them matters. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**: v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**, so a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so. The v1.4.0 entry mentions it in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes and now have entries that say so, because a revision without an entry is a revision whose record a reader cannot check ✓. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states that **every revision from v1.4.4 onward is a rule change carrying the same `0x0105`** ✓. **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries ✓; the **order** ✓ — the entries ascend, and the combined headings are read by their first version, so the new entries slot in ✓; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Round 94 (the developer guide's code claims: its Rust example and its config schema, read against the tree)                                                                                                                                                                   | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r94-developer-guide-code-claim-lens.md`                                                                                                    | **3 findings** — **1 HIGH, 1 MEDIUM, 1 LOW**. The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". It called `envelope.verify` with **one** argument where `DeterministicEnvelope::verify` takes **two** (the algorithm the key belongs to — "**Dispatch source, not assumption (RFC-0009 AC#11)**"), passed the **envelope's own `logical_timestamp`** to the replay cache where `ReplayCache::check_and_insert` takes the **gateway's current epoch**, called `send_message` with **two** arguments where the trait takes **three** and returns a different error type, declared `Vec<Arc<dyn PlatformAdapter>>` where the field is `Vec<Box<dyn PlatformAdapter>>`, and **omitted three checks the shipped code performs** — the version gate, the reserved-flags mask and the TTL expiry. The **MEDIUM was a config schema that reads as the crate's and is not**: only the `dot:` section corresponds to a config struct in the tree, and the `orr:` section — this RFC's own — showed one knob, `cover_ratio`, matching **neither** `COVER_RATIO` **nor** the shipped `StealthConfig::cover_traffic_ratio`, with no unit, under a comment citing **two** knobs. The **LOW was two words for one thing**: **the live route** (twenty-nine) against **a real route** (once), **real envelopes** (thirteen) against none, **real traffic** (thirteen) against none, **live messages** (nine) against **real messages** (four), the symbol `real_traffic_rate` (seven), and **dummy traffic** in the FAQ — with no rule anywhere, so §6.1 now states that the live side is **live**, the cover side is **cover**, and **"real" is not a term of this RFC**. **What the sweep found sound**: the `dot:` config section key for key ✓, `GatewayIdentity` ✓, `GatewayClass::Edge` ✓, `ReplayCache::new` ✓, the adapter trait's RFC-0850 citations ✓, `BroadcastDomainId::new` ✓, and the ORR module tree round 90 regenerated ✓                                                                                                                                                                                                                                                                                              |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -11038,6 +11052,74 @@ version, so the new entries slot in without disturbing it ✓. And the **version
 v1.4.0 entry's `0x0104` and the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and
 v1.3.2 all carry ✓.
 
+### Round 94 — the developer guide's code claims, and one word for two things
+
+Round 93 read the compatibility record against the revision record. Round 94 reads the document a
+developer opens **before** writing code — the networking implementation guide — and asks of its
+Rust example and its config schema the question round 77 asked of the shipped functions: **does
+what it says match what is there?**
+
+**3 findings: 1 HIGH, 1 MEDIUM, 1 LOW.** v1.84.0 closes them.
+
+**The HIGH was an example that does not compile, and that is weaker than the code it claims to
+show.** The guide's "Integration with Existing Network" section was headed
+`// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding
+`peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own
+Overview says that peer list "was removed". The example also:
+
+- called `envelope.verify(&self.identity.public_key)` with **one** argument, where
+  `DeterministicEnvelope::verify` takes **two** — the algorithm the key belongs to, and the key
+  — and where the shipped code's own comment says the algorithm is "**Dispatch source, not
+  assumption (RFC-0009 AC#11)**";
+- passed `envelope.logical_timestamp` to the replay cache, where
+  `ReplayCache::check_and_insert` takes `(envelope_id: [u8; 32], current_epoch: u64)` — the
+  **gateway's current epoch** — and where the example had no epoch parameter at all. A replay
+  cache keyed by the envelope's own timestamp is not a replay cache: the timestamp is the
+  source's to choose, and the cache's window is the epoch's;
+- called `adapter.send_message(&domain, envelope)` with **two** arguments, where
+  `PlatformAdapter::send_message` takes **three** — the payload as well — and returns
+  `Result<DeliveryReceipt, PlatformAdapterError>`, so the `?` would not convert into `DotError`;
+- declared `adapters: Vec<Arc<dyn PlatformAdapter>>`, where the shipped field is
+  `Vec<Box<dyn PlatformAdapter>>`; and
+- **omitted three checks the shipped code performs** — the version gate against
+  `DOT_PROTOCOL_VERSION`, the reserved-flags mask (`DOT_VALID_FLAGS_MASK`), and the TTL expiry
+  check.
+
+A developer implementing from the guide would have written a gateway that accepts an unsupported
+protocol version, accepts reserved flag bits, forwards expired envelopes, and keys its replay
+cache on the envelope's own clock. The example is now the shipped `DotGateway::process_envelope`,
+and it says where it comes from.
+
+**The MEDIUM was a config schema that reads as the crate's and is not.** The guide's
+`## Config Schema` block is presented as `octo-network.yaml`, and the guide's Overview says it
+"bridges the gap between protocol specification and working Rust code". Only the `dot:` section
+corresponds to a configuration struct in the tree — `dot::config::DotConfig`, whose four sections
+and every key under them match the guide exactly ✓. The `gdp:`, `dgp:`, `drs:`, `dom:` and
+`orr:` sections correspond to **no** configuration struct at all. The `orr:` one is this RFC's
+own: it showed a single knob, `cover_ratio`, that matches **neither** this RFC's `COVER_RATIO`
+**nor** the shipped `drs::mission_routing::StealthConfig::cover_traffic_ratio` — a `u8` in
+percent, reserved for an RFC-0856 that has no cover traffic — while the comment directly above
+it cited §6.2's `COVER_RATIO` **and** `MIN_COVER_RATE`, two knobs, and stated no unit. The
+schema now says plainly that it is the **target** configuration and that only `dot:` is read by
+the crate today, and the `orr:` section names both knobs and their unit.
+
+**The LOW was two words for one thing, and no rule anywhere.** The document called the source's
+own route **the live route** twenty-nine times and **a real route** once; its envelopes **real
+envelopes** (thirteen) and never **live envelopes**; its traffic **real traffic** (thirteen) and
+never **live traffic**; and its messages **both** — nine **live messages** against four **real
+messages**. §6.2's rate symbol was `real_traffic_rate` (seven occurrences), and the FAQ called
+the cover side **dummy traffic**. There was no statement anywhere of which word meant what, so a
+reader had to guess from context. §6.1 now states the rule: **the live side is "live", the cover
+side is "cover", and "real" is not a term of this RFC.** The forty-odd sites are corrected, the
+symbol is **`live_traffic_rate`**, and the places that quote the shipped code's own "real relay
+traffic" comment — or an earlier revision's text — keep their words.
+
+**What the sweep found sound.** The `dot:` configuration section, key for key ✓;
+`GatewayIdentity`'s fields and `GatewayIdentity::derive_gateway_id` ✓; `GatewayClass::Edge` ✓;
+`ReplayCache::new(window_duration, max_entries)` ✓; the adapter trait's RFC-0850 citations and
+its three-argument `send_message` ✓; `BroadcastDomainId::new(platform_type, platform_id)` ✓; and
+the guide's ORR module tree, which round 90 regenerated from the crate ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -12272,7 +12354,7 @@ published byte is unchanged.
   policy variant sets it. For a `Proportional` domain the condition is
   `COVER_RATIO ≤ 4285` basis points. A `Constant { min_rate }` domain sets `COVER_RATIO` to
   0, so the condition is vacuous for it, and the domain must choose `min_rate` so that
-  `min_rate / (real + min_rate)` meets the target.
+  `min_rate / (live + min_rate)` meets the target.
 - **RFC-0104 and RFC-0105 are not used by this revision.** Nothing in ORR performs
   floating-point or quant arithmetic.
 
@@ -12294,7 +12376,7 @@ entry is required**; every published byte is unchanged.
   `ProofSubmission` code (§Proof-of-Relay Integration; corrected in v1.49.0: this bullet said
   the proof "has no slot in the carrier envelope" and that a deployment "must define its own
   channel", which is what v1.39.0 corrected).
-- **Cover traffic is structurally identical to a real envelope, not indistinguishable from
+- **Cover traffic is structurally identical to a live envelope, not indistinguishable from
   one.**
 - **The mission domains give smaller, focused anonymity sets, not separate ones**, and
   trust scoring and diversity are the source's own and off by default.
@@ -12523,7 +12605,7 @@ stays `0x0105` and **no migration entry is required**; every published byte is u
   RFC specifies no length rule.
 - **`CoverEnvelope` is the source's local assembly**, not a wire form; the wire form is
   §2.7's assembly.
-- **A cover route's transport vectors are its own**, the same shape as a real route's.
+- **A cover route's transport vectors are its own**, the same shape as a live route's.
 
 ### v1.46.0 is not a wire change, and the goals say what the body says
 
@@ -12750,7 +12832,7 @@ required**.
 **What an implementation must follow (v1.60.0).**
 
 - **Nothing changes on the wire.** v1.60.0 corrects four statements about the rationale.
-- **The cover envelope is the same length as the real one**, so length is not an oracle —
+- **The cover envelope is the same length as the live one**, so length is not an oracle —
   the same `hop_count`, and the same payload length whenever a cover envelope is emitted
   against a live message (§6.3). The cover traffic still does **not** frustrate traffic
   analysis (§6.3).
@@ -12870,7 +12952,7 @@ is required**.
 
 - **Nothing changes on the wire.** v1.67.0 corrects the RFC's list of required code changes.
 - **No cover flag** — a cover envelope is an ordinary envelope on a cover route, and the
-  destination cannot tell it from a real one (§6.1, F12).
+  destination cannot tell it from a live one (§6.1, F12).
 - **The route id's preimage binds the ordered hop list**, with the
   `"ocrypt:onion:v2:route_id"` label and the `route_nonce` (§2.1).
 - **One KDF family** — the `"ocrypt:onion:v2:*"` labels, with the `message_id` in every info
@@ -13072,7 +13154,7 @@ version stays `0x0105` and **no migration entry is required**.
 - **A normative rule and a statement about it must agree.** Where a section says a value MUST
   equal another, the section's own summary of what is not delivered must not say otherwise.
 - **The volume ratio is the source's to choose.** `COVER_RATIO` (§6.2) is a basis-point multiple
-  of the source's real message rate; this RFC requires no ratio, and both knobs default to 0.
+  of the source's live message rate; this RFC requires no ratio, and both knobs default to 0.
 
 ### v1.79.0 is not a wire change, and a picture is a record
 
@@ -13160,6 +13242,29 @@ wire version stays `0x0105` and **no migration entry is required**.
   `0x0105` byte.
 - **v1.3.1 and v1.3.2 are not interchangeable, and the version gate cannot catch it.** Both
   carry `0x0103`, and v1.3.2 changed the layering and the MAC preimage.
+
+### v1.84.0 is not a wire change, and the developer guide's code claims are corrected
+
+**Added in v1.84.0.** v1.84.0 closes three holes in the **developer-facing record**: a Rust
+example that does not compile against the tree and that is weaker than the code it claims to
+show, a config schema presented as the crate's when only one of its six sections is, and two
+words for the same object with no rule to say which is which. The wire version stays `0x0105`
+and **no migration entry is required**.
+
+**What an implementation must follow (v1.84.0).**
+
+- **Nothing changes on the wire.** v1.84.0 corrects a description document, a rate symbol's name
+  and a record.
+- **The rate symbol is `live_traffic_rate`.** It was `real_traffic_rate`; §6.2's formula and its
+  two constants' definitions are unchanged in value and unit — a message count per second over
+  the sixty-second rate window — and only the name changed. An implementation that had already
+  adopted the old name MAY keep it as a local alias, but a **conformance report MUST NOT** use
+  it, because the section's own definition is the one that counts.
+- **"Live" and "cover" are the two sides.** The live side is the source's own route, its
+  envelopes, its traffic and its messages; the cover side is the cover route and its envelopes.
+  **"Real" is not a term of this RFC**, and the places that quote the shipped code's own
+  "real relay traffic" comment, or an earlier revision's text, keep their words because they
+  are quotations.
 
 ### Forward Compatibility
 
@@ -13901,7 +14006,7 @@ Do), and it does not claim resistance to traffic analysis or to a global passive
 | 3.5  | Implement `ForwardingProof` generation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | RFC-0860       |
 | 3.6  | Implement recursive relay proof aggregation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | RFC-0860       |
 | 3.7  | Write tests for the cover traffic's **rate** (§6.2) — **not** traffic-analysis-resistance tests, which this protocol does not provide (§What This Protocol Does Not Do, item 3)                                                                                                                                                                                                                                                                                                                                                                                          | —              |
-| 3.8  | Write **structural** indistinguishability tests — the cover envelope must match a real one in **encryption layers, transport vectors and envelope format**, and in the **length formula** (§6.3). **Not** traffic-analysis indistinguishability, which this protocol does not provide and does not claim (§What This Protocol Does Not Do, item 3; §6.3) (corrected in v1.28.0: the task read "Write indistinguishability tests", and §6.3 denies indistinguishability outright — the row above it already said the tests must not be traffic-analysis-resistance tests) | —              |
+| 3.8  | Write **structural** indistinguishability tests — the cover envelope must match a live one in **encryption layers, transport vectors and envelope format**, and in the **length formula** (§6.3). **Not** traffic-analysis indistinguishability, which this protocol does not provide and does not claim (§What This Protocol Does Not Do, item 3; §6.3) (corrected in v1.28.0: the task read "Write indistinguishability tests", and §6.3 denies indistinguishability outright — the row above it already said the tests must not be traffic-analysis-resistance tests) | —              |
 
 **Deliverables:** Cover traffic, relay proofs, tests for the cover traffic's rate.
 
@@ -14024,11 +14129,11 @@ subset, and until v1.37.0 nothing said so.
   round-10 vectors lens found that v1.4.0's `CoverEnvelope` comment described a "cover flag"
   that this RFC never specified). A cover envelope is, in this revision, an ordinary envelope
   on a cover route (§6.1) with **no cover-specific field**; the destination therefore cannot
-  tell a cover envelope from a real one. Two mechanisms are possible and this RFC does not
+  tell a cover envelope from a live one. Two mechanisms are possible and this RFC does not
   choose between them: the destination is told which route ids are cover routes (which tells
   the destination about the source's traffic volume, and so trades cover traffic's
   unlinkability against the destination's ability to discard covers), or the destination
-  simply **delivers cover envelopes as if they were real messages** (which preserves
+  simply **delivers cover envelopes as if they were live messages** (which preserves
   unlinkability and costs the destination the work). The choice changes the protocol's
   observable behaviour, so it needs its own adversarial review and a wire-version bump.
 - **F13: A relay-enforced mission domain** (added in v1.4.5, after the round-11 pass found
@@ -14117,7 +14222,7 @@ envelopes on a **cover route** — a second, separate route instance with the **
 **emit traffic when it has none**, so that the **absence** of messages is not by itself
 evidence of inactivity.
 
-**It does NOT make real and dummy traffic indistinguishable, and it does NOT frustrate
+**It does NOT make live and cover traffic indistinguishable, and it does NOT frustrate
 traffic analysis.** There is **no timing model** (§6.3), there is **no
 jitter**, its **size distribution** is not matched, and its route's hop set MAY be the live
 route's own (§6.3). Its envelopes are the **same length** as the live route's — the same
@@ -14248,6 +14353,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.81.0 | 2026-11-26 | **Round 91 — the ledger lens: the mission's own record — its defect lists, its counts and its round table — checked against the code and against itself, 3 findings (1 HIGH / 2 MEDIUM), all closed here.** The **HIGH was a CRITICAL with no test**: the mission carries **four** CRITICALs — C1 (the same (key, nonce) encrypts two plaintexts), C2 (the per-hop ephemeral derived from public data), C3 (the route id does not commit to the hop list) and **C4 (the exit sees the plaintext, and the RFC's own KDF is dead code)** — and two places in the mission say "four", with four headings saying so, while the Phase 3 test plan opens "The **three** CRITICALs get tests that FAIL on the current code" and lists **three**: C1, C2 and C3. **C4 has no test**, and because the sentence agrees with the list, the omission is invisible to a reader who does not go and count the headings. C4 is the defect the mission exists to remove — its own description says the layered onion "provides **NO confidentiality against its own relays**" — and it is still live in the tree: `orr/onion.rs` asserts `assert_eq!(peeled_exit.inner_payload, payload)`, the exit recovering the plaintext, and `ocrypt/onion.rs`'s RFC-canonical KDF has **zero call sites**. **A remediation plan that omits the failing test for its most severe defect can report "done" with the exit still reading the payload.** The plan now names four tests and says that the shipped test is **replaced**, not supplemented, because a test asserting the exit reads the payload cannot stand beside one saying it must not. The **first MEDIUM was a count that had not moved in months**: the mission's §The review rounds opens "**Thirteen rounds**" above a table of **sixty-eight** rows, in a mission whose RFC has recorded **ninety** rounds; the sentence was written when there were thirteen and never revisited, and it now names both counts and says which rounds the addenda carry. The **second MEDIUM was arithmetic that does not add up**: the Phase 2 preamble records round 3's gap lens as "the 43 normative rules of RFC-0858 v1.3.0 ... **2 satisfied, 2 partial, 22 contradicted, 18 absent**", and **those four figures sum to 44** against the **43** rules the sentence claims, with nothing in the mission resolving the difference or recording which rule was counted twice; the classification is now stated as the mapping left it, with the discrepancy named rather than left to be re-derived. **What the sweep found sound**: the ledger's **own claims about the code**, every one checked against the tree and every one still true — the shipped `orr/mod.rs` header's **forward secrecy**, the shipped `orr/cover_traffic.rs` header's "indistinguishable from real relay traffic" and its forbidden `"orr:cover_traffic:v1"` XOF key, the shipped `orr/route.rs` header's "maximize censorship resistance" and "prevents long-term traffic analysis", the shipped `orr/types.rs`'s **four** `ROUTE_FLAG_*` constants this RFC does not specify and its "cover flag is encrypted in the innermost layer" comment, the **six-field** route-id preimage with no domain label, no `layered_route_root` and no `route_nonce`, the missing `route_nonce` and `inclusion_path` in the shipped structs, the forbidden `"orr:*"` salts in `orr/session.rs`, the `drs/mission_routing.rs` header's "Stealth routing (censorship resistance, metadata minimization)" and its `PartitionMetrics` "`>` 20%" against a `>= 20` branch, the absence of **AAD**, of a **destination layer** and of any **replay state in the onion path**, and the MAC preimage of only the label, the session key and the two ciphertexts; and the mission's Phase 2 file list, whose **eight paths all exist**. **No defect in this RFC was found** — the ledger's claims about the code were sound. **The wire version does NOT move**: v1.81.0 corrects a mission's record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.82.0 | 2026-11-26 | **Round 92 — the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` carries a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly ("it maps 'Onion construction' to Class C, where §RFC-0008 Execution Class Mapping makes route construction Class A"). **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped class table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row, and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row the instruction cites that the rationale is **not** "deterministic given same keys/nonces" — "that criterion does not discriminate, since the session-key and nonce derivations are equally deterministic and are Class A". The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row — "Route construction", Class A, which the shipped table does not carry because selection lives in DRS. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection opened "the two tables have **four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows by meaning and the "other way round" list immediately below names **four** RFC rows that appear in neither table — a sentence written when the mapping had seven rows and never re-read when it grew. **What the sweep found sound**: the shipped table's **six rows** and their classes (the relay-verdict rows are comparisons and set membership with no clock and no IO, the session-key derivation and the hop MAC are pure functions, and the cover **rate** is a configured value with no timing model to classify); this RFC's mapping's **nine rows** against RFC-0008's definitions; and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000`, with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100, and RFC-0860's own worked example composites to **1188**, which is the figure that shows the scale is **not** 0-to-1000. **The wire version does NOT move**: v1.82.0 corrects a reconciliation and an instruction, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.83.0 | 2026-11-26 | **Round 93 — the compatibility-record lens: the section's per-revision entries against the document's own revision record, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The section carries **88** entries and the Version History **94** rows; six rows have no entry — v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1 and v1.4.3 — and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading, so **three revisions are unaccounted for**. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**, because v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**. So a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so; the v1.4.0 entry mentions the change in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes — the first added the six template sections, the second corrected the _statement_ of which header fields the MAC covers — and they now have entries that say so, because a revision without an entry in this section is a revision whose record a reader cannot check. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most of them headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states plainly that **every revision from v1.4.4 onward is a rule change and every one of them carries the same `0x0105`**, which is what §What This Protocol Does Not Do, item 9, means by "no wire-level version distinction between behaviour". **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries, and no entry claims a wire change its row denies or the other way about; the **order** — the entries ascend, and the two combined headings are read by their first version, so the new entries slot in without disturbing it; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry. **The wire version does NOT move**: v1.83.0 corrects the compatibility record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.84.0 | 2026-11-26 | **Round 94 — the developer guide's code claims: its Rust example and its config schema, read against the tree, 3 findings (1 HIGH / 1 MEDIUM / 1 LOW), all closed here.** The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". The example called `envelope.verify(&self.identity.public_key)` with **one** argument, where `DeterministicEnvelope::verify` takes **two** — the algorithm the key belongs to, and the key — and where the shipped code's own comment says the algorithm is "**Dispatch source, not assumption (RFC-0009 AC#11)**"; it passed `envelope.logical_timestamp` to the replay cache, where `ReplayCache::check_and_insert` takes `(envelope_id: [u8; 32], current_epoch: u64)` — the **gateway's current epoch** — and where the example had no epoch parameter at all, so a replay cache keyed by the envelope's own timestamp is not a replay cache; it called `adapter.send_message(&domain, envelope)` with **two** arguments, where `PlatformAdapter::send_message` takes **three** — the payload as well — and returns `Result<DeliveryReceipt, PlatformAdapterError>`, so the `?` would not convert into `DotError`; it declared `adapters: Vec<Arc<dyn PlatformAdapter>>`, where the shipped field is `Vec<Box<dyn PlatformAdapter>>`; and it **omitted three checks the shipped code performs** — the version gate against `DOT_PROTOCOL_VERSION`, the reserved-flags mask (`DOT_VALID_FLAGS_MASK`) and the TTL expiry check. A developer implementing from the guide would have written a gateway that accepts an unsupported protocol version, accepts reserved flag bits, forwards expired envelopes, and keys its replay cache on the envelope's own clock. The example is now the shipped `DotGateway::process_envelope`, and it says where it comes from. The **MEDIUM was a config schema that reads as the crate's and is not**: the guide's `## Config Schema` block is presented as `octo-network.yaml`, and the Overview says the guide "bridges the gap between protocol specification and working Rust code", but only the `dot:` section corresponds to a configuration struct in the tree — `dot::config::DotConfig`, whose four sections and every key under them match the guide exactly — while the `gdp:`, `dgp:`, `drs:`, `dom:` and `orr:` sections correspond to **no** configuration struct at all. The `orr:` one is this RFC's own: it showed a single knob, `cover_ratio`, matching **neither** this RFC's `COVER_RATIO` **nor** the shipped `drs::mission_routing::StealthConfig::cover_traffic_ratio` — a `u8` in percent, reserved for an RFC-0856 that has no cover traffic — under a comment that cited §6.2's `COVER_RATIO` **and** `MIN_COVER_RATE`, two knobs, and stated no unit. The schema now says plainly that it is the **target** configuration and that only `dot:` is read by the crate today, and the `orr:` section names both knobs and their unit. The **LOW was two words for one thing, and no rule anywhere**: the document called the source's own route **the live route** twenty-nine times and **a real route** once, its envelopes **real envelopes** (thirteen) and never **live envelopes**, its traffic **real traffic** (thirteen) and never **live traffic**, and its messages **both** — nine **live messages** against four **real messages** — while §6.2's rate symbol was `real_traffic_rate` (seven occurrences) and the FAQ called the cover side **dummy traffic**. §6.1 now states the rule: **the live side is "live", the cover side is "cover", and "real" is not a term of this RFC**; the thirty-odd sites are corrected and the symbol is **`live_traffic_rate`**, while the places that quote the shipped code's own "real relay traffic" comment, or an earlier revision's text, keep their words. **What the sweep found sound**: the `dot:` configuration section, key for key ✓; `GatewayIdentity`'s fields and its id derivation ✓; `GatewayClass::Edge` ✓; `ReplayCache::new(window_duration, max_entries)` ✓; the adapter trait's RFC-0850 citations and its three-argument `send_message` ✓; `BroadcastDomainId::new(platform_type, platform_id)` ✓; and the guide's ORR module tree, which round 90 regenerated from the crate ✓. **The wire version does NOT move**: v1.84.0 corrects a description document, a rate symbol's name and a record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

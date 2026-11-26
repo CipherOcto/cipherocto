@@ -792,42 +792,89 @@ pub fn canonical_route_cmp(
 
 ---
 
-## Integration with Existing Network
+## Integration with the DOT Gateway
+
+**This section shows the code that ships**, taken from
+`crates/octo-network/src/dot/mod.rs` (`DotGateway` and
+`DotGateway::process_envelope`). (Corrected in round 94: this section was headed
+"// crates/octo-network/src/network.rs (extended)" and showed a `Network` struct with a
+`peers: RwLock<Vec<String>>` peer list — **no `Network` struct exists in any crate**, and the
+guide's own Overview says the peer list "was removed". The example also called
+`envelope.verify` with one argument where the signature takes two, passed the **envelope's own
+`logical_timestamp`** to the replay cache where the signature takes the **current epoch**,
+called `send_message` with two arguments where the trait takes three, and **omitted the
+version gate, the reserved-flags check and the TTL check** — all three of which the shipped
+code performs.)
 
 ```rust
-// crates/octo-network/src/network.rs (extended)
+// crates/octo-network/src/dot/mod.rs
 use crate::dot::{DeterministicEnvelope, BroadcastDomainId};
 use crate::dot::adapters::PlatformAdapter;
-use std::sync::Arc;
-
-pub struct Network {
-    peers: RwLock<Vec<String>>,
-    // New: DOT gateway
-    gateway: Option<Arc<DotGateway>>,
-}
+use crate::dot::error::DotError;
+use crate::dot::gateway::GatewayIdentity;
+use crate::dot::replay::ReplayCache;
+use std::sync::RwLock;
 
 pub struct DotGateway {
-    identity: crate::dot::gateway::GatewayIdentity,
-    adapters: Vec<Arc<dyn PlatformAdapter>>,
-    replay_cache: RwLock<crate::dot::replay::ReplayCache>,
+    identity: GatewayIdentity,
+    adapters: Vec<Box<dyn PlatformAdapter>>,
+    replay_cache: RwLock<ReplayCache>,
+    config: crate::dot::config::DotConfig,
 }
 
 impl DotGateway {
+    /// `source_peer_key` is the public key of the envelope's source peer, resolved from the
+    /// identity registry (RFC-0009), and `source_peer_algorithm` is the algorithm that key
+    /// belongs to — the gateway verifies the envelope was signed by its actual source, NOT by
+    /// itself. `current_epoch` is the gateway's own clock, not the envelope's.
     pub async fn process_envelope(
         &self,
         envelope: &DeterministicEnvelope,
-    ) -> Result<ProcessingResult, crate::dot::error::DotError> {
-        // 1. Verify signature (Class A)
-        envelope.verify(&self.identity.public_key)?;
+        source_peer_algorithm: &octo_ident::AlgorithmId,
+        source_peer_key: &[u8; 32],
+        current_epoch: u64,
+    ) -> Result<ProcessingResult, DotError> {
+        // 0. Version gate — reject unsupported versions
+        if envelope.version != DOT_PROTOCOL_VERSION {
+            return Err(DotError::UnsupportedVersion {
+                version: envelope.version,
+            });
+        }
 
-        // 2. Check replay cache (Class A)
+        // 0b. Reserved flag bits must be zero
+        const DOT_VALID_FLAGS_MASK: u64 = 0xFFFF;
+        if (envelope.flags & !DOT_VALID_FLAGS_MASK) != 0 {
+            return Err(DotError::Serialization(format!(
+                "Invalid envelope flags: reserved bits set (flags=0x{:016x})",
+                envelope.flags
+            )));
+        }
+
+        // 1. Verify envelope_id derivation and signature (Class A)
+        envelope.verify(source_peer_algorithm, source_peer_key)?;
+
+        // 2. TTL check — reject expired envelopes before forwarding
+        if envelope.ttl_hops == 0 {
+            return Err(DotError::TtlExpired { ttl: 0, hops: 0 });
+        }
+
+        // 3. Check replay cache (Class A) — keyed by the CURRENT EPOCH. The envelope's own
+        //    logical_timestamp is signed by the source and MUST NOT be used as the epoch.
         let mut cache = self.replay_cache.write().await;
-        cache.check_and_insert(envelope.envelope_id, envelope.logical_timestamp)?;
+        cache.check_and_insert(envelope.envelope_id, current_epoch)?;
 
-        // 3. Forward to all adapters
+        // 4. Forward to all adapters (Class C — transport-dependent)
         for adapter in &self.adapters {
-            for domain in self.connected_domains() {
-                adapter.send_message(&domain, envelope).await?;
+            let domain = BroadcastDomainId::new(
+                adapter.platform_type(),
+                &format!("{:02x?}", &envelope.source_peer[..8]),
+            );
+            // The trait takes the payload as a third argument and returns
+            // `Result<DeliveryReceipt, PlatformAdapterError>` — a failure here is logged
+            // and the loop continues.
+            match adapter.send_message(&domain, envelope, b"").await {
+                Ok(_receipt) => {}
+                Err(_e) => {}
             }
         }
 
@@ -839,6 +886,19 @@ impl DotGateway {
 ---
 
 ## Config Schema
+
+**This is the target configuration, not a dump of what the crate reads today.** Only the
+`dot:` section corresponds to a configuration struct that exists in the tree — `dot::config::DotConfig`,
+whose four sections (`network_id`, `gateway`, `replay_cache`, `platforms`) and every key under
+them match this file exactly. The `gdp:`, `dgp:`, `drs:`, `dom:` and `orr:` sections name
+configuration that **no crate reads yet**: some of their keys echo fields that exist elsewhere
+(`dom:`'s `max_pending_intents` and `max_per_mission` are `dom::admission::AdmissionConfig`'s,
+and `drs:`'s weights are `drs::mission_routing::AdaptiveWeights`'s), but **nothing in the tree
+loads an `octo-network.yaml`**, and there is no `orr` configuration struct at all. (Corrected in
+round 94: this section presented the whole file as the crate's schema with nothing to say about
+it, and the `orr:` section named a cover knob `cover_ratio` that matched **neither** RFC-0858's
+`COVER_RATIO` **nor** the shipped `drs::mission_routing::StealthConfig::cover_traffic_ratio` — a
+`u8` in percent, for an RFC-0856 that has no cover traffic at all — and stated no unit.)
 
 ```yaml
 # octo-network.yaml
@@ -894,7 +954,13 @@ orr:
   # shown here.
   # Cover traffic is OFF by default: RFC-0858 §6.2's COVER_RATIO and MIN_COVER_RATE
   # both default to 0, and a default deployment emits no cover traffic at all.
+  # §6.2 defines TWO knobs, both in BASIS POINTS (10000 = 1.0x) and neither in percent:
+  # COVER_RATIO (cover over real, for a Proportional domain) and MIN_COVER_RATE (a floor).
+  # The keys below are named after them. Neither is in the tree yet, and the shipped
+  # `StealthConfig::cover_traffic_ratio` is a DIFFERENT knob — percent, and reserved for an
+  # RFC-0856 that has no cover traffic (RFC-0858 mission 0858b tracks the removal).
   cover_ratio: 0
+  min_cover_rate: 0
 ```
 
 ---

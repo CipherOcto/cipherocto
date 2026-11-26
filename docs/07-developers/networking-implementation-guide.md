@@ -788,7 +788,10 @@ dom:
   max_per_mission: 10000
 
 orr:
-  default_hop_count: 3
+  # RFC-0858 bounds the route's hop count at 2 to 8 (§3.4) and specifies NO default and no
+  # selection rule: picking the hop count from a threat level is future work F1 (§Future
+  # Work). There is therefore no `default_hop_count` knob in this protocol, and none is
+  # shown here.
   # Cover traffic is OFF by default: RFC-0858 §6.2's COVER_RATIO and MIN_COVER_RATE
   # both default to 0, and a default deployment emits no cover traffic at all.
   cover_ratio: 0

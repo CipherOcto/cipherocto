@@ -1,9 +1,9 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 1.4.0
+version: 1.5.0
 created: 2026-05-25
-updated: 2026-11-22
+updated: 2026-11-25
 authors:
   - CipherOcto Core Team
 related:
@@ -931,7 +931,7 @@ This is enforced by:
 |--------|--------|------------|
 | Route correlation | High | Onion-compatible routing (RFC-0853) |
 | Mission exposure | High | Mission-scoped route isolation |
-| Participant enumeration | Medium | Stealth route mode |
+| Participant enumeration | Medium | **Nothing this RFC defines.** `MissionRoutePolicy::stealth_mode` is a **bool with no defined behaviour** — nothing consumes it (§13.1) — and RFC-0858 §8 forbids the local randomness that a randomized hop selection would need, so no stealth mechanism is specified here |
 
 ### Censorship
 
@@ -1209,6 +1209,7 @@ Trust state must be verifiable. Merkle commitments allow any node to verify trus
 | 1.1.0 | 2026-11-22 | **Amendment — the ORR integration points are corrected against RFC-0858 as it now stands (v1.9.0).** §11.1's relay-knowledge list now states RFC-0858 §2.3's partition exactly and says that the **route length is not hidden** — `hop_count` is a cleartext outer-header field — and that a relay does not learn the previous hop's gateway id; §11.3 no longer calls the onion encryption "probabilistic" (it is deterministic given its inputs, with the source's per-message ephemeral as the only source of freshness); and §4.2's `route_id` is marked as **a different object from RFC-0858 §2.1's**, with a different preimage and a different purpose. **No DRS scoring, weighting or selection rule changed** |
 | 1.2.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3.** §11.1 said it "states RFC-0858 §2.3's partition exactly", but §2.3 said the **opposite** — that a relay learns the previous hop's gateway id from the cleartext hop record, which the hop record does not contain. RFC-0858 was amended in v1.9.0/v1.10.0 and §2.3 now states the property §11.1 describes: a relay does not learn the previous hop's gateway id, only the previous hop's **transport peer address**. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 | 1.3.0 | 2026-11-22 | **Amendment — §11.1's partition now agrees with RFC-0858 §2.3 as it stands (v1.17.0).** §11.1 said it "states RFC-0858 §2.3's partition exactly", and the v1.2.0 amendment made that true against RFC-0858 v1.10.0 — but RFC-0858 v1.12.0 added a **third public fact**, the source's per-route message ordering, because the `freshness_witness` is a cleartext outer-header field and leaks that route's message order. §11.1's relay-knowledge list now names it, the "exactly" claim is scoped, and the correction is attributed to the RFC-0858 revision that made it. **No DRS scoring, weighting or selection rule changed**, and no envelope field, byte count, size, platform identifier or protocol version changed. |
+| 1.5.0 | 2026-11-25 | **Amendment — the Topology Leakage table's participant-enumeration row is corrected, and `MissionRoutePolicy::stealth_mode` is given a statement of what it is.** The row said "Participant enumeration | Medium | **Stealth route mode**" — crediting a mitigation this RFC does not define: `stealth_mode` is a **bool with no defined behaviour**, nothing consumes it (§13.1), and RFC-0858 §8 forbids the **local randomness** that a randomized hop selection would need, so there is no stealth mechanism to credit. The row now says that. The archived mission `0856b-drs-onion-mission-aware`, which implements this section, claimed "randomizing hop selection within trust bounds (RFC §13)" — a randomization §13 does not specify — and that record is amended in the same round. **No field, weight, route, byte or wire format changed** — this is a documentation correction. |
 | 1.4.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
 
 ## Related RFCs

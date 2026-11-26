@@ -137,16 +137,16 @@ graph TD
 
 | Module      | RFC  | Version | Files | Purpose                                                          |
 | ----------- | ---- | ------- | ----- | ---------------------------------------------------------------- |
-| **DOT**     | 0850 | v1.5.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
+\g<1>v1.6.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway      |
 | **DGP**     | 0852 | v1.0.0  | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy |
-| **OCrypt**  | 0853 | v1.4.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
+\g<1>v1.6.0  | 10    | Encryption: session handshake, onion layers, mission keys        |
 | **GDP**     | 0851 | v1.1.0  | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil         |
-| **PoRelay** | 0860 | v1.2.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
+\g<1>v1.3.0  | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring         |
 | **DPS**     | 0854 | v1.1.0  | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation     |
-| **MON**     | 0855 | v1.1.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
-| **DRS**     | 0856 | v1.3.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
+\g<1>v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance    |
+\g<1>v1.4.0  | 8     | Route selection: trust scoring, multi-path, domain routing       |
 | **DOM**     | 0857 | v1.2.0  | 9     | Overlay mempool: intents, admission, ordering, eviction          |
-| **ORR**     | 0858 | v1.18.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+\g<1>v1.64.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -154,13 +154,18 @@ graph TD
 > re-checked rots silently. The RFC's own frontmatter `version:` is authoritative; this
 > column is a convenience, and it is corrected whenever the sweep that found it stale runs
 > again (corrected on 2026-11-22, when four of the seven pins were found stale: RFC-0858 at
-> v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind).
+> v1.10.0, seven revisions behind, and RFC-0850, RFC-0853 and RFC-0856 each one behind; and
+> again on **2026-11-25**, when the round-75 sweep found **six** pins stale and the document
+> **contradicting itself** about RFC-0858 — the module table said v1.18.0 while §11 said
+> v1.10.0, and RFC-0858 stood at **v1.64.0**. The pins now read: RFC-0850 **v1.6.0**, RFC-0853
+> **v1.6.0**, RFC-0860 **v1.3.0**, RFC-0855 **v1.2.0**, RFC-0856 **v1.4.0** and RFC-0858
+> **v1.64.0**; RFC-0851, RFC-0852, RFC-0854 and RFC-0857 were already current).
 
 ---
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.4.0 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.6.0 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -330,7 +335,7 @@ pub struct GossipDomainId {
 
 ## 6. OCrypt — Overlay Cryptography
 
-**RFC:** 0853 | **Version:** v1.2.0 | **Files:** 10
+**RFC:** 0853 | **Version:** v1.6.0 | **Files:** 10
 
 ### 6.1 Components
 
@@ -387,7 +392,7 @@ pub enum ProofType {
 
 ## 8. MON — Mission Overlay Networks
 
-**RFC:** 0855 | **Version:** v1.1.0 | **Files:** 34
+**RFC:** 0855 | **Version:** v1.2.0 | **Files:** 34
 
 ### 8.1 Mission Lifecycle
 
@@ -432,7 +437,7 @@ pub enum MissionType {
 
 ## 9. DRS — Deterministic Route Selection
 
-**RFC:** 0856 | **Version:** v1.1.0 | **Files:** 8
+**RFC:** 0856 | **Version:** v1.4.0 | **Files:** 8
 
 ### 9.1 Trust Score Components
 
@@ -482,13 +487,15 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.10.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.64.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 
-**Corrected in 2026-11-22 against RFC-0858 v1.10.0.** The structure below was a pre-v1.3
-snapshot: RFC-0858's hop record has since become a **fixed wire structure** of **354 bytes**,
-and the hop index lives in it and nowhere else.
+**Corrected in 2026-11-22 against RFC-0858 v1.10.0, and re-checked in 2026-11-25 against
+RFC-0858 v1.64.0.** The structure below was a pre-v1.3 snapshot: RFC-0858's hop record has
+since become a **fixed wire structure** of **354 bytes**, and the hop index lives in it and
+nowhere else. The rendering below was checked field for field against §2.7.2 at v1.64.0 and
+still holds.
 
 The **wire** layout is RFC-0858 §2.7.2's, and §2.7.2's field order is normative. This block
 is a **readable rendering of that table**, not a Rust struct to be serialised: RFC-0858 §2.2's
@@ -558,7 +565,7 @@ pub struct MissionProofPolicy {
 
 ## 13. PoRelay — Proof-of-Relay
 
-**RFC:** 0860 | **Version:** v1.2.0 | **Files:** 12
+**RFC:** 0860 | **Version:** v1.3.0 | **Files:** 12
 
 ### 13.1 Relay Metrics
 

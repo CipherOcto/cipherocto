@@ -4,6 +4,28 @@
 
 Implemented (part of DRS module, 61 total DRS tests)
 
+## Amendment — 2026-11-25, after RFC-0858's seventy-fifth review round
+
+**This mission was written against RFC-0856 v1.0.0 and against the code as it stood then. The
+text below is the record of that work and is left as it was written.** Two of its statements
+are no longer true against RFC-0856 as it now stands (v1.5.0) and RFC-0858 as it now stands
+(v1.64.0), and they are corrected here.
+
+**The one that asserts a mechanism the specification does not define.**
+
+- **"Stealth routing: minimize metadata leakage by preferring high-censorship-resistance
+  carriers, avoiding known surveillance ASNs, randomizing hop selection within trust bounds
+  (RFC §13)"** is **withdrawn as a specification claim**. RFC-0856 §13 defines
+  `MissionRoutePolicy::stealth_mode` as a **bool** whose only comment is "conceal mission
+  topology", and **nothing consumes it** — there is no specified stealth behaviour to implement
+  (RFC-0856 v1.5.0 now says so in the row this mission's criterion was written against).
+  **"Randomizing hop selection"** is not merely undefined but **forbidden**: RFC-0858 §8 lists
+  **local randomness** among the _forbidden dependencies_ of route selection, because
+  deterministic selection is the property the whole construction rests on. And **"minimize
+  metadata leakage"** is a traffic-analysis claim this protocol does not make: RFC-0858 denies
+  traffic-analysis resistance outright (§6.3, §What This Protocol Does Not Do item 3), and a
+  route's length and the source's per-route message ordering are **public**.
+
 ## RFC
 
 RFC-0856: Deterministic Route Selection (DRS) — §11, §13, §16, §17, §18

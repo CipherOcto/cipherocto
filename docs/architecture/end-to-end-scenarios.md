@@ -953,8 +953,11 @@ These gaps surfaced while writing this doc. Each should become either a follow-o
 2. **Settlement token unit** — Scenario 10 settles in micro_octo_w. The actual ledger (stoolap off-chain vs on-chain) and the canonical currency (USD-pegged stablecoin vs OCTO token) is open.
 3. **Mid-stream refund formula** — Scenario 12 uses `tokens_received × per_token_rate`. The actual formula needs a spec (does the first token cost more? does context length matter?).
 4. **Dispute appeal SLA** — Scenario 13 mentions appeals but does not specify the SLA. Needs an RFC amendment.
-5. **Onion route key rotation** — Scenario 8 uses ORR but does not specify how the route keys rotate.
-   The ORR section in `architecture/octo-network-architecture.md` mentions mission key hierarchy but not rotation cadence.
+5. ~~**Onion route key rotation**~~ — **closed in RFC-0858 §9** (v1.4.5): rotation has six
+   requirements — a fresh `route_nonce`, a new `route_id`, a complete re-key, a counter restart
+   at 0, a recomputed route commitment, and the invalidation of the old route's derived keys —
+   and RFC-0858 v1.64.0 carries them in §9 and in §Key Files to Modify. The gap closed; the
+   entry stays only as a pointer to where it closed.
 
 ## Related RFCs
 

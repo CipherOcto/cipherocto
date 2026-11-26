@@ -200,12 +200,30 @@ jobs:
       #
       # The scope is the description surfaces. The RFCs and missions are
       # excluded on purpose: their review narratives name files and revisions
-      # as history, and a file that was deleted is a historical fact.
+      # as history, and a file that was deleted is a historical fact. The
+      # missions have their own gate below, which exempts the history window
+      # rather than the whole tree.
       #
       # It is BASELINED by construction: its backlog is empty, so it fails
       # only on NEW breakage.
       - name: Lint crate paths in the description surfaces
         run: python3 scripts/lint-doc-paths.py
+
+      # A mission is an instruction to an implementer, and a path inside one
+      # is a claim the reader can check. Missions are also the documents that
+      # MOVE: a mission is promoted out of deferred, an RFC moves out of draft,
+      # and every path that named them goes stale in the same instant.
+      #
+      # That defect shipped once already. RFC-0858's mission 0858b was
+      # promoted from missions/deferred to missions/open on 2026-11-26, and
+      # the archived mission 0858 kept naming the old path for a further
+      # commit — a path that no gate covered, because the path gate scans the
+      # description surfaces and, by design, not the missions.
+      #
+      # It is BASELINED: its backlog is the repository's existing dead paths
+      # inside missions, so it fails only on NEW breakage.
+      - name: Lint paths named inside missions
+        run: python3 scripts/lint-mission-paths.py
 
       # A test vector publishes a value and, in prose, describes the preimage the
       # value was computed over. If the description drops a field of the preimage

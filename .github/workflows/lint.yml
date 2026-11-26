@@ -207,6 +207,21 @@ jobs:
       - name: Lint crate paths in the description surfaces
         run: python3 scripts/lint-doc-paths.py
 
+      # A test vector publishes a value and, in prose, describes the preimage the
+      # value was computed over. If the description drops a field of the preimage
+      # it points at, an implementation that builds the preimage from the
+      # description computes a different digest from the published one — while the
+      # text claims the description is complete.
+      #
+      # ORR round 95 found exactly that, twice: the hop MAC's enumeration omitted
+      # the 19-byte domain label and the 2-byte hop index, and the replay key's
+      # enumeration omitted its 22-byte domain label.
+      #
+      # It is BASELINED by construction: its backlog is empty, so it fails only on
+      # NEW breakage.
+      - name: Lint the published vectors' preimage enumerations
+        run: python3 scripts/lint-orr-vector-preimages.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

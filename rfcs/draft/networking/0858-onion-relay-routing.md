@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Draft
-version: 1.84.0
+version: 1.85.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -3617,7 +3617,12 @@ seen from two sides, and they are **not** equally strong:
   delivery duplication, and it MUST be persistent across restarts for the same reason the
   source's counter is.
 
-**Replay key.**
+#### 10.2 What a relay keeps, and when it checks
+
+**Replay key.** (Moved here in v1.85.0: the definition sat at the end of **§10.1**, while
+§4.1's family table ("the preimage of §10.2") and Vector 6 ("as specified in §10.2 What a
+relay keeps, and when it checks") both cited **§10.2** for it — so every one of those
+citations landed a reader in a section that did not define it.)
 
 ```text
 replay_key = BLAKE3-256(
@@ -3630,8 +3635,6 @@ replay_key = BLAKE3-256(
 
 The replay key is bound to the **hop** as well as to the session and the message: a relay
 remembers that it has already seen this message on this route at this hop.
-
-#### 10.2 What a relay keeps, and when it checks
 
 ```text
 on receiving an envelope:
@@ -4636,7 +4639,8 @@ numbers are comparable.
 ## Adversary Analysis
 
 The 5-Question Adversary Test, answered for **the specification as corrected by revision
-1.84.0** (corrected in v1.84.0: the pointer was still at revision 1.83.0 — it had itself
+1.85.0** (corrected in v1.85.0: the pointer was still at revision 1.84.0 — it had itself
+been corrected in v1.84.0: the pointer was still at revision 1.83.0 — it had itself
 been corrected in v1.83.0: the pointer was still at revision 1.82.0 — it had itself
 been corrected in v1.82.0: the pointer was still at revision 1.81.0 — it had itself
 been corrected in v1.81.0: the pointer was still at revision 1.80.0 — it had itself
@@ -4701,7 +4705,7 @@ been corrected in v1.16.0 from revision 1.15.0, which had been corrected in v1.1
 revision 1.14.0, which had been corrected in v1.14.0 from
 revision 1.13.0, which had been corrected in v1.13.0 from revision 1.12.0, which had been
 corrected in v1.12.0 from revision 1.6.0, which was already
-stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-eight** rounds of
+stale at v1.6.1, and v1.4.9 had pointed at revision 1.4.4; **seventy-nine** rounds of
 specification
 changes have landed since v1.6.0, including the drop-reason registry and its eighteen names,
 the split of the `MAX_PLAINTEXT` rules, the `OrrError` count, the §4.1 family-table
@@ -4718,9 +4722,9 @@ v1.71.0 DRS-code-module closures and the v1.72.0 neighbour-version-record closur
 v1.75.0 knowledge-partition closures and the v1.76.0 carrier-ceiling closures and the
 v1.77.0 platform-inventory closures and the v1.78.0 non-claim closures and the
 v1.79.0 diagram closures and the v1.80.0 module-tree closures and the v1.81.0 ledger closures and the v1.82.0 class-mapping closures and the v1.83.0 compatibility-record closures and the
-v1.84.0 developer-guide code-claim closures.
+v1.84.0 developer-guide code-claim closures and the v1.85.0 test-vector closures.
 The five
-answers below were re-checked against the v1.84.0 text).
+answers below were re-checked against the v1.85.0 text).
 The shipped code does not implement the corrected protocol (§Key Files to Modify
 says so, and the review record says so), so the defense answer distinguishes what the
 SPECIFICATION provides from what the CODE currently provides.
@@ -4980,6 +4984,7 @@ to match.
 | Round 92 (the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine)                                                                                                                     | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r92-class-mapping-re-audit.md`                                                                                                             | **2 findings** — **1 HIGH, 1 MEDIUM**. The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` has a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly. **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row it cites that "deterministic given same keys/nonces" does not discriminate. The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row ✓. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection said the two tables have "**four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows and the "other way round" list below names **four** ✓ — a sentence written when the mapping had seven rows and not re-read when it grew ✓. **What the sweep found sound**: the shipped table's **six rows** and their classes ✓, this RFC's mapping's **nine rows** against RFC-0008's definitions ✓, and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000` with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100 ✓, with RFC-0860's own worked example compositing to **1188** ✓                                                                                                                                                                                                                                                                                                                                       |
 | Round 93 (the compatibility-record lens: the section's per-revision entries against the document's own revision record)                                                                                                                                                       | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r93-compatibility-record-lens.md`                                                                                                          | **2 findings** — **1 MEDIUM, 1 LOW**. The section carries **88** entries and the Version History **94** rows; six rows have no entry (v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1, v1.4.3), and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading — so **three revisions are unaccounted for**, and one of them matters. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**: v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**, so a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so. The v1.4.0 entry mentions it in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes and now have entries that say so, because a revision without an entry is a revision whose record a reader cannot check ✓. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states that **every revision from v1.4.4 onward is a rule change carrying the same `0x0105`** ✓. **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries ✓; the **order** ✓ — the entries ascend, and the combined headings are read by their first version, so the new entries slot in ✓; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Round 94 (the developer guide's code claims: its Rust example and its config schema, read against the tree)                                                                                                                                                                   | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r94-developer-guide-code-claim-lens.md`                                                                                                    | **3 findings** — **1 HIGH, 1 MEDIUM, 1 LOW**. The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". It called `envelope.verify` with **one** argument where `DeterministicEnvelope::verify` takes **two** (the algorithm the key belongs to — "**Dispatch source, not assumption (RFC-0009 AC#11)**"), passed the **envelope's own `logical_timestamp`** to the replay cache where `ReplayCache::check_and_insert` takes the **gateway's current epoch**, called `send_message` with **two** arguments where the trait takes **three** and returns a different error type, declared `Vec<Arc<dyn PlatformAdapter>>` where the field is `Vec<Box<dyn PlatformAdapter>>`, and **omitted three checks the shipped code performs** — the version gate, the reserved-flags mask and the TTL expiry. The **MEDIUM was a config schema that reads as the crate's and is not**: only the `dot:` section corresponds to a config struct in the tree, and the `orr:` section — this RFC's own — showed one knob, `cover_ratio`, matching **neither** `COVER_RATIO` **nor** the shipped `StealthConfig::cover_traffic_ratio`, with no unit, under a comment citing **two** knobs. The **LOW was two words for one thing**: **the live route** (twenty-nine) against **a real route** (once), **real envelopes** (thirteen) against none, **real traffic** (thirteen) against none, **live messages** (nine) against **real messages** (four), the symbol `real_traffic_rate` (seven), and **dummy traffic** in the FAQ — with no rule anywhere, so §6.1 now states that the live side is **live**, the cover side is **cover**, and **"real" is not a term of this RFC**. **What the sweep found sound**: the `dot:` config section key for key ✓, `GatewayIdentity` ✓, `GatewayClass::Edge` ✓, `ReplayCache::new` ✓, the adapter trait's RFC-0850 citations ✓, `BroadcastDomainId::new` ✓, and the ORR module tree round 90 regenerated ✓                                                                                                                                                                                                                                                                                              |
+| Round 95 (the published test vectors: each vector's description of the construction it was computed over, read against the construction)                                                                                                                                      | 2026-11-26 | `docs/reviews/orr-layered-onion-review-r95-test-vector-preimage-lens.md`                                                                                                          | **4 findings** — **1 HIGH, 2 MEDIUM, 1 LOW**. The **HIGH was an enumeration that dropped two fields while claiming to be complete**: Vector 4's hop-MAC preimage enumeration omitted the 19-byte domain label `"ocrypt:onion:v2:mac"` and the 2-byte hop index, and the v1.4.5 note under it said "The enumeration above is now the full one, field for field and in the same order" — so an implementation building the preimage from it would compute a different MAC from the published one, while the text called the enumeration complete. The **second MEDIUM was the same defect in Vector 6**: the replay key's preimage was described as "computed over `route_id`, `message_id` and `hop_index`", the three fields **after** the 22-byte label `"ocrypt:onion:v2:replay"`. The **third MEDIUM was a definition filed under the wrong section**: the replay key's preimage was defined at the end of §10.1 while §4.1's family table and Vector 6 both cited §10.2 for it — the definition now lives in §10.2, next to the check that uses it. The **LOW was an enumeration that described a field in words instead of naming it**: "preceded by its 4-byte length" where §3.1 step 2k names `payload_blob_length`. **The gate**: `scripts/lint-orr-vector-preimages.py`, wired into CI with an empty baseline, fails when a §Test Vectors paragraph names two or more fields of a preimage and not all of them, the domain label included. **What the sweep found sound**: every published value ✓ — the vectors' byte lengths all agree with the counts the text states, Vector 13's twelve carrier-ceiling arithmetic checks recompute ✓, Vector 1's route id and layered route root against §2.1 and §2.6 ✓, Vector 5's commitment against the root and epoch the suite publishes ✓, and the carriers' ceilings against RFC-0850's table as it stands ✓                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 **The count, reconciled (closes ONION-R3-CONS-19 and ONION-R3-GAP-28).** The numbers 29, 35
 and 67 all appeared in v1.2.0 for overlapping things, and the document was its own worst
@@ -11120,6 +11125,68 @@ traffic" comment — or an earlier revision's text — keep their words.
 its three-argument `send_message` ✓; `BroadcastDomainId::new(platform_type, platform_id)` ✓; and
 the guide's ORR module tree, which round 90 regenerated from the crate ✓.
 
+### Round 95 — the published vectors, and the preimages they claim to describe
+
+Round 94 read the developer guide against the tree. Round 95 reads the **published test
+vectors** — the values an implementer reproduces first — and asks of each one the question
+round 26 asked when it re-derived them: **does the description of the construction match the
+construction?**
+
+**4 findings: 1 HIGH, 2 MEDIUM, 1 LOW.** v1.85.0 closes them, and a new gate keeps them
+closed.
+
+**The HIGH was an enumeration that dropped two fields while claiming to be complete.** Vector 4
+publishes the hop MAC and describes its preimage: "the PREIMAGE covers, in this order: the
+header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`;
+the hop record's cleartext fields `relay_gateway`, `transport_vector_root`,
+`ephemeral_public_key` and `inclusion_path`; this hop's payload blob as received —
+ciphertext **and** tag — preceded by its 4-byte length; and the whole 128-byte
+`encrypted_next_hop` field, padding included". The v1.4.5 note under it says: "The
+enumeration above is now the full one, field for field and in the same order."
+
+**It was not the full one.** §3.1 step 2k's preimage begins with the 19-byte domain label
+`"ocrypt:onion:v2:mac"` and the 2-byte hop index, and the enumeration had **neither**. An
+implementation that built the preimage from the enumeration — which is what an enumeration is
+for — would compute a different MAC from the published `hop_mac`, and the text would have told
+it that the enumeration was complete. The published **value** was always right: round 26
+re-derived it under the full preimage. The **enumeration** was the stale half, and the note
+claimed otherwise. It now names the label and the hop index.
+
+**The second MEDIUM was the same defect in Vector 6.** The replay key's preimage was described
+as "computed over `route_id`, `message_id` and `hop_index`" — the three fields **after** the
+label, with the 22-byte label `"ocrypt:onion:v2:replay"` missing. The published
+`replay_key` values are correct; the description again did not build them.
+
+**The third MEDIUM was a definition filed under the wrong section, and the two citations
+that followed it.** The replay key's preimage was defined at the end of **§10.1** — a section
+titled "Message identifier uniqueness" — while §4.1's family table ("the preimage of §10.2")
+and Vector 6 ("as specified in §10.2 What a relay keeps, and when it checks") both cited
+**§10.2** for it, and §10.2 did not define it. Every citation landed a reader one section away
+from the definition, in a section about what a relay keeps. The definition now lives in
+§10.2, next to the check that uses it, and both citations are true.
+
+**The LOW was an enumeration that described a field in words instead of naming it.** Vector 4's
+enumeration said the payload blob was "preceded by its 4-byte length" where §3.1 step 2k names
+the field `payload_blob_length`. The field was there; its name was not. It is named now.
+
+**The gate.** "A published value's description of its construction is a claim" is a class the
+loop has now hit twice, so it gets a mechanical check:
+**`scripts/lint-orr-vector-preimages.py`**, wired into CI with an empty baseline. It reads
+every preimage the RFC defines, and every paragraph of §Test Vectors that enumerates one, and
+it fails when such a paragraph names two or more fields of a preimage but not all of them —
+including the preimage's domain label. Against the text as it stood before this round it
+reports both omissions; against the text as it stands now it reports none.
+
+**What the sweep found sound.** Every published **value** ✓ — the vectors' own lengths (the
+172-byte header, the three 354-byte hop records, the 928-byte blob, the 188-byte destination
+layer, the 156-byte descriptor, the three 96-byte instruction blocks, the 120-byte diversity
+preimage) all agree with the byte counts the text states, and Vector 13's twelve
+carrier-ceiling arithmetic checks recompute ✓; Vector 1's route id and layered route root
+against §2.1 and §2.6 ✓; Vector 5's commitment, whose preimage §2.6 completes with the root
+and the epoch the suite publishes ✓; Vector 6's per-hop scoping ✓; and the carriers' ceilings,
+which agree with RFC-0850's table as it stands after round 86's correction (BLE 244, IRC 512,
+LoRa 256, Slack 40000, UDP 65535, and the five that state their ceiling in characters) ✓.
+
 ## Economic Analysis
 
 ### Token Integration
@@ -13266,6 +13333,28 @@ and **no migration entry is required**.
   "real relay traffic" comment, or an earlier revision's text, keep their words because they
   are quotations.
 
+### v1.85.0 is not a wire change, and the published vectors' descriptions are corrected
+
+**Added in v1.85.0.** v1.85.0 corrects three descriptions of constructions and moves one
+definition to the section its citations already named. The wire version stays `0x0105` and
+**no migration entry is required**.
+
+**What an implementation must follow (v1.85.0).**
+
+- **Nothing changes on the wire.** No field, size, offset, key derivation or identifier
+  changes. The **values** the vectors publish were always correct and are unchanged.
+- **The hop MAC's preimage is §3.1 step 2k's, in full** — the 19-byte label
+  `"ocrypt:onion:v2:mac"`, the 2-byte hop index, the header's `route_id`, `message_id`,
+  `freshness_witness`, `layered_route_root` and `hop_count`, the hop record's cleartext
+  fields, the `payload_blob_length` delimiter, the payload blob as received and the whole
+  128-byte `encrypted_next_hop` field.
+- **The replay key's preimage is §10.2's** — the 22-byte label `"ocrypt:onion:v2:replay"`,
+  then `route_id`, `message_id` and `hop_index` (2 bytes, big-endian). The definition now
+  lives in §10.2, where §4.1's family table and Vector 6 already pointed.
+- **A published value's description of its construction is normative.** An implementation that
+  builds a preimage from §Test Vectors must build the one the section defines, field for
+  field, the domain label included.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -13626,10 +13715,11 @@ destination layer[0..24] XOR instructions plaintext[0..24]
 The two values are **different**: the keystreams are not shared.
 
 **The hop MAC** (BLAKE3-keyed, §3.1 step 2k; the PREIMAGE covers, in this order: the
+19-byte label `"ocrypt:onion:v2:mac"`; this hop's index as a 2-byte big-endian integer; the
 header's `route_id`, `message_id`, `freshness_witness`, `layered_route_root` and `hop_count`;
 the hop record's cleartext fields `relay_gateway`, `transport_vector_root`,
 `ephemeral_public_key` and `inclusion_path`; this hop's payload blob as received —
-ciphertext **and** tag — preceded by its 4-byte length; and the whole 128-byte
+ciphertext **and** tag — preceded by its 4-byte `payload_blob_length`; and the whole 128-byte
 `encrypted_next_hop` field, padding included):
 
 > **v1.4.5.** v1.4.3's description of this preimage omitted three fields that §3.1 step 2k
@@ -13637,6 +13727,13 @@ ciphertext **and** tag — preceded by its 4-byte length; and the whole 128-byte
 > payload blob's 4-byte length delimiter. The published `hop_mac` reproduces **only** under
 > the full §3.1 step 2k preimage, not under the shortened enumeration v1.4.3 printed. The
 > enumeration above is now the full one, field for field and in the same order.
+>
+> **Corrected in v1.85.0: the last sentence of that note was false until now.** The
+> enumeration it called "the full one" still omitted **two** fields of §3.1 step 2k — the
+> 19-byte domain label `"ocrypt:onion:v2:mac"` and the 2-byte hop index — so an
+> implementation that built the preimage from the enumeration would compute a different MAC
+> from the published `hop_mac`. The published **value** was always right (round 26 re-derived
+> it under the full preimage); the **enumeration** was not, and the note claimed it was.
 
 ```text
 hop_mac = 251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9
@@ -13711,8 +13808,11 @@ replay_key = db15436ab41a2875e70a0c9e912903c3fe61cba321500caa10ea7998fe66223a
 replay_key (hop_index = 1) = debfbcacd60009e882bd79fc28e6df24a4209d637a4e18057e526acc5934c160
 ```
 
-computed over `route_id`, `message_id` and `hop_index` as specified in
-§10.2 What a relay keeps, and when it checks.
+computed over the 22-byte domain label `"ocrypt:onion:v2:replay"`, then `route_id`,
+`message_id` and `hop_index` (2 bytes, big-endian), as specified in §10.2 What a relay keeps,
+and when it checks. (Corrected in v1.85.0: the enumeration printed only the three fields
+after the label, so an implementation that built the preimage from it would compute a
+different replay key from the published one.)
 
 > **v1.4.5.** v1.4.3 published only the `hop_index = 0` value, so the **per-(route, hop)**
 > scoping of §10.2 was not pinned by any published value: an implementation that dropped the
@@ -14354,6 +14454,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.82.0 | 2026-11-26 | **Round 92 — the class-mapping lens, again: the shipped class table's reconciliation against the mapping as it stands after it grew from seven rows to nine, 2 findings (1 HIGH / 1 MEDIUM), all closed here.** The **HIGH was an instruction that contradicts this RFC's own mapping**: the shipped `ORR_EXECUTION_CLASS_TABLE` carries a row "**Onion construction** — Class C", the reconciliation mapped it onto this RFC's "**Route construction**" row — **Class A** — and the file table told the code to change it accordingly ("it maps 'Onion construction' to Class C, where §RFC-0008 Execution Class Mapping makes route construction Class A"). **But the shipped operation is the onion's construction — the layered AEAD**: `construct_onion` takes a route and its hops and layers the encryption, and route construction in this RFC is route **selection** (§8, RFC-0856's DRS), which the shipped class table does not carry at all. The class this RFC gives the AEAD is **Class B** — the mapping's own "**Encryption/decryption** — **Class B**" row, and §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**" — so the instruction, followed, would class an AEAD operation as **consensus-critical Class A**, reopening the question the mapping's encryption row was amended in v1.15.0 to settle, and against the warning in the very row the instruction cites that the rationale is **not** "deterministic given same keys/nonces" — "that criterion does not discriminate, since the session-key and nonce derivations are equally deterministic and are Class A". The reconciliation now maps the shipped row to "**Encryption/decryption**" and **Class B**, and names the fifth uncovered row — "Route construction", Class A, which the shipped table does not carry because selection lives in DRS. The **MEDIUM was a count that contradicted the list three lines below it**: the subsection opened "the two tables have **four** rows in common by meaning and **five** rows that do not appear in either other", while the shipped table's **six** rows map onto **five** of this RFC's **nine** rows by meaning and the "other way round" list immediately below names **four** RFC rows that appear in neither table — a sentence written when the mapping had seven rows and never re-read when it grew. **What the sweep found sound**: the shipped table's **six rows** and their classes (the relay-verdict rows are comparisons and set membership with no clock and no IO, the session-key derivation and the hop MAC are pure functions, and the cover **rate** is a configured value with no timing model to classify); this RFC's mapping's **nine rows** against RFC-0008's definitions; and the RFC-0860 formula this RFC quotes — `composite = raw_score * stake_multiplier / 1000`, with `raw_score` at most **950000**, which re-derives exactly from the 0–1000 sub-scores, the 0–500 diversity bonus and the weights 300 + 250 + 200 + 150 + 100, and RFC-0860's own worked example composites to **1188**, which is the figure that shows the scale is **not** 0-to-1000. **The wire version does NOT move**: v1.82.0 corrects a reconciliation and an instruction, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.83.0 | 2026-11-26 | **Round 93 — the compatibility-record lens: the section's per-revision entries against the document's own revision record, 2 findings (1 MEDIUM / 1 LOW), all closed here.** The section carries **88** entries and the Version History **94** rows; six rows have no entry — v1.0.0, v1.1.0, v1.3.1, v1.3.2, v1.4.1 and v1.4.3 — and v1.4.3 is covered by the combined "v1.4.2 and v1.4.3" heading, so **three revisions are unaccounted for**. The **MEDIUM was a revision that changed the wire, with the same version byte as the revision before it, and no entry at all**: **v1.3.2** rewrote the layering model to agree with §2.7.5 — under the v1.3.1 text "the hop records of hops 1 to `hop_count - 1` were **never transmitted**" — and recomputed the published hop-MAC values "**with** the freshness witness in the preimage", where v1.3.1's "reproduced only without it"; and **the version byte did not move**, because v1.3.0, v1.3.1 and v1.3.2 all carry **`0x0103`**. So a v1.3.1 peer and a v1.3.2 peer accept each other's envelopes at the version gate and then mis-parse them, and the record did not say so; the v1.4.0 entry mentions the change in passing — "**The layering model changed in v1.3.2**" — but treats "v1.3.x" as one wire format. **v1.3.1** and **v1.4.1** changed no bytes — the first added the six template sections, the second corrected the _statement_ of which header fields the MAC covers — and they now have entries that say so, because a revision without an entry in this section is a revision whose record a reader cannot check. The **LOW was that the section never said which revisions matter**: with ninety-odd entries, most of them headed "is not a wire change", the four that broke the wire were buried; the section now opens with a table of them and states plainly that **every revision from v1.4.4 onward is a rule change and every one of them carries the same `0x0105`**, which is what §What This Protocol Does Not Do, item 9, means by "no wire-level version distinction between behaviour". **What the sweep found sound**: the **wire claims themselves** — every entry's statement about the wire version agrees with its Version History row, checked mechanically across all eighty-eight entries, and no entry claims a wire change its row denies or the other way about; the **order** — the entries ascend, and the two combined headings are read by their first version, so the new entries slot in without disturbing it; and the **version values** — the v1.4.0 entry's `0x0104`, the current `0x0105`, and the `0x0103` that v1.3.0, v1.3.1 and v1.3.2 all carry. **The wire version does NOT move**: v1.83.0 corrects the compatibility record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 | 1.84.0 | 2026-11-26 | **Round 94 — the developer guide's code claims: its Rust example and its config schema, read against the tree, 3 findings (1 HIGH / 1 MEDIUM / 1 LOW), all closed here.** The **HIGH was an example that does not compile, and that is weaker than the code it claims to show**: the guide's "Integration with Existing Network" section was headed `// crates/octo-network/src/network.rs (extended)` and opened with a `Network` struct holding `peers: RwLock<Vec<String>>` — **no `Network` struct exists in any crate**, and the guide's own Overview says that peer list "was removed". The example called `envelope.verify(&self.identity.public_key)` with **one** argument, where `DeterministicEnvelope::verify` takes **two** — the algorithm the key belongs to, and the key — and where the shipped code's own comment says the algorithm is "**Dispatch source, not assumption (RFC-0009 AC#11)**"; it passed `envelope.logical_timestamp` to the replay cache, where `ReplayCache::check_and_insert` takes `(envelope_id: [u8; 32], current_epoch: u64)` — the **gateway's current epoch** — and where the example had no epoch parameter at all, so a replay cache keyed by the envelope's own timestamp is not a replay cache; it called `adapter.send_message(&domain, envelope)` with **two** arguments, where `PlatformAdapter::send_message` takes **three** — the payload as well — and returns `Result<DeliveryReceipt, PlatformAdapterError>`, so the `?` would not convert into `DotError`; it declared `adapters: Vec<Arc<dyn PlatformAdapter>>`, where the shipped field is `Vec<Box<dyn PlatformAdapter>>`; and it **omitted three checks the shipped code performs** — the version gate against `DOT_PROTOCOL_VERSION`, the reserved-flags mask (`DOT_VALID_FLAGS_MASK`) and the TTL expiry check. A developer implementing from the guide would have written a gateway that accepts an unsupported protocol version, accepts reserved flag bits, forwards expired envelopes, and keys its replay cache on the envelope's own clock. The example is now the shipped `DotGateway::process_envelope`, and it says where it comes from. The **MEDIUM was a config schema that reads as the crate's and is not**: the guide's `## Config Schema` block is presented as `octo-network.yaml`, and the Overview says the guide "bridges the gap between protocol specification and working Rust code", but only the `dot:` section corresponds to a configuration struct in the tree — `dot::config::DotConfig`, whose four sections and every key under them match the guide exactly — while the `gdp:`, `dgp:`, `drs:`, `dom:` and `orr:` sections correspond to **no** configuration struct at all. The `orr:` one is this RFC's own: it showed a single knob, `cover_ratio`, matching **neither** this RFC's `COVER_RATIO` **nor** the shipped `drs::mission_routing::StealthConfig::cover_traffic_ratio` — a `u8` in percent, reserved for an RFC-0856 that has no cover traffic — under a comment that cited §6.2's `COVER_RATIO` **and** `MIN_COVER_RATE`, two knobs, and stated no unit. The schema now says plainly that it is the **target** configuration and that only `dot:` is read by the crate today, and the `orr:` section names both knobs and their unit. The **LOW was two words for one thing, and no rule anywhere**: the document called the source's own route **the live route** twenty-nine times and **a real route** once, its envelopes **real envelopes** (thirteen) and never **live envelopes**, its traffic **real traffic** (thirteen) and never **live traffic**, and its messages **both** — nine **live messages** against four **real messages** — while §6.2's rate symbol was `real_traffic_rate` (seven occurrences) and the FAQ called the cover side **dummy traffic**. §6.1 now states the rule: **the live side is "live", the cover side is "cover", and "real" is not a term of this RFC**; the thirty-odd sites are corrected and the symbol is **`live_traffic_rate`**, while the places that quote the shipped code's own "real relay traffic" comment, or an earlier revision's text, keep their words. **What the sweep found sound**: the `dot:` configuration section, key for key ✓; `GatewayIdentity`'s fields and its id derivation ✓; `GatewayClass::Edge` ✓; `ReplayCache::new(window_duration, max_entries)` ✓; the adapter trait's RFC-0850 citations and its three-argument `send_message` ✓; `BroadcastDomainId::new(platform_type, platform_id)` ✓; and the guide's ORR module tree, which round 90 regenerated from the crate ✓. **The wire version does NOT move**: v1.84.0 corrects a description document, a rate symbol's name and a record, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
+| 1.85.0 | 2026-11-26 | **Round 95 — the published test vectors: each vector's description of the construction it was computed over, read against the construction, 4 findings (1 HIGH / 2 MEDIUM / 1 LOW), all closed here.** The **HIGH was an enumeration that dropped two fields while claiming to be complete**: Vector 4's hop-MAC preimage enumeration omitted the 19-byte domain label `"ocrypt:onion:v2:mac"` and the 2-byte hop index that §3.1 step 2k's preimage begins with, and the v1.4.5 note under the vector said "The enumeration above is now the full one, field for field and in the same order" — so an implementation that built the preimage from the enumeration would compute a different MAC from the published `hop_mac`, and the text told it the enumeration was complete. The published **value** was always right (round 26 re-derived it under the full preimage); the enumeration was the stale half. It now names the label and the hop index. The **second MEDIUM was the same defect in Vector 6**: the replay key's preimage was described as "computed over `route_id`, `message_id` and `hop_index`" — the three fields **after** the 22-byte domain label `"ocrypt:onion:v2:replay"`, which was missing. The **third MEDIUM was a definition filed under the wrong section, and two citations that followed it**: the replay key's preimage was defined at the end of **§10.1** — a section titled "Message identifier uniqueness" — while §4.1's family table ("the preimage of §10.2") and Vector 6 ("as specified in §10.2 What a relay keeps, and when it checks") both cited **§10.2** for it, and §10.2 did not define it. The definition now lives in §10.2, next to the check that uses it, and both citations are true. The **LOW was an enumeration that described a field in words instead of naming it**: "preceded by its 4-byte length" where §3.1 step 2k names the field `payload_blob_length`. **The gate**: "a published value's description of its construction is a claim" is a class the loop has now hit twice, so it gets **a mechanical check** — **`scripts/lint-orr-vector-preimages.py`**, wired into CI with an empty baseline. It reads every preimage the RFC defines and every §Test Vectors paragraph that enumerates one, and fails when such a paragraph names two or more fields of a preimage but not all of them, the domain label included; against the text as it stood before this round it reports both omissions, and against the text as it stands now it reports none. **What the sweep found sound**: every published **value** ✓ — the vectors' own lengths (the 172-byte header, the three 354-byte hop records, the 928-byte blob, the 188-byte destination layer, the 156-byte descriptor, the three 96-byte instruction blocks, the 120-byte diversity preimage) all agree with the byte counts the text states ✓; Vector 13's twelve carrier-ceiling arithmetic checks recompute ✓; Vector 1's route id and layered route root against §2.1 and §2.6 ✓; Vector 5's commitment, whose preimage §2.6 completes with the root and the epoch the suite publishes ✓; Vector 6's per-hop scoping ✓; and the carriers' ceilings, which agree with RFC-0850's table as it stands after round 86's correction (BLE 244, IRC 512, LoRa 256, Slack 40000, UDP 65535, and the five that state their ceiling in characters) ✓. **The wire version does NOT move**: v1.85.0 corrects two descriptions of constructions and moves one definition to the section its citations already named, not the format, so protocol_version stays 0x0105. Status remains **Draft**. |
 
 ## Related RFCs
 

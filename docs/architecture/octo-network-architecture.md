@@ -1,11 +1,22 @@
 # Octo-Network Architecture
 
-> **Version:** 1.0.0
-> **Date:** 2026-05-30
+> **Version:** 1.1.0
+> **Date:** 2026-11-26
 > **Status:** Draft
 > **Crate:** `octo-network`
 > **Lines:** 55,316 across 179 source files (`crates/octo-network/src`, `.rs` files)
 > **RFCs:** 0850-0860
+>
+> **v1.1.0 (2026-11-26)** — the **platform inventory** is completed and the **measured
+> statistics** are refreshed. v1.0.0 listed **20** platform types and **19** adapter crates,
+> while RFC-0850 defines **23** platform types, RFC-0863 states "**23** platform adapters", and
+> the tree carries **23** adapter crates: **QUIC (0x0015)**, **TCP (0x0016)** and **UDP (0x0017)**
+> were absent from §15.1, and **NativeP2P**, **QUIC**, **TCP** and **UDP** were absent from
+> §16.1. RFC-0858 §2.7.7 names all three of the missing carriers — Webhook, NativeP2P, **QUIC**
+> and **TCP** are the **Unlimited** carriers, and **UDP's 65535-byte** ceiling is one byte below
+> Matrix's 65536 — so the omission removed carriers this stack reasons about. §16.1's **Lines**
+> and **Tests** columns and §17's totals are recomputed under this document's own convention
+> (total `.rs` lines under the crate's `src/`).
 
 ## Table of Contents
 
@@ -35,7 +46,7 @@
 
 ```mermaid
 graph TB
-    subgraph Platforms["Platform Adapters (19)"]
+    subgraph Platforms["Platform Adapters (23)"]
         P1[Telegram]
         P2[Discord]
         P3[Matrix]
@@ -55,6 +66,10 @@ graph TB
         P17[Bluetooth]
         P18[LoRa]
         P19[WebRTC]
+        P20[NativeP2P]
+        P21[QUIC]
+        P22[TCP]
+        P23[UDP]
     end
 
     subgraph DOT["DOT (RFC-0850)"]
@@ -212,7 +227,7 @@ graph LR
         T11[download_media]
     end
 
-    subgraph Adapters["19 Adapters"]
+    subgraph Adapters["23 Adapters"]
         A1[Telegram]
         A2[Discord]
         A3[Matrix]
@@ -232,6 +247,10 @@ graph LR
         A17[Bluetooth]
         A18[LoRa]
         A19[WebRTC]
+        A20[NativeP2P]
+        A21[QUIC]
+        A22[TCP]
+        A23[UDP]
     end
 
     Trait --> Adapters
@@ -636,7 +655,15 @@ All modules share these core types from `octo-core`:
 
 ## 15. Key Data Types
 
-### 15.1 Platform Types (20 total)
+### 15.1 Platform Types (23 total)
+
+**This table mirrors RFC-0850's Supported Platform Types table, and it is complete: RFC-0850
+defines twenty-three platform types, `0x0001` (Telegram) to `0x0017` (UDP), and this table lists
+all twenty-three.** (Corrected in v1.1.0: this table listed **twenty** and stopped at `0x0014`
+(QQ), so **QUIC (`0x0015`)**, **TCP (`0x0016`)** and **UDP (`0x0017`)** were missing from it
+altogether — a gap of three, and RFC-0858 §2.7.7 names all three: Webhook, NativeP2P, **QUIC**
+and **TCP** are the four **Unlimited** carriers, and **UDP's 65535-byte** ceiling is one byte
+below Matrix's 65536.)
 
 | ID     | Platform  | Max Payload   | Fragment | Media |
 | ------ | --------- | ------------- | -------- | ----- |
@@ -660,6 +687,17 @@ All modules share these core types from `octo-core`:
 | 0x0012 | DingTalk  | 20000 chars   | No       | No    |
 | 0x0013 | Lark      | 30000 chars   | No       | Yes   |
 | 0x0014 | QQ        | 2000 chars    | Yes      | Yes   |
+| 0x0015 | QUIC      | Unlimited     | No       | No    |
+| 0x0016 | TCP       | Unlimited     | No       | No    |
+| 0x0017 | UDP       | 65535B        | Yes      | No    |
+
+**Fragment** is DOT's carrier-level fragmentation (§9 of RFC-0850, and §8.5's
+Carrier-Specific Fragmentation table): **QUIC** and **TCP** carry a DOT envelope in one
+stream frame — QUIC's ceiling is Unlimited and RFC-0850 §8.5 says "Stream-level framing, no
+fragmentation needed", and TCP's frame is length-prefixed with a 16 MB maximum — so neither
+fragments; **UDP** does, because RFC-0850 §8.9.2 caps a datagram at 65535 bytes with a 1400-byte
+practical limit and requires an envelope exceeding that to "be fragmented or sent via TCP".
+**Media** is the platform's media capability, and none of the three has one.
 
 ---
 
@@ -667,27 +705,42 @@ All modules share these core types from `octo-core`:
 
 ### 16.1 Adapter Crates
 
+**Twenty-three adapter crates, one per platform type in §15.1.** (Corrected in v1.1.0: this
+table listed **nineteen** and omitted **NativeP2P**, **QUIC**, **TCP** and **UDP** — four
+platform types the substrate implements and RFC-0850 defines, so the table and §15.1
+disagreed with each other and with RFC-0863's "**23** platform adapters".)
+
+**Lines** is the crate's total `.rs` lines under `src/`, and **Tests** is its count of
+`#[test]` and `#[tokio::test]` functions — the same convention this document's header uses for
+`octo-network`. (Corrected in v1.1.0: every one of the nineteen **Lines** figures and nine of
+the nineteen **Tests** figures were the values of **2026-05-30** and had drifted; the header's
+own totals were refreshed in RFC-0858's round 20 while these tables beside them were not.)
+
 | Crate                    | Platform  | Lines | Tests | Status      |
 | ------------------------ | --------- | ----- | ----- | ----------- |
-| `octo-adapter-telegram`  | Telegram  | 619   | 9     | Implemented |
-| `octo-adapter-discord`   | Discord   | 472   | 9     | Implemented |
-| `octo-adapter-matrix`    | Matrix    | 617   | 11    | Implemented |
-| `octo-adapter-whatsapp`  | WhatsApp  | 1,746 | 13    | Implemented |
-| `octo-adapter-bluesky`   | Bluesky   | 453   | 11    | Implemented |
-| `octo-adapter-twitter`   | Twitter   | 387   | 10    | Implemented |
-| `octo-adapter-reddit`    | Reddit    | 443   | 10    | Implemented |
-| `octo-adapter-wechat`    | WeChat    | 365   | 8     | Implemented |
-| `octo-adapter-dingtalk`  | DingTalk  | 401   | 11    | Implemented |
-| `octo-adapter-lark`      | Lark      | 385   | 9     | Implemented |
-| `octo-adapter-qq`        | QQ        | 366   | 9     | Implemented |
-| `octo-adapter-nostr`     | Nostr     | 634   | 13    | Implemented |
-| `octo-adapter-signal`    | Signal    | 423   | 8     | Implemented |
-| `octo-adapter-irc`       | IRC       | 728   | 24    | Implemented |
-| `octo-adapter-slack`     | Slack     | 265   | 13    | Implemented |
-| `octo-adapter-webhook`   | Webhook   | 473   | 14    | Implemented |
-| `octo-adapter-bluetooth` | Bluetooth | 433   | 11    | Implemented |
-| `octo-adapter-lora`      | LoRa      | 531   | 16    | Implemented |
-| `octo-adapter-webrtc`    | WebRTC    | 320   | 7     | Implemented |
+| `octo-adapter-telegram`  | Telegram  | 4,096 | 110   | Implemented |
+| `octo-adapter-discord`   | Discord   | 734   | 13    | Implemented |
+| `octo-adapter-matrix`    | Matrix    | 833   | 20    | Implemented |
+| `octo-adapter-whatsapp`  | WhatsApp  | 20,609| 214   | Implemented |
+| `octo-adapter-bluesky`   | Bluesky   | 533   | 11    | Implemented |
+| `octo-adapter-twitter`   | Twitter   | 465   | 10    | Implemented |
+| `octo-adapter-reddit`    | Reddit    | 522   | 10    | Implemented |
+| `octo-adapter-wechat`    | WeChat    | 450   | 8     | Implemented |
+| `octo-adapter-dingtalk`  | DingTalk  | 426   | 11    | Implemented |
+| `octo-adapter-lark`      | Lark      | 459   | 9     | Implemented |
+| `octo-adapter-qq`        | QQ        | 444   | 9     | Implemented |
+| `octo-adapter-nostr`     | Nostr     | 788   | 18    | Implemented |
+| `octo-adapter-signal`    | Signal    | 452   | 8     | Implemented |
+| `octo-adapter-irc`       | IRC       | 3,377 | 57    | Implemented |
+| `octo-adapter-slack`     | Slack     | 455   | 13    | Implemented |
+| `octo-adapter-webhook`   | Webhook   | 659   | 18    | Implemented |
+| `octo-adapter-bluetooth` | Bluetooth | 581   | 15    | Implemented |
+| `octo-adapter-lora`      | LoRa      | 543   | 16    | Implemented |
+| `octo-adapter-webrtc`    | WebRTC    | 349   | 7     | Implemented |
+| `octo-adapter-p2p`       | NativeP2P | 527   | 15    | Implemented |
+| `octo-adapter-quic`      | QUIC      | 1,495 | 36    | Implemented |
+| `octo-adapter-tcp`       | TCP       | 441   | 12    | Implemented |
+| `octo-adapter-udp`       | UDP       | 296   | 5     | Implemented |
 
 ### 16.2 Media Capability vs Implementation
 
@@ -710,6 +763,10 @@ All modules share these core types from `octo-core`:
 | Bluetooth | ❌ No      | Default      | Default        | BLE only                             |
 | LoRa      | ❌ No      | Default      | Default        | Radio only                           |
 | WebRTC    | ❌ No      | Default      | Default        | DataChannel only                     |
+| NativeP2P | ❌ No      | Default      | Default        | libp2p gossipsub, text only         |
+| QUIC      | ❌ No      | Default      | Default        | Raw stream, no media                 |
+| TCP       | ❌ No      | Default      | Default        | Raw byte stream, no media            |
+| UDP       | ❌ No      | Default      | Default        | Raw datagram, no media               |
 
 ---
 
@@ -719,7 +776,7 @@ All modules share these core types from `octo-core`:
 
 | Layer             | Description        | Coverage                                  |
 | ----------------- | ------------------ | ----------------------------------------- |
-| Unit tests        | Per-module tests   | 582+ tests                                |
+| Unit tests        | Per-module tests   | 1,933+ tests                                |
 | Integration tests | Cross-module tests | Envelope roundtrip, fragmentation, gossip |
 | Platform tests    | Per-adapter tests  | Config, encode/decode, capabilities       |
 
@@ -737,5 +794,5 @@ All modules share these core types from `octo-core`:
 | DOM        | 20+     |
 | ORR        | 25+     |
 | PoRelay    | 30+     |
-| Adapters   | 206     |
-| **Total**  | **788** |
+| Adapters   | 645     |
+| **Total**  | **2578** |

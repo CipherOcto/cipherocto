@@ -333,7 +333,6 @@ nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:834
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:990
 nonce store gc	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1048
 notactive (substrate-faithful	rfcs/accepted/process/0015-wallet-agent-operations.md:336
-operational requirements	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1045
 out-of-scope +	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:1883
 output envelope) only	rfcs/accepted/process/0011-e-vault-operations.md:602
 output envelope: outputenvelope<t>	rfcs/accepted/process/0011-e-vault-operations.md:318

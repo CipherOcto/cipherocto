@@ -1,12 +1,12 @@
 ---
 name: 0858b-layered-onion-cryptographic-remediation
-description: "Remediates the layered onion (ORR) against eighty-five rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
+description: "Remediates the layered onion (ORR) against eighty-six rounds of adversarial review. The layered onion provides NO confidentiality against its own relays. The four original CRITICALs remain the core of the work: (1) RFC-0858 §3.1 encrypts the next-hop instructions and the payload under the SAME session key and the SAME nonce, so ChaCha20-Poly1305 reuses the keystream and the Poly1305 key, and the reviewer PROVED it by recovering the first 96 bytes of the destination payload at the entry relay. (2) The per-hop ephemeral private key is BLAKE3(route_id || hop_index || tag), and route_id is public, so ANY observer recomputes every hop's private key and decrypts every layer. (3) route_id does not commit to the middle hops, so two different routes share derived keys. (4) The RFC's own canonical KDF lives in dead code while the shipped path uses a different one, and the exit sees the plaintext because the destination layer the RFC specifies was never implemented. Rounds 3 to 18 added nine more live code defects to the thirteen the RFC now enumerates, and the rules an implementation must follow, which this mission now carries as round-by-round addenda: the relay's two missing checks and its split length floors, the two AEAD opens' AADs, the destination's payload maximum and duplicate set, the keyed message_id, the durable counter and its atomic reservation, the replay state written only after the layer opens, the cover route's construction, the transport vector's provenance, the operational bounds and their loss procedures, and round 14's withdrawal of the claims the RFC's own body had already disowned. Round 19 added no live code defect — it swept the other documents that describe ORR, and amended five of them. Round 20 added none either: it verified that round 19's 35 closures were actually closed, found 15 places where a closure had been applied in one section and left standing elsewhere, and closed them — including one that had gone unapplied since round 18. This mission carries the RFC revision and the code fix. It is DEFERRED because RFC-0858 is still Draft and must be revised and accepted first."
 status: DEFERRED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.71"
+  v: "1.72"
   depends_on:
     - RFC-0858
     - RFC-0853
@@ -211,12 +211,12 @@ any of them:
   Role/Authority Coverage Table), Implicit Assumptions Audit, Adversary Analysis (5-Question),
   Lifecycle Requirements, Determinism Requirements and Error Handling all exist.
 - ~~§Adversarial Review records no rounds, and §Version History claims "29 fixes"~~ — the
-  RFC records **eighty-five** rounds (rounds 2 through 86, in its `§Adversarial Review`), and
+  RFC records **eighty-six** rounds (rounds 2 through 87, in its `§Adversarial Review`), and
   the version history is ascending and complete.
 - ~~§Key Files to Modify lists eleven files that do not exist~~ — every file it names exists.
 - ~~The §Test Vectors are prose, not byte-exact and not executable~~ — the vectors are
   byte-exact, **every** published value reproduces from the text under an independent
-  implementation, and the suite has grown to thirteen vectors.
+  implementation, and the suite has grown to fifteen vectors.
 - ~~The layer statement is missing~~ — the layering model is pinned in §2.7.5 and §3.1.
 
 **What still blocks the mission** is the RFC's **status**: it is Draft, and BLUEPRINT makes
@@ -226,7 +226,7 @@ acceptance a human decision.
 
 ### Phase 1 — the RFC revision
 
-**Done through RFC-0858 v1.76.0, across eighty-five review rounds.** The list below is the original
+**Done through RFC-0858 v1.77.0, across eighty-six review rounds.** The list below is the original
 round-2 scope, kept because it is the mission's definition of done; the RFC's own
 §Adversarial Review records what each round added and the addenda below carry the
 implementation rules. Item 2's forward-secrecy wording is **superseded** — see the note on it.
@@ -867,6 +867,54 @@ is the one claim nothing in the repository checks.** When this mission is execut
 documents it touches MUST have their relative links resolved against the tree — the
 prefix from `rfcs/<status>/<category>/` is `../../../`, and the documents were written as
 if the RFCs lived at `rfcs/<category>/`.
+
+### Phase 3 addendum — the round-87 rules, and a check that was asserted rather than performed
+
+Round 87 counted things: every registry, every table, every measured figure, checked against what
+it counts.
+
+- **The first HIGH was that the architecture document's platform inventory was incomplete.**
+  §15.1 listed **twenty** platform types and stopped at `0x0014` (QQ), while RFC-0850 defines
+  **twenty-three** (`0x0001` Telegram to `0x0017` UDP), RFC-0863 states "**23** platform
+  adapters", and the tree carries **23** adapter crates. **QUIC (`0x0015`), TCP (`0x0016`) and
+  UDP (`0x0017`)** appeared **nowhere** in the document — and RFC-0858 §2.7.7 names all three:
+  Webhook, NativeP2P, **QUIC** and **TCP** are the four **Unlimited** carriers, and **UDP's
+  65535-byte** ceiling is one byte below Matrix's 65536. §16.1's adapter table omitted
+  **NativeP2P, QUIC, TCP and UDP** for the same reason.
+- **The second HIGH was a false closure in round 86's own record.** Round 86 wrote that
+  "RFC-0850's twenty-one rows and the architecture document's '20 total' agree with their own
+  tables" and ticked "the platform table's count ✓". RFC-0850's table has **twenty-three**
+  rows, and the two documents did **not** agree — the difference was the three-carrier gap
+  above. Round 86 also read the adapter table's "433" beside Bluetooth as a **file count**; the
+  column is **Lines**, and 433 was a six-month-old snapshot of `src/lib.rs`. **A check that is
+  asserted rather than performed is not a check.**
+- **The first MEDIUM was a stale allocation map in an Accepted RFC.** RFC-0862's envelope
+  subtype allocation map allocated `0x01-0x15` to RFC-0850 platform types and reserved
+  `0x16-0x9F` for "future RFC-0850 platform types" — but RFC-0850 assigned `TCP=0x0016` and
+  `UDP=0x0017` in June 2026, so two live identifiers showed as reserved for four months. The
+  map's ownership was never in conflict, only its **status**.
+- **The second MEDIUM was a count without a date.** The reason-name registry's derivation
+  rule says "**Seven** of the eighteen are not the snake_case of their variant", and the
+  parenthesis beneath it says the old rule invalidated "**six of the registry's own fourteen
+  normative names**" — the counts **at v1.11.0**, read as a claim about the registry as it
+  stands. The parenthesis now says which revision it describes.
+- **The LOW was the mission's own vector count.** The mission said the suite had "grown to
+  **thirteen** vectors" while RFC-0858 publishes **fifteen** — Vectors 1 to 13, plus **2b** and
+  **2c**, which are separate published byte-exact vectors in their own right.
+- **The second LOW was a stale inventory of the carriers that live only in the platform
+  table**, which round 86 listed as "NativeP2P and TCP" and which is **ten** carriers:
+  NativeP2P, TCP, UDP and the seven character-valued ones.
+
+**The rules an implementation must follow (round 87)**: **a document that enumerates a set
+states how many the set has, and the count is checked against the set** — a set listed as
+twenty when the substrate defines twenty-three is not a rounding, it is a **gap**; **a
+soundness claim recorded as a tick is a claim, and a claim that was never performed is a
+defect in the record**; **a count that belongs to a revision says which revision**; and **an
+identifier allocation's status is as much a claim as its ownership**.
+
+**No new code or struct defect.** Round 87 found none, so this mission's two counts are
+unchanged — eighteen live functional code defects and eighteen live documentation and struct
+defects.
 
 ### Phase 3 addendum — the round-86 rules, and the contradiction that was papered over in the wrong document
 
@@ -1990,8 +2038,9 @@ addendum states a different count, the addendum is describing its own revision.
   the Merkle tree's internal node, `relay_hash`, `transport_hash`, `diversity_hash`) sit
   outside it and are not members of the family.
 - **§Error Handling has 26 rows**, one per failure on the peel path.
-- **§Test Vectors publishes thirteen vectors**, and every published value re-derives from the
-  RFC's text alone.
+- **§Test Vectors publishes fifteen vectors** — Vectors 1 to 13, plus **2b** and **2c**, which
+  are separate published byte-exact vectors in their own right — and every published value
+  re-derives from the RFC's text alone.
 
 ### Phase 3 addendum — the round-31 rules, and the mission's own counts are rules too
 

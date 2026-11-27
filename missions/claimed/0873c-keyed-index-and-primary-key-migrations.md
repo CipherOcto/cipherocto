@@ -108,7 +108,8 @@ primary-key tables.
       is process-local and resets on every restart, so no high-water mark is
       carried across processes and the "nonce reissue" is routine rather than
       spelling-specific.
-- [x] The mesh peer table canonicalizes `peer_did` on load and re-keys the
+- [x] The mesh peer table re-keys `peer_did` to the canonical form on load
+      and re-keys the
       record (Rule F11). The table's validator accepts the legacy base32
       spelling and the signature form, so two spellings of one peer are two
       records today.

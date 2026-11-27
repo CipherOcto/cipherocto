@@ -2152,7 +2152,13 @@ fn l3_capability_mint_dry_run_does_not_open_wallet() {
             "--caveats",
             r#"{"type":"before","value":4102444800}"#,
             "--holder",
-            "did:octo:holder-1",
+            // A **canonical** holder DID. The fixture used to be
+            // `did:octo:holder-1`, which is not a DID form the
+            // substrate recognizes: the canonical payload is 42-44
+            // characters of base58btc, and a bare name is a shape no
+            // identity form owns (RFC-0874 §A2 tells the forms apart by
+            // shape, not by prefix).
+            "did:octo:z4SjBq8JWriBDhMuhuUmTGjL4dCpQfBe7JrW4pvpbMAmg",
             "--root",
             "ab".repeat(32).as_str(),
             "--dry-run",

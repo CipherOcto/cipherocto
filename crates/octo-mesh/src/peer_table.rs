@@ -219,13 +219,34 @@ pub(crate) fn canonical_peer_did(peer_did: &str) -> Result<String, MeshError> {
         .map_err(|e| MeshError::InvalidDidShape(format!("{peer_did}: {e}")))
 }
 
-/// Validate a peer DID and return its canonical form.
+/// Validate an **operator-supplied** peer DID and return the form to
+/// store.
 ///
-/// The validation **is** the canonicalization: a DID the substrate's
-/// vocabulary does not recognize as an identity form is refused, and the
-/// retired base32 spelling is refused with it (RFC-0873 Rule F8).
+/// This is the **add** path, and it accepts what RFC-0873's artifact
+/// table says the peer table accepts: the canonical form or the
+/// signature form — the two are byte-indistinguishable, so a parser
+/// cannot tell them apart (Rule F8's exception). The retired legacy hex
+/// form is **not** in that set, and is refused here.
+///
+/// The distinction from [`canonical_peer_did`] is the point: the load
+/// path is a **data migration** over rows the substrate wrote, and a
+/// migration re-mints a legacy spelling (Rule F4, Rule F11); the add
+/// path is an operator typing a DID into a command, and the RFC's
+/// accepted-forms column for this artifact does not include the retired
+/// form. An operator who typed a retired spelling gets told so, rather
+/// than having it silently rewritten into the form the RFC says the
+/// table stores.
+///
+/// The stored value is the canonical form, so two spellings of one peer
+/// are one record (Rule F11).
 pub(crate) fn validate_peer_did(peer_did: &str) -> Result<String, MeshError> {
-    canonical_peer_did(peer_did)
+    // `CanonicalCodec::parse(s, false)` accepts the canonical form and
+    // the signature form — the two are the same bytes — and refuses the
+    // legacy hex forms and the retired base32 spelling.
+    use octo_ident::DidCodec;
+    octo_ident::CanonicalCodec::parse(peer_did, false)
+        .map(|wire| wire.as_str().to_owned())
+        .map_err(|e| MeshError::InvalidDidShape(format!("{peer_did}: {e}")))
 }
 
 /// Add a peer to the operator's local peer table (atomic TOML write).

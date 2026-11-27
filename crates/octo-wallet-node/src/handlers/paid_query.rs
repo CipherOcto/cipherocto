@@ -308,8 +308,11 @@ mod tests {
         id
     }
 
+    /// A canonical holder DID: the paid-query boundary validates the holder's
+    /// DID form (RFC-0873 §Accepted forms), so a test fixture must mint one
+    /// rather than spell a `did:octo:*` literal.
     fn sample_holder() -> WireDid {
-        WireDid::new("did:octo:zHolderDrain".to_string())
+        octo_ident::test_helpers::sample_wire(140)
     }
 
     /// Test helper: build a `Dqa` at `scale = 0` from an integer literal.

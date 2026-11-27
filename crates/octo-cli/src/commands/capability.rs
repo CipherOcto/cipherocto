@@ -1442,7 +1442,15 @@ mod tests {
                 .exit_code(),
             9
         );
-        validate_holder_did("did:octo:zAbc").expect("canonical DID accepted");
+        // A **real** canonical DID. The fixture used to be
+        // `did:octo:zAbc`, which is not one: the canonical payload is
+        // 42-44 characters of base58btc, and a three-character payload
+        // is a truncated shape that the substrate refuses (RFC-0874
+        // §A2 tells the forms apart by shape, not by prefix). The
+        // fixture passed a prefix check that no longer exists, and
+        // would have kept passing one that should not.
+        validate_holder_did(&octo_ident::test_helpers::sample_did(42))
+            .expect("canonical DID accepted");
     }
 
     /// TV-CAP5 — an unresolvable parent identifier is exit 12.

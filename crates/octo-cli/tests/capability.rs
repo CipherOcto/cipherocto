@@ -17,6 +17,16 @@ use assert_cmd::Command;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
+/// The holder DID these vectors mint to.
+///
+/// It used to be the literal `did:octo:zTest`, which is **not** a DID:
+/// the canonical payload is 42-44 characters of base58btc, and
+/// `zTest` is a five-character shape that the substrate refuses
+/// (RFC-0874 §A2 tells the forms apart by shape, not by prefix). The
+/// fixture passed a prefix check that no longer exists, and would have
+/// kept passing one that should not.
+const HOLDER_DID: &str = "did:octo:z4SjBq8JWriBDhMuhuUmTGjL4dCpQfBe7JrW4pvpbMAmg";
+
 fn octo() -> Command {
     let mut cmd = Command::cargo_bin("octo").expect("octo binary built");
     cmd.env("NO_COLOR", "1");
@@ -78,7 +88,7 @@ fn tv_cap1_list_emits_empty_capabilities_envelope_locked_exit_92() {
         .stderr(contains("wallet store is locked"));
 }
 
-/// TV-CAP6 — `capability mint --holder did:octo:zTest` reaches the
+/// TV-CAP6 — `capability mint --holder <canonical DID>` reaches the
 /// HSM/signing path. Currently adapted: the production mint path is
 /// hard-blocked by the SEC-03 root-secret guard with `Internal` (exit
 /// 64). When the substrate amendment lands, unignore and assert exit
@@ -93,7 +103,7 @@ fn tv_cap6_mint_signing_failed_exits_11() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -112,7 +122,7 @@ fn tv_cap6_mint_root_secret_blocked_exits_64() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -133,7 +143,7 @@ fn tv_cap3_mint_bad_caveats_exits_7() {
             "--caveats",
             r#"{"type":"foo"}"#,
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -258,7 +268,7 @@ fn tv_cap19_confirm_required() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
         ])
         .assert()
@@ -299,7 +309,7 @@ fn tv_cap19c_acknowledge_required_when_confirm_set() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             // Intentionally omit --confirm-acknowledge.
         ])
@@ -308,7 +318,7 @@ fn tv_cap19c_acknowledge_required_when_confirm_set() {
 }
 
 /// TV-CAP17 — `capability mint --dry-run` succeeds with
-/// `"preview_only": true` and the holder DID `did:octo:zTest`.
+/// `"preview_only": true` and the holder DID the canonical form.
 #[test]
 fn tv_cap17_mint_dry_run_preview() {
     octo()
@@ -318,7 +328,7 @@ fn tv_cap17_mint_dry_run_preview() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
             "--dry-run",
@@ -331,7 +341,7 @@ fn tv_cap17_mint_dry_run_preview() {
 
 /// CORR-12 — `capability mint --dry-run` echoes the canonical caveat
 /// set + holder DID to stderr (pastejacking defense). The canonical
-/// `would mint: holder=did:octo:zTest, caveats=[]` line must appear on
+/// `would mint: holder=<canonical DID>, caveats=[]` line must appear on
 /// stderr in addition to the dry-run envelope on stdout.
 #[test]
 fn tv_cap17b_mint_dry_run_stderr_echo() {
@@ -342,7 +352,7 @@ fn tv_cap17b_mint_dry_run_stderr_echo() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
             "--dry-run",
@@ -350,7 +360,7 @@ fn tv_cap17b_mint_dry_run_stderr_echo() {
         .assert()
         .code(0)
         .stderr(contains("would mint"))
-        .stderr(contains("did:octo:zTest"));
+        .stderr(contains(HOLDER_DID));
 }
 
 /// CORR-12 (variant) — `capability attenuate --dry-run` echoes the
@@ -444,7 +454,7 @@ fn tv_cap8_bad_caveat_json_exits_7() {
             "--caveats",
             "{not_json",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -464,7 +474,7 @@ fn tv_cap8b_caveat_payload_too_large_exits_7() {
             "--caveats",
             &huge,
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -482,7 +492,7 @@ fn tv_cap8c_unknown_caveat_tag_exits_7() {
             "--caveats",
             r#"[{"type":"foo","value":1}]"#,
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])
@@ -519,7 +529,7 @@ fn tv_cap2_canonical_mint_success_exits_0() {
             "--caveats",
             "[]",
             "--holder",
-            "did:octo:zTest",
+            HOLDER_DID,
             "--confirm",
             "--confirm-acknowledge",
         ])

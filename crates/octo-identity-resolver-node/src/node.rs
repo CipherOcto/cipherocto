@@ -92,18 +92,19 @@ pub struct IdentityResolverNodeConfig {
     /// Network transport (RFC-0863 NodeTransport).
     pub transport: Arc<NodeTransport>,
     /// HSM-routed identity (mission 0959-placeholder-identity-binding).
-    /// Resolver nodes are read-only by default; identity is optional
-    /// and used only to bind the announce's `RouterNodeId` to a
-    /// trustworthy key. Production deployments inject a real
-    /// resolver identity via this slot.
+    /// The identity binds the announce's `RouterNodeId` to a trustworthy
+    /// key. Production deployments inject a real resolver identity via this
+    /// slot.
     ///
-    /// **A node with no identity has no node id**, and a receiver with no
-    /// node id refuses **every** inbound envelope with
-    /// `ProtocolError::InvalidRecipient` (RFC-0875 Rule G5.12). The
-    /// misconfiguration is reported here rather than at construction:
-    /// `IdentityResolverNode::new` keeps its infallible signature, and the
-    /// refusal itself names the missing node id. A node that only serves
-    /// outbound traffic may legitimately run without one.
+    /// **The receiver role requires an identity.** A node with no identity
+    /// has no node id, and a receiver with no node id refuses **every**
+    /// inbound envelope with `ProtocolError::InvalidRecipient` (RFC-0875
+    /// Rule G5.12). That rule requires the misconfiguration to be reported
+    /// **at construction**, so `IdentityResolverNode::new` refuses with
+    /// `IdentityResolverNodeError::MissingIdentity` and no such node is
+    /// ever installed on a receiver path. The slot stays optional at the
+    /// type level so that a deployment configured without one is told, at
+    /// construction, that the configuration is not usable.
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
     /// Mesh network this node belongs to. The all-zero id is not a valid
     /// network identifier — it means "unset".
@@ -155,6 +156,12 @@ impl Default for IdentityResolverNodeConfig {
     ///
     /// Production deployments construct via struct-literal with all
     /// fields filled in.
+    ///
+    /// The default carries **no identity**, and the receiver role requires
+    /// one (RFC-0875 Rule G5.12), so this default config does **not**
+    /// produce a constructible node: `IdentityResolverNode::new` refuses it
+    /// with `IdentityResolverNodeError::MissingIdentity`. It is a starting
+    /// point for the other fields, not a working configuration.
     fn default() -> Self {
         Self {
             transport: Arc::new(NodeTransport::new(Vec::new())),
@@ -181,6 +188,18 @@ pub enum IdentityResolverNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+
+    /// The identity is absent, or its key is not 32 bytes, so the receiver
+    /// role has no node id to install on its dispatcher (RFC-0875 Rule
+    /// G5.12). The misconfiguration is reported **here**, at construction,
+    /// rather than surfacing later as a refusal of every inbound envelope.
+    #[error("the receiver role requires an identity (RFC-0875 Rule G5.12)")]
+    MissingIdentity,
+    /// The injected dispatcher does not carry this node's own node id
+    /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
+    /// dispatcher MUST carry that node's own node id).
+    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    DispatcherNodeIdMismatch,
     /// The node's announce could not be built or broadcast.
     #[error("announce failed: {0}")]
     AnnounceFailed(String),
@@ -197,6 +216,21 @@ pub enum IdentityResolverNodeError {
 /// produces. No config field exposes a ceiling today.
 pub const MAX_TTL_SECS: u64 = 3600;
 
+/// The node id the receiver role requires.
+///
+/// RFC-0875 Rule G5.12: the receiver path's dispatcher carries this node's
+/// own node id, and a node MUST NOT install a dispatcher whose `node_id` is
+/// `None`. The node id is the 32-byte public key, so an absent identity —
+/// or one whose key is any other length — leaves the receiver role without
+/// one. That is a misconfiguration, and it is reported at construction.
+fn required_node_id(config: &IdentityResolverNodeConfig) -> Result<[u8; 32], IdentityResolverNodeError> {
+    config
+        .identity
+        .as_ref()
+        .and_then(|i| i.public_key_bytes_array())
+        .ok_or(IdentityResolverNodeError::MissingIdentity)
+}
+
 /// The node's dispatcher: its own served kinds, its own node id.
 ///
 /// RFC-0872 Rule G5.6: the node serves its request kinds *and* the matching
@@ -211,16 +245,13 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// served-kind check would then be vacuous — and (iii) the node's TTL
 /// ceiling. The config is built as a literal rather than through
 /// `DispatcherConfig::permissive()`, which is a test-only helper.
-fn dispatcher_for(config: &IdentityResolverNodeConfig) -> ReferenceDispatcher {
+fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
     let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
         max_ttl_secs: MAX_TTL_SECS,
         served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
             crate::IDENTITY_RESOLVER_PAYLOAD_KINDS,
         ),
-        node_id: config
-            .identity
-            .as_ref()
-            .and_then(|i| i.public_key_bytes_array()),
+        node_id: Some(node_id),
     };
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
@@ -238,7 +269,7 @@ fn dispatcher_for(config: &IdentityResolverNodeConfig) -> ReferenceDispatcher {
 /// [`dispatcher_for`] instead, which carries this node's own node id, its
 /// own served kinds and its TTL ceiling.
 #[deprecated(
-    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(&config)`"
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(node_id)`"
 )]
 #[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn default_dispatcher() -> ReferenceDispatcher {
@@ -273,6 +304,8 @@ pub struct IdentityResolverNode {
     /// (defaults to [`DEFAULT_CHAIN_ID`] when `config.chain_id` is `None`).
     chain_id: ChainId,
     dispatcher: ReferenceDispatcher,
+    /// This node's own node id (RFC-0875 Rule G5.12).
+    node_id: [u8; 32],
     started: std::sync::atomic::AtomicBool,
 }
 
@@ -294,43 +327,63 @@ impl IdentityResolverNode {
     /// defaults to `LocalResolverBackend` over `self.registry` when
     /// `None`. Production deployments with cross-node resolver chains
     /// inject `Some(RemoteResolverBackend::arc(self.transport.clone()))`.
-    #[must_use]
-    pub fn new(config: IdentityResolverNodeConfig) -> Self {
-        let dispatcher = dispatcher_for(&config);
+    ///
+    /// # Errors
+    /// Returns [`IdentityResolverNodeError::MissingIdentity`] when no identity is configured, or
+    /// when the configured identity's key is not 32 bytes. RFC-0875 Rule
+    /// G5.12 requires the receiver role to have a node id, and requires the
+    /// misconfiguration to be reported at construction rather than as a
+    /// later refusal of every inbound envelope.
+    pub fn new(config: IdentityResolverNodeConfig) -> Result<Self, IdentityResolverNodeError> {
+        let node_id = required_node_id(&config)?;
+        let dispatcher = dispatcher_for(node_id);
         let registry = Self::materialize_registry(&config);
         let resolver_backend = Self::materialize_resolver_backend(&config, &registry);
         let write_coordinator = config.write_coordinator.clone();
         let chain_id = Self::materialize_chain_id(&config);
-        Self {
+        Ok(Self {
             config,
             registry,
             resolver_backend,
             write_coordinator,
             chain_id,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Construct a new `IdentityResolverNode` with a custom dispatcher.
-    #[must_use]
+    ///
+    /// # Errors
+    /// Returns [`IdentityResolverNodeError::MissingIdentity`] when no identity is configured, or
+    /// when the configured identity's key is not 32 bytes, and
+    /// [`IdentityResolverNodeError::DispatcherNodeIdMismatch`] when the injected dispatcher does
+    /// not carry this node's own node id. RFC-0875 Rule G5.12 makes the
+    /// receiver path's dispatcher the node's own, so an injected dispatcher
+    /// is admitted only when it agrees.
     pub fn with_dispatcher(
         config: IdentityResolverNodeConfig,
         dispatcher: ReferenceDispatcher,
-    ) -> Self {
+    ) -> Result<Self, IdentityResolverNodeError> {
+        let node_id = required_node_id(&config)?;
+        if dispatcher.config().node_id != Some(node_id) {
+            return Err(IdentityResolverNodeError::DispatcherNodeIdMismatch);
+        }
         let registry = Self::materialize_registry(&config);
         let resolver_backend = Self::materialize_resolver_backend(&config, &registry);
         let write_coordinator = config.write_coordinator.clone();
         let chain_id = Self::materialize_chain_id(&config);
-        Self {
+        Ok(Self {
             config,
             registry,
             resolver_backend,
             write_coordinator,
             chain_id,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Default `registry` from `IdentityResolverNodeConfig.registry`,
@@ -641,7 +694,8 @@ fn self_clone_to_receiver(node: &IdentityResolverNode) -> Arc<dyn NetworkReceive
         resolver_backend: node.resolver_backend.clone(),
         write_coordinator: node.write_coordinator.clone(),
         chain_id: node.chain_id.clone(),
-        dispatcher: dispatcher_for(&node.config),
+        dispatcher: dispatcher_for(node.node_id),
+        node_id: node.node_id,
         started: std::sync::atomic::AtomicBool::new(true),
     });
     Arc::new(IdentityResolverNodeReceiver { node: arc })
@@ -658,11 +712,7 @@ fn self_clone_to_receiver(node: &IdentityResolverNode) -> Arc<dyn NetworkReceive
 #[async_trait]
 impl octo_protocol::node::SpecializedNode for IdentityResolverNode {
     fn node_id(&self) -> Option<octo_protocol::node::NodeId> {
-        self.config
-            .identity
-            .as_ref()
-            .and_then(|i| i.public_key_bytes_array())
-            .map(octo_protocol::node::NodeId)
+        Some(octo_protocol::node::NodeId(self.node_id))
     }
 
     fn signature_did(&self) -> Option<octo_protocol::WireDid> {
@@ -894,7 +944,7 @@ mod tests {
             transport: fresh_transport(),
             identity: Some(active_identity()),
             ..IdentityResolverNodeConfig::default()
-        })
+        }).expect("node")
     }
 
     /// Put a DID straight into the node's registry, bypassing the write
@@ -1023,7 +1073,7 @@ mod tests {
             chain_id: None,
             resolver_backend: None,
         };
-        let node = IdentityResolverNode::new(cfg);
+        let node = IdentityResolverNode::new(cfg).expect("node");
         let handle = rt().block_on(node.start()).expect("start should succeed");
         let _ = handle;
     }
@@ -1041,7 +1091,7 @@ mod tests {
             chain_id: None,
             resolver_backend: None,
         };
-        let node = IdentityResolverNode::new(cfg);
+        let node = IdentityResolverNode::new(cfg).expect("node");
         let _ = rt().block_on(node.start());
         let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, IdentityResolverNodeError::AlreadyStarted));
@@ -1060,7 +1110,7 @@ mod tests {
             chain_id: None,
             resolver_backend: None,
         };
-        let node = IdentityResolverNode::new(cfg);
+        let node = IdentityResolverNode::new(cfg).expect("node");
         // Build a payload with an unknown payload kind (random 16-byte UUID).
         let unknown_kind = PayloadKindId([0xAB; 16]);
         // A conforming fixture (RFC-0875): the kind is the only thing wrong
@@ -1113,7 +1163,7 @@ mod tests {
             chain_id: None,
             resolver_backend: None,
         };
-        let node = IdentityResolverNode::new(cfg);
+        let node = IdentityResolverNode::new(cfg).expect("node");
         let req = ResolveRequest(wire_str.clone());
         let payload = req.to_borsh().unwrap();
         let envelope = envelope_for(octo_protocol::payload_kind::IDENTITY_RESOLVE, payload);
@@ -1144,7 +1194,7 @@ mod tests {
             chain_id: None,
             resolver_backend: None,
         };
-        let node = IdentityResolverNode::new(cfg);
+        let node = IdentityResolverNode::new(cfg).expect("node");
         // Pre-register the DID so the empty-registry case doesn't trip.
         let mut pk_bytes = [0u8; 32];
         for (i, b) in pk_bytes.iter_mut().enumerate() {
@@ -1291,27 +1341,22 @@ mod tests {
     /// refuses every inbound envelope (RFC-0875 Rule G5.12). The refusal is
     /// the fail-closed outcome, and it names the missing node id.
     #[tokio::test]
-    async fn handle_envelope_refuses_everything_without_an_identity() {
-        let node = IdentityResolverNode::new(IdentityResolverNodeConfig {
+    async fn construction_refuses_a_resolver_without_an_identity() {
+        // A receiver with no node id refuses every inbound envelope
+        // (RFC-0875 Rule G5.12), and Rule G5.12 requires the
+        // misconfiguration to be **reported at construction**. So a
+        // resolver configured without an identity never reaches the
+        // transport at all — the constructor refuses it first.
+        let err = match IdentityResolverNode::new(IdentityResolverNodeConfig {
             transport: fresh_transport(),
             ..IdentityResolverNodeConfig::default()
-        });
-        let envelope = envelope_for(
-            octo_protocol::payload_kind::IDENTITY_RESOLVE,
-            ResolveRequest(did_for(&[0x56u8; 32]))
-                .to_borsh()
-                .expect("borsh"),
-        );
-        let err = node
-            .handle_envelope(&envelope)
-            .await
-            .expect_err("no node id");
-        let ProtocolError::InvalidRecipient(message) = &err else {
-            panic!("expected an invalid-recipient refusal, got {err:?}");
+        }) {
+            Ok(_) => panic!("a node without an identity must not construct"),
+            Err(e) => e,
         };
         assert!(
-            message.contains("no node id"),
-            "the refusal must name the missing node id, got: {message}"
+            matches!(err, IdentityResolverNodeError::MissingIdentity),
+            "the construction failure must name the missing identity, got {err:?}"
         );
     }
 }

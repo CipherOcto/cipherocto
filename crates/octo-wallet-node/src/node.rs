@@ -7,11 +7,15 @@
 //!
 //! ## Mission 0871a-wallet-node
 //!
-//! `WalletNode` advertises four payload kinds from the RFC-0871
-//! `WALLET_*` namespace. Each request envelope is dispatched via
-//! `EnvelopeDispatcher` (replay defense + signature verification) then
-//! routed to the appropriate handler (`sign`, `mint`, `attenuate`,
-//! `resolve`).
+//! `WalletNode` advertises five payload kinds: the four from the RFC-0871
+//! `WALLET_*` namespace (`sign`, `mint`, `attenuate`, `resolve`) plus the
+//! paid-query caveat bridge (`WALLET_PAID_QUERY_VERIFY`, Phase 5).
+//!
+//! Each request envelope is admitted by `ReferenceDispatcher::admit` — the
+//! ten-check acceptance check set (RFC-0875 Rule G5.9), which covers the
+//! replay window, the signature verification and the authorization vector
+//! — and only then routed to the appropriate handler. `EnvelopeDispatcher`
+//! is a different trait and is not on this path.
 
 use std::sync::Arc;
 
@@ -52,6 +56,13 @@ pub const RESPONSE_TTL_SECS: u64 = 60;
 #[derive(Clone)]
 pub struct WalletNodeConfig {
     /// Wallet's identity key (HSM-routed signing).
+    ///
+    /// The key's public half is the node's node id (RFC-0875 Rule G5.12),
+    /// so it must be 32 bytes. `WalletNode::new` refuses a configuration
+    /// whose key is any other length, with
+    /// [`WalletNodeError::MissingIdentity`], because a receiver role
+    /// without a node id refuses every inbound envelope and the rule
+    /// requires that misconfiguration to be reported at construction.
     pub identity: Arc<IdentityKey>,
     /// Holder registry the mint handler writes to (RFC-0957-A1 §Roles and
     /// Authorities gives the Token Issuer — the issuing node — the authority
@@ -100,6 +111,17 @@ pub enum WalletNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+    /// The identity does not yield a 32-byte public key, so the receiver
+    /// role has no node id to install on its dispatcher (RFC-0875 Rule
+    /// G5.12). The misconfiguration is reported **here**, at construction,
+    /// rather than surfacing later as a refusal of every inbound envelope.
+    #[error("the receiver role requires a 32-byte identity key (RFC-0875 Rule G5.12)")]
+    MissingIdentity,
+    /// The injected dispatcher does not carry this node's own node id
+    /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
+    /// dispatcher MUST carry that node's own node id).
+    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    DispatcherNodeIdMismatch,
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not a wallet payload kind")]
     UnknownPayloadKind(PayloadKindId),
@@ -124,7 +146,7 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// [`dispatcher_for`] instead, which carries this node's own node id, its
 /// own served kinds and its TTL ceiling.
 #[deprecated(
-    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(&config)`"
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(node_id)`"
 )]
 #[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn default_dispatcher() -> ReferenceDispatcher {
@@ -133,6 +155,20 @@ pub fn default_dispatcher() -> ReferenceDispatcher {
         Box::new(SystemClock),
         octo_protocol::dispatch::DispatcherConfig::permissive(),
     )
+}
+
+/// The node id the wallet's receiver role requires.
+///
+/// RFC-0875 Rule G5.12: the receiver path's dispatcher carries this node's
+/// own node id, and a node MUST NOT install a dispatcher whose `node_id` is
+/// `None`. The node id is the 32-byte public key, so an identity whose key
+/// is any other length leaves the receiver role without one. That is a
+/// misconfiguration, and it is reported at construction.
+fn required_node_id(config: &WalletNodeConfig) -> Result<[u8; 32], WalletNodeError> {
+    config
+        .identity
+        .public_key_bytes_array()
+        .ok_or(WalletNodeError::MissingIdentity)
 }
 
 /// The wallet's dispatcher: its own served kinds, its own node id.
@@ -149,13 +185,16 @@ pub fn default_dispatcher() -> ReferenceDispatcher {
 /// served-kind check would then be vacuous — and (iii) the node's TTL
 /// ceiling. The config is built as a literal rather than through
 /// `DispatcherConfig::permissive()`, which is a test-only helper.
-fn dispatcher_for(config: &WalletNodeConfig) -> ReferenceDispatcher {
+///
+/// The node id is a **parameter**, not an `Option`: a dispatcher with no
+/// node id is not constructible here at all.
+fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
     let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
         max_ttl_secs: MAX_TTL_SECS,
         served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
             crate::WALLET_PAYLOAD_KINDS,
         ),
-        node_id: config.identity.public_key_bytes_array(),
+        node_id: Some(node_id),
     };
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
@@ -168,29 +207,54 @@ fn dispatcher_for(config: &WalletNodeConfig) -> ReferenceDispatcher {
 pub struct WalletNode {
     config: WalletNodeConfig,
     dispatcher: ReferenceDispatcher,
+    /// This node's own node id (RFC-0875 Rule G5.12).
+    node_id: [u8; 32],
     started: std::sync::atomic::AtomicBool,
 }
 
 impl WalletNode {
     /// Construct a new `WalletNode`.
-    #[must_use]
-    pub fn new(config: WalletNodeConfig) -> Self {
-        let dispatcher = dispatcher_for(&config);
-        Self {
+    ///
+    /// # Errors
+    /// Returns [`WalletNodeError::MissingIdentity`] when the configured
+    /// identity does not yield a 32-byte public key. RFC-0875 Rule G5.12
+    /// requires the receiver role to have a node id, and requires the
+    /// misconfiguration to be reported at construction rather than as a
+    /// later refusal of every inbound envelope.
+    pub fn new(config: WalletNodeConfig) -> Result<Self, WalletNodeError> {
+        let node_id = required_node_id(&config)?;
+        let dispatcher = dispatcher_for(node_id);
+        Ok(Self {
             config,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Construct a new `WalletNode` with a custom dispatcher.
-    #[must_use]
-    pub fn with_dispatcher(config: WalletNodeConfig, dispatcher: ReferenceDispatcher) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// Returns [`WalletNodeError::MissingIdentity`] when the configured
+    /// identity does not yield a 32-byte public key, and
+    /// [`WalletNodeError::DispatcherNodeIdMismatch`] when the injected
+    /// dispatcher does not carry this node's own node id. RFC-0875 Rule
+    /// G5.12 makes the receiver path's dispatcher the node's own, so an
+    /// injected dispatcher is admitted only when it agrees.
+    pub fn with_dispatcher(
+        config: WalletNodeConfig,
+        dispatcher: ReferenceDispatcher,
+    ) -> Result<Self, WalletNodeError> {
+        let node_id = required_node_id(&config)?;
+        if dispatcher.config().node_id != Some(node_id) {
+            return Err(WalletNodeError::DispatcherNodeIdMismatch);
+        }
+        Ok(Self {
             config,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Register the node as a `NetworkReceiver` on the underlying transport
@@ -425,7 +489,8 @@ fn self_clone_to_receiver(node: &WalletNode) -> Arc<dyn NetworkReceiver> {
     // envelope.
     let arc = Arc::new(WalletNode {
         config: node.config.clone(),
-        dispatcher: dispatcher_for(&node.config),
+        dispatcher: dispatcher_for(node.node_id),
+        node_id: node.node_id,
         started: std::sync::atomic::AtomicBool::new(true),
     });
     Arc::new(WalletNodeReceiver { node: arc })
@@ -440,10 +505,7 @@ fn self_clone_to_receiver(node: &WalletNode) -> Arc<dyn NetworkReceiver> {
 #[async_trait]
 impl octo_protocol::node::SpecializedNode for WalletNode {
     fn node_id(&self) -> Option<octo_protocol::node::NodeId> {
-        self.config
-            .identity
-            .public_key_bytes_array()
-            .map(octo_protocol::node::NodeId)
+        Some(octo_protocol::node::NodeId(self.node_id))
     }
 
     fn signature_did(&self) -> Option<WireDid> {
@@ -643,7 +705,7 @@ mod tests {
             network_id: octo_protocol::node::NetworkId([1u8; 32]),
             network_secret: [0x42u8; 32],
         };
-        let node = WalletNode::new(cfg);
+        let node = WalletNode::new(cfg).expect("wallet node");
         let handle = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("runtime")
@@ -665,7 +727,7 @@ mod tests {
             network_id: octo_protocol::node::NetworkId([1u8; 32]),
             network_secret: [0x42u8; 32],
         };
-        let node = WalletNode::new(cfg);
+        let node = WalletNode::new(cfg).expect("wallet node");
         let _ = rt().block_on(node.start());
         let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, WalletNodeError::AlreadyStarted));
@@ -684,7 +746,7 @@ mod tests {
             network_id: octo_protocol::node::NetworkId([1u8; 32]),
             network_secret: [0x42u8; 32],
         };
-        let node = WalletNode::new(cfg);
+        let node = WalletNode::new(cfg).expect("wallet node");
         // Build a payload with an unknown payload kind (use a random 16-byte UUID).
         let unknown_kind = PayloadKindId([0xAB; 16]);
         // A conforming fixture (RFC-0875): the kind is the only thing wrong
@@ -717,7 +779,7 @@ mod tests {
     /// would still pass, which is the same shape as the mint-response defect
     /// in mission `0009-cj`: each half tested, nothing spanning the join.
     fn routed(config: WalletNodeConfig) -> WalletNode {
-        WalletNode::new(config)
+        WalletNode::new(config).expect("wallet node")
     }
 
     fn config_with(identity: Arc<IdentityKey>) -> WalletNodeConfig {
@@ -933,7 +995,7 @@ mod tests {
     #[test]
     fn envelope_paid_query_verify_is_refused_because_the_payload_has_no_holder() {
         let id = Arc::new(sample_identity());
-        let node = WalletNode::new(config_with(id));
+        let node = WalletNode::new(config_with(id)).expect("wallet node");
 
         let req = PaidQueryVerifyRequest {
             macaroon_id: [0x77; 16],
@@ -988,7 +1050,7 @@ mod tests {
             network_id,
             network_secret,
         };
-        let node = WalletNode::new(cfg);
+        let node = WalletNode::new(cfg).expect("wallet node");
         let _ = node.start().await.expect("start should succeed");
         // The announce the node emits must be verifiable with the key
         // derived from the configured shared secret — and only with it.
@@ -1019,7 +1081,7 @@ mod tests {
     /// An expired envelope is refused as expired (check 4).
     #[test]
     fn handle_envelope_refuses_an_expired_envelope() {
-        let node = WalletNode::new(config_with(Arc::new(sample_identity())));
+        let node = WalletNode::new(config_with(Arc::new(sample_identity()))).expect("wallet node");
         let identity = sample_identity();
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
@@ -1041,7 +1103,7 @@ mod tests {
     /// (check 6).
     #[test]
     fn handle_envelope_refuses_a_misaddressed_envelope() {
-        let node = WalletNode::new(config_with(Arc::new(sample_identity())));
+        let node = WalletNode::new(config_with(Arc::new(sample_identity()))).expect("wallet node");
         let identity = sample_identity();
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
@@ -1065,7 +1127,7 @@ mod tests {
     /// A payload kind the node does not serve is refused (check 5).
     #[test]
     fn handle_envelope_refuses_an_unserved_payload_kind() {
-        let node = WalletNode::new(config_with(Arc::new(sample_identity())));
+        let node = WalletNode::new(config_with(Arc::new(sample_identity()))).expect("wallet node");
         let identity = sample_identity();
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
@@ -1090,7 +1152,7 @@ mod tests {
     /// (check 8).
     #[test]
     fn handle_envelope_refuses_a_replayed_envelope_id() {
-        let node = WalletNode::new(config_with(Arc::new(sample_identity())));
+        let node = WalletNode::new(config_with(Arc::new(sample_identity()))).expect("wallet node");
         let envelope = envelope_for(
             octo_protocol::payload_kind::WALLET_SIGN_ED25519,
             SignRequest([0x11; 32]).to_borsh().expect("borsh"),

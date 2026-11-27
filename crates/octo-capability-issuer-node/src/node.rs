@@ -76,18 +76,20 @@ pub struct CapabilityIssuerNodeConfig {
     /// the wall clock.
     pub clock: Arc<dyn octo_cap_macaroon::Clock>,
     /// HSM-routed identity (mission 0959 placeholder-identity-binding).
-    /// When present, `broadcast_announce` derives the node id from
+    /// `broadcast_announce` derives the node id from
     /// `identity.public_key_bytes()` and signs the announce envelope with
-    /// it. When absent, the announce fails closed — an unsigned announce
-    /// would let anyone inject a phantom capability issuer.
+    /// it. An unsigned announce would let anyone inject a phantom
+    /// capability issuer, so the announce fails closed without a key.
     ///
-    /// **A node with no identity has no node id**, and a receiver with no
-    /// node id refuses **every** inbound envelope with
-    /// `ProtocolError::InvalidRecipient` (RFC-0875 Rule G5.12). The
-    /// misconfiguration is reported here rather than at construction:
-    /// `CapabilityIssuerNode::new` keeps its infallible signature, and the
-    /// refusal itself names the missing node id. A node that only serves
-    /// outbound traffic may legitimately run without one.
+    /// **The receiver role requires an identity.** A node with no identity
+    /// has no node id, and a receiver with no node id refuses **every**
+    /// inbound envelope with `ProtocolError::InvalidRecipient` (RFC-0875
+    /// Rule G5.12). That rule requires the misconfiguration to be reported
+    /// **at construction**, so `CapabilityIssuerNode::new` refuses with
+    /// `CapabilityIssuerNodeError::MissingIdentity` and no such node is
+    /// ever installed on a receiver path. The slot stays optional at the
+    /// type level so that a deployment configured without one is told, at
+    /// construction, that the configuration is not usable.
     pub identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
     /// Mesh network this node belongs to. The all-zero id is not a valid
     /// network identifier — it means "unset".
@@ -113,6 +115,18 @@ pub enum CapabilityIssuerNodeError {
     /// `start()` called when transport is already registered.
     #[error("already started")]
     AlreadyStarted,
+
+    /// The identity is absent, or its key is not 32 bytes, so the receiver
+    /// role has no node id to install on its dispatcher (RFC-0875 Rule
+    /// G5.12). The misconfiguration is reported **here**, at construction,
+    /// rather than surfacing later as a refusal of every inbound envelope.
+    #[error("the receiver role requires an identity (RFC-0875 Rule G5.12)")]
+    MissingIdentity,
+    /// The injected dispatcher does not carry this node's own node id
+    /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
+    /// dispatcher MUST carry that node's own node id).
+    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    DispatcherNodeIdMismatch,
     /// The node's announce could not be built or broadcast.
     #[error("announce failed: {0}")]
     AnnounceFailed(String),
@@ -128,6 +142,22 @@ pub enum CapabilityIssuerNodeError {
 /// config field exposes a ceiling today.
 pub const MAX_TTL_SECS: u64 = 3600;
 
+
+/// The node id the receiver role requires.
+///
+/// RFC-0875 Rule G5.12: the receiver path's dispatcher carries this node's
+/// own node id, and a node MUST NOT install a dispatcher whose `node_id` is
+/// `None`. The node id is the 32-byte public key, so an absent identity —
+/// or one whose key is any other length — leaves the receiver role without
+/// one. That is a misconfiguration, and it is reported at construction.
+fn required_node_id(config: &CapabilityIssuerNodeConfig) -> Result<[u8; 32], CapabilityIssuerNodeError> {
+    config
+        .identity
+        .as_ref()
+        .and_then(|i| i.public_key_bytes_array())
+        .ok_or(CapabilityIssuerNodeError::MissingIdentity)
+}
+
 /// The node's dispatcher: its own served kinds, its own node id.
 ///
 /// RFC-0872 Rule G5.6: the node serves its request kinds *and* the matching
@@ -142,16 +172,13 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// served-kind check would then be vacuous — and (iii) the node's TTL
 /// ceiling. The config is built as a literal rather than through
 /// `DispatcherConfig::permissive()`, which is a test-only helper.
-fn dispatcher_for(config: &CapabilityIssuerNodeConfig) -> ReferenceDispatcher {
+fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
     let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
         max_ttl_secs: MAX_TTL_SECS,
         served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
             crate::CAPABILITY_PAYLOAD_KINDS,
         ),
-        node_id: config
-            .identity
-            .as_ref()
-            .and_then(|i| i.public_key_bytes_array()),
+        node_id: Some(node_id),
     };
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
@@ -169,7 +196,7 @@ fn dispatcher_for(config: &CapabilityIssuerNodeConfig) -> ReferenceDispatcher {
 /// [`dispatcher_for`] instead, which carries this node's own node id, its
 /// own served kinds and its TTL ceiling.
 #[deprecated(
-    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(&config)`"
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(node_id)`"
 )]
 #[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn default_dispatcher() -> ReferenceDispatcher {
@@ -184,32 +211,54 @@ pub fn default_dispatcher() -> ReferenceDispatcher {
 pub struct CapabilityIssuerNode {
     config: CapabilityIssuerNodeConfig,
     dispatcher: ReferenceDispatcher,
+    /// This node's own node id (RFC-0875 Rule G5.12).
+    node_id: [u8; 32],
     started: std::sync::atomic::AtomicBool,
 }
 
 impl CapabilityIssuerNode {
     /// Construct a new `CapabilityIssuerNode`.
-    #[must_use]
-    pub fn new(config: CapabilityIssuerNodeConfig) -> Self {
-        let dispatcher = dispatcher_for(&config);
-        Self {
+    ///
+    /// # Errors
+    /// Returns [`CapabilityIssuerNodeError::MissingIdentity`] when no identity is configured, or
+    /// when the configured identity's key is not 32 bytes. RFC-0875 Rule
+    /// G5.12 requires the receiver role to have a node id, and requires the
+    /// misconfiguration to be reported at construction rather than as a
+    /// later refusal of every inbound envelope.
+    pub fn new(config: CapabilityIssuerNodeConfig) -> Result<Self, CapabilityIssuerNodeError> {
+        let node_id = required_node_id(&config)?;
+        let dispatcher = dispatcher_for(node_id);
+        Ok(Self {
             config,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Construct a new `CapabilityIssuerNode` with a custom dispatcher.
-    #[must_use]
+    ///
+    /// # Errors
+    /// Returns [`CapabilityIssuerNodeError::MissingIdentity`] when no identity is configured, or
+    /// when the configured identity's key is not 32 bytes, and
+    /// [`CapabilityIssuerNodeError::DispatcherNodeIdMismatch`] when the injected dispatcher does
+    /// not carry this node's own node id. RFC-0875 Rule G5.12 makes the
+    /// receiver path's dispatcher the node's own, so an injected dispatcher
+    /// is admitted only when it agrees.
     pub fn with_dispatcher(
         config: CapabilityIssuerNodeConfig,
         dispatcher: ReferenceDispatcher,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, CapabilityIssuerNodeError> {
+        let node_id = required_node_id(&config)?;
+        if dispatcher.config().node_id != Some(node_id) {
+            return Err(CapabilityIssuerNodeError::DispatcherNodeIdMismatch);
+        }
+        Ok(Self {
             config,
             dispatcher,
+            node_id,
             started: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// Register the node as a `NetworkReceiver` on the underlying transport.
@@ -414,7 +463,8 @@ fn self_clone_to_receiver(node: &CapabilityIssuerNode) -> Arc<dyn NetworkReceive
     // envelope.
     let arc = Arc::new(CapabilityIssuerNode {
         config: node.config.clone(),
-        dispatcher: dispatcher_for(&node.config),
+        dispatcher: dispatcher_for(node.node_id),
+        node_id: node.node_id,
         started: std::sync::atomic::AtomicBool::new(true),
     });
     Arc::new(CapabilityIssuerNodeReceiver { node: arc })
@@ -431,11 +481,7 @@ fn self_clone_to_receiver(node: &CapabilityIssuerNode) -> Arc<dyn NetworkReceive
 #[async_trait]
 impl octo_protocol::node::SpecializedNode for CapabilityIssuerNode {
     fn node_id(&self) -> Option<octo_protocol::node::NodeId> {
-        self.config
-            .identity
-            .as_ref()
-            .and_then(|i| i.public_key_bytes_array())
-            .map(octo_protocol::node::NodeId)
+        Some(octo_protocol::node::NodeId(self.node_id))
     }
 
     fn signature_did(&self) -> Option<octo_protocol::WireDid> {
@@ -648,7 +694,7 @@ mod tests {
 
     /// The shape a real deployment has: an identity that can sign the
     /// capability it issues. A node without one refuses `CAPABILITY_ISSUE`
-    /// (covered by `handle_envelope_refuses_capability_issue_without_an_identity`).
+    /// (covered by `construction_refuses_a_capability_issuer_without_an_identity`).
     fn test_config() -> CapabilityIssuerNodeConfig {
         CapabilityIssuerNodeConfig {
             transport: test_transport(),
@@ -668,14 +714,14 @@ mod tests {
 
     #[test]
     fn capability_issuer_node_constructs_and_starts() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let handle = rt().block_on(node.start()).expect("start should succeed");
         let _ = handle;
     }
 
     #[test]
     fn capability_issuer_node_rejects_double_start() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let _ = rt().block_on(node.start());
         let err = rt().block_on(node.start()).unwrap_err();
         assert!(matches!(err, CapabilityIssuerNodeError::AlreadyStarted));
@@ -711,7 +757,7 @@ mod tests {
 
     #[test]
     fn handle_envelope_rejects_unsupported_payload_kind() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let unknown_kind = PayloadKindId([0xAB; 16]);
         // A conforming fixture (RFC-0875): the kind is the only thing wrong
         // with it, so the refusal is the served-kind check and nothing else.
@@ -724,7 +770,7 @@ mod tests {
 
     #[test]
     fn handle_envelope_routes_capability_issue() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let req = IssueRequest {
             holder_did: sample_did(),
             capability: [0xab; 32],
@@ -742,85 +788,33 @@ mod tests {
     }
 
     #[test]
-    fn handle_envelope_refuses_capability_issue_without_an_identity() {
-        // Minting signs with the issuer key (RFC-0871 §G8). A node configured
-        // without one cannot produce a credential anybody can verify, so it
-        // refuses rather than emitting an unsigned placeholder bundle.
-        //
-        // The node has no identity, so it has no node id either, and the
-        // acceptance check set refuses **every** inbound envelope at the
-        // recipient check (RFC-0875 Rule G5.12). The handler's own
-        // identity gate is therefore unreachable through the node's own
-        // dispatcher — so this fixture injects a dispatcher that *does*
-        // carry a node id, and the handler's refusal is what is under test.
+    fn construction_refuses_a_capability_issuer_without_an_identity() {
+        // Minting signs with the issuer key (RFC-0871 §G8), and the receiver
+        // role needs a node id (RFC-0875 Rule G5.12). A node configured
+        // without an identity therefore has neither, and RFC-0875 Rule G5.12
+        // requires the misconfiguration to be **reported at construction**
+        // rather than surfacing later as a refusal of every inbound
+        // envelope. This is the shape that requirement asks for: the
+        // constructor refuses, so no such node ever reaches the transport.
         let mut config = test_config();
         config.identity = None;
-        let node = CapabilityIssuerNode::with_dispatcher(
-            config,
-            octo_protocol::dispatch::ReferenceDispatcher::new(
-                octo_protocol::dispatch::ValidationCache::new(),
-                Box::new(octo_protocol::SystemClock),
-                octo_protocol::dispatch::DispatcherConfig {
-                    max_ttl_secs: MAX_TTL_SECS,
-                    served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
-                        crate::CAPABILITY_PAYLOAD_KINDS,
-                    ),
-                    node_id: Some(fixture_node_id()),
-                },
-            ),
-        );
-        let req = IssueRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-        };
-        let envelope = conforming_envelope(
-            octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            req.to_borsh().unwrap(),
-        );
-        let err = node.handle_envelope(&envelope).unwrap_err();
-        // The unsupported-kind arm also returns `AuthorizationFailed`, so the
-        // variant alone would pass even if `CAPABILITY_ISSUE` were not routed
-        // at all. Pin the cause in the message so this test cannot pass for
-        // the wrong reason.
-        let ProtocolError::AuthorizationFailed(message) = &err else {
-            panic!("expected an authorization refusal, got {err:?}");
+        let err = match CapabilityIssuerNode::new(config) {
+            Ok(_) => panic!("a node without an identity must not construct"),
+            Err(e) => e,
         };
         assert!(
-            message.contains("no identity key"),
-            "refusal must name the missing identity, got: {message}"
+            matches!(err, CapabilityIssuerNodeError::MissingIdentity),
+            "the construction failure must name the missing identity, got {err:?}"
         );
     }
 
     /// A node with no identity has no node id, so the acceptance check set
     /// refuses every inbound envelope (RFC-0875 Rule G5.12). The refusal is
     /// the fail-closed outcome, and it names the missing node id.
-    #[test]
-    fn handle_envelope_refuses_everything_without_an_identity() {
-        let mut config = test_config();
-        config.identity = None;
-        let node = CapabilityIssuerNode::new(config);
-        let envelope = conforming_envelope(
-            octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xab; 32],
-            }
-            .to_borsh()
-            .unwrap(),
-        );
-        let err = node.handle_envelope(&envelope).unwrap_err();
-        let ProtocolError::InvalidRecipient(message) = &err else {
-            panic!("expected an invalid-recipient refusal, got {err:?}");
-        };
-        assert!(
-            message.contains("no node id"),
-            "the refusal must name the missing node id, got: {message}"
-        );
-    }
 
     #[test]
     fn handle_envelope_routes_capability_revoke() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let req = RevokeRequest {
             cap_root_hash: [0x42; 32],
         };
@@ -841,7 +835,7 @@ mod tests {
         // Mission 0957-phase2c TV: the new CAPABILITY_LOOKUP payload
         // kind routes through `CapabilityLookupHandler` (handler +
         // dispatcher entry).
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let req = CapabilityLookupRequest {
             cap_root_hash: [0xab; 32],
         };
@@ -878,7 +872,7 @@ mod tests {
     /// An expired envelope is refused as expired (check 4).
     #[test]
     fn handle_envelope_refuses_an_expired_envelope() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
             RecipientRef::Direct(fixture_node_id()),
@@ -904,7 +898,7 @@ mod tests {
     /// (check 6).
     #[test]
     fn handle_envelope_refuses_a_misaddressed_envelope() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
             RecipientRef::Direct([0xEE; 32]),
@@ -932,7 +926,7 @@ mod tests {
     /// A payload kind the node does not serve is refused (check 5).
     #[test]
     fn handle_envelope_refuses_an_unserved_payload_kind() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
             RecipientRef::Direct(fixture_node_id()),
@@ -956,7 +950,7 @@ mod tests {
     /// (check 8).
     #[test]
     fn handle_envelope_refuses_a_replayed_envelope_id() {
-        let node = CapabilityIssuerNode::new(test_config());
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
             IssueRequest {

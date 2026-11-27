@@ -27,8 +27,12 @@
 //! Phase 5 MVP is read-only; the follow-on atomic-drain mission
 //! plugs `RateLimitBudget::try_deduct` into the handler flow.
 //!
-//! Each handler verifies `Vec<Authorization>` per RFC-0871 §Adversary
-//! Analysis A6 (logical AND, no shortcut). HSM-routed signing goes
+//! The authorization vector is verified by the **dispatcher's** check set,
+//! not by the handlers: check 10 admits an envelope only when **every**
+//! authorization in the vector verifies (RFC-0871 §Adversary Analysis A6 —
+//! logical AND, no shortcut; RFC-0875 Rule G5.10), and it runs before any
+//! handler is selected. A handler therefore receives the decoded payload
+//! and never the envelope's authorization vector. HSM-routed signing goes
 //! through `Arc<dyn HsmAdapter>` (no direct `ed25519_dalek` access in
 //! this crate per `docs/architecture/design-principles.md` layer boundary).
 //!

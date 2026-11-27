@@ -1,10 +1,10 @@
 //! Integration tests for `octo reputation show` — RFC-0011-b §Test Vectors.
 //!
 //! Six vectors from the mission YAML §Test Vectors:
-//! - TV-REP-1: `octo reputation show --did <hex> --role builder` → exit 0 + envelope JSON
+//! - TV-REP-1: `octo reputation show --did <canonical did> --role builder` → exit 0 + envelope JSON
 //! - TV-REP-2: `octo reputation show --role builder` (no `--did`) → exit 2 (`NoActiveIdentity`)
-//! - TV-REP-3: `octo reputation show --did <hex> --role builder --limit 1001` → exit 2 (hard cap)
-//! - TV-REP-4: Auditor mode `octo reputation show --did <hex> --role builder` → exit 0 (read-only OK)
+//! - TV-REP-3: `octo reputation show --did <canonical did> --role builder --limit 1001` → exit 2 (hard cap)
+//! - TV-REP-4: Auditor mode `octo reputation show --did <canonical did> --role builder` → exit 0 (read-only OK)
 //! - TV-REP-5: `--no-anchor-verify` rejected in Human mode (DEV-ONLY escape hatch)
 //! - TV-REP-6: missing `--role` rejected at clap parse time
 //!
@@ -12,6 +12,7 @@
 //! stdout/stderr, and inspects JSON or exit code per vector.
 
 use assert_cmd::Command;
+use octo_ident::DidCodec;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
@@ -22,17 +23,20 @@ fn octo() -> Command {
     cmd
 }
 
-/// Canonical 104-char (52-byte) lowercase hex payload — the CLI's
-/// accepted input shape. Built via `String` to avoid a hand-counted
-/// literal drift (RFC-0968 §2 mandates exactly 52 bytes = 104 hex
-/// chars; any other length must be rejected).
-fn did_hex() -> String {
-    "0".repeat(104)
-}
-
-/// Canonical full DID string built from the 52-byte hex payload.
+/// The canonical wire form of a DID — `did:octo:z<base58btc>`.
+///
+/// RFC-0873 elected the canonical DID as the one identity form and
+/// retired the legacy hex spellings, and the reputation commands read the
+/// form the substrate emits. So the fixture mints the way the substrate
+/// mints: a canonical hash over a key, rendered in the canonical wire
+/// form.
 fn canonical_did() -> String {
-    format!("did:octo:{}", did_hex())
+    let key = [0u8; 32];
+    let raw = octo_ident::CanonicalCodec::mint(&key);
+    octo_ident::CanonicalCodec::raw_to_wire(&raw)
+        .expect("the canonical wire form of a minted hash")
+        .as_str()
+        .to_owned()
 }
 
 /// TV-REP-1: `octo reputation show --did <hex> --role builder` returns the

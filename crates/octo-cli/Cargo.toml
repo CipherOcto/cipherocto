@@ -189,6 +189,11 @@ rpassword = "7"
 [dev-dependencies]
 assert_cmd = "2.0"        # CLI binary invocation
 predicates = "3.1"         # stdout/stderr assertions
+# Layer A canonical DID codec — RFC-0010. The reputation CLI reads the
+# canonical wire form (RFC-0873 retired the legacy hex forms), so the
+# integration test's fixture DID must be minted the same way the
+# substrate mints one.
+octo-ident = { path = "../octo-ident", version = "0.1.0" }
 # Mission 0011-c-agent-create-subcommand: integration tests write
 # synthetic manifest JSON to a temp file and pass `--manifest-path`
 # to `octo agent create` so the substrate's read + parse path is

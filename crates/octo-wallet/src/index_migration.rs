@@ -149,13 +149,22 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
             continue; // already refused above
         };
         let canonical = octo_ident::did_forms::canonical_did_from_key(&key);
+        let signature = octo_ident::did_forms::signature_did_from_key(&key);
         let agrees = match octo_ident::did_forms::legacy_hex_did_to_key(record.did.as_str()) {
             // A retired hex spelling carries its key: the two must be
             // the same key.
             Some(named) => named == key,
-            // Anything else must already be the canonical form of this
-            // key.
-            None => record.did.as_str() == canonical.as_str(),
+            // Anything else must be one of the two forms of **this**
+            // key. The canonical form is the hash of the key; the
+            // signature form is the key itself, and the two are
+            // byte-indistinguishable as identities (RFC-0873 Rule F8) —
+            // so a record filed under the signature form names this
+            // key, and the migration rewrites it to the canonical form
+            // rather than refusing it.
+            None => {
+                record.did.as_str() == canonical.as_str()
+                    || record.did.as_str() == signature.as_str()
+            }
         };
         if !agrees {
             return Err(WalletError::IndexMigrationAborted {

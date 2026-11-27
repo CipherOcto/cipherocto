@@ -257,6 +257,42 @@ fn a_dangling_active_pointer_aborts_the_migration_without_a_panic() {
     );
 }
 
+/// A version-1 record whose DID is in the **signature form** is
+/// migrated, not refused.
+///
+/// The canonical form and the signature form are byte-indistinguishable
+/// as identities (RFC-0873 Rule F8): the canonical form is the hash of
+/// the key and the signature form is the key itself. A record filed
+/// under the signature form therefore names its own key, and the
+/// migration rewrites it to the canonical form. Refusing it would be
+/// refusing a legitimate spelling of the identity it holds.
+#[test]
+fn a_signature_form_did_is_migrated_to_the_canonical_form() {
+    let tmp = TempRoot::new("signature");
+    let mut fixture = version_1_fixture();
+    // The first record carries the signature form of its key, and the
+    // active pointer names it in the same form.
+    let signature = octo_ident::did_forms::signature_did_from_key(&KEY_A)
+        .as_str()
+        .to_owned();
+    fixture["records"][0]["did"] = serde_json::Value::String(signature.clone());
+    fixture["active_did"] = serde_json::Value::String(signature);
+    write_version_1_index(&tmp.0, &fixture);
+
+    let store = WalletStore::open_at(&tmp.0).expect("the index opens");
+    let index = store.index();
+    let record = index
+        .records
+        .iter()
+        .find(|r| r.pubkey_bytes.as_slice() == KEY_A)
+        .expect("the record survives");
+    assert_eq!(
+        record.did.as_str(),
+        canonical_did(&KEY_A),
+        "the signature form is rewritten to the canonical form"
+    );
+}
+
 /// A version-1 record whose DID names a **different key** than its
 /// `pubkey_bytes` aborts the migration, and the artifact is left alone.
 ///

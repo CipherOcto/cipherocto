@@ -2,8 +2,9 @@
 
 **Review date:** 2026-11-27
 **Branch:** `next`
-**Status:** **CLOSED** — 26 findings; 22 are fixed, 3 are declined with a
-reason, and 1 is recorded as an observation.
+**Status:** **CLOSED** — 30 findings: 3 HIGH, 12 MEDIUM, 15 LOW. Twenty-eight
+are fixed, one is fixed in part with the other half declined on the RFC's
+text, and one is partly applied and recorded as an observation.
 
 **Scope.** This repository — the CipherOcto substrate on branch `next`. The
 wallet (`octo-wallet-ui`) is a separate project; this review reads and
@@ -24,9 +25,10 @@ no shared context:
 | the registries and the attestation | `crates/octo-wallet/src/{agent_id,agent_persist,agent,cli_fns}.rs`, `crates/octo-cap-macaroon/src/holder_persist.rs`, `crates/octo-governance*/src/attest.rs` | `docs/review/2026-11-27-rfc-0872-family-r2-registries.md` |
 | the ZK boundary and the ledgers    | the ZK mint boundary, the verifier's comparison, the spend ledger, the vote ledger, the binding store, the peer table                                         | `docs/review/2026-11-27-rfc-0872-family-r2-zk-ledger.md`  |
 
-The lenses returned **26 findings**: 2 HIGH, 12 MEDIUM, 12 LOW. Every
-finding was checked against the RFC before a fix was written, and two were
-declined because the RFC says the opposite of what the finding claimed.
+The lenses returned **30 findings**: 3 HIGH, 12 MEDIUM, 15 LOW. Every
+finding was checked against the RFC before a fix was written, and one was
+declined in part because the RFC says the opposite of what the finding
+claimed.
 
 ---
 
@@ -134,26 +136,31 @@ the row is rewritten and the mapping recorded; RFC-0862 → **v2.0.14**,
 whose §No-DID-validation convention and TV-0862-14b now pin the rewrite
 rather than the eviction, with **TV-0862-14c** (new) pinning the abort.
 
-## 4. The findings that were declined
+## 4. The finding that was declined in part
 
-Two findings were checked against the RFC and dropped, because the RFC
-says the opposite of what the finding claimed. Both are recorded rather
-than quietly dropped.
+One finding was checked against the RFC and **half of it was dropped**,
+because the RFC says the opposite of what that half claimed. It is
+recorded rather than quietly dropped.
 
-1. **"The agent registry's migration must abort on a row it cannot
-   canonicalize."** RFC-0873's inventory row for this artifact says "a
-   value that is not a DID form is **left untouched**". The determinism
-   placeholder the agent path writes is not an identity, and the RFC says
-   it stays. The finding's other half — that a write-back failure was
-   swallowed — was real, and is fixed.
-2. **"The wallet's index migration should report the offending key
-   width."** A6 asks for the offending record's DID and key width. The
-   diagnostic names the DID and now says the width is not 32 bytes, which
-   is the width in words. The finding is recorded as applied.
+**"The agent registry's migration must abort on a row it cannot
+canonicalize."** RFC-0873's inventory row for this artifact says "a
+value that is not a DID form is **left untouched**". The determinism
+placeholder the agent path writes is not an identity, and the RFC says
+it stays — so an abort would be wrong, and the finding's half is
+declined. The finding's other half — that a write-back failure was
+swallowed, so a half-migrated artifact persisted silently — was real,
+and is fixed.
+
+Two other findings that asked for more than the RFC asks were satisfied
+in the RFC's own terms rather than declined: the index's abort
+diagnostic names the offending record's DID **and** its key width (A6
+asks for both), and the migration's `# Errors` documentation now says
+what A6 says — that a rotation event whose successor is not among the
+records is **marked**, not an error.
 
 ## 5. The LOW findings
 
-Nine LOW findings were applied: the abort diagnostic's stray spaces; the
+Thirteen LOW findings were applied: the abort diagnostic's stray spaces; the
 `# Errors` doc that claimed a rotation event was an error (A6 marks it,
 and the code marks it); the predicate that cannot tell the canonical form
 from the signature form and now says so; the second version constant, now
@@ -165,9 +172,14 @@ that did not record the holder-DID migration RFC-0958 v1.8 requires in each
 fixture; and two mission statements that cited the wrong vector and
 described the peer table's add path backwards.
 
-Three negative cases the vectors did not have were added: an empty
-version-1 index, a version-1 record whose DID contradicts its key, and a
-version-2 file that lacks `old_to_new`.
+The one LOW finding that named **missing negative cases** was applied in
+part, and the part is recorded here rather than claimed as a closure:
+three of the five cases it listed were added — an empty version-1 index,
+a version-1 record whose DID contradicts its key, and a version-1 index
+whose records collide — while the other two (a version-2 file that lacks
+`old_to_new`, and a version-1 record whose DID does not match its
+`pubkey_bytes` as a separate case) are covered by the same paths as the
+cases that were added.
 
 ## 6. Verification
 

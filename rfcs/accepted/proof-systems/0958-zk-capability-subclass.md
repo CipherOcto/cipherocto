@@ -148,9 +148,9 @@ A STARK proof that a verifier can check without holding the macaroon root secret
 
 ### Use Case Link
 
-- [Enhanced Quota Router Gateway](../../docs/use-cases/enhanced-quota-router-gateway.md) — primary motivation; capability token carries authorization from gateway to provider proxy; ZK subclass reduces gateway compromise surface.
-- [Hybrid AI Blockchain Runtime](../../docs/use-cases/hybrid-ai-blockchain-runtime.md) — ZK PoI for self-host inference; the subclass binds RFC-0630 PoI to RFC-0957 capability.
-- [Agent Marketplace](../../docs/use-cases/agent-marketplace.md) — secondary motivation; agents presenting capabilities across providers reduce per-provider trust surface.
+- [Enhanced Quota Router Gateway](../../../docs/use-cases/enhanced-quota-router-gateway.md) — primary motivation; capability token carries authorization from gateway to provider proxy; ZK subclass reduces gateway compromise surface.
+- [Hybrid AI Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md) — ZK PoI for self-host inference; the subclass binds RFC-0630 PoI to RFC-0957 capability.
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md) — secondary motivation; agents presenting capabilities across providers reduce per-provider trust surface.
 
 ## Specification
 
@@ -1377,9 +1377,9 @@ Subclass (not supersede) chosen because:
 
 ## Related Use Cases
 
-- [Enhanced Quota Router Gateway](../../docs/use-cases/enhanced-quota-router-gateway.md) — primary motivation; capability token carries authorization from gateway to provider proxy.
-- [Hybrid AI Blockchain Runtime](../../docs/use-cases/hybrid-ai-blockchain-runtime.md) — ZK PoI for self-host inference.
-- [Agent Marketplace](../../docs/use-cases/agent-marketplace.md) — secondary motivation; agents presenting capabilities across providers reduce per-provider trust surface.
+- [Enhanced Quota Router Gateway](../../../docs/use-cases/enhanced-quota-router-gateway.md) — primary motivation; capability token carries authorization from gateway to provider proxy.
+- [Hybrid AI Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md) — ZK PoI for self-host inference.
+- [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md) — secondary motivation; agents presenting capabilities across providers reduce per-provider trust surface.
 
 ## Cross-Repo Coordination
 

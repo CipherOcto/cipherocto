@@ -37,8 +37,8 @@ fn migration_chain_reaches_v012_on_fresh_db() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version, 20,
-        "catalog must reach v020 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6)"
+        version, 21,
+        "catalog must reach v021 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6; v021 = the DID migration map)"
     );
 }
 
@@ -721,28 +721,21 @@ fn apply_pending_idempotent() {
     // Schema-version row count must equal the number of distinct
     // migration files in the catalog (the apply_pending guard
     // refuses to re-record an already-applied version). The catalog
-    // has 17 migration files (v001-v012 = 12 + v015-v019 = 5 = 17)
-    // but max version is 19 because v013 + v014 were reserved /
-    // skipped. So COUNT = 17, MAX = 19 is the substrate-truth.
-    // The load-bearing property is that COUNT stays constant across
-    // N idempotent apply_pending calls (already asserted above).
-    // Schema-version row count must equal the number of distinct
-    // migration files in the catalog (the apply_pending guard
-    // refuses to re-record an already-applied version). The catalog
-    // has 18 migration files (v001-v012 = 12 + v015-v020 = 6 = 18)
-    // but max version is 20 because v013 + v014 were reserved /
-    // skipped. So COUNT = 18, MAX = 20 is the substrate-truth
-    // (post-R5 D2/D3/N6 v020 ADDITIVE migration landing).
+    // has 19 migration files (v001-v012 = 12 + v015-v021 = 7 = 19)
+    // but max version is 21 because v013 + v014 were reserved /
+    // skipped. So COUNT = 19, MAX = 21 is the substrate-truth
+    // (post-R5 D2/D3/N6 v020 ADDITIVE migration landing, plus v021,
+    // the DID migration map).
     // The load-bearing property is that COUNT stays constant across
     // N idempotent apply_pending calls (already asserted above).
     assert_eq!(
-        first_count, 18,
-        "schema_version row count must equal the number of distinct migration files (18); \
+        first_count, 19,
+        "schema_version row count must equal the number of distinct migration files (19); \
          got {first_count}"
     );
     assert_eq!(
-        first_max, 20,
-        "schema_version max must equal catalog_max (20); got {first_max}"
+        first_max, 21,
+        "schema_version max must equal catalog_max (21); got {first_max}"
     );
 }
 

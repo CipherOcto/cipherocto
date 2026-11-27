@@ -241,6 +241,40 @@ impl WalletStore {
         &self.index
     }
 
+    /// The canonical DID of every identity this index holds, keyed by
+    /// the **key** (its lowercase hex) rather than by any spelling of
+    /// the DID.
+    ///
+    /// RFC-0873's inventory row for the agent registry: the rewrite
+    /// applies to "a legacy hex form **of a key known to the wallet's
+    /// identity index**". The condition is about the key, not about the
+    /// spelling: a key has two retired spellings — the unmarked hex
+    /// form and the marked one — and a registry entry filed under
+    /// either names the same key. A source keyed by spelling would
+    /// rewrite one and leave the other, which is the two-spellings-one-
+    /// identity defect the row exists to prevent.
+    ///
+    /// The key is the lowercase hex of the record's public key, and the
+    /// value is the record's canonical DID.
+    #[must_use]
+    pub fn canonical_did_by_key(&self) -> std::collections::BTreeMap<String, String> {
+        self.index
+            .records
+            .iter()
+            .map(|record| {
+                let key = {
+                    use std::fmt::Write as _;
+                    let mut out = String::with_capacity(record.pubkey_bytes.len() * 2);
+                    for byte in &record.pubkey_bytes {
+                        let _ = write!(out, "{byte:02x}");
+                    }
+                    out
+                };
+                (key, record.did.as_str().to_owned())
+            })
+            .collect()
+    }
+
     /// Test seam: open the store at an explicit root without reading
     /// the environment. Used by the substrate test vectors.
     ///
@@ -413,7 +447,19 @@ impl WalletStore {
         // identities.
         let mut index = if index.version == crate::index_migration::LEGACY_WALLET_INDEX_VERSION
         {
-            let outcome = crate::index_migration::migrate_index_to_v2(&index)?;
+            let mut outcome = crate::index_migration::migrate_index_to_v2(&index)?;
+            // The migrated index is **validated before it is written**.
+            //
+            // RFC-0873 §Data Migration Mechanism, item 5: a migration
+            // that cannot finish leaves the artifact unmigrated and
+            // readable in its pre-migration form. Writing first and
+            // validating second breaks that: a version-1 index whose two
+            // records re-mint to the same canonical DID produces an index
+            // the reader refuses — and the refusal would arrive *after*
+            // the version-1 file had already been replaced, leaving a
+            // version-2 file the reader also refuses. The artifact would
+            // be unreadable for good.
+            Self::validate_index_structure(&mut outcome.index)?;
             // The migrated index is written back so the next open reads
             // version 2 and the migration is not repeated. A failure to
             // write is not fatal: the migration is deterministic, so the
@@ -425,7 +471,9 @@ impl WalletStore {
                 // on disk.
                 return Err(WalletError::IndexMigrationAborted {
                     detail: format!(
-                        "the version-1 wallet index was migrated in memory but could not be                          written back: {e}. The index on disk is still version 1 and will be                          migrated again on the next open."
+                        "the version-1 wallet index was migrated in memory but could not be \
+                         written back: {e}. The index on disk is still version 1 and will be \
+                         migrated again on the next open."
                     ),
                 });
             }
@@ -434,25 +482,37 @@ impl WalletStore {
             index
         };
 
-        // store.json is not a trusted input. It is operator-editable
-        // by documented instruction - the `RotationEventMissing`
-        // remediation literally says "edit store.json" - and until
-        // now it was deserialized with no structural validation
-        // beyond `version`, so the index could carry duplicate DIDs.
-        //
-        // That is not cosmetic. `WalletIndex::record` resolves a DID
-        // by LINEAR scan and takes the FIRST match; every mutator
-        // resolves it with `binary_search_by`, which takes an
-        // ARBITRARY match among equals. With one row per DID the two
-        // agree by construction. With two they can return different
-        // records for the same DID - so a reader and a writer
-        // disagree about which identity they are operating on.
-        //
-        // Duplicates are REJECTED rather than repaired: there is no
-        // principled way to choose which of two rows for one DID is
-        // the real one, and silently picking one is the same class of
-        // defect as reading the wrong one. Ordering, by contrast, is
-        // pure presentation and is repaired below.
+        Self::validate_index_structure(&mut index)?;
+        Ok(index)
+    }
+
+    /// Reject an index whose records carry the same DID twice, and put
+    /// the records back in their canonical order.
+    ///
+    /// store.json is not a trusted input. It is operator-editable by
+    /// documented instruction — the `RotationEventMissing` remediation
+    /// literally says "edit store.json" — and until now it was
+    /// deserialized with no structural validation beyond `version`, so
+    /// the index could carry duplicate DIDs.
+    ///
+    /// That is not cosmetic. `WalletIndex::record` resolves a DID by
+    /// LINEAR scan and takes the FIRST match; every mutator resolves it
+    /// with `binary_search_by`, which takes an ARBITRARY match among
+    /// equals. With one row per DID the two agree by construction. With
+    /// two they can return different records for the same DID — so a
+    /// reader and a writer disagree about which identity they are
+    /// operating on.
+    ///
+    /// Duplicates are REJECTED rather than repaired: there is no
+    /// principled way to choose which of two rows for one DID is the real
+    /// one, and silently picking one is the same class of defect as
+    /// reading the wrong one. Ordering, by contrast, is pure
+    /// presentation and is repaired.
+    ///
+    /// The duplicate check is a rejection and the ordering repair is a
+    /// repair; the two are one function because they are one read of the
+    /// index's structural contract: one row per DID, sorted by DID.
+    fn validate_index_structure(index: &mut WalletIndex) -> Result<(), WalletError> {
         let mut seen = std::collections::BTreeSet::new();
         for record in &index.records {
             if !seen.insert(record.did.as_str().to_owned()) {
@@ -476,7 +536,7 @@ impl WalletStore {
         index
             .records
             .sort_by(|a, b| a.did.as_str().cmp(b.did.as_str()));
-        Ok(index)
+        Ok(())
     }
 
     // ------------------------------------------------------------------

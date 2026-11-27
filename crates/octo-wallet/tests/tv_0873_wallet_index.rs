@@ -27,6 +27,9 @@ use octo_wallet::index_migration::{
 const KEY_A: [u8; 32] = [0x11; 32];
 /// A second 32-byte key, for a fixture identity.
 const KEY_B: [u8; 32] = [0x22; 32];
+/// A third key, used by the vector that needs a key no other record
+/// uses.
+const KEY_C: [u8; 32] = [0x33; 32];
 
 /// The legacy bare-hex DID of a key — the form a version-1 index held.
 fn legacy_did(key: &[u8; 32]) -> String {
@@ -147,7 +150,11 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
         "opening an already-migrated index must not change a byte"
     );
 
-    // And migrating the migrated index again is a no-op.
+    // And migrating the migrated index again is a no-op: the second
+    // migration produces the SAME index, byte for byte, including the
+    // old-to-new mapping it recorded. RFC-0873 §Data Migration Mechanism:
+    // "running it twice produces the same state, and running it on
+    // already-migrated state is a no-op."
     let outcome = octo_wallet::index_migration::migrate_index_to_v2(&index_after_first)
         .expect("migrate an already-migrated index");
     assert_eq!(
@@ -155,10 +162,20 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
         WALLET_INDEX_VERSION,
         "the migrated index stays at the current version"
     );
+    let twice = serde_json::to_vec(&outcome.index).expect("serialize the twice-migrated index");
+    let once = serde_json::to_vec(&index_after_first).expect("serialize the once-migrated index");
+    assert_eq!(
+        once, twice,
+        "migrating an already-migrated index must produce the same bytes"
+    );
+    assert_eq!(
+        outcome.old_to_new, index_after_first.old_to_new,
+        "the recorded old-to-new mapping must survive a second migration"
+    );
     assert!(
-        outcome.old_to_new.is_empty(),
-        "an already-migrated index has nothing left to map: {:?}",
-        outcome.old_to_new
+        !outcome.old_to_new.is_empty(),
+        "the mapping the first migration recorded is the artifact's only record of what a \
+         legacy DID became, so it must not be empty"
     );
 
     // The migrated index contains no legacy form.
@@ -169,6 +186,127 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
             record.did
         );
     }
+}
+
+/// A version-1 index whose two records carry the **same** public key.
+///
+/// The two records re-mint to the same canonical DID, so the migrated
+/// index holds one DID twice. The reader refuses such an index, and the
+/// migration must refuse it **before** it writes: an artifact that is
+/// replaced by a file the reader refuses cannot be opened again.
+#[test]
+fn a_migration_that_would_produce_an_unreadable_index_writes_nothing() {
+    let tmp = TempRoot::new("dup");
+    let mut fixture = version_1_fixture();
+    // The second record is a copy of the first: the same DID and the
+    // same key. Each record agrees with its own key, so this is a
+    // collision and not a contradiction — the migrated index would hold
+    // one DID twice.
+    fixture["records"][1]["did"] = serde_json::Value::String(legacy_did(&KEY_A));
+    fixture["records"][1]["pubkey_bytes"] = json_bytes(&KEY_A);
+    write_version_1_index(&tmp.0, &fixture);
+    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
+
+    let err = WalletStore::open_at(&tmp.0).expect_err("a duplicate index must not open");
+    assert!(
+        matches!(err, WalletError::IndexCorrupt { .. }),
+        "the refusal must name the duplicate, got {err:?}"
+    );
+
+    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
+    assert_eq!(
+        before, after,
+        "the pre-migration artifact must be left exactly as it was: RFC-0873 \
+         §Data Migration Mechanism item 5 says a migration that cannot finish leaves the \
+         artifact unmigrated and readable in its pre-migration form"
+    );
+    let index: serde_json::Value =
+        serde_json::from_slice(&after).expect("the index is still readable");
+    assert_eq!(
+        index["version"], 1,
+        "the index on disk must still be version 1"
+    );
+}
+
+/// A version-1 index whose active pointer names **no** record.
+///
+/// The pointer cannot be rewritten — there is no key for it — so the
+/// migration cannot finish. It must refuse with a typed error that names
+/// the pointer, and leave the artifact unmigrated. A panic would take
+/// the process down and name nothing the operator can act on.
+#[test]
+fn a_dangling_active_pointer_aborts_the_migration_without_a_panic() {
+    let tmp = TempRoot::new("dangling");
+    let mut fixture = version_1_fixture();
+    fixture["active_did"] = serde_json::Value::String(legacy_did(&KEY_B));
+    // And remove the record the pointer named, so it dangles.
+    fixture["records"] = serde_json::json!([fixture["records"][0].clone()]);
+    write_version_1_index(&tmp.0, &fixture);
+    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
+
+    let err = WalletStore::open_at(&tmp.0).expect_err("a dangling pointer must abort");
+    assert!(
+        matches!(err, WalletError::IndexMigrationAborted { .. }),
+        "the refusal must be a typed error, got {err:?}"
+    );
+
+    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
+    assert_eq!(
+        before, after,
+        "an aborted migration must leave the artifact unmigrated"
+    );
+}
+
+/// A version-1 record whose DID names a **different key** than its
+/// `pubkey_bytes` aborts the migration, and the artifact is left alone.
+///
+/// The rewrite derives a record's DID from its key, so a record that
+/// contradicts itself would be silently overwritten — and the "this
+/// record's DID and public key disagree" integrity check could never
+/// fire again. Refusing keeps the fact visible.
+#[test]
+fn a_record_whose_did_contradicts_its_key_aborts_the_migration() {
+    let tmp = TempRoot::new("mismatch");
+    let mut fixture = version_1_fixture();
+    // The record claims KEY_A but carries a third key — a key no other
+    // record uses, so the contradiction is the only thing wrong.
+    fixture["records"][0]["did"] = serde_json::Value::String(legacy_did(&KEY_A));
+    fixture["records"][0]["pubkey_bytes"] = json_bytes(&KEY_C);
+    write_version_1_index(&tmp.0, &fixture);
+    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
+
+    let err = WalletStore::open_at(&tmp.0).expect_err("a contradictory record must abort");
+    assert!(
+        matches!(err, WalletError::IndexMigrationAborted { .. }),
+        "the refusal must be a typed error, got {err:?}"
+    );
+
+    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
+    assert_eq!(
+        before, after,
+        "the pre-migration artifact must be left exactly as it was"
+    );
+}
+
+/// A version-1 index with **no records** opens, and holds no DID.
+///
+/// An empty index is not an error: a wallet that has registered nothing
+/// yet has an index, and the migration has nothing to rewrite.
+#[test]
+fn an_empty_version_1_index_opens() {
+    let tmp = TempRoot::new("empty");
+    let fixture = serde_json::json!({
+        "version": 1,
+        "active_did": null,
+        "records": [],
+    });
+    write_version_1_index(&tmp.0, &fixture);
+
+    let store = WalletStore::open_at(&tmp.0).expect("an empty index opens");
+    let index = store.index();
+    assert_eq!(index.version, WALLET_INDEX_VERSION);
+    assert!(index.records.is_empty());
+    assert!(index.active_did.is_none());
 }
 
 /// Read the on-disk index back as a `WalletIndex`.

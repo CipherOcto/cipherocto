@@ -53,7 +53,13 @@ use crate::identity_store::WalletIndex;
 pub const LEGACY_WALLET_INDEX_VERSION: u32 = 1;
 
 /// The schema version this module migrates **to**.
-pub const MIGRATED_WALLET_INDEX_VERSION: u32 = 2;
+///
+/// This is the wallet's **current** index version, and the migration
+/// stamps it from `crate::identity_store::WALLET_INDEX_VERSION` rather
+/// than from a constant of its own: a second constant would equal this
+/// one today and diverge the day the version is bumped again — and then
+/// the migration would stamp an index with a version the reader refuses.
+pub const MIGRATED_WALLET_INDEX_VERSION: u32 = crate::identity_store::WALLET_INDEX_VERSION;
 
 /// The result of migrating an index: the rewritten index, and the
 /// old-to-new DID mapping it carries.
@@ -79,10 +85,20 @@ pub struct MigrationOutcome {
 ///
 /// Returns [`WalletError::IndexMigrationAborted`] when a record's key is
 /// not 32 bytes — RFC-0873 defines no identity form for such a key — or
-/// when the index names a rotation event whose successor is not among the
-/// records and so cannot be rewritten.
+/// when the migrated index would still carry a legacy spelling in a
+/// lookup-bearing position, which is the case of a dangling active
+/// pointer: there is no key to re-mint it from, so the migration cannot
+/// finish and the artifact is left unmigrated.
 pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, WalletError> {
-    let mut old_to_new: BTreeMap<String, String> = BTreeMap::new();
+    // The mapping the index already carries is **carried forward**. A
+    // migration MUST be idempotent — RFC-0873 §Data Migration Mechanism:
+    // "running it twice produces the same state, and running it on
+    // already-migrated state is a no-op" — and dropping the recorded
+    // mapping on the second run would make the second state differ from
+    // the first. The mapping is the only record of what a legacy DID
+    // became, so losing it loses the artifact's ability to answer for a
+    // DID it used to carry.
+    let mut old_to_new: BTreeMap<String, String> = index.old_to_new.clone();
     let mut uncanonicalizable: Vec<String> = Vec::new();
 
     // Pass 1: the canonical DID of every record, from its own key.
@@ -109,14 +125,48 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     if !uncanonicalizable.is_empty() {
         return Err(WalletError::IndexMigrationAborted {
             detail: format!(
-                "the wallet index holds {} record(s) whose public key is not 32 bytes, and \
+                "the wallet index holds {} record(s) whose public key is not 32 bytes wide, and \
                  RFC-0873 defines no identity form for such a key: {}. The index is left at \
-                 version {} and nothing was written.",
+                 version {LEGACY_WALLET_INDEX_VERSION} and nothing was written.",
                 uncanonicalizable.len(),
-                uncanonicalizable.join(", "),
-                LEGACY_WALLET_INDEX_VERSION
+                uncanonicalizable.join(", ")
             ),
         });
+    }
+
+    // A record whose DID **contradicts its key** is refused, not
+    // rewritten, and the check runs on the record as it was found.
+    //
+    // The rewrite derives a record's DID from its `pubkey_bytes`, so a
+    // record whose stored DID names a different key would be silently
+    // overwritten — and the "this record's DID and public key disagree"
+    // integrity check, which exists to catch exactly that, could never
+    // fire again. Refusing leaves the artifact as it was and names the
+    // record, which is what an operator needs: a record that disagrees
+    // with itself is a fact to look at, not a spelling to repair.
+    for record in &index.records {
+        let Ok(key) = <[u8; 32]>::try_from(record.pubkey_bytes.as_slice()) else {
+            continue; // already refused above
+        };
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key);
+        let agrees = match octo_ident::did_forms::legacy_hex_did_to_key(record.did.as_str()) {
+            // A retired hex spelling carries its key: the two must be
+            // the same key.
+            Some(named) => named == key,
+            // Anything else must already be the canonical form of this
+            // key.
+            None => record.did.as_str() == canonical.as_str(),
+        };
+        if !agrees {
+            return Err(WalletError::IndexMigrationAborted {
+                detail: format!(
+                    "the wallet index holds a record whose DID {} contradicts its public key: \
+                     the key mints {}. The index is left at version \
+                     {LEGACY_WALLET_INDEX_VERSION} and nothing was written.",
+                    record.did, canonical
+                ),
+            });
+        }
     }
 
     // Pass 2: rewrite the records themselves.
@@ -173,7 +223,12 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     }
 
     let migrated = WalletIndex {
-        version: MIGRATED_WALLET_INDEX_VERSION,
+        // The **current** version constant, not a second one. A second
+        // constant would equal this one today and diverge the day the
+        // version is bumped again — and then the migration would stamp
+        // an index with a version the reader refuses, which is the
+        // worst possible outcome for a migration.
+        version: crate::identity_store::WALLET_INDEX_VERSION,
         active_did,
         records,
         old_to_new: old_to_new.clone(),
@@ -184,7 +239,7 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     // rotation events that could not are the ones marked
     // not-lookup-bearing, and they are the only legacy spellings that
     // may remain.
-    migrated.assert_no_lookup_bearing_legacy_spelling();
+    migrated.check_no_lookup_bearing_legacy_spelling()?;
 
     Ok(MigrationOutcome {
         index: migrated,
@@ -220,6 +275,12 @@ pub fn canonical_did_of_legacy_hex(did: &str) -> Option<String> {
 }
 
 /// Whether a DID string is already in the canonical identity form.
+///
+/// The **signature** form is accepted here, because the two forms are
+/// byte-indistinguishable (RFC-0873 Rule F8): a signature-form DID is
+/// the canonical form of that identity, spelled the other way. So this
+/// predicate cannot tell the two apart, and it says so rather than
+/// claiming more than it can know.
 #[must_use]
 pub fn is_canonical_identity_did(did: &str) -> bool {
     matches!(
@@ -233,7 +294,7 @@ pub fn is_canonical_identity_did(did: &str) -> bool {
 ///
 /// A rotation event whose successor is not among the records keeps its
 /// old spelling — there is no key to re-mint it from — but it is marked
-/// not-lookup-bearing, so nothing resolves through it. This asserts that
+/// not-lookup-bearing, so nothing resolves through it. This checks that
 /// every DID a caller can resolve by is canonical.
 impl WalletIndex {
     /// Refuse an index whose lookup-bearing DIDs are not canonical.
@@ -242,19 +303,39 @@ impl WalletIndex {
     /// lookup-bearing position would be the state the migration exists
     /// to remove, and it would be indistinguishable from a migration that
     /// had succeeded.
-    pub(crate) fn assert_no_lookup_bearing_legacy_spelling(&self) {
+    ///
+    /// The refusal is an **error**, not a panic. The index is
+    /// operator-editable — RFC-0873 §Data Migration Mechanism item 5 says
+    /// a migration that cannot finish leaves the artifact unmigrated and
+    /// readable in its pre-migration form — and a panic is neither an
+    /// abort nor a readable artifact: it takes the process down and names
+    /// nothing the operator can act on.
+    pub(crate) fn check_no_lookup_bearing_legacy_spelling(
+        &self,
+    ) -> Result<(), WalletError> {
         for record in &self.records {
-            assert!(
-                is_canonical_identity_did(record.did.as_str()),
-                "migrated index record {} is not in the canonical identity form",
-                record.did
-            );
+            if !is_canonical_identity_did(record.did.as_str()) {
+                return Err(WalletError::IndexMigrationAborted {
+                    detail: format!(
+                        "the migrated wallet index record {} is not in the canonical identity \
+                         form. The index is left at version {LEGACY_WALLET_INDEX_VERSION} and \
+                         nothing was written.",
+                        record.did
+                    ),
+                });
+            }
         }
         if let Some(active) = &self.active_did {
-            assert!(
-                is_canonical_identity_did(active.as_str()),
-                "migrated index active DID {active} is not in the canonical identity form"
-            );
+            if !is_canonical_identity_did(active.as_str()) {
+                return Err(WalletError::IndexMigrationAborted {
+                    detail: format!(
+                        "the migrated wallet index's active DID {active} is not in the canonical \
+                         identity form. The index is left at version {LEGACY_WALLET_INDEX_VERSION} \
+                         and nothing was written.",
+                    ),
+                });
+            }
         }
+        Ok(())
     }
 }

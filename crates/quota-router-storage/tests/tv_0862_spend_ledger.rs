@@ -928,7 +928,12 @@ fn tv_0862_14_the_ledger_refuses_a_non_canonical_holder_did() {
 
 /// The lowercase hex of a key — the retired spelling's payload.
 fn hex_encode(key: &[u8; 32]) -> String {
-    key.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for byte in key {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// TV-0862-14b (RFC-0862 v2.0.14): the migration **rewrites** a row
@@ -1079,6 +1084,71 @@ fn tv_0862_14c_a_row_that_cannot_be_canonicalized_aborts_the_whole_migration() {
         rows_iter.next().is_none(),
         "the abort wrote no rows"
     );
+}
+
+/// TV-0862-14d: two rows that would land on the **same** key abort the
+/// migration, and the ledger is left exactly as it was.
+///
+/// Two retired spellings of one key, with the same macaroon id, are two
+/// rows that would become one row. The migration cannot invent which of
+/// the two balances is the holder's, so it refuses — and it refuses
+/// before it writes, so neither balance is touched.
+#[test]
+fn tv_0862_14d_two_rows_that_would_land_on_one_key_abort_the_migration() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dsn = tmp.path().to_str().expect("utf8 path").to_string();
+
+    let mut key = [0u8; 32];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = (i as u8).wrapping_add(5);
+    }
+    let unmarked = format!("did:octo:{}", hex_encode(&key));
+    let marked = format!("did:octo:0x{}", hex_encode(&key));
+
+    {
+        let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
+        for (spelling, balance) in [(&unmarked, 111i64), (&marked, 222i64)] {
+            ledger
+                .raw_execute(
+                    &format!(
+                        "INSERT INTO spend_ledger (holder_did, macaroon_id, balance, \
+                         updated_at_unix_ms) VALUES (?, ?, {balance}, 0)"
+                    ),
+                    (
+                        spelling.as_bytes().to_vec(),
+                        TV_0862_MACAROON_ID_14.to_vec(),
+                    ),
+                )
+                .expect("the legacy rows are written");
+        }
+    }
+
+    let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
+    let abort = ledger.migration_abort().expect("the migration aborted");
+    assert!(
+        abort.contains("two rows"),
+        "the abort names the collision: {abort}"
+    );
+
+    // And both balances are exactly where they were.
+    let rows = ledger
+        .raw_query(
+            "SELECT holder_did, balance FROM spend_ledger",
+            (Vec::new(), Vec::new()),
+        )
+        .expect("the rows are readable");
+    let mut seen = 0;
+    for row in rows {
+        let row = row.expect("the row is readable");
+        seen += 1;
+        let holder = String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()).to_string();
+        let balance = row.get::<i64>(1).unwrap_or_default();
+        assert!(
+            (holder == unmarked && balance == 111) || (holder == marked && balance == 222),
+            "the rows keep their spelling and their balance: {holder} / {balance}"
+        );
+    }
+    assert_eq!(seen, 2, "the abort wrote no rows");
 }
 
 // =============================================================================

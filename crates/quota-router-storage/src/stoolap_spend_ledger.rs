@@ -764,20 +764,42 @@ impl StoolapSpendLedger {
     /// cannot be canonicalized or when its canonical key is already
     /// taken — in which case nothing was written.
     pub fn migrate_non_canonical_rows(&self) -> Result<usize, SpendLedgerError> {
+        // The whole migration runs in **one transaction**.
+        //
+        // The plan is computed before anything is written, so a row the
+        // migration cannot canonicalize aborts before the first write.
+        // But a *storage* failure can land in the middle of the apply
+        // loop — a disk error on the third row — and a ledger that is
+        // half migrated is worse than one that is not migrated at all:
+        // some balances sit under the canonical key and some under the
+        // retired spelling, and the mapping records only the rows that
+        // were moved before the failure. The transaction makes the
+        // apply all-or-nothing: it is committed as a whole or rolled
+        // back as a whole.
+        //
+        // A dropped transaction rolls back, so every early return below
+        // leaves the ledger exactly as it was.
+        let mut tx = self
+            .db
+            .begin()
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: tx begin: {e}")))?;
+
         // Pass 1: read every row and compute the plan. Nothing is
         // written in this pass, so a failure here leaves the ledger
         // untouched.
-        let rows = self
-            .db
+        let rows = tx
             .query(
                 "SELECT holder_did, macaroon_id, balance, updated_at_unix_ms FROM spend_ledger",
                 (Vec::new(), Vec::new()),
             )
             .map_err(|e| SpendLedgerError::Storage(format!("migrate: select: {e}")))?;
 
-        // The keys that are already taken, so a rewrite that would land
-        // on an existing row is caught before it is attempted.
-        let mut taken: Vec<(String, Vec<u8>)> = Vec::new();
+        // Every row's **target** key — the `(holder_did, macaroon_id)`
+        // it will occupy once the migration is done, whether it moves or
+        // not. The target keys are what must be distinct: two rows
+        // whose targets collide would be two rows for one balance, and
+        // the migration cannot invent which of them is the holder's.
+        let mut targets: Vec<(String, Vec<u8>)> = Vec::new();
         let mut plan: Vec<RowRewrite> = Vec::new();
 
         for row in rows {
@@ -789,13 +811,12 @@ impl StoolapSpendLedger {
             let updated_at: i64 = row.get(3).unwrap_or_default();
             let holder_text = String::from_utf8_lossy(&holder).to_string();
 
-            let canonical = match Self::require_canonical_holder(&holder_text) {
-                Ok(()) => {
-                    taken.push((holder_text, macaroon_id.clone()));
-                    continue;
-                }
+            // The key this row occupies after the migration.
+            let (canonical, moves) = match Self::require_canonical_holder(&holder_text) {
+                // Already canonical: the row stays where it is.
+                Ok(()) => (holder_text.clone(), false),
                 Err(_) => match octo_ident::did_forms::parse_identity_did(&holder_text) {
-                    Ok(wire) => wire.as_str().to_owned(),
+                    Ok(wire) => (wire.as_str().to_owned(), true),
                     Err(e) => {
                         return Err(SpendLedgerError::MigrationAborted {
                             detail: format!(
@@ -809,8 +830,8 @@ impl StoolapSpendLedger {
                 },
             };
 
-            let key = (canonical.clone(), macaroon_id.clone());
-            if taken.contains(&key) {
+            let target = (canonical.clone(), macaroon_id.clone());
+            if targets.contains(&target) {
                 return Err(SpendLedgerError::MigrationAborted {
                     detail: format!(
                         "the spend ledger holds two rows for the identity {canonical} and the \
@@ -820,7 +841,11 @@ impl StoolapSpendLedger {
                     ),
                 });
             }
-            taken.push(key);
+            targets.push(target);
+
+            if !moves {
+                continue;
+            }
             plan.push(RowRewrite {
                 old_holder: holder,
                 canonical_holder: canonical,
@@ -841,37 +866,38 @@ impl StoolapSpendLedger {
                 balance,
                 updated_at,
             } = row;
-            self.db
-                .execute(
-                    "DELETE FROM spend_ledger WHERE holder_did = ? AND macaroon_id = ?",
-                    (old_holder.clone(), macaroon_id.clone()),
-                )
-                .map_err(|e| SpendLedgerError::Storage(format!("migrate: delete: {e}")))?;
-            self.db
-                .execute(
-                    "INSERT INTO spend_ledger \
-                     (holder_did, macaroon_id, balance, updated_at_unix_ms) \
-                     VALUES (?, ?, ?, ?)",
-                    (
-                        canonical.as_bytes().to_vec(),
-                        macaroon_id.clone(),
-                        *balance,
-                        *updated_at,
-                    ),
-                )
-                .map_err(|e| SpendLedgerError::Storage(format!("migrate: insert: {e}")))?;
-            self.db
-                .execute(
-                    "INSERT INTO did_migration_map (artifact, old_did, new_did) \
-                     VALUES (?, ?, ?)",
-                    (
-                        MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),
-                        old_holder.clone(),
-                        canonical.as_bytes().to_vec(),
-                    ),
-                )
-                .map_err(|e| SpendLedgerError::Storage(format!("migrate: map: {e}")))?;
+            tx.execute(
+                "DELETE FROM spend_ledger WHERE holder_did = ? AND macaroon_id = ?",
+                (old_holder.clone(), macaroon_id.clone()),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: delete: {e}")))?;
+            tx.execute(
+                "INSERT INTO spend_ledger \
+                 (holder_did, macaroon_id, balance, updated_at_unix_ms) \
+                 VALUES (?, ?, ?, ?)",
+                (
+                    canonical.as_bytes().to_vec(),
+                    macaroon_id.clone(),
+                    *balance,
+                    *updated_at,
+                ),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: insert: {e}")))?;
+            tx.execute(
+                "INSERT INTO did_migration_map (artifact, old_did, new_did) \
+                 VALUES (?, ?, ?)",
+                (
+                    MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),
+                    old_holder.clone(),
+                    canonical.as_bytes().to_vec(),
+                ),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: map: {e}")))?;
         }
+        // The migration is committed as a whole. A commit failure rolls
+        // the whole apply back.
+        tx.commit()
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: tx commit: {e}")))?;
         Ok(plan.len())
     }
 

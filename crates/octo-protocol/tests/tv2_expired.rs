@@ -1,5 +1,12 @@
 //! RFC-0871 §Test Vectors TV2 — Receiver rejects expired envelope.
 
+// These integration tests exercise the substrate's test-only dispatcher helpers
+// (`DispatcherConfig::permissive`, `test_dispatcher`, `test_dispatcher_for`),
+// which RFC-0875 §Implementation Phases, Phase 1 marks as deprecated
+// test-only helpers.
+#![allow(deprecated)]
+
+
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{
     DispatcherConfig, EnvelopeDispatcher, ReferenceDispatcher, ValidationCache,

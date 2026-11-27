@@ -34,7 +34,8 @@ pub const VERSION_TAG_V2: u8 = 0xA1;
 /// - `envelope_id` — replay-defense identifier
 /// - `version_tag` — wire version discriminator (`VERSION_TAG_V2` for
 ///   post-cutover envelopes; V1 rejected at verify time per §14.1)
-/// - `from_did` — sender canonical DID (validated via `CanonicalCodec::parse`)
+/// - `from_did` — sender **signature-form** DID (RFC-0872 §Data Structures
+///   field→form table; validated via `CanonicalCodec::parse`)
 /// - `to_node_id` — recipient reference (direct / domain / broadcast)
 /// - `payload_kind` — 128-bit UUID discriminator
 /// - `payload` — borsh-serialized payload body
@@ -79,7 +80,10 @@ impl NodeEnvelope {
     /// RFC-0871 §Algorithms step 2.
     ///
     /// Validates `from_did` shape via `octo_ident::CanonicalCodec::parse()` —
-    /// legacy `did:octo:b<base32>` is rejected post-deprecation window.
+    /// the retired base32 spelling (`did:octo:b` + 52 base32 characters) is
+    /// refused by name, because `from_did` carries the **signature form**
+    /// (RFC-0872 §Data Structures) and the retired spelling does not carry
+    /// the key the signature is verified against.
     /// Also validates `version_tag` — only `VERSION_TAG_V1` / `VERSION_TAG_V2`
     /// accepted; any other value returns `ProtocolError::UnsupportedVersion`.
     /// (Build-time validation catches typos loud; verify-time
@@ -143,7 +147,8 @@ impl NodeEnvelope {
     }
 
     /// True if `now_unix_ms + max_ttl_secs * 1000 > expires_at_unix_ms`
-    /// (TTL exceeds the per-node-type ceiling from `RouterAnnouncePayload`).
+    /// (TTL exceeds the node's configured TTL ceiling,
+    /// `DispatcherConfig::max_ttl_secs`).
     #[must_use]
     pub fn exceeds_ttl_ceiling(&self, now_unix_ms: u64, max_ttl_secs: u64) -> bool {
         let max_expires = now_unix_ms.saturating_add(max_ttl_secs.saturating_mul(1000));

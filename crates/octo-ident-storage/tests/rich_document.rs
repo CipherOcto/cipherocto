@@ -15,14 +15,6 @@ use octo_ident::{
 };
 use octo_ident_storage::StoolapDidRegistry;
 
-fn sample_hash(seed: u8) -> [u8; 32] {
-    let mut h = [0u8; 32];
-    for (i, b) in h.iter_mut().enumerate() {
-        *b = seed.wrapping_add(u8::try_from(i).expect("loop index fits in u8"));
-    }
-    h
-}
-
 fn sample_pk(seed: u8) -> [u8; 32] {
     let mut k = [0u8; 32];
     for (i, b) in k.iter_mut().enumerate() {
@@ -33,6 +25,18 @@ fn sample_pk(seed: u8) -> [u8; 32] {
         );
     }
     k
+}
+
+/// The canonical hash of `sample_pk(seed)` — the pair the registry accepts.
+///
+/// RFC-0873 Rule F7 / A5: a registry that stores both a canonical hash and
+/// the key behind it MUST verify `mint(public_key).hash == stored_hash` (or
+/// the RFC-0010 placeholder `public_key == stored_hash`) on write. A hash
+/// unrelated to the stored key is rejected, so the fixture has to derive the
+/// hash from the key.
+fn sample_hash(seed: u8) -> [u8; 32] {
+    use octo_ident::DidCodec;
+    octo_ident::CanonicalCodec::mint(&sample_pk(seed)).hash
 }
 
 fn rich_doc(seed: u8) -> DidDocument {
@@ -151,15 +155,28 @@ fn register_upsert_overwrites_rich_fields() {
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let hash = sample_hash(0x20);
     reg.register(&hash, rich_doc(0x20)).expect("register #1");
-    reg.register(&hash, rich_doc(0x21))
+    // The upsert keeps the **same key** and changes the rich fields. A
+    // different key under the same hash is refused by A5 (RFC-0873 Rule F7),
+    // so the "second registration wins" vector has to move the rich fields
+    // while holding the identity fixed.
+    let mut updated = rich_doc(0x20);
+    updated.service_endpoints = rich_doc(0x21).service_endpoints;
+    updated.controllers = rich_doc(0x21).controllers;
+    updated.verification_methods = rich_doc(0x21).verification_methods;
+    updated.capability_delegations = rich_doc(0x21).capability_delegations;
+    reg.register(&hash, updated.clone())
         .expect("register #2 upsert");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     // Second registration wins on all rich fields.
-    assert_eq!(resolved.service_endpoints, rich_doc(0x21).service_endpoints);
-    assert_eq!(resolved.controllers, rich_doc(0x21).controllers);
+    assert_eq!(resolved.service_endpoints, updated.service_endpoints);
+    assert_eq!(resolved.controllers, updated.controllers);
     assert_eq!(
         resolved.verification_methods,
-        rich_doc(0x21).verification_methods
+        updated.verification_methods
+    );
+    assert_eq!(
+        resolved.capability_delegations,
+        updated.capability_delegations
     );
 }
 

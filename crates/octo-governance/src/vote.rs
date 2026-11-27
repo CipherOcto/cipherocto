@@ -387,13 +387,29 @@ pub fn vote_v2(
     // have the substrate sign for it and record it on the receipt. Bind the
     // claim to the key that actually signed (mission `0009-e9`).
     // RFC-0873 Rule F4: identity DIDs are compared after canonicalization.
+    // RFC-0874 Rule F4 (amended): the comparison is **fallible** — an
+    // unreadable DID is an error, not "a different identity". The signer's
+    // DID is the one that can be unreadable: a signer whose key is not 32
+    // bytes reports the retired hex form, which the vocabulary cannot read.
+    // Reporting that as "the signer does not match" would name the wrong
+    // fault, so the two are told apart here.
     let signer_did = signer.did();
-    if !octo_ident::did_forms::identity_dids_equal(voter_did, &signer_did) {
-        return Err(GovernanceError::InvalidArgument {
-            reason: format!(
-                "capability token issuer {voter_did} does not match the registered signer's DID {signer_did}"
-            ),
-        });
+    match octo_ident::did_forms::identity_dids_equal_checked(voter_did, &signer_did) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(GovernanceError::InvalidArgument {
+                reason: format!(
+                    "capability token issuer {voter_did} does not match the registered signer's DID {signer_did}"
+                ),
+            });
+        }
+        Err(e) => {
+            return Err(GovernanceError::InvalidArgument {
+                reason: format!(
+                    "capability token issuer {voter_did} and the registered signer's DID {signer_did} could not be compared: {e}"
+                ),
+            });
+        }
     }
 
     // weight_bps invariant — caller must clamp at the boundary.
@@ -575,6 +591,11 @@ mod tests {
     /// The canonical DID of a one-byte test key.
     fn canonical_did_for(key_byte: u8) -> String {
         octo_ident::did_forms::canonical_did_from_key(&[key_byte; 32]).to_string()
+    }
+
+    /// The canonical DID of an arbitrary test key.
+    fn canonical_did_for_key(key: &[u8; 32]) -> String {
+        octo_ident::did_forms::canonical_did_from_key(key).to_string()
     }
 
     fn proposal_id() -> [u8; 32] {
@@ -1259,6 +1280,66 @@ mod tests {
                 .expect("unpoisoned"),
             1,
             "the matching vote must be recorded"
+        );
+    }
+
+    // ── RFC-0874 TV-0874-8 — the `0xb0` regression, end to end ────────────
+    //
+    // The vocabulary-level half of TV-0874-8 lives in
+    // `crates/octo-ident/src/did_forms.rs`. This is the half the vector
+    // names: "the governance vote path reads the voter DID without error".
+    //
+    // A key whose first byte is `0xb0` has an unmarked legacy spelling that
+    // begins `did:octo:b` — the string a prefix test refuses. The vote path
+    // must read it, canonicalize it (Rule F11), and record the canonical
+    // form on the receipt.
+    //
+    // The retired producers are called here on purpose: the vector is
+    // about that spelling.
+    #[allow(deprecated)]
+    #[test]
+    fn vote_tv_0874_8_reads_a_b0_prefixed_legacy_voter_did_without_error() {
+        let key = {
+            let mut k = [0u8; 32];
+            k[0] = 0xb0;
+            k
+        };
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        assert!(
+            legacy.starts_with("did:octo:b"),
+            "the case the old prefix test refused: {legacy}"
+        );
+        let canonical = canonical_did_for_key(&key);
+
+        let session = GovernanceSession::new(&canonical, Arc::new(FixedClock::new(1_700_000_902)));
+        let cap_id = "cap-b0".to_string();
+        session
+            .register_capability(&cap_id, Arc::new(TestSigner::with_did(&canonical)))
+            .expect("register unpoisoned");
+
+        // The token names the voter in the retired spelling.
+        let token = CapabilityToken::new(&cap_id, &legacy, 5_000);
+        let (receipt, _) = vote_v2(
+            &session,
+            proposal_id(),
+            VoteChoice::Yes,
+            &token,
+            None,
+            None,
+            false,
+        )
+        .expect("the vote path must read a did:octo:b… voter DID without error");
+
+        // The receipt carries the **canonical** form (Rule F11), not the
+        // spelling that arrived.
+        assert_eq!(receipt.voter_did, canonical);
+        assert_eq!(
+            session
+                .vote_log()
+                .voter_count(&proposal_id())
+                .expect("unpoisoned"),
+            1,
+            "the vote must be recorded"
         );
     }
 }

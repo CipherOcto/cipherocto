@@ -6,6 +6,13 @@
 //! slot's **raw bytes** with its own canonical DID, and the named form is
 //! **request-only**.
 
+// These integration tests exercise the substrate's test-only dispatcher helpers
+// (`DispatcherConfig::permissive`, `test_dispatcher`, `test_dispatcher_for`),
+// which RFC-0875 §Implementation Phases, Phase 1 marks as deprecated
+// test-only helpers.
+#![allow(deprecated)]
+
+
 use ed25519_dalek::{Signer, SigningKey};
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{

@@ -12,7 +12,9 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ProtocolError {
     /// `from_did` did not validate via `octo_ident::CanonicalCodec::parse()`.
-    /// Per RFC-0871 §Adversary Analysis A7 (DID spoofing defense).
+    /// Per RFC-0875 Rule G5.9 (check 2): a **shape** check, not a form
+    /// check — the canonical and signature forms are syntactically identical
+    /// (RFC-0872 Rule G1.2), so this check cannot detect a form mismatch.
     #[error("invalid DID shape: {0}")]
     InvalidDid(String),
 
@@ -31,8 +33,8 @@ pub enum ProtocolError {
     #[error("replay detected: envelope_id={0:?}")]
     ReplayDetected([u8; 32]),
 
-    /// Nonce reuse within TTL: `nonce` was already observed for
-    /// `(from_did, node_type)` within the TTL window.
+    /// Nonce reuse within TTL: `nonce` was already observed for the
+    /// `(from_did, nonce)` pair within the TTL window.
     #[error("nonce reuse: from_did={from_did}, nonce={nonce:?}")]
     NonceReuse {
         /// Sender DID that re-used the nonce.
@@ -57,15 +59,17 @@ pub enum ProtocolError {
     #[error("unknown authorization discriminator: {0:?}")]
     UnknownAuthDiscriminator([u8; 16]),
 
-    /// TTL exceeded the per-node-type ceiling declared in `RouterAnnouncePayload`.
-    /// Per RFC-0871 §Adversary Analysis A4 (TTL manipulation defense).
+    /// TTL exceeded the node's configured TTL ceiling
+    /// (`DispatcherConfig::max_ttl_secs`).
+    /// Per RFC-0875 Rule G5.9 (check 3) and RFC-0871 §Adversary Analysis A4
+    /// (TTL manipulation defense).
     #[error(
         "TTL ceiling exceeded: requested={requested_unix_ms_offset_secs}s, ceiling={ceiling_secs}s"
     )]
     TtlCeilingExceeded {
         /// TTL offset in seconds (sender-supplied).
         requested_unix_ms_offset_secs: u64,
-        /// Per-node-type ceiling (seconds).
+        /// The node's configured TTL ceiling (seconds).
         ceiling_secs: u64,
     },
 

@@ -24,7 +24,7 @@
 //! a malformed string.
 //!
 //! The canonical and the signature form are **syntactically identical** — same
-//! prefix, same 43–44 character payload. A parser cannot tell them apart from
+//! prefix, same 42–44 character payload. A parser cannot tell them apart from
 //! the bytes; only the field's meaning can (RFC-0872 Rule G1.1). The
 //! signature form is therefore never produced by [`canonical_did_from_key`],
 //! and a value that reaches an identity field through
@@ -638,9 +638,15 @@ mod tests {
         );
     }
 
-    /// TV-0874-8 — the regression that motivated this RFC, end to end: a key
-    /// whose first byte is `0xb0` has an unmarked legacy spelling that begins
-    /// `did:octo:b`, and it reads.
+    /// TV-0874-8 — the regression that motivated this RFC, at the
+    /// vocabulary layer: a key whose first byte is `0xb0` has an unmarked
+    /// legacy spelling that begins `did:octo:b`, and it reads.
+    ///
+    /// The vector's end-to-end halves — the governance vote path and the
+    /// role-selection path reading such a DID without error — live with the
+    /// code they exercise:
+    /// `crates/octo-governance/src/vote.rs` (TV-0874-8, vote path) and
+    /// `crates/octo-role/src/select.rs` (TV-0874-8, role path).
     #[test]
     fn tv_0874_8_the_b0_regression_reads_in_the_unmarked_legacy_spelling() {
         let key = key_with_first_byte(0xb0);

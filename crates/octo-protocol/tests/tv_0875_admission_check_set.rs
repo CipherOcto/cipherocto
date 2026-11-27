@@ -10,6 +10,13 @@
 //! and it carries at least one authorization, including an
 //! `Authorization::Signature` that verifies under the fixture's key.
 
+// These integration tests exercise the substrate's test-only dispatcher helpers
+// (`DispatcherConfig::permissive`, `test_dispatcher`, `test_dispatcher_for`),
+// which RFC-0875 §Implementation Phases, Phase 1 marks as deprecated
+// test-only helpers.
+#![allow(deprecated)]
+
+
 use ed25519_dalek::{Signer, SigningKey};
 use octo_protocol::authorization::{Authorization, CapabilityToken, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{

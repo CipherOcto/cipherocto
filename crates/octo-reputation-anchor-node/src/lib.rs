@@ -44,9 +44,10 @@ pub mod handlers;
 pub mod node;
 
 pub use handlers::{HandlerOutput, QueryAnchorHandler, QueryAnchorRequest, QueryAnchorResponse};
+#[allow(deprecated)] // `default_dispatcher` is a deprecated test-only helper; the re-export keeps its path stable.
 pub use node::{
-    default_dispatcher, ReputationAnchorNode, ReputationAnchorNodeConfig,
-    ReputationAnchorNodeError, ReputationAnchorNodeHandle,
+    default_dispatcher, ReputationAnchorNode, ReputationAnchorNodeConfig, ReputationAnchorNodeError,
+    ReputationAnchorNodeHandle,
 };
 
 use octo_protocol::PayloadKindId;

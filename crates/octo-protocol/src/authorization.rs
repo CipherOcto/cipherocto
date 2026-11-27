@@ -7,7 +7,9 @@
 //!
 //! `Raw { discriminator, body }` is the escape hatch for unknown future
 //! authorization types — old code fails-closed if no handler is registered
-//! (RFC-0871 §Compatibility, RFC-0965 §3.2 pattern).
+//! (RFC-0871 §Compatibility, RFC-0965 §3.2 pattern). No handler registry
+//! exists in this crate today, so a `Raw` authorization is always refused
+//! (RFC-0875 Rule G5.10).
 //!
 //! ## Layer discipline
 //!

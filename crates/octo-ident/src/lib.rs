@@ -206,8 +206,12 @@ impl LegacyWire {
 /// caller boundary.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum DidError {
-    /// Prefix did not match `did:octo:z` / `did:octo:b` / accepted legacy form.
-    #[error("unrecognized DID shape: expected did:octo: prefix")]
+    /// The string does not have the shape of any accepted identity form.
+    ///
+    /// The discrimination is by **shape**, not by prefix (RFC-0874 §A2): a
+    /// `did:octo:` prefix alone does not make a string readable, and a
+    /// string that carries the prefix can still be refused here.
+    #[error("unrecognized DID shape: expected a canonical, signature, or legacy hex DID")]
     UnrecognizedShape,
 
     /// Base58btc / base32 decode failed at the inner payload.

@@ -627,6 +627,14 @@ impl DidRegistry for StoolapDidRegistry {
         doc: DidDocument,
     ) -> Result<(), octo_ident::DidRegistryError> {
         let chain_bytes = chain_id_to_canonical_bytes(chain_id)?;
+        // A5 (RFC-0873 Rule F7): the canonical hash MUST be the mint of the
+        // document's public key. The chain-scoped path stores the same
+        // (canonical_hash, public_key) pair as the single-chain path, so it
+        // carries the same MUST — an override that drops the check would let
+        // one key be registered under two spellings on a non-default chain.
+        if !octo_ident::registry::hash_key_pair_is_consistent(canonical_hash, &doc.public_key) {
+            return Err(octo_ident::DidRegistryError::HashMismatch);
+        }
         // Borsh-encode rich-document fields (same as single-chain path).
         let service_endpoints_blob = borsh::to_vec(&doc.service_endpoints).map_err(|e| {
             octo_ident::DidRegistryError::Storage(format!("borsh service_endpoints: {e}"))

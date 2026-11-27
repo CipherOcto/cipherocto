@@ -128,13 +128,28 @@ pub fn select_with_chain_id(
     //    is canonical, NOT derived CLI-side).
     //    Rule F4: identity DIDs are compared after canonicalization,
     //    never as raw strings.
+    //    RFC-0874 Rule F4 (amended): the comparison is **fallible** — an
+    //    unreadable DID is an error, not "a different identity". A signer
+    //    whose key is not 32 bytes reports the retired hex form, which the
+    //    vocabulary cannot read; reporting that as a signer mismatch would
+    //    name the wrong fault, so the two are told apart here.
     let operator_did = canonical_operator_did(operator_did)?;
     let signer_did = signer.did();
-    if !octo_ident::did_forms::identity_dids_equal(&signer_did, &operator_did) {
-        return Err(RoleError::SignerMismatch {
-            signer_did,
-            operator_did,
-        });
+    match octo_ident::did_forms::identity_dids_equal_checked(&signer_did, &operator_did) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(RoleError::SignerMismatch {
+                signer_did,
+                operator_did,
+            });
+        }
+        Err(e) => {
+            return Err(RoleError::SigningFailed {
+                reason: format!(
+                    "signer DID {signer_did} and operator DID {operator_did} could not be compared: {e}"
+                ),
+            });
+        }
     }
 
     // 3. Read available stake (Phase 1 stub: assume sufficient for non-wallet
@@ -540,10 +555,50 @@ mod tests {
             .is_some());
     }
 
+    /// RFC-0874 TV-0874-8 — the `0xb0` regression, end to end: "the
+    /// role-selection path reads the operator DID without error".
+    ///
+    /// A key whose first byte is `0xb0` has an unmarked legacy spelling that
+    /// begins `did:octo:b` — the string a prefix test refuses. The
+    /// role-selection path must read it, canonicalize it (Rule F11), and
+    /// record the canonical form on the binding.
+    ///
+    /// The retired producer is called here on purpose: the vector is about
+    /// that spelling.
+    #[allow(deprecated)]
+    #[test]
+    fn select_tv_0874_8_reads_a_b0_prefixed_legacy_operator_did_without_error() {
+        let mut pk = [0u8; 32];
+        pk[0] = 0xb0;
+        let signer = TestSigner { pk };
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&pk);
+        assert!(
+            legacy.starts_with("did:octo:b"),
+            "the case the old prefix test refused: {legacy}"
+        );
+        let store = BindingStore::new();
+
+        let binding = select_with_chain_id(
+            "builder",
+            &legacy,
+            &signer,
+            &default_chain_id(),
+            &store,
+        )
+        .expect("the role-selection path must read a did:octo:b… operator DID without error");
+
+        // The binding carries the **canonical** form (Rule F11), not the
+        // spelling that arrived.
+        assert_eq!(binding.operator_did, canonical);
+        assert!(store
+            .get(&canonical, "builder", &default_chain_id())
+            .is_some());
+    }
+
     #[test]
     fn select_returns_role_not_found_on_missing() {
-        let pk = [1u8; 32];
-        let signer = TestSigner { pk };
+        let pk = [1u8; 32];        let signer = TestSigner { pk };
         let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 

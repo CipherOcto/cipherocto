@@ -13,28 +13,29 @@
 //! back-compat per `docs/architecture/design-principles.md` §Stable
 //! Abstractions Principle — existing impls (`InMemoryDidRegistry`)
 //! continue to compile unchanged. Production storage
-//! (`StoolapDidRegistry` in `quota-router-storage`) overrides
-//! both methods with chain-aware SQL that filters on the
+//! (`StoolapDidRegistry` in `crates/octo-ident-storage/src/did_registry.rs`)
+//! overrides both methods with chain-aware SQL that filters on the
 //! `chain_id` BLOB column.
 //!
 //! ## Why raw byte slices (not typed `WireDid`)
 //!
 //! This trait lives in `octo-ident` (Layer B). The `StoolapDidRegistry`
-//! impl lives in `quota-router-storage` (Layer B-adjacent). Having the
-//! trait accept raw byte slices (instead of typed `WireDid`) breaks what
-//! would otherwise be a cyclic crate dependency: `quota-router-storage`
-//! cannot depend on `octo-ident` (which owns `WireDid`) without
-//! `octo-identity-resolver-node` (which depends on both) losing its
-//! trait-object dispatchability. Same pattern as `StoolapSpendLedger`
+//! impl lives in `octo-ident-storage` (Layer B), which depends on
+//! `octo-ident` — so the dependency direction is one-way and the trait
+//! cannot depend on the impl. Having the trait accept raw byte slices
+//! (instead of typed `WireDid`) keeps that direction: the impl already
+//! needs the raw 32-byte hash, and the consumer
+//! (`octo-identity-resolver-node`) takes the trait as `Arc<dyn DidRegistry>`
+//! and never names the concrete impl. Same pattern as `StoolapSpendLedger`
 //! (`crates/quota-router-storage/src/stoolap_spend_ledger.rs`).
 //!
 //! ## Layer discipline
 //!
 //! Per `docs/architecture/design-principles.md` §Layer A/B/C/D/E:
 //! - `octo-ident` (Layer B) — trait + `InMemoryDidRegistry` test impl
-//! - `quota-router-storage` (Layer B-adjacent) — `StoolapDidRegistry`
+//! - `octo-ident-storage` (Layer B) — `StoolapDidRegistry`
 //! - `octo-identity-resolver-node` (Layer C) — consumer only; NO dep on
-//!   `quota-router-storage` (registry injected via `Arc<dyn DidRegistry>`)
+//!   `octo-ident-storage` (registry injected via `Arc<dyn DidRegistry>`)
 //!
 //! ## RFC-0010 (additive on v1.3)
 //!

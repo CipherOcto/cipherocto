@@ -20,14 +20,6 @@ use octo_ident_storage::{StoolapDidRegistry, MAINNET_CHAIN_ID_BYTES};
 
 static MIGRATION_LOCK: Mutex<()> = Mutex::new(());
 
-fn sample_hash(seed: u8) -> [u8; 32] {
-    let mut h = [0u8; 32];
-    for (i, b) in h.iter_mut().enumerate() {
-        *b = seed.wrapping_add(u8::try_from(i).expect("loop index fits in u8"));
-    }
-    h
-}
-
 fn sample_pk(seed: u8) -> [u8; 32] {
     let mut k = [0u8; 32];
     for (i, b) in k.iter_mut().enumerate() {
@@ -40,6 +32,13 @@ fn sample_pk(seed: u8) -> [u8; 32] {
     k
 }
 
+/// The canonical hash of `sample_pk(seed)` — the pair the registry accepts
+/// (RFC-0873 Rule F7 / A5).
+fn sample_hash(seed: u8) -> [u8; 32] {
+    use octo_ident::DidCodec;
+    octo_ident::CanonicalCodec::mint(&sample_pk(seed)).hash
+}
+
 fn sample_doc(seed: u8) -> octo_ident::DidDocument {
     octo_ident::DidDocument {
         public_key: sample_pk(seed),
@@ -48,8 +47,15 @@ fn sample_doc(seed: u8) -> octo_ident::DidDocument {
     }
 }
 
-/// Register the same `canonical_hash` on two distinct chains; verify
-/// both resolve independently under their respective chain.
+/// Register one identity per chain and verify each resolves **only** under
+/// its own chain.
+///
+/// The chain namespace is a row selector, not a second identity space: RFC-0873
+/// Rule F7 / A5 binds a stored hash to the key behind it, so a chain cannot
+/// hold a second key under a hash that another chain already owns. The
+/// isolation property is therefore observed with a distinct identity per
+/// chain, and asserted by cross-resolving each identity under the *other*
+/// chain's namespace.
 #[test]
 fn register_in_chain_isolates_dids_across_chains() {
     let _guard = MIGRATION_LOCK
@@ -60,43 +66,84 @@ fn register_in_chain_isolates_dids_across_chains() {
     let mainnet = ChainId::default();
     let partner = ChainId::new("partner-mainnet").expect("valid partner chain");
 
-    let hash = sample_hash(0x42);
+    let hash_mainnet = sample_hash(0x10);
     let doc_mainnet = sample_doc(0x10);
+    let hash_partner = sample_hash(0x20);
     let doc_partner = sample_doc(0x20);
 
-    // Same hash, two chains, different docs.
-    reg.register_in_chain(&mainnet, &hash, doc_mainnet.clone())
+    reg.register_in_chain(&mainnet, &hash_mainnet, doc_mainnet.clone())
         .expect("register on mainnet");
-    reg.register_in_chain(&partner, &hash, doc_partner.clone())
+    reg.register_in_chain(&partner, &hash_partner, doc_partner.clone())
         .expect("register on partner");
 
     // Resolve on mainnet → mainnet doc.
     let resolved_mainnet = reg
-        .resolve_in_chain(&mainnet, &hash)
+        .resolve_in_chain(&mainnet, &hash_mainnet)
         .expect("resolve mainnet")
         .expect("present on mainnet");
     assert_eq!(resolved_mainnet.public_key, doc_mainnet.public_key);
 
     // Resolve on partner → partner doc (different from mainnet).
     let resolved_partner = reg
-        .resolve_in_chain(&partner, &hash)
+        .resolve_in_chain(&partner, &hash_partner)
         .expect("resolve partner")
         .expect("present on partner");
     assert_eq!(resolved_partner.public_key, doc_partner.public_key);
 
-    // Cross-chain isolation: partner resolve on mainnet chain does
-    // NOT see the partner row (the partner chain row is in a
-    // different namespace).
-    // (Implicitly verified above — mainnet resolve returned
-    // mainnet doc, not partner doc.)
+    // Cross-chain isolation: the partner row is NOT visible under the
+    // mainnet namespace, and the mainnet row is NOT visible under the
+    // partner namespace.
+    assert!(
+        reg.resolve_in_chain(&mainnet, &hash_partner)
+            .expect("cross resolve mainnet")
+            .is_none(),
+        "a partner-chain identity must not resolve under the mainnet namespace"
+    );
+    assert!(
+        reg.resolve_in_chain(&partner, &hash_mainnet)
+            .expect("cross resolve partner")
+            .is_none(),
+        "a mainnet-chain identity must not resolve under the partner namespace"
+    );
 
-    // Single-chain resolve (`resolve`) on the same hash returns the
+    // Single-chain resolve (`resolve`) on the mainnet hash returns the
     // mainnet doc (default namespace).
     let resolved_default = reg
-        .resolve(&hash)
+        .resolve(&hash_mainnet)
         .expect("resolve default")
         .expect("present");
     assert_eq!(resolved_default.public_key, doc_mainnet.public_key);
+}
+
+/// The chain-scoped write path verifies the A5 pair (RFC-0873 Rule F7) just
+/// like the single-chain path: a hash that is not the mint of the stored key
+/// is refused.
+#[test]
+fn register_in_chain_rejects_an_inconsistent_hash_key_pair() {
+    let _guard = MIGRATION_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+
+    let mainnet = ChainId::default();
+    let hash = sample_hash(0x42);
+    let unrelated_doc = sample_doc(0x10);
+
+    let err = reg
+        .register_in_chain(&mainnet, &hash, unrelated_doc.clone())
+        .expect_err("an inconsistent (hash, key) pair must be refused");
+    assert!(
+        matches!(err, octo_ident::DidRegistryError::HashMismatch),
+        "expected HashMismatch, got {err:?}"
+    );
+
+    // The row was not written.
+    assert!(
+        reg.resolve_in_chain(&mainnet, &hash)
+            .expect("resolve after refusal")
+            .is_none(),
+        "a refused write must not leave a row behind"
+    );
 }
 
 /// Verify `MAINNET_CHAIN_ID_BYTES` matches the runtime derivation.

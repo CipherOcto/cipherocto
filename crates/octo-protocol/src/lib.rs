@@ -82,9 +82,27 @@ use octo_ident::DidCodec;
 /// Validate that a wire-form DID string matches the canonical shape.
 ///
 /// Per RFC-0871 §Specification, every `from_did` field MUST be validated via
-/// `octo_ident::CanonicalCodec::parse()`. Legacy `did:octo:b<base32>` form is
-/// rejected post-deprecation window (RFC-0010 §`parse` step 3).
+/// `octo_ident::CanonicalCodec::parse()`. RFC-0872's field→form table binds
+/// `from_did` to the **signature form** — `did:octo:z` followed by
+/// base58btc(public_key) — so the retired base32 spelling
+/// (`did:octo:b` + 52 base32 characters) is refused here: it is
+/// distinguishable by shape (RFC-0874 §A2), it is retired, and the
+/// signature is verified against the key recovered from this field, which
+/// the retired spelling does not carry.
+///
+/// The refusal names the retired form: `DidError::LegacyFormExpired` is the
+/// vocabulary's own retired-form diagnostic (RFC-0874 §Error Handling), and
+/// it maps to `ProtocolError::InvalidDid` through the existing `From<DidError>`.
 pub fn validate_canonical_did(input: &str) -> Result<WireDid, ProtocolError> {
+    // The retired base32 spelling is refused **before** the codec is asked
+    // to read it, because the codec accepts it during the RFC-0010
+    // dual-parse window and rewrites it into the canonical form — which
+    // would silently accept a spelling this boundary has retired.
+    if input.starts_with("did:octo:b") {
+        return Err(ProtocolError::from(
+            octo_ident::DidError::LegacyFormExpired,
+        ));
+    }
     CanonicalCodec::parse(input, false).map_err(ProtocolError::from)
 }
 

@@ -56,6 +56,13 @@ impl DidRegistry for MultiChainMockRegistry {
         canonical_hash: &[u8; 32],
         doc: DidDocument,
     ) -> Result<(), DidRegistryError> {
+        // A5 (RFC-0873 Rule F7): the chain-scoped write path verifies the
+        // (hash, key) pair exactly like the single-chain path. A mock that
+        // dropped the check would let the suite encode a shape the
+        // production registry refuses.
+        if !octo_ident::registry::hash_key_pair_is_consistent(canonical_hash, &doc.public_key) {
+            return Err(DidRegistryError::HashMismatch);
+        }
         self.inner
             .write()
             .insert((chain_id.to_string(), *canonical_hash), doc);
@@ -83,7 +90,7 @@ impl DidRegistry for MultiChainMockRegistry {
     }
 }
 
-fn sample_hash(seed: u8) -> [u8; 32] {
+fn sample_pk(seed: u8) -> [u8; 32] {
     let mut h = [0u8; 32];
     for (i, b) in h.iter_mut().enumerate() {
         *b = seed.wrapping_add(i as u8);
@@ -91,9 +98,15 @@ fn sample_hash(seed: u8) -> [u8; 32] {
     h
 }
 
+/// The canonical hash of `sample_pk(seed)` — the pair the registry accepts
+/// (RFC-0873 Rule F7 / A5).
+fn sample_hash(seed: u8) -> [u8; 32] {
+    octo_ident::CanonicalCodec::mint(&sample_pk(seed)).hash
+}
+
 fn sample_doc(seed: u8) -> DidDocument {
     DidDocument {
-        public_key: sample_hash(seed),
+        public_key: sample_pk(seed),
         revoked: false,
         ..Default::default()
     }
@@ -103,21 +116,29 @@ fn sample_doc(seed: u8) -> DidDocument {
 fn resolve_with_chain_handler_routes_to_correct_chain() {
     let reg = Arc::new(MultiChainMockRegistry::default());
 
-    let hash = sample_hash(0x42);
+    // One identity per chain. The chain namespace selects the row; it does
+    // not license a second key under a hash another chain owns (RFC-0873
+    // Rule F7 / A5).
+    let hash_mainnet = sample_hash(0x10);
     let mainnet_doc = sample_doc(0x10);
+    let hash_partner = sample_hash(0x20);
     let partner_doc = sample_doc(0x20);
 
-    reg.register_in_chain(&ChainId::default(), &hash, mainnet_doc.clone())
-        .expect("register on mainnet");
+    reg.register_in_chain(
+        &ChainId::default(),
+        &hash_mainnet,
+        mainnet_doc.clone(),
+    )
+    .expect("register on mainnet");
     reg.register_in_chain(
         &ChainId::new("partner-mainnet").expect("valid partner"),
-        &hash,
+        &hash_partner,
         partner_doc.clone(),
     )
     .expect("register on partner");
 
     let wire = octo_ident::CanonicalCodec::raw_to_wire(&octo_ident::RawDid {
-        hash,
+        hash: hash_mainnet,
         version_discriminator: [0u8; 20],
     })
     .expect("raw_to_wire");
@@ -136,9 +157,15 @@ fn resolve_with_chain_handler_routes_to_correct_chain() {
             .expect("borsh decode");
     assert_eq!(resp_mainnet.public_key, mainnet_doc.public_key);
 
-    // Partner resolve → partner doc.
+    // Partner resolve → partner doc. The query carries the *partner* hash, so
+    // the two chains are addressed by two distinct identities.
+    let wire_partner = octo_ident::CanonicalCodec::raw_to_wire(&octo_ident::RawDid {
+        hash: hash_partner,
+        version_discriminator: [0u8; 20],
+    })
+    .expect("raw_to_wire");
     let req_partner = ResolveWithChainRequest {
-        query: wire_str,
+        query: wire_partner.as_str().to_owned(),
         chain_id: "partner-mainnet".to_owned(),
     };
     let out_partner = ResolveWithChainHandler::new(reg)

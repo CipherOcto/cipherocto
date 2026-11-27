@@ -10,6 +10,13 @@
 //! invariant check is a Phase 4 addition. TV4 here exercises the
 //! `verify_all` flow with a Capability + Signature pair.
 
+// These integration tests exercise the substrate's test-only dispatcher helpers
+// (`DispatcherConfig::permissive`, `test_dispatcher`, `test_dispatcher_for`),
+// which RFC-0875 §Implementation Phases, Phase 1 marks as deprecated
+// test-only helpers.
+#![allow(deprecated)]
+
+
 use ed25519_dalek::Signer;
 use ed25519_dalek::SigningKey;
 use octo_protocol::authorization::{Authorization, CapabilityToken, Ed25519SignatureBytes};

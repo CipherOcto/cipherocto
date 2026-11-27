@@ -26,6 +26,13 @@
 //! than quietly reworded, because the overclaim is what let the resolve
 //! handler's substitution defect go unexamined.
 
+// These integration tests exercise the substrate's test-only dispatcher helpers
+// (`DispatcherConfig::permissive`, `test_dispatcher`, `test_dispatcher_for`),
+// which RFC-0875 §Implementation Phases, Phase 1 marks as deprecated
+// test-only helpers.
+#![allow(deprecated)]
+
+
 use ed25519_dalek::Signer;
 use ed25519_dalek::SigningKey;
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};

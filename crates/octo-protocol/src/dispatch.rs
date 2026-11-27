@@ -38,15 +38,21 @@
 //!
 //! - A1 replay attack → seen-set + per-sender nonce + TTL, reserved under one
 //!   lock (RFC-0875 Rule G5.15).
-//! - A2 capability forgery → HMAC + Ed25519 sig in `verify_all`.
+//! - A2 capability forgery → **not** stopped by `verify_all`: a capability,
+//!   proof or threshold-signature authorization is accepted on presence, and
+//!   the consuming handler must verify it (RFC-0957 / RFC-0958; RFC-0875
+//!   Rule G5.10).
 //! - A3 cross-domain trust escalation → out of scope for the dispatcher;
 //!   enforced at the `payload_kind` → trust_root lookup in the production
 //!   node wiring.
-//! - A4 TTL manipulation → ceiling clamp via `RouterAnnouncePayload`.
+//! - A4 TTL manipulation → ceiling clamp at `DispatcherConfig::max_ttl_secs`
+//!   (the node's configured TTL ceiling, RFC-0875 Rule G5.12).
 //! - A5 payload kind spoofing → `UnknownPayloadKind` fail-closed.
 //! - A6 authorization composition attack → `verify_all` logical-AND.
-//! - A7 DID spoofing via legacy form → canonical DID validation at construct
-//!   + `EnvelopeDispatcher::dispatch` re-validation.
+//! - A7 DID spoofing via legacy form → **out of scope for the check set**:
+//!   check 2 is a shape check only, and cannot detect a form mismatch
+//!   (RFC-0875 §Algorithms). The form rules live at RFC-0873 Rule F8 and at
+//!   the boundary that owns the field.
 
 use std::collections::{HashMap, HashSet};
 
@@ -151,6 +157,9 @@ impl DispatcherConfig {
     /// installs `DispatcherConfig` carrying the node's own node id and served
     /// kinds (RFC-0875 Rule G5.12, second paragraph).
     #[must_use]
+    #[deprecated(
+        note = "test-only helper (RFC-0875 §Implementation Phases, Phase 1); install a DispatcherConfig carrying the node's own node id and served kinds"
+    )]
     pub fn permissive() -> Self {
         Self {
             max_ttl_secs: 3600,
@@ -389,10 +398,10 @@ impl ReferenceDispatcher {
                     discriminator,
                     body: _,
                 } => {
-                    // Forward-compat: fail-closed if no handler is
-                    // registered (RFC-0965 §3.2 pattern). The dispatcher
-                    // ships with no Raw handlers by default; production
-                    // wirings register them at startup.
+                    // Fail-closed: no handler registry exists in this crate
+                    // today, so a `Raw` authorization is always refused
+                    // (RFC-0875 Rule G5.10 leaves the escape hatch to the
+                    // owning specification).
                     return Err(ProtocolError::UnknownAuthDiscriminator(*discriminator));
                 }
             }
@@ -702,6 +711,12 @@ fn truncate_did(did: &str) -> String {
 /// test node id the substrate's own fixtures address. Under RFC-0875 Rule
 /// G5.12 a dispatcher with no node id refuses every inbound envelope, so a
 /// test dispatcher has to name the node it stands for.
+///
+/// Test-only helper (RFC-0875 §Implementation Phases, Phase 1).
+#[deprecated(
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 1); install a DispatcherConfig carrying the node's own node id and served kinds"
+)]
+#[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn test_dispatcher(now_unix_ms: u64) -> ReferenceDispatcher {
     test_dispatcher_for([0x01; 32], now_unix_ms)
 }
@@ -710,6 +725,12 @@ pub fn test_dispatcher(now_unix_ms: u64) -> ReferenceDispatcher {
 /// permissive config, standing in for the node whose id is `node_id`.
 ///
 /// Public so integration tests in `tests/` can use it.
+///
+/// Test-only helper (RFC-0875 §Implementation Phases, Phase 1).
+#[deprecated(
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 1); install a DispatcherConfig carrying the node's own node id and served kinds"
+)]
+#[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn test_dispatcher_for(node_id: [u8; 32], now_unix_ms: u64) -> ReferenceDispatcher {
     use crate::time::MockClock;
     ReferenceDispatcher::new(
@@ -721,6 +742,9 @@ pub fn test_dispatcher_for(node_id: [u8; 32], now_unix_ms: u64) -> ReferenceDisp
 
 #[cfg(test)]
 mod tests {
+    // This module exercises the test-only helpers it is meant to pin.
+    #![allow(deprecated)]
+
     use super::*;
     use crate::authorization::Ed25519SignatureBytes;
     use crate::payload_kind::{IDENTITY_RESOLVE, WALLET_MINT_CAPABILITY};

@@ -154,6 +154,10 @@ fn dispatcher_for(config: &ReputationAnchorNodeConfig) -> ReferenceDispatcher {
 /// refuses **every** inbound envelope. The receiver path installs
 /// [`dispatcher_for`] instead, which carries this node's own node id, its
 /// own served kinds and its TTL ceiling.
+#[deprecated(
+    note = "test-only helper (RFC-0875 §Implementation Phases, Phase 2); install the node's own `dispatcher_for(&config)`"
+)]
+#[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn default_dispatcher() -> ReferenceDispatcher {
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),

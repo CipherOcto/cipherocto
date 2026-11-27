@@ -58,8 +58,8 @@ fn apply_pending_is_idempotent_on_re_run_after_partial_migration() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version_after_first, 20,
-        "first apply reaches v020 (current max migration version; v020 = policy_registry body/kind_uuid/execution_class/etc columns)"
+        version_after_first, 21,
+        "first apply reaches v021 (current max migration version; v021 = the DID migration map)"
     );
 
     // Simulate partial-v010 crash: drop the v010 + v011 + v012 + v013 + v014 + v015 + v016 + v017 + v018 + v019 + v020 version rows
@@ -69,10 +69,10 @@ fn apply_pending_is_idempotent_on_re_run_after_partial_migration() {
     // column" → caught as no-op, second statement re-adds
     // capability_delegations successfully).
     db.execute(
-        "DELETE FROM cipherocto_schema_version WHERE version IN (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)",
+        "DELETE FROM cipherocto_schema_version WHERE version IN (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)",
         (),
     )
-    .expect("delete v010 + v011 + v012 + v013 + v014 + v015 + v016 + v017 + v018 + v019 + v020 version rows");
+    .expect("delete v010 through v021 version rows");
 
     // Drop the capability_delegations column so v010 statement 2
     // can re-add it after the "duplicate column" catch on
@@ -101,8 +101,8 @@ fn apply_pending_is_idempotent_on_re_run_after_partial_migration() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version_after_retry, 20,
-        "retry apply_pending must record v020 (current max; v020 = policy_registry body/kind_uuid/execution_class/etc columns)"
+        version_after_retry, 21,
+        "retry apply_pending must record v021 (current max; v021 = the DID migration map)"
     );
 
     // Both v010 columns must be present and queryable.
@@ -144,7 +144,7 @@ fn apply_pending_swallows_v009_dup_column_on_retry() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version, 20,
-        "v009 dup must be swallowed; catalog still at v020 (current max)"
+        version, 21,
+        "v009 dup must be swallowed; catalog still at v021 (current max)"
     );
 }

@@ -80,20 +80,26 @@
 //! threads × 100 cost on 1000 budget → exactly 10 succeed, 10 fail
 //! with `InsufficientBalance`; no over-drain).
 //!
-//! ## No DID validation (mission 0862-c6)
+//! ## The holder DID **is** validated here (RFC-0862 v2.0.13)
 //!
-//! `StoolapSpendLedger` accepts any byte slice as `holder_did` and any
-//! 16-byte raw slice as `macaroon_id` — the substrate performs NO
-//! `CanonicalCodec` / DID-format / `did:octo:` prefix check. The
-//! canonical validation site is the wallet-node boundary in
-//! `crates/octo-paid-query/src/handlers/` (per RFC-0862 §Layer
-//! discipline + the cross-crate "validation lives at the boundary,
-//! not the substrate" convention). A direct DB write (e.g. migration
-//! tooling, a future CLI repair command) can therefore insert
-//! non-canonical DIDs by design. Pin via
-//! `crates/quota-router-storage/tests/tv_0862_spend_ledger.rs`
-//! TV-0862-14 (substrate accepts arbitrary byte slice as
-//! `holder_did`; no format check; no rejection).
+//! `StoolapSpendLedger` accepts any 16-byte raw slice as `macaroon_id`,
+//! but the `holder_did` is **not** an arbitrary byte string any more:
+//! `seed` and `try_deduct` refuse a holder DID that is not the
+//! **canonical** identity form (`SpendLedgerError::NonCanonicalHolder`).
+//! The holder DID is part of the row's primary key, so two spellings of
+//! one holder would be two rows and two balances (RFC-0873 Rule F9).
+//!
+//! This reverses mission 0862-c6's convention, and the reversal is
+//! deliberate: RFC-0873 places the rejection at "the boundary that
+//! holds the value" (Rule F8), and this is the boundary that holds it.
+//! A direct DB write can still file a non-canonical row — and the
+//! ledger's open path **migrates** such a row onto the canonical key
+//! (RFC-0873 §Data Migration Mechanism), aborting as a whole on a row
+//! it cannot canonicalize and reporting the reason on the ledger.
+//!
+//! Pinned by `crates/quota-router-storage/tests/tv_0862_spend_ledger.rs`
+//! TV-0862-14 (the refusal), TV-0862-14b (the rewrite) and
+//! TV-0862-14c (the abort).
 //!
 //! ## Cipherocto-side migration
 //!
@@ -116,6 +122,32 @@ use std::sync::Arc;
 use crate::migrations;
 use octo_cap_macaroon::{Clock, SystemClock};
 use octo_determin::Dqa;
+
+/// One row the DID migration is going to rewrite.
+///
+/// The old spelling, the canonical spelling it becomes, and the row's
+/// other columns — which travel with it, because a balance is the
+/// holder's money.
+struct RowRewrite {
+    /// The holder DID as the row is filed now.
+    old_holder: Vec<u8>,
+    /// The holder DID the row is filed under after the migration.
+    canonical_holder: String,
+    /// The macaroon id the balance belongs to.
+    macaroon_id: Vec<u8>,
+    /// The balance.
+    balance: i64,
+    /// When the row was last written.
+    updated_at: i64,
+}
+
+/// The artifact name the spend ledger's DID migrations record
+/// themselves under in the `did_migration_map` table.
+///
+/// The table carries the mappings of every artifact whose rows live in
+/// this schema, so the artifact name is part of the key: a mapping for
+/// one artifact never answers for another.
+const MIGRATION_MAP_ARTIFACT: &str = "spend_ledger";
 
 /// Errors returned by `StoolapSpendLedger` operations. Mirrors the
 /// `SpendLedgerError` taxonomy in `octo-paid-query` so the wallet-node
@@ -146,6 +178,18 @@ pub enum SpendLedgerError {
     NonCanonicalHolder {
         /// The rejected holder DID.
         holder_did: String,
+    },
+    /// The migration could not finish, and nothing was written.
+    ///
+    /// RFC-0873 §Data Migration Mechanism, item 5: a migration aborts as
+    /// a whole on any row it cannot canonicalize, leaving the artifact
+    /// unmigrated and readable in its pre-migration form. This variant
+    /// is that abort — the ledger still holds the rows it held, in the
+    /// spellings they were filed in.
+    #[error("spend-ledger DID migration aborted: {detail}")]
+    MigrationAborted {
+        /// What the migration could not do, and which row it was.
+        detail: String,
     },
     /// Cost is negative. `try_deduct` rejects negative cost as a
     /// precondition violation (defense-in-depth against signed
@@ -232,6 +276,19 @@ pub struct StoolapSpendLedger {
     /// (mandatory).
     #[allow(dead_code)] // held for OS-level lock lifetime; released on Drop
     lock_file: Option<Arc<std::fs::File>>,
+    /// Why the DID migration did not finish, when it did not.
+    ///
+    /// RFC-0873 §Data Migration Mechanism, item 5: a migration that
+    /// cannot finish leaves the artifact unmigrated and **readable in
+    /// its pre-migration form**. So an abort is not fatal to the open —
+    /// the ledger still holds the rows it held, and the boundary (the
+    /// ledger refuses a non-canonical holder) is in force, so those rows
+    /// cannot be spent through.
+    ///
+    /// The reason is recorded rather than dropped, so the operator can
+    /// ask the ledger what happened instead of finding a row that
+    /// silently stopped working.
+    migration_abort: Option<String>,
 }
 
 impl std::fmt::Debug for StoolapSpendLedger {
@@ -267,6 +324,7 @@ impl StoolapSpendLedger {
             drain_lock: Arc::new(std::sync::Mutex::new(())),
             clock,
             lock_file: None,
+            migration_abort: None,
         })
     }
 
@@ -366,18 +424,46 @@ impl StoolapSpendLedger {
                 path: path.to_owned(),
                 reason: format!("flock: {e}"),
             })?;
-        let ledger = Self {
+        let mut ledger = Self {
             db: Arc::new(db),
             drain_lock: Arc::new(std::sync::Mutex::new(())),
             clock,
             lock_file: Some(Arc::new(lock_file)),
+            migration_abort: None,
         };
         // RFC-0873 Rule F9: a DID in a primary key is migrated, never
-        // dual-written. The eviction runs here, before any producer can
+        // dual-written. The migration runs here, before any producer can
         // write a second spelling, so the boundary is in force from the
-        // first row.
-        ledger.evict_non_canonical_rows()?;
+        // first row. It rewrites the rows it finds (a balance is the
+        // holder's money, and a migration that destroyed it would not be
+        // a migration) and records the old-to-new mapping.
+        // The migration is run when the ledger opens, so the boundary is
+        // in force before any producer can write a second spelling.
+        //
+        // An **abort** is not fatal: RFC-0873 §Data Migration Mechanism,
+        // item 5 says a migration that cannot finish leaves the artifact
+        // unmigrated and readable in its pre-migration form. The ledger
+        // opens, the rows it holds stay as they are, and the reason is
+        // recorded on the ledger for the operator to read.
+        let migration_abort = match ledger.migrate_non_canonical_rows() {
+            Ok(_) => None,
+            Err(SpendLedgerError::MigrationAborted { detail }) => Some(detail),
+            Err(e) => return Err(e),
+        };
+        ledger.migration_abort = migration_abort;
         Ok(ledger)
+    }
+
+    /// Why the DID migration did not finish, when it did not.
+    ///
+    /// `None` means the migration finished — either because there was
+    /// nothing to migrate, or because it migrated every row it found.
+    /// `Some(detail)` means the migration aborted as a whole and the
+    /// ledger still holds its pre-migration rows; the detail names the
+    /// row that stopped it.
+    #[must_use]
+    pub fn migration_abort(&self) -> Option<&str> {
+        self.migration_abort.as_deref()
     }
 
     /// Seed the balance for a `(holder_did, macaroon_id)` pair. Called
@@ -641,47 +727,152 @@ impl StoolapSpendLedger {
         }
     }
 
-    /// Evict every row whose holder DID is not the canonical form.
+    /// Migrate every row whose holder DID is not the canonical form.
     ///
     /// RFC-0873 Rule F9: a DID in a primary key is **migrated, never
     /// dual-written**. A row filed under a retired spelling is a balance
     /// the holder cannot reach and a balance that a second spelling would
-    /// strand, so the migration deletes it rather than leaving it beside
-    /// the canonical row.
+    /// strand, so the migration **rewrites** the row onto the canonical
+    /// key — a delete and an insert under the new key, never an in-place
+    /// update of the key columns (§Data Migration Mechanism, item 3).
     ///
-    /// The eviction is a **maintenance operation**, not a write path: it
-    /// removes rows, and it is the only way a non-canonical holder DID
-    /// ever reaches the table. It is run when the ledger opens, so the
-    /// boundary is in force before any producer can write a second
-    /// spelling.
+    /// The rewrite is not a deletion: a prepaid balance is the holder's
+    /// money, and a migration that destroyed it would not be a migration.
+    /// The row's other columns — the macaroon id, the balance, the
+    /// timestamp — travel with it.
+    ///
+    /// The old-to-new mapping is **recorded** (§Data Migration Mechanism,
+    /// item 4) in the `did_migration_map` table, in the same pass that
+    /// rewrites the rows. The mapping is what says which balance became
+    /// which: a holder that was prepaid under a legacy spelling must
+    /// still find its balance, and an operator that filed the row must be
+    /// able to see where it went.
+    ///
+    /// The migration **aborts as a whole** on any row it cannot
+    /// canonicalize (§Data Migration Mechanism, item 5): the whole plan is
+    /// computed and checked before a single row is written, so a row that
+    /// cannot be canonicalized — or a row whose canonical key is already
+    /// taken — leaves the ledger exactly as it was.
+    ///
+    /// It runs when the ledger opens, so the boundary is in force before
+    /// any producer can write a second spelling. It is idempotent: a
+    /// ledger whose rows are already canonical has nothing to migrate.
     ///
     /// # Errors
     /// Returns `SpendLedgerError::Storage` on an underlying storage
-    /// failure.
-    pub fn evict_non_canonical_rows(&self) -> Result<usize, SpendLedgerError> {
+    /// failure, and `SpendLedgerError::MigrationAborted` when a row
+    /// cannot be canonicalized or when its canonical key is already
+    /// taken — in which case nothing was written.
+    pub fn migrate_non_canonical_rows(&self) -> Result<usize, SpendLedgerError> {
+        // Pass 1: read every row and compute the plan. Nothing is
+        // written in this pass, so a failure here leaves the ledger
+        // untouched.
         let rows = self
             .db
-            .query("SELECT holder_did FROM spend_ledger", (Vec::new(), Vec::new()))
-            .map_err(|e| SpendLedgerError::Storage(format!("evict: select: {e}")))?;
-        let mut evicted = 0usize;
+            .query(
+                "SELECT holder_did, macaroon_id, balance, updated_at_unix_ms FROM spend_ledger",
+                (Vec::new(), Vec::new()),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: select: {e}")))?;
+
+        // The keys that are already taken, so a rewrite that would land
+        // on an existing row is caught before it is attempted.
+        let mut taken: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut plan: Vec<RowRewrite> = Vec::new();
+
         for row in rows {
-            let raw: Vec<u8> = row
-                .map_err(|e| SpendLedgerError::Storage(format!("evict: row: {e}")))?
-                .get(0)
-                .unwrap_or_default();
-            let holder = String::from_utf8_lossy(&raw).to_string();
-            if Self::require_canonical_holder(&holder).is_ok() {
-                continue;
+            let row =
+                row.map_err(|e| SpendLedgerError::Storage(format!("migrate: row: {e}")))?;
+            let holder: Vec<u8> = row.get(0).unwrap_or_default();
+            let macaroon_id: Vec<u8> = row.get(1).unwrap_or_default();
+            let balance: i64 = row.get(2).unwrap_or_default();
+            let updated_at: i64 = row.get(3).unwrap_or_default();
+            let holder_text = String::from_utf8_lossy(&holder).to_string();
+
+            let canonical = match Self::require_canonical_holder(&holder_text) {
+                Ok(()) => {
+                    taken.push((holder_text, macaroon_id.clone()));
+                    continue;
+                }
+                Err(_) => match octo_ident::did_forms::parse_identity_did(&holder_text) {
+                    Ok(wire) => wire.as_str().to_owned(),
+                    Err(e) => {
+                        return Err(SpendLedgerError::MigrationAborted {
+                            detail: format!(
+                                "the spend ledger holds a row whose holder DID \
+                                 {holder_text} is not a recognized identity form ({e}), so it \
+                                 cannot be migrated. The ledger is left exactly as it was and no \
+                                 row was written."
+                            ),
+                        });
+                    }
+                },
+            };
+
+            let key = (canonical.clone(), macaroon_id.clone());
+            if taken.contains(&key) {
+                return Err(SpendLedgerError::MigrationAborted {
+                    detail: format!(
+                        "the spend ledger holds two rows for the identity {canonical} and the \
+                         same macaroon id, so the migration cannot rewrite them without \
+                         merging two balances. The ledger is left exactly as it was and no row \
+                         was written."
+                    ),
+                });
             }
+            taken.push(key);
+            plan.push(RowRewrite {
+                old_holder: holder,
+                canonical_holder: canonical,
+                macaroon_id,
+                balance,
+                updated_at,
+            });
+        }
+
+        // Pass 2: apply the plan. Every row was canonicalized and
+        // checked in pass 1, so this pass cannot fail halfway on a row
+        // it cannot handle.
+        for row in &plan {
+            let RowRewrite {
+                old_holder,
+                canonical_holder: canonical,
+                macaroon_id,
+                balance,
+                updated_at,
+            } = row;
             self.db
                 .execute(
-                    "DELETE FROM spend_ledger WHERE holder_did = ?",
-                    (raw, Vec::new()),
+                    "DELETE FROM spend_ledger WHERE holder_did = ? AND macaroon_id = ?",
+                    (old_holder.clone(), macaroon_id.clone()),
                 )
-                .map_err(|e| SpendLedgerError::Storage(format!("evict: delete: {e}")))?;
-            evicted += 1;
+                .map_err(|e| SpendLedgerError::Storage(format!("migrate: delete: {e}")))?;
+            self.db
+                .execute(
+                    "INSERT INTO spend_ledger \
+                     (holder_did, macaroon_id, balance, updated_at_unix_ms) \
+                     VALUES (?, ?, ?, ?)",
+                    (
+                        canonical.as_bytes().to_vec(),
+                        macaroon_id.clone(),
+                        *balance,
+                        *updated_at,
+                    ),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("migrate: insert: {e}")))?;
+            self.db
+                .execute(
+                    "INSERT INTO did_migration_map (artifact, old_did, new_did) \
+                     VALUES (?, ?, ?)",
+                    (
+                        MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),
+                        old_holder.clone(),
+                        canonical.as_bytes().to_vec(),
+                    ),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("migrate: map: {e}")))?;
         }
-        Ok(evicted)
+        Ok(plan.len())
     }
 
     /// Test-only raw SQL query accessor.

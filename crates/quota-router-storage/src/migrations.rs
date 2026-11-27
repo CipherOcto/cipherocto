@@ -119,6 +119,11 @@ pub const BUILTIN_MIGRATIONS: &[octo_storage_core::_legacy_StaticMigration] = &[
         "policy_registry_columns_v2",
         include_str!("../migrations/v020__policy_registry_columns_v2.sql"),
     ),
+    octo_storage_core::_legacy_StaticMigration::new(
+        21,
+        "create_did_migration_map",
+        include_str!("../migrations/v021__create_did_migration_map.sql"),
+    ),
 ];
 
 /// Substrate-form reference slice. `&[&'static dyn Migration]` is what
@@ -144,6 +149,7 @@ pub(super) static BUILTIN_MIGRATION_CATALOG:
     &BUILTIN_MIGRATIONS[15],
     &BUILTIN_MIGRATIONS[16],
     &BUILTIN_MIGRATIONS[17],
+    &BUILTIN_MIGRATIONS[18],
 ];
 
 /// Migration errors.

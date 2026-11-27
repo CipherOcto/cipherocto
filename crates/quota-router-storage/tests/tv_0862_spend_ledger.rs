@@ -34,9 +34,16 @@
 //! - TV-12: scale-mismatch rejection on `seed` (mission 0862-c4:
 //!   panic→typed-error for `dqa_to_i64`)
 //! - TV-13: scale-mismatch rejection on `try_deduct` (mission 0862-c4)
-//! - TV-14: substrate accepts arbitrary holder_did bytes (mission
-//!   0862-c6: no DID validation in substrate; wallet-node boundary
-//!   owns canonical validation)
+//! - TV-14: the ledger **refuses** a holder DID that is not the
+//!   canonical identity form (amended, RFC-0862 v2.0.13 — the holder
+//!   DID is part of the row's primary key, so the ledger owns its
+//!   validation)
+//! - TV-14b: the open path **rewrites** a row filed under a retired
+//!   spelling onto the canonical key and records the old-to-new mapping
+//!   (amended, RFC-0862 v2.0.14 — the eviction it originally pinned
+//!   destroyed a prepaid balance)
+//! - TV-14c: a row the migration cannot canonicalize aborts the whole
+//!   migration, and the ledger stays readable in its pre-migration form
 //!
 //! TV-06 (vault_id derivation cross-ref) moved to
 //! `crates/octo-vault/tests/tv_0862_vault_id_cross_ref.rs` per
@@ -919,42 +926,158 @@ fn tv_0862_14_the_ledger_refuses_a_non_canonical_holder_did() {
     );
 }
 
-/// TV-0862-14b (new, RFC-0862 v2.0.13): the migration **evicts** a row
-/// filed under a non-canonical holder, rather than leaving it beside the
-/// canonical row.
+/// The lowercase hex of a key — the retired spelling's payload.
+fn hex_encode(key: &[u8; 32]) -> String {
+    key.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// TV-0862-14b (RFC-0862 v2.0.14): the migration **rewrites** a row
+/// filed under a retired holder spelling onto the canonical key.
 ///
-/// The eviction is what makes Rule F9's "migrated, never dual-written"
-/// true for a table that already holds the legacy rows: the old row is
-/// removed, and the balance it held is gone — which is the honest
-/// outcome, because a balance the holder cannot reach is not the
-/// holder's balance.
+/// Rule F9's "migrated, never dual-written" is satisfied by a rewrite,
+/// not by a deletion: the row's balance is the holder's money, and a
+/// migration that destroyed it would not be a migration. The row moves
+/// to the canonical key with its macaroon id, its balance and its
+/// timestamp, and the old-to-new mapping is recorded in the same pass —
+/// §Data Migration Mechanism, item 4.
 #[test]
-fn tv_0862_14b_the_migration_evicts_a_non_canonical_row() {
+fn tv_0862_14b_the_migration_rewrites_a_row_onto_the_canonical_key() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
-    // A ledger that already holds a row under a non-canonical spelling.
+    // A key, and the retired hex spelling of it.
+    let mut key = [0u8; 32];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = (i as u8).wrapping_add(9);
+    }
+    let legacy = format!("did:octo:{}", hex_encode(&key));
+    let canonical = octo_ident::did_forms::canonical_did_from_key(&key)
+        .as_str()
+        .to_owned();
+
+    // A ledger that already holds a row under the retired spelling.
     {
         let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
         ledger
             .raw_execute(
                 "INSERT INTO spend_ledger (holder_did, macaroon_id, balance, updated_at_unix_ms) \
-                 VALUES (?, ?, 777, 0)",
+                 VALUES (?, ?, 777, 4242)",
                 (
-                    b"did:octo:zLegacyRow".to_vec(),
+                    legacy.as_bytes().to_vec(),
                     TV_0862_MACAROON_ID_14.to_vec(),
                 ),
             )
             .expect("the legacy row is written");
     }
 
-    // Re-opening runs the eviction: the boundary is in force before any
+    // Re-opening runs the migration: the boundary is in force before any
     // producer can write a second spelling.
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("reopen");
+    assert!(
+        ledger.migration_abort().is_none(),
+        "the migration must finish: {:?}",
+        ledger.migration_abort()
+    );
     assert_eq!(
-        ledger.balance("did:octo:zLegacyRow", &TV_0862_MACAROON_ID_14).expect("balance read"),
+        ledger.balance(&canonical, &TV_0862_MACAROON_ID_14).expect("balance read"),
+        Some(dqa(777)),
+        "the balance survives the rewrite"
+    );
+    assert_eq!(
+        ledger.balance(&legacy, &TV_0862_MACAROON_ID_14).expect("balance read"),
         None,
-        "the evicted row is gone"
+        "the retired spelling no longer names a row"
+    );
+
+    // And the mapping is recorded: the artifact says where the row went.
+    let mapping = ledger
+        .raw_query(
+            "SELECT artifact, old_did, new_did FROM did_migration_map",
+            (Vec::new(), Vec::new()),
+        )
+        .expect("the mapping is readable");
+    let mut mapping_iter = mapping;
+    let row = mapping_iter
+        .next()
+        .expect("a mapping row exists")
+        .expect("the mapping row is readable");
+    assert_eq!(
+        String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()),
+        "spend_ledger",
+        "the mapping names the artifact it belongs to"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&row.get::<Vec<u8>>(1).unwrap_or_default()),
+        legacy,
+        "the mapping names the old spelling"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&row.get::<Vec<u8>>(2).unwrap_or_default()),
+        canonical,
+        "the mapping names the new spelling"
+    );
+}
+
+/// TV-0862-14c: a row the migration **cannot** canonicalize aborts the
+/// whole migration, and the ledger still opens with its rows untouched.
+///
+/// §Data Migration Mechanism, item 5: a migration that cannot finish
+/// leaves the artifact unmigrated and readable in its pre-migration
+/// form. So the abort is not fatal to the open, and no row is written.
+#[test]
+fn tv_0862_14c_a_row_that_cannot_be_canonicalized_aborts_the_whole_migration() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dsn = tmp.path().to_str().expect("utf8 path").to_string();
+
+    // One good legacy row and one row whose holder is not a DID form.
+    {
+        let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
+        ledger
+            .raw_execute(
+                "INSERT INTO spend_ledger (holder_did, macaroon_id, balance, updated_at_unix_ms) \
+                 VALUES (?, ?, 111, 0)",
+                (
+                    b"did:octo:zNotAKeyAtAll".to_vec(),
+                    TV_0862_MACAROON_ID_14.to_vec(),
+                ),
+            )
+            .expect("the legacy row is written");
+    }
+
+    let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
+    let abort = ledger
+        .migration_abort()
+        .expect("the migration aborted");
+    assert!(
+        abort.contains("did:octo:zNotAKeyAtAll"),
+        "the abort names the row that stopped it: {abort}"
+    );
+
+    // And the row is exactly as it was — the migration wrote nothing.
+    let rows = ledger
+        .raw_query(
+            "SELECT holder_did, balance FROM spend_ledger",
+            (Vec::new(), Vec::new()),
+        )
+        .expect("the rows are readable");
+    let mut rows_iter = rows;
+    let row = rows_iter
+        .next()
+        .expect("the row is still there")
+        .expect("the row is readable");
+    assert_eq!(
+        String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()),
+        "did:octo:zNotAKeyAtAll",
+        "the row keeps its pre-migration spelling"
+    );
+    assert_eq!(
+        row.get::<i64>(1).unwrap_or_default(),
+        111i64,
+        "the balance is untouched"
+    );
+    assert!(
+        rows_iter.next().is_none(),
+        "the abort wrote no rows"
     );
 }
 

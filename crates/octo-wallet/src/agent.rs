@@ -74,6 +74,16 @@ pub(crate) struct AgentRegistryState {
     /// that says which agent moved where, and a caller that knew an
     /// agent under its old id can find it under the new one.
     pub(crate) old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
+    /// The holder DIDs the RFC-0873 migration **left untouched**, each
+    /// named.
+    ///
+    /// An entry whose holder DID names a key the wallet's identity index
+    /// does not hold, or whose holder DID is not an identity form at
+    /// all, has nothing to re-mint from. RFC-0873's inventory row says
+    /// such a value is left untouched; the point of recording it is
+    /// that "left untouched" is a fact the operator should be able to
+    /// read, not a silent outcome.
+    pub(crate) untouched_holder_dids: Vec<String>,
 }
 
 static AGENT_REGISTRY: OnceLock<Mutex<AgentRegistryState>> = OnceLock::new();
@@ -90,11 +100,13 @@ pub(crate) fn registry() -> &'static Mutex<AgentRegistryState> {
                 records: hydrated.records,
                 wallet_root: Some(hydrated.wallet_root),
                 old_to_new_agent_id: hydrated.old_to_new_agent_id,
+                untouched_holder_dids: hydrated.untouched_holder_dids,
             }),
             Err(_) => Mutex::new(AgentRegistryState {
                 records: BTreeMap::new(),
                 wallet_root: None,
                 old_to_new_agent_id: BTreeMap::new(),
+                untouched_holder_dids: Vec::new(),
             }),
         }
     })
@@ -123,25 +135,42 @@ fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
     // the holder DID, so rewriting the DID moves the id.
     //
     // **The key source is the wallet's identity index**, which the
-    // store above has already migrated (RFC-0873 A6): its
-    // `old_to_new` mapping names the legacy spelling of every identity
-    // it holds and the canonical spelling of the same identity. A
-    // registry entry whose holder DID is not in that mapping is left
-    // untouched — the determinism placeholder the agent path writes is
-    // not an identity, and rewriting it would break the agent path's
-    // own equality check.
+    // store above has already migrated (RFC-0873 A6): it holds the
+    // canonical DID of every identity it knows, and it knows them by
+    // their **key**. A registry entry whose holder DID is a retired hex
+    // spelling of a key the index holds is rewritten to that key's
+    // canonical DID — whichever of the two retired spellings it was
+    // filed under, because the condition is about the key. An entry
+    // whose holder DID names a key the index does not hold is left
+    // untouched and reported; so is one whose holder DID is not an
+    // identity form at all — the determinism placeholder the agent
+    // path writes is not an identity, and rewriting it would break the
+    // agent path's own equality check.
     let migrated = agent_persist::migrate_registry_to_canonical(
         &persisted,
-        &store.index().old_to_new,
+        &store.canonical_did_by_key(),
     );
     let persisted = migrated.registry;
+    let untouched_holder_dids = migrated.untouched_holder_dids;
 
     // The rewritten registry is written back, so the migration is not
     // repeated on the next open and the on-disk file stops carrying
-    // legacy spellings. A write failure is not fatal — the in-memory
-    // registry is already canonical, and the next open migrates again
-    // and lands on the same records.
-    let _ = agent_persist::save(&root, &persisted);
+    // legacy spellings.
+    //
+    // A write failure is **reported**, not swallowed, for the same
+    // reason the wallet index's write failure is reported: the file on
+    // disk is the cross-process boundary, and a registry that still
+    // carries legacy spellings on disk is a fact the operator needs to
+    // know about. The next open migrates again and lands on the same
+    // records — the migration is deterministic — so nothing is lost by
+    // refusing.
+    agent_persist::save(&root, &persisted).map_err(|e| {
+        WalletError::AgentPersist(format!(
+            "hydrate_from_disk: the registry was migrated in memory but could not be written \
+             back: {e}. The file on disk still carries the legacy spellings and will be \
+             migrated again on the next open."
+        ))
+    })?;
 
     let mut records = BTreeMap::new();
     for (uuid, p) in persisted.records {
@@ -160,6 +189,7 @@ fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
         records,
         wallet_root: root,
         old_to_new_agent_id: migrated.old_to_new_agent_id,
+        untouched_holder_dids,
     })
 }
 
@@ -171,6 +201,8 @@ struct HydratedRegistry {
     wallet_root: PathBuf,
     /// The old-to-new `agent_id` mapping the migration recorded.
     old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
+    /// The holder DIDs the migration left untouched.
+    untouched_holder_dids: Vec<String>,
 }
 
 /// Persist the in-memory records to disk. Best-effort by design: if
@@ -738,6 +770,40 @@ pub fn lookup_agent(caller_did: &Did, uuid: Uuid) -> Result<AgentManifest, Walle
     }
 
     Ok(record.manifest.clone())
+}
+
+/// The holder DIDs the RFC-0873 migration **left untouched**.
+///
+/// An entry whose holder DID names a key the wallet's identity index
+/// does not hold, or whose holder DID is not an identity form at all,
+/// is left as it was: there is no key to re-mint it from, and guessing
+/// a form for it would be a guess.
+///
+/// The list is the report. RFC-0873's inventory row says such a value
+/// is left untouched; a caller that reads this list learns which
+/// entries that was.
+#[must_use]
+pub fn uncanonical_agent_holder_dids() -> Vec<String> {
+    registry()
+        .lock()
+        .map(|state| state.untouched_holder_dids.clone())
+        .unwrap_or_default()
+}
+
+/// The `agent_id` an agent had **before** the RFC-0873 migration, if it
+/// moved.
+///
+/// The agent's `agent_id` is a content address — a UUIDv5 over the
+/// manifest digest and the holder DID — so canonicalizing the holder DID
+/// moves it (RFC-0873 Rule F10). A caller that knew an agent under its
+/// old id asks this for the id it now has.
+///
+/// The mapping is recorded by the migration and persisted in the
+/// registry file, so the answer survives the process that computed it.
+#[must_use]
+pub fn agent_id_after_migration(old_agent_id: Uuid) -> Option<Uuid> {
+    let registry = registry().lock().ok()?;
+    registry.old_to_new_agent_id.get(&old_agent_id).copied()
 }
 
 /// Point lookup of an agent state by canonical UUID

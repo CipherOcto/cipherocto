@@ -34,9 +34,10 @@ pub mod vault;
 pub mod vault_rotation;
 
 pub use agent::{
-    list_owned_agents, lookup_agent, read_agent_state, transition_agent, validate_reason,
-    AgentFilter, AgentManifest, AgentRegistry, AgentState, AgentSummary, CapabilityId,
-    InMemoryAgentRegistry, TransitionReceipt,
+    agent_id_after_migration, list_owned_agents, lookup_agent, read_agent_state,
+    transition_agent, uncanonical_agent_holder_dids, validate_reason, AgentFilter, AgentManifest,
+    AgentRegistry, AgentState, AgentSummary, CapabilityId, InMemoryAgentRegistry,
+    TransitionReceipt,
 };
 pub use cli_fns::{
     abort_rotation, begin_rotation, complete_rotation, identity_record as identity_record_fn,

@@ -24,9 +24,10 @@ use crate::agent::AgentManifest;
 
 /// The UUID namespace the agent id is derived in.
 ///
-/// A stable namespace UUID — RFC 4122 §4.3 URL namespace, salted with
-/// the cipherocto-agent domain tag (BLAKE3-derived). The exact value
-/// is reproducible from the input below.
+/// The RFC 4122 §4.3 **URL namespace**, verbatim: `6ba7b811-9dad-11d1-80b4-
+/// 00c04fd430c8`. It is not salted with a domain tag — the value is
+/// exactly the RFC's own, and it is stated here so that a reader can
+/// check it against the RFC rather than trust this file.
 #[must_use]
 pub fn agent_namespace() -> Uuid {
     Uuid::parse_str("6ba7b811-9dad-11d1-80b4-00c04fd430c8")

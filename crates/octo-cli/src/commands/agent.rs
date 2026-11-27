@@ -762,6 +762,27 @@ mod list {
                 .map(|s: AgentSummary| AgentSummaryEnvelope::from_substrate(s))
                 .collect(),
         };
+
+        // The RFC-0873 migration's report. An agent registry entry whose
+        // holder DID names a key the wallet's identity index does not
+        // hold — or is not an identity form at all — is left untouched by
+        // the migration, and "left untouched" is a fact the operator
+        // should be able to read rather than infer from an entry that
+        // quietly stopped matching.
+        //
+        // The report goes to stderr, so the versioned `octo.agent.list.v1`
+        // envelope's shape is untouched.
+        let untouched = octo_wallet::uncanonical_agent_holder_dids();
+        if !untouched.is_empty() {
+            eprintln!(
+                "octo agent list: {} agent registration(s) carry a holder DID the RFC-0873 \
+                 migration left untouched (it names a key this wallet's identity index does not \
+                 hold, or it is not an identity form): {}",
+                untouched.len(),
+                untouched.join(", ")
+            );
+        }
+
         render_envelope("octo.agent.list.v1", output, cli, &redactor)
     }
 

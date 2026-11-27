@@ -27,17 +27,19 @@
 //!
 //! ## Determinism
 //!
-//! `agent_id` derivation lives in `cli_fns::register_agent`
-//! (UUIDv5 over `(manifest_digest, holder_did)`). This module
-//! receives the `agent_id` from the caller rather than re-deriving
-//! it, so the on-disk shape matches the in-memory shape exactly.
+//! The `agent_id` derivation lives in `crate::agent_id` (a UUIDv5 over
+//! `<manifest_digest>:<holder_did>`), and it is the **one** derivation
+//! in the tree: the register path and the RFC-0873 migration both call
+//! it. This module receives the `agent_id` from the caller rather than
+//! re-deriving it, so the on-disk shape matches the in-memory shape
+//! exactly.
 //!
 //! ## Layer discipline
 //!
 //! Layer B additive surface (mission 0011-x-s-a-wallet-store-identity
 //! §Cross-process Persistence). Depends on the public
 //! `AgentManifest` + `AgentState` types and the substrate's
-//! `agent_id` derivation (called from `cli_fns`). The CLI Layer C
+//! `agent_id` derivation (called from `crate::agent_id`). The CLI Layer C
 //! consumes the free functions; substrate Layer A is untouched.
 
 use std::collections::BTreeMap;
@@ -137,29 +139,87 @@ pub struct RegistryMigration {
 ///
 /// **The migration is idempotent.** An entry already in the canonical
 /// form is not rewritten, so its id does not move, and a second pass
+/// The lowercase hex of a key — how the identity index names it.
+fn hex_of(key: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for byte in key {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 /// over a migrated registry changes nothing.
 pub fn migrate_registry_to_canonical(
     registry: &PersistedRegistry,
     key_source: &BTreeMap<String, String>,
 ) -> RegistryMigration {
     let mut records: BTreeMap<Uuid, PersistedRecord> = BTreeMap::new();
-    let mut old_to_new_agent_id: BTreeMap<Uuid, Uuid> = BTreeMap::new();
+    // The mapping the registry already carries is **carried forward**.
+    //
+    // RFC-0873 §Data Migration Mechanism item 4: the migration records the
+    // old-to-new mapping, and "a migration MUST be idempotent: running it
+    // twice produces the same state". A mapping rebuilt from scratch on
+    // each pass would satisfy the second run only by being empty — and
+    // the mapping is the artifact's only record of what an agent's old id
+    // became, so the second open would erase it.
+    let mut old_to_new_agent_id: BTreeMap<Uuid, Uuid> = registry.old_to_new_agent_id.clone();
     let mut untouched_holder_dids: Vec<String> = Vec::new();
 
     for (agent_id, record) in &registry.records {
-        let canonical = if let Some(canonical) = key_source.get(&record.holder_did) {
-            canonical.clone()
+        // The rewrite applies to a legacy hex form **of a key the wallet's
+        // identity index knows** (RFC-0873's inventory row for this
+        // artifact). So the key source is keyed by the key, not by a
+        // spelling: a key has two retired spellings, and a source keyed
+        // by spelling would rewrite one of them and leave the other —
+        // which is the two-spellings-one-identity defect the row exists
+        // to prevent.
+        let canonical = if let Some(key) =
+            octo_ident::did_forms::legacy_hex_did_to_key(&record.holder_did)
+        {
+            let key_hex = hex_of(&key);
+            if let Some(canonical) = key_source.get(&key_hex) {
+                canonical.clone()
+            } else {
+                // The key is not one the index knows — left untouched,
+                // and reported.
+                untouched_holder_dids.push(record.holder_did.clone());
+                record.holder_did.clone()
+            }
         } else {
-            // Not a DID the wallet's index knows — left untouched.
-            untouched_holder_dids.push(record.holder_did.clone());
+            // Not a legacy hex form: a canonical DID (already canonical)
+            // or a value that is not a DID form at all (the determinism
+            // placeholder the agent path writes). Both are left
+            // untouched, and the value that is not a DID form is
+            // reported.
+            if octo_ident::did_forms::parse_identity_did(&record.holder_did).is_err() {
+                untouched_holder_dids.push(record.holder_did.clone());
+            }
             record.holder_did.clone()
         };
-        let new_agent_id = crate::agent_id::agent_id_for(&record.manifest, &canonical);
+        // The manifest carries the holder DID too, and the manifest's
+        // **digest** is computed over the manifest's canonical JSON, which
+        // contains that field. RFC-0873's inventory row for this artifact
+        // says: "the manifest digest and the record's `agent_id` are
+        // recomputed". So the manifest's holder DID is rewritten as well,
+        // and the id is derived over the rewritten manifest — otherwise the
+        // digest would still be a digest of the retired spelling, and the
+        // id would not be the id the register path derives for the same
+        // agent once its manifest carries the canonical DID.
+        //
+        // The manifest's `signature_hex` was made over the manifest as it
+        // was authored, so after this rewrite it no longer signs the bytes
+        // on disk. That is a consequence of the RFC's own instruction, not
+        // a choice: the holder re-signs the manifest when it re-registers.
+        let mut manifest = record.manifest.clone();
+        manifest.holder_did.clone_from(&canonical);
+        let new_agent_id = crate::agent_id::agent_id_for(&manifest, &canonical);
         if new_agent_id != *agent_id {
             old_to_new_agent_id.insert(*agent_id, new_agent_id);
         }
         let mut record = record.clone();
         record.holder_did = canonical;
+        record.manifest = manifest;
         records.insert(new_agent_id, record);
     }
 

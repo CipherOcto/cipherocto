@@ -72,13 +72,23 @@ fn registry_with(holder_did: &str) -> (PersistedRegistry, uuid::Uuid) {
     (registry, agent_id)
 }
 
-/// The wallet's identity index mapping: legacy spelling → canonical
-/// spelling, for the identities the index holds.
+/// The wallet's identity index mapping: the **key** (its lowercase hex)
+/// → the canonical DID, for the identities the index holds.
 fn key_source() -> BTreeMap<String, String> {
     BTreeMap::from([
-        (legacy_did(&KEY_A), canonical_did(&KEY_A)),
-        (legacy_did(&KEY_B), canonical_did(&KEY_B)),
+        (key_hex(&KEY_A), canonical_did(&KEY_A)),
+        (key_hex(&KEY_B), canonical_did(&KEY_B)),
     ])
+}
+
+/// The lowercase hex of a key — how the index names it.
+fn key_hex(key: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(64);
+    for byte in key {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// An agent registry entry whose holder DID is a legacy hex spelling of
@@ -117,6 +127,63 @@ fn an_agent_registry_holder_did_is_rewritten_and_the_agent_id_recomputed() {
         new_agent_id,
         derive_agent_id(&record.manifest.digest_hex(), &record.holder_did),
         "the id is the shared derivation over the rewritten holder DID"
+    );
+}
+
+/// The manifest's own holder DID is rewritten too, and the manifest
+/// digest is recomputed over the rewritten manifest.
+///
+/// RFC-0873's inventory row for this artifact: "the manifest digest and
+/// the record's `agent_id` are recomputed". The digest is computed over
+/// the manifest's canonical JSON, which contains the holder DID — so a
+/// manifest left holding the retired spelling would make the digest a
+/// digest of the retired spelling, and the id would not be the id the
+/// register path derives for the same agent once its manifest carries the
+/// canonical DID.
+#[test]
+fn the_manifests_holder_did_is_rewritten_and_the_digest_follows() {
+    let (registry, old_agent_id) = registry_with(&legacy_did(&KEY_A));
+    let old_digest = registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry")
+        .manifest
+        .digest_hex();
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+    let new_agent_id = migrated
+        .old_to_new_agent_id
+        .get(&old_agent_id)
+        .copied()
+        .expect("the id moved");
+    let record = migrated
+        .registry
+        .records
+        .get(&new_agent_id)
+        .expect("the entry is keyed by its new id");
+
+    assert_eq!(
+        record.manifest.holder_did,
+        canonical_did(&KEY_A),
+        "the manifest's holder DID is an identity field, so it carries the canonical form \
+         (RFC-0873 Rule F1)"
+    );
+    assert_ne!(
+        record.manifest.digest_hex(),
+        old_digest,
+        "the digest is recomputed over the rewritten manifest"
+    );
+
+    // And the migrated id is the id the **register path** derives for the
+    // same agent once its manifest carries the canonical holder DID. Two
+    // ids for one agent would split the record.
+    let register_path_id = derive_agent_id(
+        &record.manifest.digest_hex(),
+        &canonical_did(&KEY_A),
+    );
+    assert_eq!(
+        new_agent_id, register_path_id,
+        "the migrated id must be the id the register path derives for the same agent"
     );
 }
 
@@ -203,6 +270,37 @@ fn the_agent_id_mapping_is_recorded_in_the_registry() {
     );
 }
 
+/// The **other** retired spelling of a key the index knows is rewritten
+/// too.
+///
+/// A key has two retired hex spellings — the unmarked one and the marked
+/// `0x` one — and RFC-0873's inventory row for this artifact says the
+/// rewrite applies to "a legacy hex form **of a key known to the wallet's
+/// identity index**". The condition is about the key, so both spellings
+/// of one key must land on the same canonical DID.
+#[test]
+fn the_other_retired_spelling_of_a_known_key_is_rewritten_too() {
+    let marked = format!("did:octo:0x{}", key_hex(&KEY_A));
+    let (registry, old_agent_id) = registry_with(&marked);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+    let new_agent_id = migrated
+        .old_to_new_agent_id
+        .get(&old_agent_id)
+        .copied()
+        .expect("the id moved");
+    let record = migrated
+        .registry
+        .records
+        .get(&new_agent_id)
+        .expect("the entry is keyed by its new id");
+    assert_eq!(
+        record.holder_did,
+        canonical_did(&KEY_A),
+        "the marked spelling names the same key, so it lands on the same canonical DID"
+    );
+}
+
 /// The agent registry's migration is idempotent.
 #[test]
 fn the_agent_registry_migration_is_idempotent() {
@@ -216,9 +314,15 @@ fn the_agent_registry_migration_is_idempotent() {
         "a second pass does not add or drop entries"
     );
     assert!(
-        twice.old_to_new_agent_id.is_empty(),
-        "a second pass moves nothing: {:?}",
+        !twice.old_to_new_agent_id.is_empty(),
+        "a second pass must not erase the mapping the first pass recorded: {:?}",
         twice.old_to_new_agent_id
+    );
+    assert_eq!(
+        twice.old_to_new_agent_id, once.old_to_new_agent_id,
+        "the mapping is carried forward: RFC-0873 §Data Migration Mechanism says a migration \
+         must be idempotent, and the mapping is the only record of what an agent's old id \
+         became"
     );
     for (id, record) in &once.registry.records {
         let again = twice

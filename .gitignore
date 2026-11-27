@@ -114,6 +114,13 @@ uv.lock
 # **/telegram*.json
 # **/sessions.db*
 
+# Third-party validation experiments. `experiments/octo-auth-spike/` is a
+# standalone cargo project (its own `[workspace]` table) that exercises the
+# product crates from outside the product's dependency tree: it is not a
+# workspace member, not in the root Cargo.lock, and not built by CI. It stays
+# untracked on purpose — it is a local experiment, not product code.
+/experiments/
+
 # AI coding-tool local config (per-tool drop-in dirs; never committed)
 /.agents/
 /.clinerules/

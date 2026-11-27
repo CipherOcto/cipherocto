@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.89"
+  v: "1.90"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -555,13 +555,19 @@ path including the error paths (§3.3).
 
 **The gates.** `cargo clippy -p octo-network --all-targets --all-features` is clean;
 `cargo test -p octo-network --all-targets` passes with **1523** lib tests and **32** in the
-ORR suite; and `cargo test --workspace --all-targets` passes **except** for two failures in
-`octo-cli`'s `security_regressions`, and **both are pre-existing and unrelated**: they are
-the crate-scan gates firing on `crates/octo-auth-spike/`, the **untracked** spike crate, and
-they reproduce identically at the stashed HEAD with this mission's changes set aside. The
-one other workspace failure, `quota-router-core`'s `compile_error!` on `--all-features`, is
-likewise **pre-existing**: that crate's `litellm-mode` and `any-llm-mode` features are
-mutually exclusive by design.
+ORR suite; and `cargo test --workspace --all-targets` passes **except** for one failure,
+`quota-router-core`'s `compile_error!` on `--all-features`, which is **pre-existing**: that
+crate's `litellm-mode` and `any-llm-mode` features are mutually exclusive by design.
+
+**The two `octo-cli` `security_regressions` failures are gone.** They were the crate-scan
+gates firing on the untracked `octo-auth-spike` experiment, which sat under the crate
+directory and was therefore a `crates/*` workspace member — in the workspace, in the root
+`Cargo.lock`, and picked up by the gates that walk the crate directory recursively. That
+experiment has been moved out of the product tree: it now lives under `experiments/`,
+declares its own `[workspace]` table, and keeps its path dependencies pointing back into the
+crate directory so it still tests the current product code. It is **not** a workspace member,
+**not** in the root `Cargo.lock`, and **not** built by CI. `octo-cli`'s `security_regressions`
+suite is green: **66** tests, 0 failures.
 
 **What is deliberately NOT done.** The wire version stays `0x0105`: no format change landed
 here, and the destination layer's presence is a §2.7 format that the RFC's own §Compatibility

@@ -7598,20 +7598,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "octo-auth-spike"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "bs58",
- "ed25519-dalek",
- "getrandom 0.3.4",
- "octo-algo-ed25519",
- "octo-cap-macaroon",
- "octo-ident",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "octo-cable"
 version = "0.1.0"
 dependencies = [

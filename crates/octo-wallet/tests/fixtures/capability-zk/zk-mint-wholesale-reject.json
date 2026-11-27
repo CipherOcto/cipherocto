@@ -20,5 +20,5 @@
   },
   "expected_outcome": "MintReject",
   "expected_error_variant": "NodeTypeCannotMintZKCap",
-  "notes": "Defense in depth: Wholesale cannot mint ZK caps per RFC-0958 §NodeType Gating Matrix."
+  "notes": "Defense in depth: Wholesale cannot mint ZK caps per RFC-0958 §NodeType Gating Matrix. Fixture holder DID migration (RFC-0958 v1.8): did:octo:holder-vector-tv3 -> did:octo:z2AF6okiB77MitZkMArrrZuu6CrZLjcamcoHwtshSDv29. The expected outcome is unchanged."
 }

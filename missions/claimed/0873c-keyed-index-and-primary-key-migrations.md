@@ -99,7 +99,8 @@ primary-key tables.
 - [x] `vote_id` is a BLAKE3 address over `voter_did`, so it is recomputed
       over the canonical DID (Rule F10).
 - [x] A second vote by the same identity under a different spelling is
-      refused as a duplicate (RFC-0873 TV-0873-8).
+      refused as a duplicate (RFC-0873 **TV-0873-9** — the vote ledger's
+      vector; TV-0873-8 is the signature-form vector).
 - [x] The role binding store's key and the stored `operator_did` are replaced
       by the canonical DID, and a legacy binding is re-keyed rather than
       duplicated (Rule F11). The store is **in-process**, so nothing is
@@ -109,10 +110,15 @@ primary-key tables.
       carried across processes and the "nonce reissue" is routine rather than
       spelling-specific.
 - [x] The mesh peer table re-keys `peer_did` to the canonical form on load
-      and re-keys the
-      record (Rule F11). The table's validator accepts the legacy base32
-      spelling and the signature form, so two spellings of one peer are two
-      records today.
+      (the data migration) and re-keys the record (Rule F11). The table's
+      **add** path — operator input — accepts the canonical form and the
+      signature form and refuses the retired spellings, the legacy hex form
+      and the retired base32 form alike: an operator who types a retired
+      spelling is told so rather than having it silently rewritten, so two
+      spellings of one peer cannot become two records through the add path.
+      (The add path's strictness was corrected after the first pass: it had
+      been widened to accept the legacy hex form, and RFC-0873's accepted-
+      forms column for this artifact does not list it.)
 - [x] The CLI's capability mint path rejects a holder DID that is not a
       canonical identity DID (Rule F8). This is a deliberate break — a holder
       whose capability was minted against a legacy-hex holder DID must
@@ -123,8 +129,12 @@ primary-key tables.
       is recorded.
 - [x] The stoolap `spend_ledger` (`quota-router-storage` — the name names
       two unrelated tables in this tree) rejects a non-canonical holder DID on
-      seed and on deduct, and evicts any pre-existing non-canonical row
-      (Rules F8, F9).
+      seed and on deduct, and **rewrites** any pre-existing non-canonical row
+      onto the canonical key, recording the old-to-new mapping (Rules F8, F9,
+      §Data Migration Mechanism). The rewrite replaced an eviction: the
+      ledger's row is a prepaid balance, and deleting it destroyed money the
+      holder had paid for. RFC-0873 is amended to v1.9 and RFC-0862 to
+      v2.0.14 for this.
 - [x] The spend ledger's holder DID is the canonical DID of the presented
       holder, and a caller-supplied hint that is not that is refused rather
       than used (Rule F5). The paid-query payload carries no holder today, so
@@ -201,10 +211,16 @@ must have (RFC-0873 §Data Migration Mechanism).
    mapping, and **abort as a whole** on a row it cannot canonicalize,
    leaving the artifact in its pre-migration form. The property is
    demonstrated where a migration exists in this tree — the spend
-   ledger's `evict_non_canonical_rows`, which is idempotent (a second
-   run evicts nothing) and leaves the ledger readable. For the vault
-   the property is **specified, not yet demonstrated**, because the
-   migration that would demonstrate it is the one that is missing.
+   ledger's `migrate_non_canonical_rows`, which computes the whole plan
+   before it writes a single row, aborts as a whole on a row it cannot
+   canonicalize (the ledger stays readable in its pre-migration form and
+   the reason is reported on the ledger), and is idempotent (a second run
+   finds nothing to migrate). The wallet's index migration demonstrates it
+   too: it validates the migrated index **before** writing it, so a
+   migration that would produce an unreadable index leaves the artifact
+   alone. For the vault the property is **specified, not yet
+   demonstrated**, because the migration that would demonstrate it is the
+   one that is missing.
 
 **What the remaining work needs.** A `vaults` writer that fills the row —
 the table's ten columns, including `owner_did`, `asset_id` and the

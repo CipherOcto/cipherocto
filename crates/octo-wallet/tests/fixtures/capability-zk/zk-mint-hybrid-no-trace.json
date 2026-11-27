@@ -20,5 +20,5 @@
   },
   "expected_outcome": "MintAccept",
   "expected_verifier_result": "Ok",
-  "notes": "TV2: Hybrid mint with explicit opt-in; verifier accepts canonical stub commitment (no PoI)."
+  "notes": "TV2: Hybrid mint with explicit opt-in; verifier accepts canonical stub commitment (no PoI). Fixture holder DID migration (RFC-0958 v1.8): did:octo:holder-vector-tv2 -> did:octo:zGmo1ydHqNV5e7trzMhXwSrEwpFF4ycQFUYXwufh7zMaM. The expected outcome is unchanged."
 }

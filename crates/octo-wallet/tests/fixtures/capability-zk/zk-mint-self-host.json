@@ -25,5 +25,5 @@
   },
   "expected_outcome": "MintAccept",
   "expected_verifier_result": "Ok",
-  "notes": "TV1: SelfHost mint succeeds; verifier accepts canonical stub commitment."
+  "notes": "TV1: SelfHost mint succeeds; verifier accepts canonical stub commitment. Fixture holder DID migration (RFC-0958 v1.8): did:octo:holder-vector-tv1 -> did:octo:z4SjBq8JWriBDhMuhuUmTGjL4dCpQfBe7JrW4pvpbMAmg. The expected outcome is unchanged."
 }

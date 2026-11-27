@@ -138,7 +138,12 @@ fn public_inputs_tv2() -> octo_cap_zk::PublicInputs {
         axes_consumed: vec![("input_tokens_per_1k".to_owned(), 2000)],
         cap_root_hash: [0x66; 32],
         invocation_hash: [0x77; 32],
-        // RFC-0873 Rule F8: canonical identity DID (seed 119).
+        // RFC-0873 Rule F8: the holder DID is a canonical identity DID.
+        // The vector's holder DID used to be a made-up name
+        // (`did:octo:holder-vector-tv2`), which the ZK mint boundary
+        // refuses; the canonical DID of seed 119 is the replacement. The
+        // old-to-new mapping is recorded in RFC-0958's version history
+        // and in the vector's JSON golden.
         holder_did: sample_did(119),
         current_unix_time: TV_FIXED_TIME + 1,
         output_hash: None,
@@ -152,6 +157,11 @@ fn public_inputs_tv3() -> octo_cap_zk::PublicInputs {
         axes_consumed: vec![("input_tokens_per_1k".to_owned(), 500)],
         cap_root_hash: [0x99; 32],
         invocation_hash: [0xaa; 32],
+        // RFC-0873 Rule F8: the vector's holder DID used to be a made-up
+        // name (`did:octo:holder-vector-tv3`), which the ZK mint
+        // boundary refuses; the canonical DID of seed 117 is the
+        // replacement. The old-to-new mapping is recorded in RFC-0958's
+        // version history and in the vector's JSON golden.
         holder_did: sample_did(117).clone(),
         current_unix_time: TV_FIXED_TIME + 2,
         output_hash: None,

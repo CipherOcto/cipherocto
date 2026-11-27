@@ -9,7 +9,11 @@ use octo_mesh::{
 };
 
 fn canonical_did(seed_byte: u8) -> String {
-    let raw = CanonicalCodec::mint(&[seed_byte; 32]);
+    canonical_did_of_key(&[seed_byte; 32])
+}
+
+fn canonical_did_of_key(key: &[u8; 32]) -> String {
+    let raw = CanonicalCodec::mint(key);
     let wire = CanonicalCodec::raw_to_wire(&raw).unwrap();
     wire.as_str().to_string()
 }
@@ -185,4 +189,50 @@ fn the_retired_base32_spelling_is_refused() {
         format!("{err:?}").contains("InvalidDidShape"),
         "the refusal names the shape: {err:?}"
     );
+}
+
+/// A canonical DID whose payload is **42** characters is accepted.
+///
+/// The codec's canonical branch requires a 43 to 44 character payload,
+/// but a 32-byte base58btc payload is 42 to 44 characters — 42 when the
+/// value's leading byte is zero. The peer table's add path validates
+/// with the substrate's **vocabulary**, which accepts the whole range,
+/// so an operator whose canonical DID falls in that subset is not told
+/// their DID is an invalid shape.
+#[test]
+fn a_canonical_did_with_a_42_character_payload_is_accepted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let uri = EndpointUri::parse("tcp://1.2.3.4:9000").unwrap();
+
+    // Find a key whose canonical DID has a 42-character payload. The
+    // search is over a fixed seed range, so the fixture is deterministic.
+    // The canonical and signature forms are byte-indistinguishable, and
+    // a signature-form payload is the **key** itself — so a key whose
+    // leading bytes are small gives a 42-character payload directly.
+    let mut key = [0u8; 32];
+    key[0] = 0;
+    key[1] = 1;
+    key[2] = 2;
+    let did = octo_ident::did_forms::signature_did_from_key(&key)
+        .as_str()
+        .to_owned();
+    let seed = 0u16;
+    assert_eq!(
+        did.len(),
+        "did:octo:z".len() + 42,
+        "the fixture must have a 42-character payload"
+    );
+
+    // The codec would refuse it — that is the point.
+    assert!(
+        CanonicalCodec::parse(&did, false).is_err(),
+        "the fixture must be one the codec refuses, or the test proves nothing (seed {seed})"
+    );
+
+    add_peer(&did, &uri, home, 1).expect("a canonical DID is accepted whatever its payload length");
+
+    let peers = list_peers(&PeerFilter::default(), home).unwrap();
+    assert_eq!(peers.len(), 1);
+    assert_eq!(peers[0].peer_did, did);
 }

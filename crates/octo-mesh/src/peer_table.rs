@@ -240,13 +240,31 @@ pub(crate) fn canonical_peer_did(peer_did: &str) -> Result<String, MeshError> {
 /// The stored value is the canonical form, so two spellings of one peer
 /// are one record (Rule F11).
 pub(crate) fn validate_peer_did(peer_did: &str) -> Result<String, MeshError> {
-    // `CanonicalCodec::parse(s, false)` accepts the canonical form and
-    // the signature form — the two are the same bytes — and refuses the
-    // legacy hex forms and the retired base32 spelling.
-    use octo_ident::DidCodec;
-    octo_ident::CanonicalCodec::parse(peer_did, false)
-        .map(|wire| wire.as_str().to_owned())
-        .map_err(|e| MeshError::InvalidDidShape(format!("{peer_did}: {e}")))
+    // The vocabulary, not the codec. `parse_identity_did` accepts the
+    // canonical form and the signature form — the two are byte-
+    // indistinguishable — and **refuses** the retired base32 spelling.
+    //
+    // The codec is not used here because it requires a 43 to 44 character
+    // payload, while a 32-byte base58btc payload is 42 to 44 characters:
+    // a canonical DID whose value's leading byte is zero has a 42
+    // character payload and is perfectly canonical. The codec would
+    // refuse it, and the operator would be told their canonical DID is
+    // an invalid shape.
+    //
+    // A legacy hex spelling is refused too, and the way to tell is the
+    // vocabulary's own behaviour: it **re-mints** that form, so the
+    // canonical form it returns differs from the input. The add path
+    // refuses rather than silently rewriting, so the difference is the
+    // test.
+    let wire = octo_ident::did_forms::parse_identity_did(peer_did)
+        .map_err(|e| MeshError::InvalidDidShape(format!("{peer_did}: {e}")))?;
+    if wire.as_str() != peer_did {
+        return Err(MeshError::InvalidDidShape(format!(
+            "{peer_did}: the retired legacy hex spelling is not accepted here; give the \
+             canonical DID"
+        )));
+    }
+    Ok(wire.as_str().to_owned())
 }
 
 /// Add a peer to the operator's local peer table (atomic TOML write).

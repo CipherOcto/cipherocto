@@ -42,15 +42,32 @@ impl BindingStore {
 
     /// Atomic write per RFC-0011-d §Security 2 last-writer-wins semantics.
     ///
+    /// The binding is stored under the **canonical** form of its
+    /// operator DID: RFC-0873 Rule F11 says a store whose key includes a
+    /// DID must store the canonical form, and the canonical and signature
+    /// forms are byte-indistinguishable, so what is stored is the one
+    /// spelling of that identity the store holds.
+    ///
     /// Returns the previous binding if any (for audit/log callers).
-    pub fn upsert(&self, binding: RoleBinding) -> Option<RoleBinding> {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RoleError::SigningFailed`] when the operator DID is not
+    /// a recognized identity form. A binding whose key has no canonical
+    /// form cannot be filed under one, and storing it under its raw
+    /// spelling is exactly the two-spellings-one-identity defect Rule F11
+    /// exists to prevent.
+    pub fn upsert(&self, binding: RoleBinding) -> Result<Option<RoleBinding>, RoleError> {
+        let canonical = canonical_operator_did(&binding.operator_did)?;
+        let mut binding = binding;
+        binding.operator_did = canonical.clone();
         let key = (
-            binding.operator_did.clone(),
+            canonical,
             binding.role_id.clone(),
             binding.chain_id,
         );
         let mut guard = self.inner.lock().expect("BindingStore mutex poisoned");
-        guard.insert(key, binding)
+        Ok(guard.insert(key, binding))
     }
 
     /// Read-only lookup; returns `None` if no binding exists.
@@ -60,6 +77,17 @@ impl BindingStore {
     /// presented a legacy spelling would miss a binding that is there.
     /// A DID that is not a recognized identity form resolves to no key,
     /// and the lookup misses — the store never guesses.
+    ///
+    /// A binding that is filed under a **legacy** spelling is **re-keyed
+    /// in memory on read** — the migration RFC-0873's lifecycle table
+    /// describes for this artifact ("the in-process store is re-keyed in
+    /// memory on read; nothing is persisted, so there is no migration and
+    /// no stored row to rewrite"). Rule F11 is explicit that "a lookup
+    /// under the canonical spelling MUST NOT miss a record that is filed
+    /// under a legacy spelling", and re-keying is how the lookup finds
+    /// it: the entry is moved onto the canonical key rather than
+    /// duplicated, so the two spellings of one operator stop being two
+    /// records.
     pub fn get(
         &self,
         operator_did: &str,
@@ -67,10 +95,36 @@ impl BindingStore {
         chain_id: &ChainId,
     ) -> Option<RoleBinding> {
         let canonical = canonical_operator_did(operator_did).ok()?;
-        let guard = self.inner.lock().expect("BindingStore mutex poisoned");
-        guard
-            .get(&(canonical, role_id.to_string(), *chain_id))
-            .cloned()
+        let mut guard = self.inner.lock().expect("BindingStore mutex poisoned");
+        let key = (canonical.clone(), role_id.to_string(), *chain_id);
+        if let Some(found) = guard.get(&key).cloned() {
+            return Some(found);
+        }
+
+        // Not under the canonical key: look for an entry filed under a
+        // legacy spelling of the same operator, and move it.
+        let legacy_key = {
+            let mut legacy = None;
+            for (k, _) in guard.iter() {
+                if k.1 != role_id || k.2 != *chain_id {
+                    continue;
+                }
+                if k.0 == canonical {
+                    continue;
+                }
+                if let Ok(re_keyed) = canonical_operator_did(&k.0) {
+                    if re_keyed == canonical {
+                        legacy = Some(k.clone());
+                        break;
+                    }
+                }
+            }
+            legacy
+        }?;
+
+        let binding = guard.remove(&legacy_key)?;
+        guard.insert(key, binding.clone());
+        Some(binding)
     }
 }
 
@@ -222,7 +276,7 @@ pub fn select_with_chain_id(
     };
 
     // 8. Atomic upsert (last-writer-wins; no conflict variant).
-    store.upsert(binding.clone());
+    store.upsert(binding.clone())?;
 
     Ok(binding)
 }

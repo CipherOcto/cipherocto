@@ -36,6 +36,18 @@ static COUNTERS: LazyLock<Mutex<HashMap<Did, u64>>> = LazyLock::new(|| Mutex::ne
 /// The first call for a given DID returns 0 and seeds the counter at 1.
 /// Each subsequent call returns the prior value + 1.
 ///
+/// **The counter's key is the canonical DID** (RFC-0873 Rule F11). The
+/// counter used to be keyed by the raw string, so a spelling change
+/// started a second counter for one identity and a role-binding nonce
+/// could be reissued. The map is re-keyed in memory on read: an entry
+/// filed under a spelling that canonicalizes to the same identity is
+/// moved to the canonical key, and the counter continues rather than
+/// restarting.
+///
+/// The counter is process-local and resets on every restart, so no
+/// high-water mark crosses a process boundary. The re-keying is about
+/// one process, not about durability.
+///
 /// # Errors
 ///
 /// Returns [`WalletError::NonceUnderflow`] when the counter would
@@ -44,11 +56,58 @@ static COUNTERS: LazyLock<Mutex<HashMap<Did, u64>>> = LazyLock::new(|| Mutex::ne
 /// error rather than wrapping.
 pub fn next_nonce_counter(operator_did: &Did) -> Result<u64, WalletError> {
     let mut guard = COUNTERS.lock().expect("role-nonce counter mutex poisoned");
-    let entry = guard.entry(operator_did.clone()).or_insert(0);
+    let canonical = canonical_counter_key(operator_did);
+    rekey_legacy_entries(&mut guard, &canonical);
+    let entry = guard.entry(canonical).or_insert(0);
     let n = *entry;
     let next = n.checked_add(1).ok_or(WalletError::NonceUnderflow)?;
     *entry = next;
     Ok(n)
+}
+
+/// The counter's key for a DID: its canonical form when the DID is a
+/// recognized identity form, and the string itself when it is not.
+///
+/// The fallback is deliberate. A DID that the substrate's vocabulary does
+/// not recognize is not an identity form at all — the determinism
+/// placeholder and the test namespaces are examples — and the counter
+/// keys on the string it was given for those. The canonicalization is a
+/// **re-key**, never a rewrite of a value the caller cannot read.
+fn canonical_counter_key(operator_did: &Did) -> Did {
+    match octo_ident::did_forms::parse_identity_did(operator_did.as_str()) {
+        Ok(wire) => Did(wire.to_string()),
+        Err(_) => operator_did.clone(),
+    }
+}
+
+/// Move any entry filed under a different spelling of the same identity
+/// onto the canonical key.
+///
+/// The map is process-local and small, so the scan is a linear pass over
+/// the entries that canonicalize to the same identity. When two
+/// spellings of one identity both hold counters, the **higher** one wins:
+/// the counter must not go backwards, because a nonce that has already
+/// been handed out must not be handed out again.
+fn rekey_legacy_entries(counters: &mut HashMap<Did, u64>, canonical: &Did) {
+    let mut legacy: Option<(Did, u64)> = None;
+    for (key, value) in counters.iter() {
+        if key == canonical {
+            continue;
+        }
+        if canonical_counter_key(key) == *canonical {
+            match &legacy {
+                Some((_, best)) if *best >= *value => {}
+                _ => legacy = Some((key.clone(), *value)),
+            }
+        }
+    }
+    if let Some((key, value)) = legacy {
+        counters.remove(&key);
+        let entry = counters.entry(canonical.clone()).or_insert(0);
+        if *entry < value {
+            *entry = value;
+        }
+    }
 }
 
 #[cfg(test)]

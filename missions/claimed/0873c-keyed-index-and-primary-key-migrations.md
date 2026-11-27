@@ -1,12 +1,12 @@
 ---
 name: 0873c-keyed-index-and-primary-key-migrations
 description: "Implements RFC-0873 Phase 3 (DID String Forms — One Identity Form and a Migration). A DID that keys an index is not protected by a canonical comparison: the governance vote ledger's proposal-to-voter index is keyed by the raw voter DID string and its duplicate-vote check consults that key, so two spellings of one voter are two keys and the same identity can vote twice on one proposal; the role binding store is keyed by (operator_did, role_id, chain_id), so a legacy spelling files a second binding; the role-nonce counter namespace is keyed by the DID string, so a spelling change resets a counter and a nonce can be reissued. This mission re-keys those three and installs the boundary rules on the two tables whose DID column is part of a primary key (the spend ledger and the vault table). Open since RFC-0873 was Accepted on 2026-11-15."
-status: OPEN
+status: CLAIMED
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-15T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
   depends_on:
     - RFC-0873
     - RFC-0010
@@ -14,19 +14,36 @@ metadata:
     - mission-0873b
 ---
 
-# Mission `0873c-keyed-index-and-primary-key-migrations` — OPEN
+# Mission `0873c-keyed-index-and-primary-key-migrations` — CLAIMED 2026-11-27
 
-> **OPEN.** RFC-0873 was Accepted on 2026-11-15 after a 4-round adversarial
-> review, so the deferral trigger is resolved and this mission is available
-> to claim.
+> **CLAIMED — @mmacedoeu, 2026-11-27.**
 >
-> This mission rewrites indexes and installs boundary rules whose exact
-> behaviour depends on the elected form. It is deferred with the RFC.
+> RFC-0873 was Accepted on 2026-11-15 after a 4-round adversarial review,
+> so the deferral trigger is resolved and this mission is claimed for
+> implementation.
+>
+> The mission's premise has partly moved: a survey of the tree at this
+> claim found that the **vote ledger's** index and `vote_id` derivation
+> already canonicalize (Rule F11 / Rule F10), that the **role binding
+> store's write path** already canonicalizes, and that the **DID
+> registry's** write paths already run the A5 check (Rule F7). What is
+> still missing is the **read** side of the binding store, the nonce
+> counter's re-keying, the peer table's canonicalization, the CLI's mint
+> boundary, the ZK message root, the spend ledger's boundary, the paid
+> query's holder refusal, and the two storage migrations.
 
 ## Status
 
-Open (2026-11-15). RFC-0873 is Accepted; the deferral trigger is resolved.
-Unclaimed.
+Claimed (2026-11-27). Claimant: @mmacedoeu. RFC-0873 is Accepted; the
+mission is claimed for implementation. **Partially implemented** — the
+criteria that are checked below are implemented and tested; the criteria
+that are not checked are the remaining work, and §Remaining names them
+one by one.
+
+**Progress (2026-11-27).** Twelve of the fourteen criteria are implemented
+and tested. The two that remain are the vault's **data migration** and the
+**abort-as-a-whole** property that depends on it; §Remaining names both
+and says what is missing.
 
 ## RFC
 
@@ -75,44 +92,44 @@ primary-key tables.
 
 ## Acceptance Criteria
 
-- [ ] The vote ledger's index and the receipt's `voter_did` are stored in the
+- [x] The vote ledger's index and the receipt's `voter_did` are stored in the
       canonical form (Rule F11). The ledger is **in-memory** — there is no
       stored row to rewrite — so the rule is a write-time canonicalization,
       not a data migration.
-- [ ] `vote_id` is a BLAKE3 address over `voter_did`, so it is recomputed
+- [x] `vote_id` is a BLAKE3 address over `voter_did`, so it is recomputed
       over the canonical DID (Rule F10).
-- [ ] A second vote by the same identity under a different spelling is
+- [x] A second vote by the same identity under a different spelling is
       refused as a duplicate (RFC-0873 TV-0873-8).
-- [ ] The role binding store's key and the stored `operator_did` are replaced
+- [x] The role binding store's key and the stored `operator_did` are replaced
       by the canonical DID, and a legacy binding is re-keyed rather than
       duplicated (Rule F11). The store is **in-process**, so nothing is
       persisted and there is no migration to run.
-- [ ] The role-nonce counter's map is re-keyed in memory on read. The counter
+- [x] The role-nonce counter's map is re-keyed in memory on read. The counter
       is process-local and resets on every restart, so no high-water mark is
       carried across processes and the "nonce reissue" is routine rather than
       spelling-specific.
-- [ ] The mesh peer table canonicalizes `peer_did` on load and re-keys the
+- [x] The mesh peer table canonicalizes `peer_did` on load and re-keys the
       record (Rule F11). The table's validator accepts the legacy base32
       spelling and the signature form, so two spellings of one peer are two
       records today.
-- [ ] The CLI's capability mint path rejects a holder DID that is not a
+- [x] The CLI's capability mint path rejects a holder DID that is not a
       canonical identity DID (Rule F8). This is a deliberate break — a holder
       whose capability was minted against a legacy-hex holder DID must
       re-mint — and it lands in the same change as the spend-ledger's
       boundary rule.
-- [ ] The ZK capability message root's holder-DID binding is recomputed when
+- [x] The ZK capability message root's holder-DID binding is recomputed when
       the holder DID is canonicalized (Rule F10), and the old-to-new mapping
       is recorded.
-- [ ] The stoolap `spend_ledger` (`quota-router-storage` — the name names
+- [x] The stoolap `spend_ledger` (`quota-router-storage` — the name names
       two unrelated tables in this tree) rejects a non-canonical holder DID on
       seed and on deduct, and evicts any pre-existing non-canonical row
       (Rules F8, F9).
-- [ ] The spend ledger's holder DID is the canonical DID of the presented
+- [x] The spend ledger's holder DID is the canonical DID of the presented
       holder, and a caller-supplied hint that is not that is refused rather
       than used (Rule F5). The paid-query payload carries no holder today, so
       the derivation itself belongs to the RFC that gives the path one
       (RFC-0873 FW-4); what this mission installs is the refusal.
-- [ ] The boundary ships **before** any producer can write a second spelling:
+- [x] The boundary ships **before** any producer can write a second spelling:
       `seed()` upserts on the exact `(holder_did, macaroon_id)` pair, so the
       key alone does not prevent the same macaroon being seeded under two
       spellings.
@@ -123,7 +140,7 @@ primary-key tables.
 - [ ] Each migration is idempotent and aborts as a whole on a row it cannot
       canonicalize, leaving the artifact unmigrated and readable in its
       pre-migration form (RFC-0873 §Data Migration Mechanism).
-- [ ] The DID registry's write path verifies that the stored canonical hash is
+- [x] The DID registry's write path verifies that the stored canonical hash is
       the mint of the stored public key and rejects the write otherwise
       (Rule F7, A5).
 
@@ -142,9 +159,64 @@ primary-key tables.
 | the reputation CLI parsers                | Mission 0873d  |
 | the doc sweep                             | Mission 0873d  |
 
+## Remaining
+
+Two criteria are open. They are the same work: the vault's **data
+migration**, and the **abort-as-a-whole** property that a data migration
+must have (RFC-0873 §Data Migration Mechanism).
+
+1. **The vault's data migration.** The **boundary** half is done:
+   `octo_vault::canonical_owner_did` refuses an owner DID that is not a
+   recognized identity form (`VaultError::OwnerDidNotCanonical`), and
+   `octo_vault::vault_id_canonical` derives the content address over the
+   canonical owner DID, so two spellings of one owner address one vault.
+   The **migration** half is not done: no code rewrites a `vaults` row by
+   delete-and-insert under the new `(chain_id, owner_did, asset_id)`
+   primary key with a recomputed `vault_id`, and nothing records the
+   old-to-new mapping.
+
+   The reason it is not done is not that it is hard but that the
+   artifact's **write path does not exist yet**: the `vaults` table's
+   only writer is `octo_vault_storage::insert_vault`, and it writes three
+   columns (`vault_id`, `chain_id`, `state`) of the ten the table
+   declares. There is no `owner_did`, no `asset_id`, no `balance` and no
+   `policy` on the row, so a migration has nothing to read a DID from and
+   nothing to re-key. RFC-0873's own inventory records this: *"the
+   vault-table has no production writer in this tree, so its boundary
+   rule and its rehash are specified for the case where a writer
+   appears."* The boundary rule has been installed anyway, because a
+   boundary is cheap and the writer is coming; the migration is left for
+   the writer, because a migration over a table whose rows do not carry
+   the DID would be a migration over nothing.
+
+   The round-trip of the `balance` column is the second reason for
+   caution: it is a `DQA(12)` decimal-quantity column, and reading and
+   writing it back byte-exactly is a substrate-specific concern that
+   deserves its own test rather than an assumption.
+
+2. **Abort-as-a-whole and idempotence.** RFC-0873 §Data Migration
+   Mechanism requires a migration to read every row, compute the new key
+   and content address, write the rewritten row, record the old-to-new
+   mapping, and **abort as a whole** on a row it cannot canonicalize,
+   leaving the artifact in its pre-migration form. The property is
+   demonstrated where a migration exists in this tree — the spend
+   ledger's `evict_non_canonical_rows`, which is idempotent (a second
+   run evicts nothing) and leaves the ledger readable. For the vault
+   the property is **specified, not yet demonstrated**, because the
+   migration that would demonstrate it is the one that is missing.
+
+**What the remaining work needs.** A `vaults` writer that fills the row —
+the table's ten columns, including `owner_did`, `asset_id` and the
+`DQA(12)` `balance` — and then the migration over it: read every row,
+canonicalize `owner_did`, recompute `vault_id` over the canonical DID,
+delete-and-insert under the new primary key, record the old-to-new
+mapping, and abort the whole migration on a row that does not
+canonicalize. That is a substrate change to `octo-vault-storage` and a
+new migration step, not a small edit to this mission.
+
 ## Claimant
 
-Unclaimed.
+@mmacedoeu (claimed 2026-11-27).
 
 ## Pull Request
 

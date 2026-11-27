@@ -318,6 +318,7 @@ fn proof_bundle_debug_does_not_leak_stark_proof_bytes() {
     // even if stark_proof leaked, the test would not pass on casm_hash
     // alone.
     let bundle = ProofBundle {
+        holder_did_migration: None,
         stark_proof: vec![0x99; 1024],
         public_inputs: octo_cap_zk::PublicInputs {
             ask_id: [0xAB; 32],

@@ -25,7 +25,6 @@ use crate::trust_level::TrustLevel;
 // Bring `DidCodec::parse` into scope — the trait is implemented on
 // `CanonicalCodec` but the method is a trait method, not an inherent
 // associated function.
-use octo_ident::DidCodec;
 
 /// TOML on-disk schema wrapper. The inner `Vec<PeerRecord>` is the
 /// substrate truth; the wrapper carries the schema version for
@@ -70,8 +69,17 @@ fn load_table(path: &Path) -> Result<PeerTableFile, MeshError> {
     }
     let raw = fs::read_to_string(path)
         .map_err(|e| MeshError::Io(format!("read {}: {e}", path.display())))?;
-    let parsed: PeerTableFile = toml::from_str(&raw)
+    let mut parsed: PeerTableFile = toml::from_str(&raw)
         .map_err(|e| MeshError::TomlParse(format!("{}: {e}", path.display())))?;
+    // RFC-0873 Rule F11: the table's key is a DID, so the records are
+    // stored and looked up in the canonical form. A record filed under a
+    // legacy spelling is **re-keyed** here rather than duplicated, and a
+    // record whose DID cannot be canonicalized aborts the load whole —
+    // the table stays as it is on disk, and the operator is told which
+    // record is the problem.
+    for record in &mut parsed.peers {
+        record.peer_did = canonical_peer_did(&record.peer_did)?;
+    }
     Ok(parsed)
 }
 
@@ -192,16 +200,32 @@ fn write_table_atomic(path: &Path, table: &PeerTableFile) -> Result<(), MeshErro
     Ok(())
 }
 
-/// Validate a peer DID against the canonical RFC-0010 wire form via
-/// `octo_ident::CanonicalCodec::parse(s, allow_legacy_bare=false)`.
+/// The **canonical** form of a peer DID.
+///
+/// RFC-0873 Rule F11: a table whose key includes a DID stores and looks up
+/// the canonical form, so two spellings of one peer are one record. The
+/// canonicalization is the substrate's own vocabulary —
+/// `octo_ident::did_forms::parse_identity_did` — which re-mints a legacy
+/// hex spelling from the key it embeds, returns the canonical and
+/// signature forms unchanged (they are byte-indistinguishable), and
+/// **refuses** the retired base32 spelling.
 ///
 /// Returns `MeshError::InvalidDidShape` on any failure — the CLI maps
 /// this to `OctoCliError::IdentityNotFound` (exit 4) per RFC-0011-f
 /// §Error Handling.
-pub(crate) fn validate_peer_did(peer_did: &str) -> Result<(), MeshError> {
-    octo_ident::CanonicalCodec::parse(peer_did, false)
-        .map(|_| ())
+pub(crate) fn canonical_peer_did(peer_did: &str) -> Result<String, MeshError> {
+    octo_ident::did_forms::parse_identity_did(peer_did)
+        .map(|wire| wire.as_str().to_owned())
         .map_err(|e| MeshError::InvalidDidShape(format!("{peer_did}: {e}")))
+}
+
+/// Validate a peer DID and return its canonical form.
+///
+/// The validation **is** the canonicalization: a DID the substrate's
+/// vocabulary does not recognize as an identity form is refused, and the
+/// retired base32 spelling is refused with it (RFC-0873 Rule F8).
+pub(crate) fn validate_peer_did(peer_did: &str) -> Result<String, MeshError> {
+    canonical_peer_did(peer_did)
 }
 
 /// Add a peer to the operator's local peer table (atomic TOML write).
@@ -222,7 +246,7 @@ pub fn add_peer(
     octo_home: &Path,
     now_unix: i64,
 ) -> Result<(), MeshError> {
-    validate_peer_did(peer_did)?;
+    let canonical_did = validate_peer_did(peer_did)?;
 
     let path = peer_table_path(octo_home);
     let dir = path.parent().ok_or_else(|| {
@@ -240,7 +264,7 @@ pub fn add_peer(
         // (last-writer-wins for v1.0 — RFC-0011-f §Compatibility
         // "schema_version discipline").
         let new_record = PeerRecord {
-            peer_did: peer_did.to_string(),
+            peer_did: canonical_did.clone(),
             endpoint: endpoint.clone(),
             trust_level: TrustLevel::untrusted(),
             last_seen_unix: now_unix,
@@ -248,7 +272,7 @@ pub fn add_peer(
         };
         let mut replaced = false;
         for existing in &mut table.peers {
-            if existing.peer_did == peer_did {
+            if existing.peer_did == canonical_did {
                 *existing = new_record.clone();
                 replaced = true;
                 break;

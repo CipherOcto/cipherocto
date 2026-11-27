@@ -60,16 +60,16 @@ use quota_router_storage::FixedClock;
 #[test]
 fn tv_0862_01_seed_creates_row() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086201";
+    let holder = tv_0862_holder(1);
     let macaroon_id = TV_0862_MACAROON_ID_01;
 
     let budget = dqa(1_000_000); // 1 OCTO-W at scale=0
     ledger
-        .seed(holder, &macaroon_id, budget)
+        .seed(&holder, &macaroon_id, budget)
         .expect("seed new row");
 
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after seed");
     assert_eq!(
@@ -89,11 +89,11 @@ fn tv_0862_01_seed_creates_row() {
 #[test]
 fn tv_0862_02_balance_read_unknown_returns_none() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086202";
+    let holder = tv_0862_holder(2);
     let macaroon_id = TV_0862_MACAROON_ID_02;
 
     // Unknown key: must be None, NOT an error.
-    let before = ledger.balance(holder, &macaroon_id).expect("balance read");
+    let before = ledger.balance(&holder, &macaroon_id).expect("balance read");
     assert!(
         before.is_none(),
         "TV-0862-02: unknown holder must return None: got {before:?}"
@@ -101,9 +101,9 @@ fn tv_0862_02_balance_read_unknown_returns_none() {
 
     // After seed, must be Some.
     let budget = dqa(42_000);
-    ledger.seed(holder, &macaroon_id, budget).expect("seed");
+    ledger.seed(&holder, &macaroon_id, budget).expect("seed");
     let after = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after seed");
     assert_eq!(after, budget, "TV-0862-02: post-seed balance must match");
@@ -120,14 +120,14 @@ fn tv_0862_02_balance_read_unknown_returns_none() {
 #[test]
 fn tv_0862_03_seed_idempotent_last_wins() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086203";
+    let holder = tv_0862_holder(3);
     let macaroon_id = TV_0862_MACAROON_ID_03;
 
     ledger
-        .seed(holder, &macaroon_id, dqa(100_000))
+        .seed(&holder, &macaroon_id, dqa(100_000))
         .expect("seed #1");
     let first = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after first seed");
     assert_eq!(
@@ -137,10 +137,10 @@ fn tv_0862_03_seed_idempotent_last_wins() {
     );
 
     ledger
-        .seed(holder, &macaroon_id, dqa(500_000))
+        .seed(&holder, &macaroon_id, dqa(500_000))
         .expect("seed #2");
     let second = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after second seed");
     assert_eq!(
@@ -161,14 +161,14 @@ fn tv_0862_03_seed_idempotent_last_wins() {
 #[test]
 fn tv_0862_04_try_deduct_atomic_decrement() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086204";
+    let holder = tv_0862_holder(4);
     let macaroon_id = TV_0862_MACAROON_ID_04;
 
     ledger
-        .seed(holder, &macaroon_id, dqa(10_000))
+        .seed(&holder, &macaroon_id, dqa(10_000))
         .expect("seed");
     let new_balance = ledger
-        .try_deduct(holder, &macaroon_id, dqa(3_000))
+        .try_deduct(&holder, &macaroon_id, dqa(3_000))
         .expect("try_deduct");
     assert_eq!(
         new_balance,
@@ -178,7 +178,7 @@ fn tv_0862_04_try_deduct_atomic_decrement() {
 
     // Persisted state must reflect the decrement.
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after deduct");
     assert_eq!(
@@ -195,7 +195,7 @@ fn tv_0862_04_try_deduct_atomic_decrement() {
 #[test]
 fn tv_0862_04b_try_deduct_unknown_holder_errors() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let result = ledger.try_deduct("did:octo:zTV086204b", &TV_0862_MACAROON_ID_04B, dqa(1));
+    let result = ledger.try_deduct(&tv_0862_holder(204), &TV_0862_MACAROON_ID_04B, dqa(1));
     assert!(
         matches!(result, Err(SpendLedgerError::UnknownHolder)),
         "TV-0862-04b: unknown holder must yield UnknownHolder: got {result:?}"
@@ -243,11 +243,11 @@ fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
     // path decodes it back into Dqa at scale=0. This exercises the
     // actual storage contract — the prior test did NOT exercise it.
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086205";
+    let holder = tv_0862_holder(5);
     let macaroon_id = TV_0862_MACAROON_ID_05;
-    ledger.seed(holder, &macaroon_id, value).expect("seed");
+    ledger.seed(&holder, &macaroon_id, value).expect("seed");
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist");
     assert_eq!(
@@ -275,16 +275,16 @@ fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
 #[test]
 fn tv_0862_07_dqa_v2_wire_form_pinned() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086207";
+    let holder = tv_0862_holder(7);
     let macaroon_id = TV_0862_MACAROON_ID_07;
 
     // Seed a value that exercises the V2 wire-form round-trip path.
     let positive = TV_0862_BALANCE_07_FULL; // 1e12 micro-OCTO-W
     ledger
-        .seed(holder, &macaroon_id, positive)
+        .seed(&holder, &macaroon_id, positive)
         .expect("seed positive");
     let read = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist");
     assert_eq!(
@@ -295,7 +295,7 @@ fn tv_0862_07_dqa_v2_wire_form_pinned() {
     // Deduct half — exercises the V2 wire-form UPDATE path.
     let half = TV_0862_BALANCE_07_HALF;
     let remainder = ledger
-        .try_deduct(holder, &macaroon_id, half)
+        .try_deduct(&holder, &macaroon_id, half)
         .expect("try_deduct");
     assert_eq!(
         remainder, TV_0862_BALANCE_07_HALF,
@@ -361,23 +361,23 @@ fn tv_0862_07_dqa_v2_wire_form_pinned() {
 fn tv_0862_08_multi_instance_in_memory_lock_isolation() {
     let ledger_a = StoolapSpendLedger::open_in_memory().expect("open_in_memory A");
     let ledger_b = StoolapSpendLedger::open_in_memory().expect("open_in_memory B");
-    let holder = "did:octo:zTV086208";
+    let holder = tv_0862_holder(8);
     let macaroon_id = TV_0862_MACAROON_ID_08;
 
     // Both instances are seeded independently (in-memory isolation).
     ledger_a
-        .seed(holder, &macaroon_id, dqa(10_000))
+        .seed(&holder, &macaroon_id, dqa(10_000))
         .expect("seed A");
     ledger_b
-        .seed(holder, &macaroon_id, dqa(20_000))
+        .seed(&holder, &macaroon_id, dqa(20_000))
         .expect("seed B");
 
     let a_balance = ledger_a
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance A")
         .expect("A row");
     let b_balance = ledger_b
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance B")
         .expect("B row");
     assert_eq!(
@@ -397,7 +397,7 @@ fn tv_0862_08_multi_instance_in_memory_lock_isolation() {
 
     // Deduct on A does NOT affect B (lock is per-instance).
     let a_remainder = ledger_a
-        .try_deduct(holder, &macaroon_id, dqa(3_000))
+        .try_deduct(&holder, &macaroon_id, dqa(3_000))
         .expect("try_deduct A");
     assert_eq!(
         a_remainder,
@@ -406,7 +406,7 @@ fn tv_0862_08_multi_instance_in_memory_lock_isolation() {
     );
 
     let b_after = ledger_b
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance B after A deduct")
         .expect("B row still present");
     assert_eq!(
@@ -431,18 +431,18 @@ fn tv_0862_08_multi_instance_in_memory_lock_isolation() {
 #[test]
 fn tv_0862_09_try_deduct_negative_cost_rejected() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086209";
+    let holder = tv_0862_holder(9);
     let macaroon_id = TV_0862_MACAROON_ID_09;
 
     // Seed a positive balance so the negative-cost path is
     // unambiguous (rejection must precede the
     // UnknownHolder/InsufficientBalance arms).
     ledger
-        .seed(holder, &macaroon_id, dqa(10_000))
+        .seed(&holder, &macaroon_id, dqa(10_000))
         .expect("seed");
 
     let negative = dqa(-1);
-    let result = ledger.try_deduct(holder, &macaroon_id, negative);
+    let result = ledger.try_deduct(&holder, &macaroon_id, negative);
     assert!(
         matches!(result, Err(SpendLedgerError::NegativeCost { .. })),
         "TV-0862-09: negative cost MUST yield NegativeCost: got {result:?}"
@@ -450,7 +450,7 @@ fn tv_0862_09_try_deduct_negative_cost_rejected() {
 
     // State unchanged after rejection (balance still 10_000).
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after rejection");
     assert_eq!(
@@ -466,7 +466,7 @@ fn tv_0862_09_try_deduct_negative_cost_rejected() {
 #[test]
 fn tv_0862_09b_try_deduct_negative_cost_on_unknown_holder() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let result = ledger.try_deduct("did:octo:zTV086209b", &TV_0862_MACAROON_ID_09B, dqa(-1));
+    let result = ledger.try_deduct(&tv_0862_holder(209), &TV_0862_MACAROON_ID_09B, dqa(-1));
     assert!(
         matches!(result, Err(SpendLedgerError::NegativeCost { .. })),
         "TV-0862-09b: negative cost on unknown holder MUST yield NegativeCost (precondition precedes UnknownHolder): got {result:?}"
@@ -505,18 +505,18 @@ fn tv_0862_10_injected_clock_pins_updated_at_unix_ms() {
 
     let ledger = StoolapSpendLedger::open_in_memory_with_clock(pinned_clock.clone())
         .expect("open with clock");
-    let holder = "did:octo:zTV086210";
+    let holder = tv_0862_holder(10);
     let macaroon_id = TV_0862_MACAROON_ID_10;
 
     // (1) seed → first updated_at_unix_ms write.
     ledger
-        .seed(holder, &macaroon_id, dqa(1_000))
+        .seed(&holder, &macaroon_id, dqa(1_000))
         .expect("seed with pinned clock");
 
     // (2) try_deduct → second updated_at_unix_ms write with the same
     // pinned clock (no advancement).
     let remaining = ledger
-        .try_deduct(holder, &macaroon_id, dqa(250))
+        .try_deduct(&holder, &macaroon_id, dqa(250))
         .expect("deduct with pinned clock");
     assert_eq!(remaining, dqa(750));
 
@@ -571,10 +571,10 @@ fn tv_0862_11_file_backed_concurrent_deduct() {
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
-    let holder = "did:octo:zTV086211";
+    let holder = tv_0862_holder(11);
     let macaroon_id = TV_0862_MACAROON_ID_11;
     ledger
-        .seed(holder, &macaroon_id, dqa(1_000))
+        .seed(&holder, &macaroon_id, dqa(1_000))
         .expect("seed 1000");
 
     let ledger = Arc::new(ledger);
@@ -586,8 +586,9 @@ fn tv_0862_11_file_backed_concurrent_deduct() {
         let ledger = Arc::clone(&ledger);
         let success_count = Arc::clone(&success_count);
         let fail_count = Arc::clone(&fail_count);
+        let holder = holder.clone();
         handles.push(thread::spawn(move || {
-            match ledger.try_deduct(holder, &macaroon_id, dqa(100)) {
+            match ledger.try_deduct(&holder, &macaroon_id, dqa(100)) {
                 Ok(_) => {
                     success_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
@@ -614,7 +615,7 @@ fn tv_0862_11_file_backed_concurrent_deduct() {
     );
 
     let final_balance = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("final balance read");
     assert_eq!(
         final_balance,
@@ -678,13 +679,13 @@ fn tv_0862_15_concurrent_seed_serializes() {
     use std::thread;
 
     let ledger = Arc::new(StoolapSpendLedger::open_in_memory().expect("open_in_memory"));
-    let holder = "did:octo:zTV086215";
+    let holder = tv_0862_holder(15);
     let macaroon_id = TV_0862_MACAROON_ID_15;
 
     // Pre-seed a row so the second seed hits the UPDATE branch (not
     // INSERT). Tests both branches under contention.
     ledger
-        .seed(holder, &macaroon_id, dqa(100))
+        .seed(&holder, &macaroon_id, dqa(100))
         .expect("pre-seed");
 
     let l1 = ledger.clone();
@@ -702,7 +703,7 @@ fn tv_0862_15_concurrent_seed_serializes() {
 
     // Last-writer-wins. Accept either 500 or 700.
     let final_balance = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist");
     assert!(
@@ -729,14 +730,14 @@ fn tv_0862_15_concurrent_seed_serializes() {
 #[test]
 fn tv_0862_12_seed_scale_mismatch_rejected() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086212";
+    let holder = tv_0862_holder(12);
     let macaroon_id = TV_0862_MACAROON_ID_12;
 
     // Dqa at scale=1 (sub-octet fractional data) — not storable as
     // INTEGER (scale=0) per RFC-0862 §StoolapSpendLedger substrate.
     let scale_1_dqa = Dqa::new(100, 1).expect("Dqa::new(100, 1)");
 
-    let result = ledger.seed(holder, &macaroon_id, scale_1_dqa);
+    let result = ledger.seed(&holder, &macaroon_id, scale_1_dqa);
     assert!(
         matches!(
             result,
@@ -750,7 +751,7 @@ fn tv_0862_12_seed_scale_mismatch_rejected() {
 
     // Side-effect check: no row persisted (rejection precedes
     // drain_lock + balance read + INSERT).
-    let stored = ledger.balance(holder, &macaroon_id).expect("balance read");
+    let stored = ledger.balance(&holder, &macaroon_id).expect("balance read");
     assert!(
         stored.is_none(),
         "TV-0862-12: no row should persist after InvalidScale rejection: got {stored:?}"
@@ -766,15 +767,15 @@ fn tv_0862_12_seed_scale_mismatch_rejected() {
 #[test]
 fn tv_0862_13_try_deduct_scale_mismatch_rejected() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086213";
+    let holder = tv_0862_holder(13);
     let macaroon_id = TV_0862_MACAROON_ID_13;
 
     ledger
-        .seed(holder, &macaroon_id, dqa(10_000))
+        .seed(&holder, &macaroon_id, dqa(10_000))
         .expect("seed");
 
     let scale_1_dqa = Dqa::new(100, 1).expect("Dqa::new(100, 1)");
-    let result = ledger.try_deduct(holder, &macaroon_id, scale_1_dqa);
+    let result = ledger.try_deduct(&holder, &macaroon_id, scale_1_dqa);
     assert!(
         matches!(
             result,
@@ -789,7 +790,7 @@ fn tv_0862_13_try_deduct_scale_mismatch_rejected() {
     // Side-effect check: balance unchanged after rejection (rejection
     // precedes drain_lock + SELECT / UPDATE).
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after rejection");
     assert_eq!(
@@ -810,17 +811,17 @@ fn tv_0862_13_try_deduct_scale_mismatch_rejected() {
 #[test]
 fn tv_0862_16_seed_negative_budget_rejected() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086216";
+    let holder = tv_0862_holder(16);
     let macaroon_id = TV_0862_MACAROON_ID_16;
 
-    let result = ledger.seed(holder, &macaroon_id, dqa(-1));
+    let result = ledger.seed(&holder, &macaroon_id, dqa(-1));
     assert!(
         matches!(result, Err(SpendLedgerError::NegativeCost { .. })),
         "TV-0862-16: negative budget MUST yield NegativeCost: got {result:?}"
     );
 
     // Side-effect check: no row persisted.
-    let stored = ledger.balance(holder, &macaroon_id).expect("balance read");
+    let stored = ledger.balance(&holder, &macaroon_id).expect("balance read");
     assert!(
         stored.is_none(),
         "TV-0862-16: no row should persist after NegativeCost rejection: got {stored:?}"
@@ -828,84 +829,133 @@ fn tv_0862_16_seed_negative_budget_rejected() {
 }
 
 // =============================================================================
-// TV-0862-14 — substrate accepts arbitrary bytes as holder_did
-// (mission 0862-c6: no DID validation in the substrate)
+// TV-0862-14 — the ledger refuses a holder DID that is not the canonical
+// identity form (RFC-0873 Rule F8), and the migration evicts the rows
+// filed under one (Rule F9)
 // =============================================================================
 
-/// TV-0862-14: `StoolapSpendLedger::seed` accepts ANY byte slice as
-/// `holder_did` — the substrate performs no `CanonicalCodec` /
-/// DID-format / `did:octo:` prefix check. Per RFC-0862 §Layer
-/// discipline (the canonical validation site is the wallet-node
-/// boundary in `crates/octo-paid-query/src/handlers/`, not the
-/// substrate).
+/// TV-0862-14 (amended, RFC-0862 v2.0.13): `StoolapSpendLedger` refuses a
+/// `holder_did` that is not the **canonical** identity form.
 ///
-/// This pins the convention by exercising FOUR representative
-/// holder_did shapes that any canonical validator would reject:
+/// The vector this replaces pinned the opposite convention — that the
+/// substrate accepts any bytes as a holder, because the canonical
+/// validation site was the wallet-node boundary. RFC-0873 Rule F8 moved
+/// the rejection to the boundary that holds the value, and RFC-0873 Rule
+/// F9 made the migration delete the rows that were filed under a
+/// non-canonical spelling rather than leaving them beside the canonical
+/// row. The layer discipline is unchanged: the canonical codec is Layer A
+/// (`octo-ident`), and the ledger already depended on it.
 ///
-/// 1. empty byte slice (zero-length)
-/// 2. bytes that are not valid `did:octo:` z-multibase
-/// 3. arbitrary binary garbage (control chars + non-ASCII)
-/// 4. a syntactically valid DID that the substrate nevertheless
-///    must accept (canonical production form)
+/// Four representative shapes are exercised, and each is **refused**:
 ///
-/// If a future change makes the substrate reject any of these, the
-/// fixture surfaces a regression: the substrate's contract is
-/// "accept any bytes; validation lives at the boundary".
+/// 1. the empty string — not a DID at all;
+/// 2. bytes that are not a `did:octo:` form;
+/// 3. arbitrary binary garbage;
+/// 4. a made-up `did:octo:z…` string that no key mints — the shape the
+///    old vectors used, and the one that is most tempting to keep.
+///
+/// The canonical form is accepted, and only the canonical form.
 #[test]
-fn tv_0862_14_substrate_accepts_any_bytes_as_holder_did() {
+fn tv_0862_14_the_ledger_refuses_a_non_canonical_holder_did() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
     let macaroon_id = TV_0862_MACAROON_ID_14;
 
-    // 1. Empty holder_did — substrate accepts, canonical validator rejects.
-    ledger
-        .seed("", &macaroon_id, dqa(100))
-        .expect("empty holder_did accepted by substrate");
-    let stored = ledger.balance("", &macaroon_id).expect("balance read");
-    assert_eq!(stored, Some(dqa(100)), "empty holder_did persisted");
+    // 1. The empty holder — not a DID at all.
+    let err = ledger.seed("", &macaroon_id, dqa(100)).expect_err("empty holder refused");
+    assert!(
+        matches!(err, SpendLedgerError::NonCanonicalHolder { .. }),
+        "TV-0862-14: the empty holder must be refused, got {err:?}"
+    );
 
-    // 2. Holder_did that fails `did:octo:` z-multibase check — substrate accepts.
+    // 2. A holder that is not a `did:octo:` form.
     let non_octo_did = "did:example:zNotMultibaseAtAll!!!";
-    ledger
+    let err = ledger
         .seed(non_octo_did, &macaroon_id, dqa(200))
-        .expect("non-octo holder_did accepted by substrate");
+        .expect_err("non-octo holder refused");
+    assert!(
+        matches!(err, SpendLedgerError::NonCanonicalHolder { .. }),
+        "TV-0862-14: a non-octo holder must be refused, got {err:?}"
+    );
 
-    // 3. Binary-shaped garbage — substrate accepts (via lossy string
-    // conversion; canonical validator would reject the embedded
-    // control bytes).
+    // 3. Binary garbage.
     let binary_garbage = String::from_utf8_lossy(&[0x00, 0xFF, 0x7F, 0x80, 0x01, 0xFE, 0x42, 0xA5]);
-    ledger
+    let err = ledger
         .seed(binary_garbage.as_ref(), &macaroon_id, dqa(300))
-        .expect("binary-garbage holder_did accepted by substrate");
-    let stored_garbage = ledger
-        .balance(binary_garbage.as_ref(), &macaroon_id)
-        .expect("balance read");
-    assert_eq!(
-        stored_garbage,
-        Some(dqa(300)),
-        "binary-garbage holder_did persisted"
+        .expect_err("binary-garbage holder refused");
+    assert!(
+        matches!(err, SpendLedgerError::NonCanonicalHolder { .. }),
+        "TV-0862-14: a binary-garbage holder must be refused, got {err:?}"
     );
 
-    // 4. Canonical production form — substrate accepts.
-    let canonical_did = "did:octo:zTV086214CanonicalAccept";
+    // 4. A made-up `did:octo:z…` string that no key mints.
+    let made_up = "did:octo:zTV086214CanonicalAccept";
+    let err = ledger
+        .seed(made_up, &macaroon_id, dqa(350))
+        .expect_err("a made-up holder refused");
+    assert!(
+        matches!(err, SpendLedgerError::NonCanonicalHolder { .. }),
+        "TV-0862-14: a made-up holder must be refused, got {err:?}"
+    );
+
+    // The canonical form is accepted.
+    let canonical_did = tv_0862_holder(214);
     ledger
-        .seed(canonical_did, &macaroon_id, dqa(400))
-        .expect("canonical holder_did accepted by substrate");
-    let stored_canonical = ledger
-        .balance(canonical_did, &macaroon_id)
-        .expect("balance read");
+        .seed(&canonical_did, &macaroon_id, dqa(400))
+        .expect("the canonical holder is accepted");
     assert_eq!(
-        stored_canonical,
+        ledger.balance(&canonical_did, &macaroon_id).expect("balance read"),
         Some(dqa(400)),
-        "canonical holder_did persisted"
+        "the canonical holder's row persists"
     );
 
-    // Cross-shape assertion: distinct holder_did values store DISTINCT
-    // rows. The substrate uses raw UTF-8 bytes as the key — no
-    // canonicalization collapses them. Empty/non-octo/garbage/canonical
-    // each persist independently.
-    let _ = ledger
-        .balance(non_octo_did, &macaroon_id)
-        .expect("balance read non-octo");
+    // And the deduction path refuses the same shapes: a row keyed by a
+    // retired spelling is a row the holder cannot reach.
+    let err = ledger
+        .try_deduct(made_up, &macaroon_id, dqa(1))
+        .expect_err("the deduction path refuses it too");
+    assert!(
+        matches!(err, SpendLedgerError::NonCanonicalHolder { .. }),
+        "TV-0862-14: the deduction path must refuse a non-canonical holder, got {err:?}"
+    );
+}
+
+/// TV-0862-14b (new, RFC-0862 v2.0.13): the migration **evicts** a row
+/// filed under a non-canonical holder, rather than leaving it beside the
+/// canonical row.
+///
+/// The eviction is what makes Rule F9's "migrated, never dual-written"
+/// true for a table that already holds the legacy rows: the old row is
+/// removed, and the balance it held is gone — which is the honest
+/// outcome, because a balance the holder cannot reach is not the
+/// holder's balance.
+#[test]
+fn tv_0862_14b_the_migration_evicts_a_non_canonical_row() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dsn = tmp.path().to_str().expect("utf8 path").to_string();
+
+    // A ledger that already holds a row under a non-canonical spelling.
+    {
+        let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
+        ledger
+            .raw_execute(
+                "INSERT INTO spend_ledger (holder_did, macaroon_id, balance, updated_at_unix_ms) \
+                 VALUES (?, ?, 777, 0)",
+                (
+                    b"did:octo:zLegacyRow".to_vec(),
+                    TV_0862_MACAROON_ID_14.to_vec(),
+                ),
+            )
+            .expect("the legacy row is written");
+    }
+
+    // Re-opening runs the eviction: the boundary is in force before any
+    // producer can write a second spelling.
+    let ledger = StoolapSpendLedger::open_path(&dsn).expect("reopen");
+    assert_eq!(
+        ledger.balance("did:octo:zLegacyRow", &TV_0862_MACAROON_ID_14).expect("balance read"),
+        None,
+        "the evicted row is gone"
+    );
 }
 
 // =============================================================================
@@ -1001,14 +1051,14 @@ fn tv_0862_21_lock_file_permissions_are_0600() {
 #[test]
 fn tv_0862_22_try_deduct_zero_cost_no_op() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086222";
+    let holder = tv_0862_holder(22);
     let macaroon_id = TV_0862_MACAROON_ID_22;
 
-    ledger.seed(holder, &macaroon_id, dqa(1_000)).expect("seed");
+    ledger.seed(&holder, &macaroon_id, dqa(1_000)).expect("seed");
 
     let zero_cost = dqa(0);
     let returned = ledger
-        .try_deduct(holder, &macaroon_id, zero_cost)
+        .try_deduct(&holder, &macaroon_id, zero_cost)
         .expect("try_deduct zero cost");
     assert_eq!(
         returned,
@@ -1017,7 +1067,7 @@ fn tv_0862_22_try_deduct_zero_cost_no_op() {
     );
 
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist");
     assert_eq!(
@@ -1048,15 +1098,15 @@ fn tv_0862_22_try_deduct_zero_cost_no_op() {
 #[test]
 fn tv_0862_24_macaroon_id_accepts_any_bytes() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086224";
+    let holder = tv_0862_holder(24);
 
     // 1. Empty macaroon_id — substrate accepts.
     let empty: [u8; 0] = [];
     ledger
-        .seed(holder, &empty, dqa(100))
+        .seed(&holder, &empty, dqa(100))
         .expect("empty macaroon_id accepted by substrate");
     assert_eq!(
-        ledger.balance(holder, &empty).expect("balance read"),
+        ledger.balance(&holder, &empty).expect("balance read"),
         Some(dqa(100)),
         "empty macaroon_id persisted"
     );
@@ -1064,10 +1114,10 @@ fn tv_0862_24_macaroon_id_accepts_any_bytes() {
     // 2. Single-byte macaroon_id — substrate accepts.
     let one_byte: [u8; 1] = [0x42];
     ledger
-        .seed(holder, &one_byte, dqa(200))
+        .seed(&holder, &one_byte, dqa(200))
         .expect("single-byte macaroon_id accepted by substrate");
     assert_eq!(
-        ledger.balance(holder, &one_byte).expect("balance read"),
+        ledger.balance(&holder, &one_byte).expect("balance read"),
         Some(dqa(200)),
         "single-byte macaroon_id persisted"
     );
@@ -1078,10 +1128,10 @@ fn tv_0862_24_macaroon_id_accepts_any_bytes() {
         0xAF,
     ];
     ledger
-        .seed(holder, &canonical, dqa(300))
+        .seed(&holder, &canonical, dqa(300))
         .expect("canonical 16-byte macaroon_id accepted by substrate");
     assert_eq!(
-        ledger.balance(holder, &canonical).expect("balance read"),
+        ledger.balance(&holder, &canonical).expect("balance read"),
         Some(dqa(300)),
         "canonical 16-byte macaroon_id persisted"
     );
@@ -1095,10 +1145,10 @@ fn tv_0862_24_macaroon_id_accepts_any_bytes() {
         0xDC, 0xBA, 0x98, 0x76,
     ];
     ledger
-        .seed(holder, &garbage, dqa(400))
+        .seed(&holder, &garbage, dqa(400))
         .expect("64-byte garbage macaroon_id accepted by substrate");
     assert_eq!(
-        ledger.balance(holder, &garbage).expect("balance read"),
+        ledger.balance(&holder, &garbage).expect("balance read"),
         Some(dqa(400)),
         "64-byte garbage macaroon_id persisted"
     );
@@ -1107,7 +1157,7 @@ fn tv_0862_24_macaroon_id_accepts_any_bytes() {
     // row. The substrate uses raw bytes as the key — no canonicalization
     // collapses them.
     let _ = ledger
-        .balance(holder, &one_byte)
+        .balance(&holder, &one_byte)
         .expect("balance read one_byte");
 }
 
@@ -1125,15 +1175,15 @@ fn tv_0862_24_macaroon_id_accepts_any_bytes() {
 #[test]
 fn tv_0862_25_seed_zero_budget_persists() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
-    let holder = "did:octo:zTV086225";
+    let holder = tv_0862_holder(25);
     let macaroon_id = TV_0862_MACAROON_ID_25;
 
     ledger
-        .seed(holder, &macaroon_id, dqa(0))
+        .seed(&holder, &macaroon_id, dqa(0))
         .expect("seed zero budget");
 
     let stored = ledger
-        .balance(holder, &macaroon_id)
+        .balance(&holder, &macaroon_id)
         .expect("balance read")
         .expect("row must exist after zero-budget seed");
     assert_eq!(
@@ -1146,7 +1196,7 @@ fn tv_0862_25_seed_zero_budget_persists() {
     // zero-balance row surfaces InsufficientBalance (proves the row
     // is wired into the substrate's check path, not a phantom
     // insert).
-    let result = ledger.try_deduct(holder, &macaroon_id, dqa(1));
+    let result = ledger.try_deduct(&holder, &macaroon_id, dqa(1));
     assert!(
         matches!(result, Err(SpendLedgerError::InsufficientBalance { .. })),
         "TV-0862-25: try_deduct cost=1 against balance=0 MUST yield InsufficientBalance: got {result:?}"
@@ -1252,6 +1302,22 @@ const TV_0862_DQA_ENCODING_07_BYTES: [u8; 16] = [
 ];
 
 /// Helper: build a `Dqa` (at scale=0) from an integer.
+/// The holder for a vector: a **canonical** DID minted from a fixed key.
+///
+/// RFC-0873 Rule F8: the ledger's row is keyed by the holder, so the
+/// holder must be in the canonical identity form. The vectors used a
+/// made-up `did:octo:zTV0862NN` string, which no key mints and which the
+/// boundary now refuses — so each vector mints a real canonical DID
+/// instead, one key per vector so the rows stay distinct.
+fn tv_0862_holder(n: u8) -> String {
+    let mut key = [0u8; 32];
+    key[0] = 0xa0;
+    key[1] = n;
+    octo_ident::did_forms::canonical_did_from_key(&key)
+        .as_str()
+        .to_owned()
+}
+
 fn dqa(n: i64) -> Dqa {
     Dqa::new(n, 0).expect("Dqa::new scale=0")
 }

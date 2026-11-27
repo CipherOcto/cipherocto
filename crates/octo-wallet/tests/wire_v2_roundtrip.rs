@@ -73,6 +73,7 @@ fn v2_parser_extracts_proof_bundle_borsh() {
     // (the wire_v2 module's borsh_compat is serde_json today; see TODO in
     // wire.rs).
     let pb = ProofBundle {
+        holder_did_migration: None,
         stark_proof: vec![0xab; 64],
         public_inputs: PublicInputs {
             ask_id: [0x55; 32],

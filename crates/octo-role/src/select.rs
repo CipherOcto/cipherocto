@@ -54,15 +54,22 @@ impl BindingStore {
     }
 
     /// Read-only lookup; returns `None` if no binding exists.
+    ///
+    /// The operator DID is canonicalized before the lookup (RFC-0873 Rule
+    /// F11): the store's key is the canonical form, so a lookup that
+    /// presented a legacy spelling would miss a binding that is there.
+    /// A DID that is not a recognized identity form resolves to no key,
+    /// and the lookup misses — the store never guesses.
     pub fn get(
         &self,
         operator_did: &str,
         role_id: &str,
         chain_id: &ChainId,
     ) -> Option<RoleBinding> {
+        let canonical = canonical_operator_did(operator_did).ok()?;
         let guard = self.inner.lock().expect("BindingStore mutex poisoned");
         guard
-            .get(&(operator_did.to_string(), role_id.to_string(), *chain_id))
+            .get(&(canonical, role_id.to_string(), *chain_id))
             .cloned()
     }
 }

@@ -8,7 +8,7 @@
     "axes_consumed": [["input_tokens_per_1k", 500]],
     "cap_root_hash": "9999999999999999999999999999999999999999999999999999999999999999",
     "invocation_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "holder_did": "did:octo:holder-wholesale",
+    "holder_did": "did:octo:z2AF6okiB77MitZkMArrrZuu6CrZLjcamcoHwtshSDv29",
     "current_unix_time": 1700000002,
     "output_hash": null,
     "provider_slot_id": "slot-wholesale-001"

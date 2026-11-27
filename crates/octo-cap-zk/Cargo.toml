@@ -42,10 +42,13 @@ blake3 = "1"
 hex = "0.4"
 # ZkMintError derives.
 thiserror = "1"
+# Layer A canonical DID codec — RFC-0010. The message root binds the
+# holder DID, so the binding moves with the form, and the mint
+# canonicalizes the DID before the root is computed (RFC-0873 Rule F10).
+# Layer E depends on Layer A, which the layer model permits.
+octo-ident = { path = "../octo-ident" }
 
 [dev-dependencies]
-# Test-only sample-DID helper used by tests.
-octo-ident = { path = "../octo-ident" }
 
 [lints.rust]
 unsafe_code = "forbid"

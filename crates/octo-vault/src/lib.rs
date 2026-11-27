@@ -175,6 +175,15 @@ pub enum VaultError {
              substrate-internal trace preserved in substrate logs only"
     )]
     Substrate,
+
+    /// The owner DID is not the **canonical** identity form.
+    ///
+    /// RFC-0873 Rule F8: the `vaults` table's primary key includes a DID,
+    /// so the boundary that holds it MUST NOT record a shape it does not
+    /// own. Rule F9: a DID in a primary key is migrated, never
+    /// dual-written — two spellings of one owner are two vaults.
+    #[error("owner DID is not the canonical identity form")]
+    OwnerDidNotCanonical,
 }
 
 // NOTE: `VaultId`, `ChainId`, `AssetId` are re-exported above from
@@ -360,6 +369,42 @@ pub fn vault_id(chain_id: ChainId, owner_did: &str, asset_id: AssetId) -> VaultI
     vault_id_unchecked(chain_id, owner_did, asset_id)
 }
 
+/// The **canonical** form of an owner DID.
+///
+/// RFC-0873 Rule F8. The canonicalization is the substrate's own
+/// vocabulary, `octo_ident::did_forms::parse_identity_did`, which
+/// re-mints a legacy hex spelling from the key it embeds and refuses the
+/// retired base32 spelling.
+///
+/// # Errors
+/// Returns [`VaultError::OwnerDidNotCanonical`] when the DID is not a
+/// recognized identity form.
+pub fn canonical_owner_did(owner_did: &str) -> Result<String, VaultError> {
+    octo_ident::did_forms::parse_identity_did(owner_did)
+        .map(|wire| wire.as_str().to_owned())
+        .map_err(|_| VaultError::OwnerDidNotCanonical)
+}
+
+/// The vault's content address over the **canonical** owner DID.
+///
+/// RFC-0873 Rule F10: a content address computed over a DID string
+/// changes when the form changes. This derivation canonicalizes the owner
+/// DID first, so the address is over the canonical form — which means two
+/// spellings of one owner address the **same** vault, rather than two
+/// vaults.
+///
+/// # Errors
+/// Returns [`VaultError::OwnerDidNotCanonical`] when the owner DID is not
+/// a recognized identity form.
+pub fn vault_id_canonical(
+    chain_id: ChainId,
+    owner_did: &str,
+    asset_id: AssetId,
+) -> Result<VaultId, VaultError> {
+    let canonical = canonical_owner_did(owner_did)?;
+    Ok(vault_id(chain_id, &canonical, asset_id))
+}
+
 /// Canonical derivation WITHOUT the production guards. Reserved for
 /// test fixtures (`tests/test_vectors.rs`) that intentionally exercise
 /// empty / oversized `owner_did` inputs to pin the §8.10 wire format at
@@ -480,6 +525,45 @@ impl VaultSubstrate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC-0873 Rules F8 and F10: the vault's content address is over the
+    /// **canonical** owner DID, so two spellings of one owner address the
+    /// same vault — and an owner DID that is not a recognized identity
+    /// form is refused.
+    #[test]
+    #[allow(deprecated)]
+    fn the_vault_address_moves_with_the_owner_did_form() {
+        let chain = ChainId::derive("cipherocto/testnet/v1");
+        let asset = AssetId::derive("OCTO-W");
+        let key = [0x44u8; 32];
+
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key)
+            .as_str()
+            .to_owned();
+
+        // The raw derivations differ — the address is over the string.
+        assert_ne!(
+            vault_id(chain, &legacy, asset),
+            vault_id(chain, &canonical, asset),
+            "the raw strings differ, so the raw addresses differ"
+        );
+
+        // The canonical derivation does not: one owner, one address.
+        assert_eq!(
+            vault_id_canonical(chain, &legacy, asset).expect("the legacy spelling canonicalizes"),
+            vault_id_canonical(chain, &canonical, asset).expect("the canonical spelling is accepted"),
+            "two spellings of one owner address the same vault"
+        );
+
+        // And a DID that is not an identity form is refused.
+        let err = vault_id_canonical(chain, "did:octo:not-a-did", asset)
+            .expect_err("the shape is refused");
+        assert!(
+            matches!(err, VaultError::OwnerDidNotCanonical),
+            "the refusal names the rule, got {err:?}"
+        );
+    }
 
     /// TV-V1 (per review §8.10) — pin the canonical derivation.
     /// Changing the prefix / input ordering is a wire-format break.

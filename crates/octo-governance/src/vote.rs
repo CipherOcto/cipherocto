@@ -1283,6 +1283,88 @@ mod tests {
         );
     }
 
+    // ── RFC-0873 TV-0873-9 — one identity, one vote ──────────────────────
+    //
+    // The vote ledger's index is keyed by the **canonical** voter DID
+    // (Rule F11), so two spellings of one identity are one key. The
+    // duplicate-vote check consults that key, so a second vote under a
+    // different spelling is refused as a duplicate — which is the whole
+    // point of the canonical key, because a key is not protected by a
+    // comparison rule.
+    //
+    // The retired producers are called here on purpose: the vector is
+    // about that spelling.
+    #[allow(deprecated)]
+    #[test]
+    fn vote_tv_0873_9_refuses_a_second_vote_under_another_spelling() {
+        let key = {
+            let mut k = [0u8; 32];
+            k[0] = 0x11;
+            k
+        };
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = canonical_did_for_key(&key);
+
+        let session = GovernanceSession::new(&canonical, Arc::new(FixedClock::new(1_700_000_903)));
+        let cap_id = "cap-spelling".to_string();
+        session
+            .register_capability(&cap_id, Arc::new(TestSigner::with_did(&canonical)))
+            .expect("register unpoisoned");
+
+        // The first vote names the voter in the retired spelling.
+        let token = CapabilityToken::new(&cap_id, &legacy, 5_000);
+        let (receipt, _) = vote_v2(
+            &session,
+            proposal_id(),
+            VoteChoice::Yes,
+            &token,
+            None,
+            None,
+            false,
+        )
+        .expect("the first vote is accepted");
+        assert_eq!(receipt.voter_did, canonical, "the receipt carries the canonical form");
+
+        // The second vote names the same identity in the **canonical**
+        // spelling. It is the same voter, so it is a duplicate — and the
+        // ledger says so rather than counting two votes.
+        let token = CapabilityToken::new(&cap_id, &canonical, 5_000);
+        let err = vote_v2(
+            &session,
+            proposal_id(),
+            VoteChoice::No,
+            &token,
+            None,
+            None,
+            false,
+        )
+        .expect_err("a second vote by the same identity is a duplicate");
+
+        match err {
+            GovernanceError::DuplicateVote {
+                proposal_id: refused_proposal,
+                voter_did,
+            } => {
+                assert_eq!(voter_did, canonical, "the refusal names the canonical voter");
+                assert_eq!(
+                    refused_proposal,
+                    proposal_id(),
+                    "the refusal names the proposal"
+                );
+            }
+            other => panic!("expected a duplicate-vote refusal, got {other:?}"),
+        }
+
+        assert_eq!(
+            session
+                .vote_log()
+                .voter_count(&proposal_id())
+                .expect("unpoisoned"),
+            1,
+            "one identity is one vote, however it spells itself"
+        );
+    }
+
     // ── RFC-0874 TV-0874-8 — the `0xb0` regression, end to end ────────────
     //
     // The vocabulary-level half of TV-0874-8 lives in

@@ -280,6 +280,18 @@ pub struct ProofBundle {
     /// tracked in `0009-cf`.
     #[serde(default)]
     pub capability_v2: Option<octo_cap_macaroon::CapabilityBundleV2>,
+    /// **RFC-0873 Rule F10:** the old-to-new mapping of a holder DID that
+    /// was canonicalized at mint time.
+    ///
+    /// The message root binds the holder DID, so canonicalizing the DID
+    /// moves the root. The mapping is what says the root before and the
+    /// root after belong to the same holder's proofs.
+    ///
+    /// `None` when the holder DID was already canonical — the ordinary
+    /// case. `#[serde(default)]` preserves back-compat with bundles
+    /// serialized before this field existed.
+    #[serde(default)]
+    pub holder_did_migration: Option<HolderDidMigration>,
 }
 
 impl std::fmt::Debug for ProofBundle {
@@ -341,6 +353,17 @@ pub enum ZkMintError {
     /// **v1.4:** provider_slot_id is empty; cannot mint without slot binding.
     #[error("provider_slot_id is empty (RFC-0958 IA-11: slot binding required)")]
     EmptySlotId,
+
+    /// **RFC-0873 Rule F8:** the holder DID is not a recognized identity
+    /// form, so the message root would bind a shape the substrate does
+    /// not own. The mint refuses rather than binding a root over it.
+    #[error("holder DID is not a recognized identity form: {holder_did} ({reason})")]
+    HolderDidNotCanonical {
+        /// The holder DID that was refused.
+        holder_did: String,
+        /// Why the vocabulary refused it.
+        reason: String,
+    },
 
     /// **RFC-0958 + RFC-0962 §9 (Gap 3 / Task 3.3):** the batch signature
     /// prover rejected the inputs (empty signers, exceeds max, FFI null
@@ -554,6 +577,11 @@ pub fn mint_with_zk_and_signers(
     //    equality check is Vec::== — order-sensitive).
     let mut public_inputs_canon = public_inputs.clone();
     canonicalize_axes(&mut public_inputs_canon);
+    // RFC-0873 Rule F10: the message root binds the holder DID, so the
+    // binding moves with the form. The canonicalization happens **before**
+    // the root is computed, and the old-to-new mapping is recorded in the
+    // bundle.
+    let holder_did_migration = canonicalize_holder_did(&mut public_inputs_canon)?;
 
     // 8. STARK proof generation.
     let stark_proof = if signers.is_empty() {
@@ -571,6 +599,7 @@ pub fn mint_with_zk_and_signers(
     Ok(ProofBundle {
         stark_proof,
         public_inputs: public_inputs_canon,
+        holder_did_migration,
         casm_hash,
         casm_version: 1,
         // **Derived, not asserted.** stwo-cairo computes soundness as
@@ -699,6 +728,55 @@ pub fn macaroon_id_from_root_hash(cap_root_hash: &[u8; 32]) -> MacaroonId {
 }
 
 // Helper trait: expose PublicInputs.output_hash() for tests + readability.
+/// The old-to-new mapping of a holder DID that was canonicalized.
+///
+/// RFC-0873 Rule F10: a content address computed over a DID string
+/// changes when the form changes, so the migration MUST recompute it and
+/// MUST record the old-to-new mapping. The message root is such a content
+/// address — it hashes the holder DID — so a proof minted against the
+/// legacy spelling and a proof minted against the canonical spelling are
+/// two different roots, and the mapping is what says they are the same
+/// holder's proofs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HolderDidMigration {
+    /// The spelling the holder DID arrived in.
+    pub from: String,
+    /// The canonical form it was migrated to.
+    pub to: String,
+}
+
+/// Canonicalize the holder DID in a set of public inputs.
+///
+/// RFC-0873 Rule F10: the message root binds the holder DID, so the
+/// binding moves with the form. The canonicalization is the substrate's
+/// own vocabulary, `octo_ident::did_forms::parse_identity_did`, which
+/// re-mints a legacy hex spelling from the key it embeds and refuses the
+/// retired base32 spelling.
+///
+/// Returns the old-to-new mapping when the DID changed, and `None` when it
+/// was already canonical.
+///
+/// # Errors
+/// Returns `ZkMintError::HolderDidNotCanonical` when the holder DID is
+/// not a recognized identity form. The mint refuses rather than binding a
+/// root over a shape it does not own.
+pub fn canonicalize_holder_did(
+    public_inputs: &mut PublicInputs,
+) -> Result<Option<HolderDidMigration>, ZkMintError> {
+    let canonical = octo_ident::did_forms::parse_identity_did(&public_inputs.holder_did)
+        .map_err(|e| ZkMintError::HolderDidNotCanonical {
+            holder_did: public_inputs.holder_did.clone(),
+            reason: e.to_string(),
+        })?;
+    let canonical = canonical.as_str().to_owned();
+    if canonical == public_inputs.holder_did {
+        return Ok(None);
+    }
+    let from = public_inputs.holder_did.clone();
+    public_inputs.holder_did = canonical.clone();
+    Ok(Some(HolderDidMigration { from, to: canonical }))
+}
+
 impl ProofBundle {
     #[must_use]
     pub fn output_hash(&self) -> Option<[u8; 32]> {
@@ -997,6 +1075,7 @@ mod tests {
         let env_decoded = CapabilityBundleV2Envelope::canonical_de(&env_bytes).expect("env de");
         let pb = ProofBundle {
             stark_proof: vec![0u8; 32],
+            holder_did_migration: None,
             public_inputs: sample_public_inputs_for_test(),
             casm_hash: [0x42; 32],
             casm_version: 1,
@@ -1014,6 +1093,7 @@ mod tests {
         assert_eq!(v2.token_v2.audience_did, "did:octo:zZkTestHolder");
         // `None` preserves pre-V2 back-compat (no `capability_v2` field).
         let pb_none = ProofBundle {
+            holder_did_migration: None,
             stark_proof: vec![0u8; 32],
             public_inputs: sample_public_inputs_for_test(),
             casm_hash: [0x42; 32],
@@ -1029,6 +1109,67 @@ mod tests {
 
     /// Minimal `PublicInputs` for serde-only tests (the AC-3 zk-circuit
     /// path constructs richer values via `prove_batch_signature`).
+    /// RFC-0873 Rule F10: the message root binds the holder DID, so the
+    /// binding moves with the form — and the old-to-new mapping is
+    /// recorded.
+    ///
+    /// A holder DID in the retired legacy hex spelling and the same
+    /// holder's canonical spelling must produce the **same** message root
+    /// once the spelling is canonicalized, because they are the same
+    /// holder. Before the canonicalization they would not: the root is a
+    /// hash over the string.
+    #[test]
+    #[allow(deprecated)]
+    fn the_message_root_moves_with_the_holder_did_form() {
+        let key = [0x33u8; 32];
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key)
+            .as_str()
+            .to_owned();
+
+        // The legacy spelling binds a different root.
+        let mut legacy_inputs = sample_public_inputs_for_test();
+        legacy_inputs.holder_did = legacy.clone();
+        let legacy_root = batch_sig_inputs(&legacy_inputs, &[]).message_root;
+
+        // The canonical spelling binds the canonical root.
+        let mut canonical_inputs = sample_public_inputs_for_test();
+        canonical_inputs.holder_did = canonical.clone();
+        let canonical_root = batch_sig_inputs(&canonical_inputs, &[]).message_root;
+
+        assert_ne!(
+            legacy_root, canonical_root,
+            "the raw strings differ, so the raw roots differ"
+        );
+
+        // And after the canonicalization they are the same root.
+        let migration = canonicalize_holder_did(&mut legacy_inputs)
+            .expect("the legacy spelling canonicalizes")
+            .expect("the mapping is recorded");
+        assert_eq!(migration.from, legacy);
+        assert_eq!(migration.to, canonical);
+        let migrated_root = batch_sig_inputs(&legacy_inputs, &[]).message_root;
+        assert_eq!(
+            migrated_root, canonical_root,
+            "the root moves with the form, so the two spellings agree after \
+             the migration"
+        );
+    }
+
+    /// RFC-0873 Rule F8: a holder DID that is not a recognized identity
+    /// form is refused — the mint does not bind a root over a shape it
+    /// does not own.
+    #[test]
+    fn a_non_canonical_holder_did_is_refused() {
+        let mut inputs = sample_public_inputs_for_test();
+        inputs.holder_did = "did:octo:not-a-did".to_owned();
+        let err = canonicalize_holder_did(&mut inputs).expect_err("the shape is refused");
+        assert!(
+            matches!(err, ZkMintError::HolderDidNotCanonical { .. }),
+            "the refusal names the shape, got {err:?}"
+        );
+    }
+
     fn sample_public_inputs_for_test() -> PublicInputs {
         PublicInputs {
             ask_id: [0u8; 32],

@@ -134,6 +134,19 @@ pub enum SpendLedgerError {
         /// Proposed cost (Dqa).
         cost: octo_determin::Dqa,
     },
+    /// The holder DID is not the **canonical** identity form.
+    ///
+    /// RFC-0873 Rule F8: a boundary that holds a DID MUST NOT record a
+    /// shape it does not own as an identity. The spend ledger's row is
+    /// keyed by the holder, so two spellings of one holder are two rows
+    /// and two balances — the split Rule F9 exists to prevent. The
+    /// ledger therefore refuses a holder DID that is not the canonical
+    /// form, on `seed` and on `try_deduct` alike.
+    #[error("holder DID is not the canonical identity form: {holder_did}")]
+    NonCanonicalHolder {
+        /// The rejected holder DID.
+        holder_did: String,
+    },
     /// Cost is negative. `try_deduct` rejects negative cost as a
     /// precondition violation (defense-in-depth against signed
     /// underflow in caller fee-computation paths and wire-decoded
@@ -296,6 +309,7 @@ impl StoolapSpendLedger {
             .map_err(|e| SpendLedgerError::Storage(format!("open({path}): {e}")))?;
         migrations::apply_pending(&db)
             .map_err(|e| SpendLedgerError::Storage(format!("apply_pending: {e}")))?;
+
         // Mission 0862-c3 AC-1: acquire advisory file lock on a
         // sibling lock file (the DSN path is a directory for WAL +
         // snapshots per stoolap fork persistence — not a regular
@@ -352,12 +366,18 @@ impl StoolapSpendLedger {
                 path: path.to_owned(),
                 reason: format!("flock: {e}"),
             })?;
-        Ok(Self {
+        let ledger = Self {
             db: Arc::new(db),
             drain_lock: Arc::new(std::sync::Mutex::new(())),
             clock,
             lock_file: Some(Arc::new(lock_file)),
-        })
+        };
+        // RFC-0873 Rule F9: a DID in a primary key is migrated, never
+        // dual-written. The eviction runs here, before any producer can
+        // write a second spelling, so the boundary is in force from the
+        // first row.
+        ledger.evict_non_canonical_rows()?;
+        Ok(ledger)
     }
 
     /// Seed the balance for a `(holder_did, macaroon_id)` pair. Called
@@ -389,6 +409,10 @@ impl StoolapSpendLedger {
         macaroon_id: &[u8],
         budget: Dqa,
     ) -> Result<(), SpendLedgerError> {
+        // The holder DID is the row's key, so it must be the canonical
+        // identity form (RFC-0873 Rule F8). Two spellings of one holder
+        // would be two rows and two balances.
+        Self::require_canonical_holder(holder_did)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would lose precision on round-trip; surface
         // as a typed error per mission 0862-c4 (S6c Round 1 security
@@ -478,6 +502,10 @@ impl StoolapSpendLedger {
         macaroon_id: &[u8],
         cost: Dqa,
     ) -> Result<Dqa, SpendLedgerError> {
+        // The same boundary as `seed`: a row keyed by a retired spelling
+        // is a row the holder cannot reach, so it is not a row the
+        // ledger may charge (RFC-0873 Rule F8).
+        Self::require_canonical_holder(holder_did)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would be normalized by `dqa_cmp`/`subtract`
         // and silently drain a fraction of the perceived cost — the
@@ -590,6 +618,72 @@ impl StoolapSpendLedger {
         }
     }
 
+    /// Refuse a holder DID that is not the canonical identity form.
+    ///
+    /// RFC-0873 Rule F8. The canonical form is the one identity form, and
+    /// a boundary that holds a DID MUST NOT record a shape it does not own
+    /// as an identity.
+    ///
+    /// The check uses the substrate's own vocabulary, `octo_ident`'s
+    /// `parse_identity_did`, which is the **Layer A** canonical codec. The
+    /// layer discipline is unchanged by this: the ledger already depends
+    /// on `octo-ident` (for the registry's types), and `octo-ident` sits
+    /// **below** the ledger, not above it. What the raw-byte API keeps is
+    /// the *representation*: the `macaroon_id` stays 16 raw bytes, and the
+    /// holder stays a string, so a caller that holds the canonical form
+    /// passes it through unchanged.
+    fn require_canonical_holder(holder_did: &str) -> Result<(), SpendLedgerError> {
+        match octo_ident::did_forms::parse_identity_did(holder_did) {
+            Ok(canonical) if canonical.as_str() == holder_did => Ok(()),
+            _ => Err(SpendLedgerError::NonCanonicalHolder {
+                holder_did: holder_did.to_owned(),
+            }),
+        }
+    }
+
+    /// Evict every row whose holder DID is not the canonical form.
+    ///
+    /// RFC-0873 Rule F9: a DID in a primary key is **migrated, never
+    /// dual-written**. A row filed under a retired spelling is a balance
+    /// the holder cannot reach and a balance that a second spelling would
+    /// strand, so the migration deletes it rather than leaving it beside
+    /// the canonical row.
+    ///
+    /// The eviction is a **maintenance operation**, not a write path: it
+    /// removes rows, and it is the only way a non-canonical holder DID
+    /// ever reaches the table. It is run when the ledger opens, so the
+    /// boundary is in force before any producer can write a second
+    /// spelling.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on an underlying storage
+    /// failure.
+    pub fn evict_non_canonical_rows(&self) -> Result<usize, SpendLedgerError> {
+        let rows = self
+            .db
+            .query("SELECT holder_did FROM spend_ledger", (Vec::new(), Vec::new()))
+            .map_err(|e| SpendLedgerError::Storage(format!("evict: select: {e}")))?;
+        let mut evicted = 0usize;
+        for row in rows {
+            let raw: Vec<u8> = row
+                .map_err(|e| SpendLedgerError::Storage(format!("evict: row: {e}")))?
+                .get(0)
+                .unwrap_or_default();
+            let holder = String::from_utf8_lossy(&raw).to_string();
+            if Self::require_canonical_holder(&holder).is_ok() {
+                continue;
+            }
+            self.db
+                .execute(
+                    "DELETE FROM spend_ledger WHERE holder_did = ?",
+                    (raw, Vec::new()),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("evict: delete: {e}")))?;
+            evicted += 1;
+        }
+        Ok(evicted)
+    }
+
     /// Test-only raw SQL query accessor.
     ///
     /// **Should NOT be used outside tests.** Production paths use the
@@ -610,6 +704,25 @@ impl StoolapSpendLedger {
         self.db
             .query(sql, params)
             .map_err(|e| SpendLedgerError::Storage(format!("raw_query: {e}")))
+    }
+
+    /// Test-only raw SQL **write** accessor.
+    ///
+    /// The read-only sibling is [`Self::raw_query`]; this one executes a
+    /// statement. It exists for the fixtures that must set up a table
+    /// state the typed API refuses to produce — a row filed under a
+    /// non-canonical holder, for instance, which is exactly what the
+    /// migration has to evict.
+    ///
+    /// **Should NOT be used outside tests.**
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying SQL error.
+    pub fn raw_execute(&self, sql: &str, params: (Vec<u8>, Vec<u8>)) -> Result<(), SpendLedgerError> {
+        self.db
+            .execute(sql, params)
+            .map(|_| ())
+            .map_err(|e| SpendLedgerError::Storage(format!("raw_execute: {e}")))
     }
 }
 
@@ -649,8 +762,19 @@ mod tests {
     use super::*;
     use std::thread;
 
-    fn sample_holder() -> &'static str {
-        "did:octo:zSpendLedgerTest"
+    /// The holder the fixtures use: a **canonical** DID, minted from a
+    /// fixed key.
+    ///
+    /// RFC-0873 Rule F8: the ledger's row is keyed by the holder, so the
+    /// holder must be in the canonical identity form. The old fixture was
+    /// a made-up string that no key mints, and the boundary now refuses
+    /// it — which is the boundary doing its job.
+    fn sample_holder() -> String {
+        let mut key = [0u8; 32];
+        key[0] = 0x5a;
+        octo_ident::did_forms::canonical_did_from_key(&key)
+            .as_str()
+            .to_owned()
     }
 
     fn sample_macaroon_id() -> [u8; 16] {
@@ -670,10 +794,10 @@ mod tests {
         let l = StoolapSpendLedger::open_in_memory().expect("open");
         let h = sample_holder();
         let m = sample_macaroon_id();
-        l.seed(h, &m, dqa(1_000)).unwrap();
-        assert_eq!(l.balance(h, &m).unwrap(), Some(dqa(1_000)));
-        assert_eq!(l.try_deduct(h, &m, dqa(250)).unwrap(), dqa(750));
-        assert_eq!(l.balance(h, &m).unwrap(), Some(dqa(750)));
+        l.seed(&h, &m, dqa(1_000)).unwrap();
+        assert_eq!(l.balance(&h, &m).unwrap(), Some(dqa(1_000)));
+        assert_eq!(l.try_deduct(&h, &m, dqa(250)).unwrap(), dqa(750));
+        assert_eq!(l.balance(&h, &m).unwrap(), Some(dqa(750)));
     }
 
     #[test]
@@ -681,7 +805,7 @@ mod tests {
         let l = StoolapSpendLedger::open_in_memory().expect("open");
         let h = sample_holder();
         let m = sample_macaroon_id();
-        let err = l.try_deduct(h, &m, dqa(1)).unwrap_err();
+        let err = l.try_deduct(&h, &m, dqa(1)).unwrap_err();
         assert_eq!(err, SpendLedgerError::UnknownHolder);
     }
 
@@ -690,8 +814,8 @@ mod tests {
         let l = StoolapSpendLedger::open_in_memory().expect("open");
         let h = sample_holder();
         let m = sample_macaroon_id();
-        l.seed(h, &m, dqa(100)).unwrap();
-        let err = l.try_deduct(h, &m, dqa(600)).unwrap_err();
+        l.seed(&h, &m, dqa(100)).unwrap();
+        let err = l.try_deduct(&h, &m, dqa(600)).unwrap_err();
         assert_eq!(
             err,
             SpendLedgerError::InsufficientBalance {
@@ -706,9 +830,9 @@ mod tests {
         let l = StoolapSpendLedger::open_in_memory().expect("open");
         let h = sample_holder();
         let m = sample_macaroon_id();
-        l.seed(h, &m, dqa(100)).unwrap();
-        l.seed(h, &m, dqa(500)).unwrap();
-        assert_eq!(l.balance(h, &m).unwrap(), Some(dqa(500)));
+        l.seed(&h, &m, dqa(100)).unwrap();
+        l.seed(&h, &m, dqa(500)).unwrap();
+        assert_eq!(l.balance(&h, &m).unwrap(), Some(dqa(500)));
     }
 
     #[test]
@@ -716,7 +840,7 @@ mod tests {
         let l = Arc::new(StoolapSpendLedger::open_in_memory().expect("open"));
         let h = sample_holder();
         let m = sample_macaroon_id();
-        l.seed(h, &m, dqa(1_000)).unwrap();
+        l.seed(&h, &m, dqa(1_000)).unwrap();
         let mut handles = vec![];
         for _ in 0..20 {
             let l = l.clone();
@@ -741,7 +865,7 @@ mod tests {
             "remaining 10 drains must fail with InsufficientBalance"
         );
         assert_eq!(
-            l.balance(sample_holder(), &sample_macaroon_id()).unwrap(),
+            l.balance(&sample_holder(), &sample_macaroon_id()).unwrap(),
             Some(dqa(0))
         );
     }

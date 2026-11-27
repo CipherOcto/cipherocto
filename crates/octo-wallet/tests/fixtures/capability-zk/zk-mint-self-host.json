@@ -8,7 +8,7 @@
     "axes_consumed": [["input_tokens_per_1k", 1000]],
     "cap_root_hash": "2222222222222222222222222222222222222222222222222222222222222222",
     "invocation_hash": "3333333333333333333333333333333333333333333333333333333333333333",
-    "holder_did": "did:octo:holder-vector-tv1",
+    "holder_did": "did:octo:z4SjBq8JWriBDhMuhuUmTGjL4dCpQfBe7JrW4pvpbMAmg",
     "current_unix_time": 1700000000,
     "output_hash": "4444444444444444444444444444444444444444444444444444444444444444",
     "provider_slot_id": "slot-tv1-001"

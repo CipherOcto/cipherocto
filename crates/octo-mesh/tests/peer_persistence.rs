@@ -121,3 +121,68 @@ fn peer_table_path_resolves_under_mesh_dir() {
     let path = peer_table_path(tmp.path());
     assert_eq!(path, tmp.path().join("mesh").join("peers.toml"));
 }
+
+/// RFC-0873 Rule F11: the peer table's key is a DID, so a record filed
+/// under a legacy spelling is **re-keyed** to the canonical form rather
+/// than duplicated — and two spellings of one peer are one record.
+#[test]
+#[allow(deprecated)] // the retired producer is called on purpose: the vector is about it
+fn a_legacy_spelling_is_rekeyed_to_the_canonical_form() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let uri = EndpointUri::parse("tcp://1.2.3.4:9000").unwrap();
+
+    // The same key, in the retired legacy hex spelling and in the
+    // canonical one.
+    let key = [0x21u8; 32];
+    let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+    let canonical = canonical_did(0x21);
+
+    // The operator's table holds the legacy spelling — a table written
+    // before the form change.
+    let path = peer_table_path(home);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "schema_version = 1\n\n[[peers]]\npeer_did = \"{legacy}\"\nendpoint = \"tcp://1.2.3.4:9000\"\ntrust_level = \"untrusted\"\nlast_seen_unix = 1\ncapabilities = []\n"
+        ),
+    )
+    .unwrap();
+
+    // The load re-keys it.
+    let peers = list_peers(&PeerFilter::default(), home).unwrap();
+    assert_eq!(peers.len(), 1);
+    assert_eq!(
+        peers[0].peer_did, canonical,
+        "the record is re-keyed to the canonical form"
+    );
+
+    // And adding the canonical spelling is the **same** peer, not a
+    // second one.
+    add_peer(&canonical, &uri, home, 2).unwrap();
+    let peers = list_peers(&PeerFilter::default(), home).unwrap();
+    assert_eq!(
+        peers.len(),
+        1,
+        "two spellings of one peer are one record"
+    );
+}
+
+/// RFC-0873 Rule F8: the retired base32 spelling is refused at the
+/// boundary — the peer table's key is a DID, and a retired spelling is
+/// not one.
+#[test]
+fn the_retired_base32_spelling_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let uri = EndpointUri::parse("tcp://1.2.3.4:9000").unwrap();
+    // A base32 payload of 52 characters whose last character is `a` —
+    // the shape RFC-0874 §A2 pins.
+    let retired = format!("did:octo:b{}", "a".repeat(52));
+    let err = add_peer(&retired, &uri, home, 1).expect_err("the retired spelling is refused");
+    assert!(
+        format!("{err:?}").contains("InvalidDidShape"),
+        "the refusal names the shape: {err:?}"
+    );
+}

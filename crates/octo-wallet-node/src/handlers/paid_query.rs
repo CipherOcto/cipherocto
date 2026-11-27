@@ -163,6 +163,35 @@ impl PaidQueryVerifyHandler {
             )
         })?;
 
+        // The hint must be the **canonical** form of the holder (RFC-0873
+        // Rule F5). A hint that is a retired spelling is refused rather
+        // than used: the ledger's row is keyed by the canonical DID, so a
+        // hint in another spelling would either miss the holder's row or —
+        // worse — reach a row filed under that other spelling, which is the
+        // two-rows-one-identity problem the canonical key exists to
+        // prevent.
+        //
+        // The derivation of the holder from the request's authenticated
+        // author belongs to the RFC that gives the paid-query path a holder
+        // to name; what this boundary installs is the refusal (RFC-0873
+        // Rule F5).
+        let canonical = octo_ident::did_forms::parse_identity_did(holder_did.as_str()).map_err(
+            |e| {
+                ProtocolError::AuthorizationFailed(format!(
+                    "holder DID {} is not a recognized identity form: {e}",
+                    holder_did.as_str()
+                ))
+            },
+        )?;
+        if canonical.as_str() != holder_did.as_str() {
+            return Err(ProtocolError::AuthorizationFailed(format!(
+                "holder DID {} is not the canonical form ({} is); the ledger's row is keyed by \
+                 the canonical DID (RFC-0873 Rule F5)",
+                holder_did.as_str(),
+                canonical.as_str()
+            )));
+        }
+
         // Atomic drain on Proceed; otherwise no mutation. Failures
         // surface as a `Reject::BudgetExhausted` decision with a
         // no-drain receipt (the handler fails closed — the proxy

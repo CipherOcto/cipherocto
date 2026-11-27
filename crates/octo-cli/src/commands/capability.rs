@@ -911,14 +911,41 @@ fn resolve_catalog() -> Result<CompositeCapabilityCatalog, OctoCliError> {
 // Validation + error mapping
 // ---------------------------------------------------------------------------
 
-/// Reject a holder DID that is not in RFC-0010 canonical form.
+/// Reject a holder DID that is not the **canonical** identity form.
+///
+/// RFC-0873 Rule F8: the canonical form is the one identity form, and a
+/// holder DID that is not in it is refused at the boundary. The retired
+/// spellings are refused too — a holder whose capability was minted
+/// against a legacy-hex holder DID must re-mint, and this is where that
+/// break is announced.
 ///
 /// Form-level only: whether a well-formed DID is *registered* is a holder
 /// registry question the CLI defers to the substrate.
 fn validate_holder_did(did: &str) -> Result<(), OctoCliError> {
+    // The prefix check first, so a value that is not a DID at all is
+    // refused for the shape it has rather than for the form it lacks.
     match did.strip_prefix(DID_PREFIX) {
-        Some(suffix) if !suffix.is_empty() => Ok(()),
-        _ => Err(OctoCliError::HolderNotFound(did.to_string())),
+        Some(suffix) if !suffix.is_empty() => {}
+        _ => return Err(OctoCliError::HolderNotFound(did.to_string())),
+    }
+    // The canonical form, and only the canonical form. `parse_identity_did`
+    // returns the canonical wire form for a canonical DID and re-mints the
+    // retired hex spellings, so the comparison is against what the
+    // substrate's own vocabulary produces.
+    match octo_ident::did_forms::parse_identity_did(did) {
+        Ok(canonical) if canonical.as_str() == did => Ok(()),
+        Ok(canonical) => {
+            // A recognized spelling that is not the canonical one: the
+            // retired hex forms. Rule F8 refuses it.
+            Err(OctoCliError::HolderNotFound(format!(
+                "{did} is not the canonical identity form (the canonical form of this identity is \
+                 {}); re-mint the capability against the canonical holder DID (RFC-0873 Rule F8)",
+                canonical.as_str()
+            )))
+        }
+        Err(e) => Err(OctoCliError::HolderNotFound(format!(
+            "{did} is not a recognized identity form: {e}"
+        ))),
     }
 }
 

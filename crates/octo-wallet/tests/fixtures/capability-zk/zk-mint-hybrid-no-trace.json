@@ -8,7 +8,7 @@
     "axes_consumed": [["input_tokens_per_1k", 2000]],
     "cap_root_hash": "6666666666666666666666666666666666666666666666666666666666666666",
     "invocation_hash": "7777777777777777777777777777777777777777777777777777777777777777",
-    "holder_did": "did:octo:holder-vector-tv2",
+    "holder_did": "did:octo:zGmo1ydHqNV5e7trzMhXwSrEwpFF4ycQFUYXwufh7zMaM",
     "current_unix_time": 1700000001,
     "output_hash": null,
     "provider_slot_id": "slot-tv2-001"

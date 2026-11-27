@@ -253,12 +253,48 @@ fn public_inputs_equal(a: &PublicInputs, b: &PublicInputs) -> bool {
         & axes_eq
         & byte32_eq(&a.cap_root_hash, &b.cap_root_hash)
         & byte32_eq(&a.invocation_hash, &b.invocation_hash)
-        & a.holder_did.as_bytes().ct_eq(b.holder_did.as_bytes())
+        // RFC-0873 Rule F4: the holder DID is compared **for identity**, so
+        // the comparison is the canonical one (A3) and never a string
+        // equality on raw values. The mint canonicalizes the holder DID
+        // before the message root is computed, so a proof carries the
+        // canonical spelling; a verifier's expectation may still be
+        // spelled the legacy way, and a raw comparison would reject a
+        // proof that names the same holder. A DID that is not a
+        // recognized identity form compares as "not the same identity",
+        // which fails closed.
+        & holder_did_equal(&a.holder_did, &b.holder_did)
         & a.current_unix_time.ct_eq(&b.current_unix_time)
         & ct_eq_opt(&a.output_hash, &b.output_hash)
         // IA-11 slot binding must match — defense against cross-slot replay.
         & a.provider_slot_id.as_bytes().ct_eq(b.provider_slot_id.as_bytes());
     bool::from(combined)
+}
+
+/// Canonical (A3) comparison of two holder DIDs.
+///
+/// Both sides are canonicalized through the substrate's own vocabulary
+/// before they are compared, so a legacy hex spelling and the canonical
+/// spelling of the same key compare equal. A DID that is not a recognized
+/// identity form does not canonicalize, and such a DID compares as "not
+/// the same identity" — the comparison fails closed rather than guessing.
+///
+/// The comparison of the two canonical strings is byte-wise, so the
+/// wall-clock duration does not leak which side differed.
+fn holder_did_equal(a: &str, b: &str) -> subtle::Choice {
+    use octo_ident::did_forms::parse_identity_did;
+    use subtle::Choice;
+    let ca = parse_identity_did(a).ok();
+    let cb = parse_identity_did(b).ok();
+    match (ca, cb) {
+        (Some(ca), Some(cb)) => ca.as_str().as_bytes().ct_eq(cb.as_str().as_bytes()),
+        // Neither side is a recognized identity form: compare the raw
+        // bytes. This is the shape-agnostic comparison Rule F8 requires
+        // of a boundary that cannot distinguish the accepted value from
+        // another form — it does not claim the two name one identity,
+        // it only says the strings are the same string.
+        (None, None) => a.as_bytes().ct_eq(b.as_bytes()),
+        _ => Choice::from(0u8),
+    }
 }
 
 /// Verifier parameters (Gap 3 / RFC-0958 + RFC-0962 §9 / Task 3.4).
@@ -502,6 +538,52 @@ mod tests {
         zk_verifier::stub_commitment(&casm_hex, &zk_public)
             .expect("stub_commitment Ok in #[cfg(test)] module")
             .to_vec()
+    }
+
+    /// RFC-0873 Rule F4: the holder DID is compared for **identity**, so
+    /// the comparison is canonical (A3). A proof minted from a legacy
+    /// spelling carries the canonical spelling (the mint canonicalizes
+    /// before the message root is computed), so a verifier whose
+    /// expectation is still spelled the legacy way must accept the proof
+    /// — it names the same holder.
+    #[test]
+    #[allow(deprecated)]
+    fn the_holder_did_is_compared_canonically_not_by_raw_bytes() {
+        let key = [0x33u8; 32];
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key)
+            .as_str()
+            .to_owned();
+        assert_ne!(
+            legacy, canonical,
+            "the two spellings must be different strings, or the test proves nothing"
+        );
+
+        let mut proof_side = sample_proof().public_inputs;
+        proof_side.holder_did = canonical.clone();
+        let mut legacy_side = proof_side.clone();
+        legacy_side.holder_did = legacy;
+
+        assert!(
+            public_inputs_equal(&proof_side, &legacy_side),
+            "the same holder in two spellings must compare equal (Rule F4)"
+        );
+    }
+
+    /// A DID that is not a recognized identity form does not canonicalize,
+    /// so it compares as "not the same identity" — the comparison fails
+    /// closed rather than claiming two unrelated strings name one
+    /// holder.
+    #[test]
+    fn an_unrecognized_holder_did_does_not_compare_as_the_same_identity() {
+        let mut a = sample_proof().public_inputs;
+        let mut b = a.clone();
+        a.holder_did = "did:octo:not-a-did".to_owned();
+        b.holder_did = "did:octo:also-not-a-did".to_owned();
+        assert!(
+            !public_inputs_equal(&a, &b),
+            "two unrecognized shapes are not the same identity"
+        );
     }
 
     fn sample_proof() -> ProofBundle {

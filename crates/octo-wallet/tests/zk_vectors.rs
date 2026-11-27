@@ -118,7 +118,14 @@ fn public_inputs_tv1() -> octo_cap_zk::PublicInputs {
         axes_consumed: vec![("input_tokens_per_1k".to_owned(), 1000)],
         cap_root_hash: [0x22; 32],
         invocation_hash: [0x33; 32],
-        holder_did: "did:octo:holder-vector-tv1".to_owned(),
+        // RFC-0873 Rule F8: the holder DID is a canonical identity DID.
+        // The vector's holder DID used to be a made-up name
+        // (`did:octo:holder-vector-tv1`), which is a shape no identity
+        // form owns — the ZK mint boundary refuses it, so the vector
+        // could not be minted at all. The canonical DID of seed 118 is
+        // the replacement; the old→new mapping is recorded in
+        // RFC-0958's version history.
+        holder_did: sample_did(118),
         current_unix_time: TV_FIXED_TIME,
         output_hash: Some([0x44; 32]),
         provider_slot_id: "slot-tv1-001".to_owned(),
@@ -131,7 +138,8 @@ fn public_inputs_tv2() -> octo_cap_zk::PublicInputs {
         axes_consumed: vec![("input_tokens_per_1k".to_owned(), 2000)],
         cap_root_hash: [0x66; 32],
         invocation_hash: [0x77; 32],
-        holder_did: "did:octo:holder-vector-tv2".to_owned(),
+        // RFC-0873 Rule F8: canonical identity DID (seed 119).
+        holder_did: sample_did(119),
         current_unix_time: TV_FIXED_TIME + 1,
         output_hash: None,
         provider_slot_id: "slot-tv2-001".to_owned(),
@@ -538,6 +546,7 @@ fn tv8_cross_impl_two_prover_paths_byte_equivalent() {
 
     // Path B verify: single-cap path with direct stub_commitment bytes.
     let path_b_bundle = octo_cap_zk::ProofBundle {
+        holder_did_migration: None,
         stark_proof: path_b_commitment.to_vec(),
         public_inputs: pi.clone(),
         casm_hash: casm,
@@ -640,7 +649,9 @@ fn r3_casm_n2_rotation_accepts_either_v1_or_v2_hash() {
         axes_consumed: vec![("input_tokens_per_1k".to_owned(), 100)],
         cap_root_hash: [2; 32],
         invocation_hash: [3; 32],
-        holder_did: "did:octo:n2".to_owned(),
+        // RFC-0873 Rule F8: a canonical identity DID. The literal
+        // `did:octo:n2` was a made-up name that no identity form owns.
+        holder_did: sample_did(121),
         current_unix_time: 1_700_000_000,
         output_hash: None,
         provider_slot_id: "slot-n2".to_owned(),
@@ -922,9 +933,15 @@ fn tv9_ed25519_holder_signature_verify() {
     let mut msg = Vec::with_capacity(32 + 32 + 32);
     msg.extend_from_slice(&[0x22; 32]); // cap_root_hash
     msg.extend_from_slice(&[0x33; 32]); // invocation_hash
-                                        // 32-byte holder_did (deterministic, padded to 31 bytes + 1 zero byte).
-    let mut did_bytes = [0u8; 32];
-    did_bytes[..31].copy_from_slice(&b"did:octo:holder-vector-tv9-ed25519"[..31]);
+    // 32-byte holder field. RFC-0873 Rule F8: this used to be 31 bytes of
+    // the made-up name `did:octo:holder-vector-tv9-ed25519` padded with a
+    // zero byte — a bare literal that no identity form owns, and a DID
+    // truncated to 31 bytes is not a DID at all. The field is now the
+    // BLAKE3 digest of a real canonical identity DID, which is a
+    // deterministic 32-byte value derived from an identity the substrate
+    // owns.
+    let holder_field = blake3::hash(sample_did(120).as_bytes());
+    let did_bytes: [u8; 32] = *holder_field.as_bytes();
     msg.extend_from_slice(&did_bytes);
     assert_eq!(msg.len(), 32 + 32 + 32);
 

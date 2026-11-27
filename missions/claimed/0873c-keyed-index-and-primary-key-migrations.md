@@ -215,6 +215,19 @@ mapping, and abort the whole migration on a row that does not
 canonicalize. That is a substrate change to `octo-vault-storage` and a
 new migration step, not a small edit to this mission.
 
+## Review
+
+This mission was implemented inside the RFC-0872 → RFC-0876 family's
+adversarial review round 1, and the record is
+`docs/review/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review
+established that a DID-keyed index is a comparison rule that the tree never
+applied: the vote ledger's proposal-to-voter index, the binding store's key
+and the nonce counter's namespace are all keyed by the raw DID string, so
+two spellings of one identity are two keys. The review also found the
+fixtures that hid it — three test vectors minted DIDs that are not DIDs: one
+of them passed a prefix check that no longer existed, and two were refused
+outright by the new boundary.
+
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-27).

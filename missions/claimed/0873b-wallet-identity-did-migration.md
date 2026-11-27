@@ -186,6 +186,21 @@ named here because a reader of the checkboxes alone would not see it.
    criterion a reviewer signed off against. The RFC's own text is the
    authority, and the test names it.
 
+## Review
+
+This mission was implemented inside the RFC-0872 → RFC-0876 family's
+adversarial review round 1, and the record is
+`docs/review/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review's
+finding that the wallet's own DID accessor returned the retired hex form
+while the capability signer's default returned the canonical form — so one
+key had two spellings — is the finding this mission closes, and the review
+names it as one of the two things the survey left open.
+
+The review found this mission's own criterion list wrong in one place, and
+that is recorded in §Remaining above: the last criterion cites the wrong
+vector number. The citation is left wrong on purpose, and the reason is
+stated there.
+
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-27).

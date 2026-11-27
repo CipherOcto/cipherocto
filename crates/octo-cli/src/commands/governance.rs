@@ -1551,6 +1551,7 @@ mod tests {
             expires_at_unix: Some(2_000_000_000),
             appended_at_unix: 1_700_000_000,
             overrode_staleness_at_unix: None,
+            did_migration: None,
         };
         let out = render_attest_output(receipt);
         // `attestation_id` and `content_hash` are the substrate-

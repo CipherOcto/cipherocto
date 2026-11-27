@@ -201,6 +201,30 @@ pub struct IdentityRotationEvent {
     /// bytes today, which is why the fixed width went unnoticed.
     #[serde(with = "serde_bytes_key")]
     pub signature_proof: Vec<u8>,
+    /// Whether this event's `successor_did` resolves to a record in the
+    /// index.
+    ///
+    /// **Added by the RFC-0873 A6 migration.** The migration rewrites
+    /// every rotation event's successor DID through the old-to-new map.
+    /// An event whose successor is **not** among the records has no key to
+    /// re-mint from, so its successor keeps the spelling it had — and the
+    /// event is marked not-lookup-bearing, so a caller that treated the
+    /// successor as a pointer into the index knows not to.
+    ///
+    /// `true` for every event written by a writer that does not
+    /// distinguish the two cases, and for every event whose successor is
+    /// in the record set. A version-1 index carries the default, because
+    /// its events all named records.
+    #[serde(default = "default_lookup_bearing")]
+    pub lookup_bearing: bool,
+}
+
+/// The default for `IdentityRotationEvent::lookup_bearing`.
+///
+/// `true`: an event written before the distinction existed always named a
+/// record, and an event that does name one is lookup-bearing.
+fn default_lookup_bearing() -> bool {
+    true
 }
 
 // Wallet store handle lives in `crate::identity_store` (mission

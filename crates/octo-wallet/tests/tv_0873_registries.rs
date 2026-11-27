@@ -1,0 +1,333 @@
+//! RFC-0873 §Data Migration Mechanism — the two wallet registries.
+//!
+//! - The **agent registry** (`agent_registry.json`) stores a holder DID
+//!   and is keyed by an `agent_id` derived from that DID, so rewriting
+//!   the DID re-keys the registry (Rule F10/F11).
+//! - The **capability holder registry** (`holder_capabilities.json`)
+//!   stores a holder DID per minted capability, and the list path
+//!   filters by it (Rule F4/F10).
+//!
+//! The two rewrites differ in their **key source**, and the difference
+//! is the point:
+//!
+//! - The agent registry's rewrite uses the wallet's identity index —
+//!   the `old_to_new` mapping the index migration (A6) recorded. It
+//!   rewrites a holder DID that is a legacy hex spelling of a key the
+//!   index **knows**.
+//! - The holder registry's rewrite uses **A2**: the legacy hex form
+//!   carries the key in its payload, so an entry re-mints without a key
+//!   source at all.
+
+use std::collections::BTreeMap;
+
+use octo_wallet::agent::AgentManifest;
+use octo_wallet::agent_id::derive_agent_id;
+use octo_wallet::agent_persist::{
+    migrate_registry_to_canonical as migrate_agent_registry, PersistedRecord, PersistedRegistry,
+};
+
+/// A 32-byte key for a fixture identity.
+const KEY_A: [u8; 32] = [0x11; 32];
+/// A second 32-byte key.
+const KEY_B: [u8; 32] = [0x22; 32];
+
+/// The legacy bare-hex DID of a key.
+fn legacy_did(key: &[u8; 32]) -> String {
+    format!("did:octo:{}", hex::encode(key))
+}
+
+/// The canonical DID of a key.
+fn canonical_did(key: &[u8; 32]) -> String {
+    octo_ident::did_forms::canonical_did_from_key(key).to_string()
+}
+
+/// A fixture manifest.
+fn manifest(holder_did: &str) -> AgentManifest {
+    AgentManifest {
+        manifest_id: uuid::Uuid::parse_str("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
+            .expect("well-formed uuid"),
+        holder_did: holder_did.to_owned(),
+        label: Some("build-runner-01".to_owned()),
+        created_at_unix: 1_700_000_000,
+        signature_hex: String::new(),
+    }
+}
+
+/// A registry holding one agent whose holder DID is `holder_did`.
+fn registry_with(holder_did: &str) -> (PersistedRegistry, uuid::Uuid) {
+    let m = manifest(holder_did);
+    let agent_id = derive_agent_id(&m.digest_hex(), holder_did);
+    let registry = PersistedRegistry {
+        records: BTreeMap::from([(
+            agent_id,
+            PersistedRecord {
+                manifest: m,
+                holder_did: holder_did.to_owned(),
+                registered_at_unix: 1_700_000_000,
+                state: octo_wallet::agent::AgentState::Registered,
+            },
+        )]),
+        old_to_new_agent_id: BTreeMap::new(),
+    };
+    (registry, agent_id)
+}
+
+/// The wallet's identity index mapping: legacy spelling → canonical
+/// spelling, for the identities the index holds.
+fn key_source() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (legacy_did(&KEY_A), canonical_did(&KEY_A)),
+        (legacy_did(&KEY_B), canonical_did(&KEY_B)),
+    ])
+}
+
+/// An agent registry entry whose holder DID is a legacy hex spelling of
+/// a key the wallet's index knows is rewritten, and its `agent_id` is
+/// recomputed over the new holder DID.
+#[test]
+fn an_agent_registry_holder_did_is_rewritten_and_the_agent_id_recomputed() {
+    let (registry, old_agent_id) = registry_with(&legacy_did(&KEY_A));
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    let new_agent_id = migrated
+        .old_to_new_agent_id
+        .get(&old_agent_id)
+        .copied()
+        .expect("the agent id moved, and the mapping records it");
+
+    assert_ne!(
+        new_agent_id, old_agent_id,
+        "the id is derived from the holder DID, so rewriting the DID moves the id"
+    );
+
+    let record = migrated
+        .registry
+        .records
+        .get(&new_agent_id)
+        .expect("the entry is keyed by its new id");
+    assert_eq!(
+        record.holder_did,
+        canonical_did(&KEY_A),
+        "the holder DID is rewritten to the canonical form"
+    );
+
+    // The new id is the derivation over the **new** holder DID.
+    assert_eq!(
+        new_agent_id,
+        derive_agent_id(&record.manifest.digest_hex(), &record.holder_did),
+        "the id is the shared derivation over the rewritten holder DID"
+    );
+}
+
+/// A holder DID that is **not** a DID form — the determinism
+/// placeholder the agent path writes — is left untouched. Rewriting it
+/// would break the agent path's own equality check.
+#[test]
+fn a_holder_did_that_is_not_a_did_form_is_left_untouched() {
+    let placeholder = format!("did:octo:determinism-{}", uuid::Uuid::new_v4());
+    let (registry, old_agent_id) = registry_with(&placeholder);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert_eq!(
+        migrated.old_to_new_agent_id.get(&old_agent_id),
+        None,
+        "nothing moved, so the id did not move"
+    );
+    let record = migrated
+        .registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry keeps its id");
+    assert_eq!(
+        record.holder_did, placeholder,
+        "the placeholder is not an identity and is not rewritten"
+    );
+    assert_eq!(
+        migrated.untouched_holder_dids,
+        vec![placeholder],
+        "and it is reported as untouched"
+    );
+}
+
+/// A holder DID that is a DID form but a key the wallet's index does
+/// **not** know is left untouched: the rewrite's key source is the
+/// index, and there is no key to re-mint from.
+#[test]
+fn a_holder_did_the_index_does_not_know_is_left_untouched() {
+    let stranger = legacy_did(&[0x99u8; 32]);
+    let (registry, old_agent_id) = registry_with(&stranger);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert_eq!(
+        migrated.untouched_holder_dids,
+        vec![stranger.clone()],
+        "the entry is reported as untouched"
+    );
+    let record = migrated
+        .registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry keeps its id");
+    assert_eq!(
+        record.holder_did, stranger,
+        "the wallet does not know that key, so there is nothing to re-mint it to"
+    );
+}
+
+/// The old-to-new `agent_id` mapping is recorded **in the registry
+/// file**, so a caller that knew an agent under its old id can find it
+/// under the new one.
+#[test]
+fn the_agent_id_mapping_is_recorded_in_the_registry() {
+    let (registry, old_agent_id) = registry_with(&legacy_did(&KEY_A));
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert!(
+        migrated
+            .registry
+            .old_to_new_agent_id
+            .contains_key(&old_agent_id),
+        "the mapping is carried in the registry the migration returns"
+    );
+
+    // And it survives a round trip through the on-disk shape.
+    let json = serde_json::to_value(&migrated.registry).expect("serialize");
+    let round_tripped: octo_wallet::agent_persist::PersistedRegistry =
+        serde_json::from_value(json).expect("parse");
+    assert_eq!(
+        round_tripped.old_to_new_agent_id, migrated.registry.old_to_new_agent_id,
+        "the mapping survives the round trip"
+    );
+}
+
+/// The agent registry's migration is idempotent.
+#[test]
+fn the_agent_registry_migration_is_idempotent() {
+    let (registry, _) = registry_with(&legacy_did(&KEY_A));
+    let once = migrate_agent_registry(&registry, &key_source());
+    let twice = migrate_agent_registry(&once.registry, &key_source());
+
+    assert_eq!(
+        once.registry.records.len(),
+        twice.registry.records.len(),
+        "a second pass does not add or drop entries"
+    );
+    assert!(
+        twice.old_to_new_agent_id.is_empty(),
+        "a second pass moves nothing: {:?}",
+        twice.old_to_new_agent_id
+    );
+    for (id, record) in &once.registry.records {
+        let again = twice
+            .registry
+            .records
+            .get(id)
+            .expect("the entry survives the second pass");
+        assert_eq!(
+            record.holder_did, again.holder_did,
+            "the holder DID does not change on a second pass"
+        );
+    }
+}
+
+// ------------------------------------------------------------------
+// The capability holder registry
+// ------------------------------------------------------------------
+
+/// The holder registry's rewrite is by **A2**: the legacy hex form
+/// carries the key, so an entry re-mints without a key source.
+#[test]
+fn a_capability_holder_registry_entry_re_mints_by_a2_without_a_key_source() {
+    use octo_cap_macaroon::holder_persist::{
+        migrate_registry_to_canonical, HolderEntry, PersistedRegistry as HolderRegistry,
+    };
+
+    let legacy = legacy_did(&KEY_A);
+    let registry = HolderRegistry {
+        entries: vec![HolderEntry {
+            holder_did: legacy.clone(),
+            summary: octo_cap_macaroon::cli_summary::CapabilitySummary {
+                cap_id: "0011223344556677".to_owned(),
+                root_id: "8899aabbccddeeff".to_owned(),
+                caveats: Vec::new(),
+                remaining_budget: None,
+                expires_at_unix: None,
+            },
+            minted_at_unix: 1_700_000_000,
+        }],
+    };
+
+    let migrated = migrate_registry_to_canonical(&registry);
+
+    assert_eq!(
+        migrated.registry.entries[0].holder_did,
+        canonical_did(&KEY_A),
+        "the entry re-mints to the canonical DID of the key its hex form carried"
+    );
+    assert!(
+        migrated.uncanonical_holder_dids.is_empty(),
+        "nothing was left untouched"
+    );
+}
+
+/// An entry whose `holder_did` is not a legacy hex form is left
+/// untouched and reported as uncanonical.
+#[test]
+fn a_capability_holder_registry_entry_that_is_not_a_legacy_form_is_reported() {
+    use octo_cap_macaroon::holder_persist::{
+        migrate_registry_to_canonical, HolderEntry, PersistedRegistry as HolderRegistry,
+    };
+
+    let scoped = "did:octo:peer:alice";
+    let registry = HolderRegistry {
+        entries: vec![HolderEntry {
+            holder_did: scoped.to_owned(),
+            summary: octo_cap_macaroon::cli_summary::CapabilitySummary {
+                cap_id: "0011223344556677".to_owned(),
+                root_id: "8899aabbccddeeff".to_owned(),
+                caveats: Vec::new(),
+                remaining_budget: None,
+                expires_at_unix: None,
+            },
+            minted_at_unix: 1_700_000_000,
+        }],
+    };
+
+    let migrated = migrate_registry_to_canonical(&registry);
+
+    assert_eq!(
+        migrated.registry.entries[0].holder_did, scoped,
+        "a scoped DID is not an identity form and is not rewritten"
+    );
+    assert_eq!(
+        migrated.uncanonical_holder_dids,
+        vec![scoped.to_owned()],
+        "and it is reported as uncanonical"
+    );
+}
+
+/// The lookup path compares canonically, so the capability-list path
+/// still matches the wallet's own entries after the migration.
+#[test]
+fn the_capability_list_path_compares_canonically() {
+    use octo_cap_macaroon::holder_persist::canonicalize_holder_did;
+
+    assert_eq!(
+        canonicalize_holder_did(&legacy_did(&KEY_A)),
+        canonical_did(&KEY_A),
+        "a legacy spelling and the canonical spelling of one key compare equal"
+    );
+    assert_eq!(
+        canonicalize_holder_did(&canonical_did(&KEY_A)),
+        canonical_did(&KEY_A),
+        "a canonical spelling is unchanged"
+    );
+    assert_eq!(
+        canonicalize_holder_did("did:octo:peer:alice"),
+        "did:octo:peer:alice",
+        "a value that is not a legacy form is left exactly as it is"
+    );
+}

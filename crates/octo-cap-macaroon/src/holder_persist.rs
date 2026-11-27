@@ -76,6 +76,82 @@ pub struct PersistedRegistry {
     pub entries: Vec<HolderEntry>,
 }
 
+/// The canonical identity form of a holder DID, when it has one
+/// (RFC-0873 Rule F10, A2).
+///
+/// A **legacy hex** spelling re-mints by A2: the hex form carries the
+/// key in its payload, so the canonical DID follows from it without a
+/// key source — which is what lets the registry rewrite an entry whose
+/// key the wallet's identity index does not hold.
+///
+/// `None` for anything else: a DID that is already canonical, a scoped
+/// DID, or a string that is not a DID at all. The caller treats a
+/// `None` as "this entry is not in a legacy form", which is not the
+/// same as "this entry is canonical" — see
+/// [`canonicalize_holder_did`].
+fn legacy_hex_canonical_did(did: &str) -> Option<String> {
+    let key = octo_ident::did_forms::legacy_hex_did_to_key(did)?;
+    Some(octo_ident::did_forms::canonical_did_from_key(&key).to_string())
+}
+
+/// The form a holder DID is **compared** in.
+///
+/// The lookup path compares two holder DIDs, and a comparison of two
+/// DIDs is the canonical one (RFC-0873 Rule F4): a legacy hex
+/// spelling and the canonical spelling of the same key name the same
+/// holder, and a raw string comparison would say they do not.
+///
+/// A DID that is not a legacy hex form is returned **unchanged**: this
+/// boundary holds only the string, so it treats a value it cannot
+/// canonicalize as unverified (Rule F8) rather than guessing a form
+/// for it.
+#[must_use]
+pub fn canonicalize_holder_did(did: &str) -> String {
+    legacy_hex_canonical_did(did).unwrap_or_else(|| did.to_owned())
+}
+
+/// The result of migrating the holder registry to the canonical DID
+/// form (RFC-0873 Rule F10).
+#[derive(Debug, Clone)]
+pub struct RegistryMigration {
+    /// The rewritten registry.
+    pub registry: PersistedRegistry,
+    /// The holder DIDs that were **left untouched**, each named.
+    ///
+    /// An entry whose `holder_did` is not a legacy hex form has no key
+    /// to re-mint from, so it is reported rather than rewritten.
+    pub uncanonical_holder_dids: Vec<String>,
+}
+
+/// Migrate the holder registry's `holder_did` fields to the canonical
+/// identity form (RFC-0873 Rule F10).
+///
+/// The rewrite is by **A2**: the legacy hex form carries the key, so
+/// an entry re-mints without a key source. An entry whose `holder_did`
+/// is not a legacy hex form is left untouched and reported — a scoped
+/// DID is not an identity, and inventing a form for it would be a
+/// guess.
+///
+/// **The migration is idempotent.** An entry already in the canonical
+/// form is not a legacy hex form, so it is not rewritten, and a second
+/// pass over a migrated registry changes nothing.
+pub fn migrate_registry_to_canonical(registry: &PersistedRegistry) -> RegistryMigration {
+    let mut entries = Vec::with_capacity(registry.entries.len());
+    let mut uncanonical_holder_dids = Vec::new();
+    for entry in &registry.entries {
+        let mut entry = entry.clone();
+        match legacy_hex_canonical_did(&entry.holder_did) {
+            Some(canonical) => entry.holder_did = canonical,
+            None => uncanonical_holder_dids.push(entry.holder_did.clone()),
+        }
+        entries.push(entry);
+    }
+    RegistryMigration {
+        registry: PersistedRegistry { entries },
+        uncanonical_holder_dids,
+    }
+}
+
 /// Errors surfaced by the free functions.
 #[derive(Debug, thiserror::Error)]
 pub enum PersistError {
@@ -140,10 +216,16 @@ pub fn list_for_holder(
     wallet_root: &Path,
 ) -> Result<Vec<CapabilitySummary>, PersistError> {
     let registry = load_registry(wallet_root)?;
+    // RFC-0873 Rule F4: the comparison is the canonical one. The
+    // wallet's own DID is in the canonical form and an entry migrated
+    // from the legacy hex form is too, but an entry the migration left
+    // untouched may still carry the legacy spelling — and a raw string
+    // comparison would empty the list for a holder the wallet owns.
+    let wanted = canonicalize_holder_did(holder_did);
     Ok(registry
         .entries
         .into_iter()
-        .filter(|e| e.holder_did == holder_did)
+        .filter(|e| canonicalize_holder_did(&e.holder_did) == wanted)
         .map(|e| e.summary)
         .collect())
 }
@@ -166,11 +248,33 @@ fn staging_path(wallet_root: &Path) -> PathBuf {
 /// directory).
 fn load_registry(wallet_root: &Path) -> Result<PersistedRegistry, PersistError> {
     let path = registry_path(wallet_root);
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<PersistedRegistry>(&bytes).map_err(parse_err),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PersistedRegistry::default()),
-        Err(e) => Err(PersistError::Io(e)),
+    let registry = match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice::<PersistedRegistry>(&bytes).map_err(parse_err)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => PersistedRegistry::default(),
+        Err(e) => return Err(PersistError::Io(e)),
+    };
+
+    // RFC-0873 Rule F10: the registry's holder DIDs are rewritten to the
+    // canonical identity form, and the file is written back so the
+    // legacy spellings stop being carried.
+    //
+    // The rewrite is by A2 — the legacy hex form carries the key, so an
+    // entry re-mints without a key source. An entry whose holder DID
+    // is not a legacy hex form is left untouched and reported; the
+    // lookup path compares canonically, so such an entry still matches
+    // the holder it names.
+    //
+    // A write failure is **not** fatal: the in-memory registry is
+    // already canonical, and the next load migrates again and lands on
+    // the same entries. The file simply keeps its legacy spelling
+    // until a write succeeds.
+    let migrated = migrate_registry_to_canonical(&registry);
+    if !migrated.registry.entries.iter().zip(registry.entries.iter()).all(|(a, b)| {
+        a.holder_did == b.holder_did
+    }) {
+        let _ = save_registry(wallet_root, &migrated.registry);
     }
+    Ok(migrated.registry)
 }
 
 /// Save the registry atomically: serialize → write `.tmp` → rename.

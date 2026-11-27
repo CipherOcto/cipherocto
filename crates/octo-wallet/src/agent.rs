@@ -66,6 +66,14 @@ pub(crate) struct AgentRegistryState {
     /// hydration could not resolve a wallet root (e.g., `OCTO_HOME`
     /// is unset in a test that doesn't set it up).
     pub(crate) wallet_root: Option<PathBuf>,
+    /// The old-to-new `agent_id` mapping the RFC-0873 migration
+    /// recorded (Rule F10), old id first.
+    ///
+    /// It is carried in memory so the persistence layer writes it back
+    /// with the records: a registry that was migrated keeps the mapping
+    /// that says which agent moved where, and a caller that knew an
+    /// agent under its old id can find it under the new one.
+    pub(crate) old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
 }
 
 static AGENT_REGISTRY: OnceLock<Mutex<AgentRegistryState>> = OnceLock::new();
@@ -77,14 +85,18 @@ static AGENT_REGISTRY: OnceLock<Mutex<AgentRegistryState>> = OnceLock::new();
 /// re-resolves the wallet root lazily).
 pub(crate) fn registry() -> &'static Mutex<AgentRegistryState> {
     AGENT_REGISTRY.get_or_init(|| {
-        let (records, wallet_root) = match hydrate_from_disk() {
-            Ok((r, p)) => (r, Some(p)),
-            Err(_) => (BTreeMap::new(), None),
-        };
-        Mutex::new(AgentRegistryState {
-            records,
-            wallet_root,
-        })
+        match hydrate_from_disk() {
+            Ok(hydrated) => Mutex::new(AgentRegistryState {
+                records: hydrated.records,
+                wallet_root: Some(hydrated.wallet_root),
+                old_to_new_agent_id: hydrated.old_to_new_agent_id,
+            }),
+            Err(_) => Mutex::new(AgentRegistryState {
+                records: BTreeMap::new(),
+                wallet_root: None,
+                old_to_new_agent_id: BTreeMap::new(),
+            }),
+        }
     })
 }
 
@@ -99,11 +111,38 @@ pub(crate) fn registry() -> &'static Mutex<AgentRegistryState> {
 /// died would either have committed its audit event and reset the
 /// flag, or aborted; either way the in-memory flag is cleared on
 /// rehydration).
-fn hydrate_from_disk() -> Result<(BTreeMap<Uuid, AgentRecord>, PathBuf), WalletError> {
+fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
     let store = crate::identity_store::WalletStore::open()?;
     let root = store.root().to_path_buf();
     let persisted = agent_persist::load(&root)
         .map_err(|e| WalletError::AgentPersist(format!("hydrate_from_disk load: {e}")))?;
+
+    // RFC-0873 Rules F10/F11: the registry's holder DIDs are rewritten
+    // to the canonical identity form, and the `agent_id` of each entry
+    // is recomputed over the new holder DID — the id is derived from
+    // the holder DID, so rewriting the DID moves the id.
+    //
+    // **The key source is the wallet's identity index**, which the
+    // store above has already migrated (RFC-0873 A6): its
+    // `old_to_new` mapping names the legacy spelling of every identity
+    // it holds and the canonical spelling of the same identity. A
+    // registry entry whose holder DID is not in that mapping is left
+    // untouched — the determinism placeholder the agent path writes is
+    // not an identity, and rewriting it would break the agent path's
+    // own equality check.
+    let migrated = agent_persist::migrate_registry_to_canonical(
+        &persisted,
+        &store.index().old_to_new,
+    );
+    let persisted = migrated.registry;
+
+    // The rewritten registry is written back, so the migration is not
+    // repeated on the next open and the on-disk file stops carrying
+    // legacy spellings. A write failure is not fatal — the in-memory
+    // registry is already canonical, and the next open migrates again
+    // and lands on the same records.
+    let _ = agent_persist::save(&root, &persisted);
+
     let mut records = BTreeMap::new();
     for (uuid, p) in persisted.records {
         records.insert(
@@ -117,7 +156,21 @@ fn hydrate_from_disk() -> Result<(BTreeMap<Uuid, AgentRecord>, PathBuf), WalletE
             },
         );
     }
-    Ok((records, root))
+    Ok(HydratedRegistry {
+        records,
+        wallet_root: root,
+        old_to_new_agent_id: migrated.old_to_new_agent_id,
+    })
+}
+
+/// What the agent registry's hydration reads off disk.
+struct HydratedRegistry {
+    /// The records, keyed by `agent_id`.
+    records: BTreeMap<Uuid, AgentRecord>,
+    /// The wallet root the registry file lives under.
+    wallet_root: PathBuf,
+    /// The old-to-new `agent_id` mapping the migration recorded.
+    old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
 }
 
 /// Persist the in-memory records to disk. Best-effort by design: if
@@ -161,6 +214,11 @@ pub(crate) fn persist_state(state: &AgentRegistryState) -> Result<(), WalletErro
                 )
             })
             .collect(),
+        // The old-to-new `agent_id` mapping the migration recorded
+        // (RFC-0873 Rule F10) is carried through the write, so a
+        // registry that was migrated keeps the mapping that says which
+        // agent moved where.
+        old_to_new_agent_id: state.old_to_new_agent_id.clone(),
     };
     agent_persist::save(wallet_root, &persisted)
         .map_err(|e| WalletError::AgentPersist(format!("persist_state save: {e}")))

@@ -106,6 +106,21 @@ pub enum WalletError {
     #[error("wallet index is inconsistent: {detail}")]
     IndexCorrupt { detail: String },
 
+    /// The RFC-0873 A6 migration could not rewrite every record, so the
+    /// index was left at its original version and nothing was written.
+    ///
+    /// A **typed** variant, for the same reason `IndexCorrupt` is one:
+    /// an operator can act on this one specifically — the remedy is to
+    /// replace the offending identity with a 32-byte key — and a caller
+    /// that wanted to handle it must not have to match on message text.
+    ///
+    /// The usual cause is a record whose public key is not 32 bytes:
+    /// RFC-0873 A1.1 defines no identity form for such a key, so there
+    /// is nothing to re-mint it to, and aborting is what keeps a
+    /// migrated index free of legacy spellings.
+    #[error("wallet index migration aborted: {detail}")]
+    IndexMigrationAborted { detail: String },
+
     // ----- Identity lifecycle errors (RFC-0009 §Lifecycle Requirements) -----
     /// `sign()` called when lifecycle state is not `Active` or `Rotating`
     /// (i.e. `Designated` or `Revoked`).

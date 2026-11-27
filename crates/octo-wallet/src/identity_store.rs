@@ -38,7 +38,13 @@ use crate::vault::{validate_slot_id, Vault};
 /// Schema version for `store.json`. Bumped on backwards-incompatible
 /// format changes; a reader rejects an unknown version so a future
 /// in-place migration can be staged safely.
-pub const WALLET_INDEX_VERSION: u32 = 1;
+///
+/// **Version 2** (RFC-0873 A6): the index's DIDs are the canonical
+/// identity form. The reader accepts **both** version 1 and version 2 and
+/// migrates a version-1 index in memory, so the bump alone never makes
+/// an existing wallet unreadable — see
+/// [`crate::index_migration::migrate_index_to_v2`].
+pub const WALLET_INDEX_VERSION: u32 = 2;
 
 /// Minimum passphrase length enforced at both `WalletStore::register`
 /// and `WalletStore::unlock` (mission 0011-x-s-a-wallet-store-identity
@@ -67,8 +73,11 @@ const PRIMARY_VERIFICATION_METHOD: &str = "key-0";
 /// requires.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WalletIndex {
-    /// Schema version. Currently `WALLET_INDEX_VERSION` (1); a reader
+    /// Schema version. Currently `WALLET_INDEX_VERSION` (2); a reader
     /// MUST reject an unknown version with `WalletError::KeystoreVersion`.
+    ///
+    /// A reader accepts version 1 as well and migrates it in memory
+    /// (RFC-0873 A6); see [`crate::index_migration::migrate_index_to_v2`].
     pub version: u32,
     /// Active DID pointer. `None` on a fresh store or after the
     /// operator has not yet selected an identity.
@@ -77,6 +86,19 @@ pub struct WalletIndex {
     /// for a given store state (mission §AC-15). Insertion is followed
     /// by a re-sort; reading is direct.
     pub records: Vec<IdentityRecord>,
+    /// The old-to-new DID mapping the version-1 to version-2 migration
+    /// recorded (RFC-0873 A6, Rule F10).
+    ///
+    /// **Why it is in the file and not only in memory.** A legacy DID can
+    /// arrive after the migration — from a peer, from a capability token
+    /// minted before the switch, from an operator's notes — and the
+    /// mapping is what lets the wallet recognize such a DID as an
+    /// identity it already knows rather than as a stranger.
+    ///
+    /// Absent from a version-1 index, and `serde(default)` so such an
+    /// index still parses.
+    #[serde(default)]
+    pub old_to_new: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for WalletIndex {
@@ -85,6 +107,7 @@ impl Default for WalletIndex {
             version: WALLET_INDEX_VERSION,
             active_did: None,
             records: Vec::new(),
+            old_to_new: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -93,11 +116,41 @@ impl WalletIndex {
     /// Look up an identity record by DID. Returns `IdentityNotFound`
     /// (not `NotActive`) on a miss; that name follows the doc comment
     /// on the original stub.
+    ///
+    /// A DID that is not among the records is looked up in the
+    /// **old-to-new mapping** the RFC-0873 A6 migration recorded, and
+    /// the canonical DID it maps to is looked up instead. That is what
+    /// the mapping is for: a legacy DID can arrive after the migration
+    /// — from a peer, from a capability token minted before the switch,
+    /// from an operator's notes — and it names an identity the wallet
+    /// already knows. A wallet that answered "no such identity" for a
+    /// DID it holds a mapping for would strand that identity's records.
     pub fn record(&self, did: &Did) -> Result<&IdentityRecord, WalletError> {
+        if let Some(found) = self.records.iter().find(|r| &r.did == did) {
+            return Ok(found);
+        }
+        if let Some(canonical) = self.old_to_new.get(did.as_str()) {
+            if let Some(found) = self.records.iter().find(|r| r.did.as_str() == canonical) {
+                return Ok(found);
+            }
+        }
+        Err(WalletError::IdentityNotFound(did.clone()))
+    }
+
+    /// The canonical DID a DID names, if the index holds it.
+    ///
+    /// A DID that is among the records names itself. A DID that is not
+    /// is looked up in the old-to-new mapping, and the canonical DID it
+    /// maps to is returned — if that one is among the records too.
+    pub fn canonical_did_for(&self, did: &Did) -> Option<&Did> {
+        if let Some(record) = self.records.iter().find(|r| &r.did == did) {
+            return Some(&record.did);
+        }
+        let canonical = self.old_to_new.get(did.as_str())?;
         self.records
             .iter()
-            .find(|r| &r.did == did)
-            .ok_or_else(|| WalletError::IdentityNotFound(did.clone()))
+            .find(|r| r.did.as_str() == canonical)
+            .map(|r| &r.did)
     }
 }
 
@@ -176,6 +229,16 @@ impl WalletStore {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The index, for a caller that needs to read it whole.
+    ///
+    /// The index's `old_to_new` mapping (RFC-0873 A6) is what the agent
+    /// registry's rewrite uses as its key source, so the registry
+    /// migration needs the index and not only a DID lookup.
+    #[must_use]
+    pub fn index(&self) -> &WalletIndex {
+        &self.index
     }
 
     /// Test seam: open the store at an explicit root without reading
@@ -324,14 +387,52 @@ impl WalletStore {
         if bytes.is_empty() {
             return Ok(WalletIndex::default());
         }
-        let mut index: WalletIndex = serde_json::from_slice(&bytes)
+        let index: WalletIndex = serde_json::from_slice(&bytes)
             .map_err(|e| WalletError::KeystoreParse(format!("store.json deserialize: {e}")))?;
-        if index.version != WALLET_INDEX_VERSION {
+        // RFC-0873 A6: the reader accepts **both** version 1 and
+        // version 2. A version-1 index is migrated in memory and
+        // written back as version 2; any other version is refused
+        // exactly as before.
+        //
+        // The version gate is the load-bearing part of that change.
+        // Bumping the constant alone would make every existing wallet
+        // unreadable, which is the "no live break" goal RFC-0873 states.
+        if index.version != WALLET_INDEX_VERSION
+            && index.version != crate::index_migration::LEGACY_WALLET_INDEX_VERSION
+        {
             return Err(WalletError::KeystoreVersion {
                 expected: WALLET_INDEX_VERSION.to_string(),
                 got: index.version.to_string(),
             });
         }
+
+        // A version-1 index is migrated before anything reads it, so no
+        // caller ever sees a legacy spelling. The migration is done here
+        // rather than at each call site because the alternative is a
+        // store that opens and then answers questions about the wrong
+        // identities.
+        let mut index = if index.version == crate::index_migration::LEGACY_WALLET_INDEX_VERSION
+        {
+            let outcome = crate::index_migration::migrate_index_to_v2(&index)?;
+            // The migrated index is written back so the next open reads
+            // version 2 and the migration is not repeated. A failure to
+            // write is not fatal: the migration is deterministic, so the
+            // next open migrates again and lands on the same index. The
+            // in-memory index is already correct either way.
+            if let Err(e) = write_index_atomically(root, &outcome.index) {
+                // A write failure is reported, not swallowed: the
+                // operator should know their index is still version 1
+                // on disk.
+                return Err(WalletError::IndexMigrationAborted {
+                    detail: format!(
+                        "the version-1 wallet index was migrated in memory but could not be                          written back: {e}. The index on disk is still version 1 and will be                          migrated again on the next open."
+                    ),
+                });
+            }
+            outcome.index
+        } else {
+            index
+        };
 
         // store.json is not a trusted input. It is operator-editable
         // by documented instruction - the `RotationEventMissing`
@@ -603,10 +704,20 @@ impl WalletStore {
     pub fn select(&mut self, did: &Did) -> Result<(), WalletError> {
         // Look up the target record to verify it exists and is
         // not terminal.
+        // RFC-0873 A6: the DID is resolved through the index's
+        // old-to-new mapping, so a legacy spelling names the identity it
+        // always named. The **canonical** spelling is what the active
+        // pointer is set to: the pointer is an index field, and an
+        // index field holds the canonical form.
+        let resolved = self
+            .index
+            .canonical_did_for(did)
+            .ok_or_else(|| WalletError::IdentityNotFound(did.clone()))?
+            .clone();
         let pos = self
             .index
             .records
-            .binary_search_by(|r| r.did.as_str().cmp(did.as_str()))
+            .binary_search_by(|r| r.did.as_str().cmp(resolved.as_str()))
             .map_err(|_| WalletError::IdentityNotFound(did.clone()))?;
         let record = &self.index.records[pos];
         if matches!(record.lifecycle, LifecycleState::Revoked) {
@@ -629,7 +740,7 @@ impl WalletStore {
             });
         }
         if let Some(current) = self.index.active_did.as_ref() {
-            if current != did {
+            if current != &resolved {
                 if let Ok(in_flight) = self.index.record(current) {
                     if matches!(in_flight.lifecycle, LifecycleState::Rotating) {
                         return Err(WalletError::NotActive {
@@ -639,7 +750,7 @@ impl WalletStore {
                 }
             }
         }
-        self.index.active_did = Some(did.clone());
+        self.index.active_did = Some(resolved);
         write_index_atomically(&self.root, &self.index)?;
         Ok(())
     }
@@ -1547,6 +1658,9 @@ impl UnlockedWallet<'_> {
         rotation_id.copy_from_slice(&signature_proof[..32]);
         let mut record = self.store.index.records[pos].clone();
         record.rotation_history.push(IdentityRotationEvent {
+            // The successor is a record in this index, so the event is
+            // lookup-bearing (RFC-0873 A6).
+            lookup_bearing: true,
             rotation_id,
             #[allow(clippy::cast_possible_wrap)]
             started_at_unix: started_at.cast_signed(),
@@ -3496,6 +3610,7 @@ mod tests {
             .expect("successor row");
         store.index.records[pos].lifecycle = LifecycleState::Rotating;
         store.index.records[pos].rotation_history = vec![IdentityRotationEvent {
+            lookup_bearing: true,
             rotation_id: [0x33u8; 32],
             started_at_unix: 1_700_000_010,
             grace_expires_at_unix: 1_700_000_010 + 86_400,
@@ -3930,6 +4045,7 @@ mod tests {
             .cloned()
             .expect("the rotation event just persisted");
         let completed = IdentityRotationEvent {
+            lookup_bearing: true,
             rotation_id: [0x5Au8; 32],
             started_at_unix: 1_700_000_100,
             grace_expires_at_unix: in_flight.grace_expires_at_unix,

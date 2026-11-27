@@ -13,6 +13,7 @@
 #![allow(clippy::doc_markdown)]
 
 pub mod agent;
+pub mod agent_id;
 pub mod agent_persist;
 pub mod capability;
 pub mod cli_fns;
@@ -22,6 +23,7 @@ pub mod hsm;
 pub mod identity;
 pub mod identity_record;
 pub mod identity_store;
+pub mod index_migration;
 pub mod key_hierarchy;
 pub mod keystore;
 pub mod lifecycle;

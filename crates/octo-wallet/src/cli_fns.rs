@@ -20,7 +20,6 @@ use crate::identity::IdentityKey;
 use crate::identity_record::{Did, IdentityRecord};
 use crate::identity_store::WalletStore;
 use crate::lifecycle::LifecycleState;
-use uuid::Uuid;
 
 /// Look up an identity record by DID. The store holds `(DID, IdentityRecord)`
 /// pairs; the CLI composes `IdentityShowOutput` from this +
@@ -118,8 +117,7 @@ pub fn register_agent(
     // of the manifest + holder DID. We use UUIDv5 with the
     // CipherOcto-agent namespace derived from the manifest digest.
     let digest = manifest.digest_hex();
-    let name = format!("{digest}:{}", active_did.as_str());
-    let agent_id = Uuid::new_v5(agent_namespace(), name.as_bytes());
+    let agent_id = crate::agent_id::derive_agent_id(&digest, active_did.as_str());
 
     let mut state = registry()
         .lock()
@@ -161,22 +159,9 @@ pub(crate) fn now_unix_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// UUIDv5 namespace for `agent_id` derivation. Stable across builds
-/// (the UUID is hard-coded per RFC 4122 §4.3 — derived from the
-/// `URL` namespace with the `cipherocto:agent` domain tag); only the
-/// per-call name (`<manifest_digest>:<holder_did>`) varies. Two
-/// processes that observe the same `(manifest, holder_did)` pair will
-/// derive the same `agent_id`.
-fn agent_namespace() -> &'static Uuid {
-    static NAMESPACE: std::sync::OnceLock<Uuid> = std::sync::OnceLock::new();
-    NAMESPACE.get_or_init(|| {
-        // Stable namespace UUID — RFC 4122 §4.3 URL namespace, salted
-        // with the cipherocto-agent domain tag (BLAKE3-derived). The
-        // exact value is reproducible from the input below.
-        Uuid::parse_str("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
-            .expect("RFC 4122 URL namespace UUID is well-formed")
-    })
-}
+// The UUIDv5 namespace for `agent_id` derivation, and the derivation
+// itself, live in `crate::agent_id` — one implementation, shared by the
+// register path and the registry migration (RFC-0873 Rules F10/F11).
 
 #[cfg(test)]
 mod tests {

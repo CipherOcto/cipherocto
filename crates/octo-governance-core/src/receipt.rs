@@ -86,6 +86,22 @@ pub struct AttestationReceipt {
     /// was invoked (RFC-0011-g v1.2 TV-21 stale-override parity).
     /// `None` = no override (default fresh path).
     pub overrode_staleness_at_unix: Option<u64>,
+
+    /// The old-to-new mapping an attestation records when a DID it
+    /// names **moved** to the canonical identity form (RFC-0873
+    /// Rule F10).
+    ///
+    /// The switch of the wallet's DID to the canonical form moved the
+    /// signer's DID, and the signer's DID is inside the canonical
+    /// envelope, so the attestation's **content address** moved with
+    /// it. A ledger that recorded the old address holds a row under a
+    /// key that no longer names the attestation; the mapping is what
+    /// lets it find the new one.
+    ///
+    /// `None` when nothing moved, which is the ordinary case: an
+    /// attestation whose DIDs were already canonical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub did_migration: Option<AttestationDidMigration>,
 }
 
 /// Substrate-owned vote receipt (RFC-0011-g §7.4). Returned from
@@ -117,4 +133,23 @@ pub struct VoteReceipt {
     /// Optional override timestamp recorded when `--allow-stale`
     /// was invoked (mirrors attest parity).
     pub overrode_staleness_at_unix: Option<u64>,
+}
+
+/// The old-to-new mapping of one attestation's DIDs and content
+/// address (RFC-0873 Rule F10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AttestationDidMigration {
+    /// The subject DID before the rewrite, when it moved.
+    pub subject_did_before: Option<String>,
+    /// The subject DID after the rewrite.
+    pub subject_did_after: String,
+    /// The signer DID before the rewrite, when it moved.
+    pub signer_did_before: Option<String>,
+    /// The signer DID after the rewrite.
+    pub signer_did_after: String,
+    /// The attestation's content address **before** the rewrite — the
+    /// address the envelope had while it still named the old spelling.
+    ///
+    /// `None` when the envelope did not move.
+    pub attestation_id_before: Option<[u8; 32]>,
 }

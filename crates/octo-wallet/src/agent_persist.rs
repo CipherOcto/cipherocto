@@ -88,6 +88,89 @@ pub struct PersistedRegistry {
     /// Records, keyed by `agent_id`. JSON shape is `{"<uuid>": {...}}`
     /// (serde's default for `BTreeMap<String, _>`).
     pub records: BTreeMap<Uuid, PersistedRecord>,
+    /// The old-to-new `agent_id` mapping the RFC-0873 migration
+    /// recorded, old id first.
+    ///
+    /// **Why it is in the file.** The `agent_id` is derived from the
+    /// holder DID, so rewriting the holder DID to the canonical form
+    /// moves the id (RFC-0873 Rule F10). A caller that knew an agent
+    /// under its old id must be able to find it under the new one, and
+    /// the mapping is what says which is which. Absent from a registry
+    /// written before the migration, and `serde(default)` so such a
+    /// registry still parses.
+    #[serde(default)]
+    pub old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
+}
+
+/// The result of migrating the agent registry to the canonical DID form
+/// (RFC-0873 Rules F10/F11).
+#[derive(Debug, Clone)]
+pub struct RegistryMigration {
+    /// The rewritten registry, re-keyed by the recomputed `agent_id`.
+    pub registry: PersistedRegistry,
+    /// The old-to-new `agent_id` mapping, old id first.
+    pub old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
+    /// The holder DIDs that were **left untouched**, each named.
+    ///
+    /// A value that is not a DID form — the determinism placeholder the
+    /// agent path writes — is not a DID and is not rewritten. A value
+    /// that is a DID form but a key the wallet's identity index does
+    /// not know is left untouched too: the rewrite's key source is the
+    /// index, and there is no key to re-mint from.
+    pub untouched_holder_dids: Vec<String>,
+}
+
+/// Migrate the agent registry's holder DIDs to the canonical identity
+/// form and re-key it (RFC-0873 Rules F10/F11).
+///
+/// **The key source is the wallet's identity index.** A registry entry
+/// whose `holder_did` is a legacy hex spelling of a key the index knows
+/// is rewritten to that key's canonical DID, and the entry's `agent_id`
+/// is recomputed over the new holder DID — the id is derived from the
+/// holder DID, so rewriting the DID moves the id (Rule F10). The
+/// old-to-new id mapping is recorded.
+///
+/// A value that is not a DID form is left untouched: the determinism
+/// placeholder the agent path writes (`did:octo:determinism-<uuid>`)
+/// is not an identity, and rewriting it would break the agent path's
+/// own equality check.
+///
+/// **The migration is idempotent.** An entry already in the canonical
+/// form is not rewritten, so its id does not move, and a second pass
+/// over a migrated registry changes nothing.
+pub fn migrate_registry_to_canonical(
+    registry: &PersistedRegistry,
+    key_source: &BTreeMap<String, String>,
+) -> RegistryMigration {
+    let mut records: BTreeMap<Uuid, PersistedRecord> = BTreeMap::new();
+    let mut old_to_new_agent_id: BTreeMap<Uuid, Uuid> = BTreeMap::new();
+    let mut untouched_holder_dids: Vec<String> = Vec::new();
+
+    for (agent_id, record) in &registry.records {
+        let canonical = if let Some(canonical) = key_source.get(&record.holder_did) {
+            canonical.clone()
+        } else {
+            // Not a DID the wallet's index knows — left untouched.
+            untouched_holder_dids.push(record.holder_did.clone());
+            record.holder_did.clone()
+        };
+        let new_agent_id = crate::agent_id::agent_id_for(&record.manifest, &canonical);
+        if new_agent_id != *agent_id {
+            old_to_new_agent_id.insert(*agent_id, new_agent_id);
+        }
+        let mut record = record.clone();
+        record.holder_did = canonical;
+        records.insert(new_agent_id, record);
+    }
+
+    RegistryMigration {
+        registry: PersistedRegistry {
+            records,
+            old_to_new_agent_id: old_to_new_agent_id.clone(),
+        },
+        old_to_new_agent_id,
+        untouched_holder_dids,
+    }
 }
 
 /// Errors surfaced by the free functions.

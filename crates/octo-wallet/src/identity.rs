@@ -705,34 +705,41 @@ impl IdentityKey {
     /// Return this identity's DID. Layer B `[ADD]` per RFC-0011 §Subcommand
     /// Taxonomy (entry #2: `identity show <DID>`).
     ///
-    /// The form is `did:octo:<hex(public_key)>` — the **bare hex** form,
-    /// without the `0x` marker that the retired legacy hex DID form
-    /// carried. Two facts about
-    /// it, both of which used to be mis-stated here:
+    /// The form is the **RFC-0010 canonical DID** —
+    /// `did:octo:z<base58btc(blake3(BINDING_DOMAIN || pk))>` — a hash of
+    /// the key, not the key. RFC-0873 §A1 elected this form as the tree's
+    /// one identity form and retired the legacy hex forms, and RFC-0874 §A2
+    /// tells the forms apart by their **shape** rather than by their prefix.
     ///
-    /// - It is **not** the RFC-0010 canonical DID. RFC-0010's canonical
-    ///   form is `did:octo:z<base58btc(blake3(BINDING_DOMAIN || pk))>` — a
-    ///   hash of the key, not the key. The canonical codec parses that
-    ///   form and **does not** parse this one.
-    /// - The canonical form is not "assembled by the CLI layer". It is
-    ///   assembled where the canonical codec lives: `octo_ident`'s
-    ///   `CanonicalCodec::raw_to_wire`, and the wallet node's
-    ///   `WalletNode::canonical_did()`.
+    /// It used to return the **bare hex** form `did:octo:<hex(public_key)>`,
+    /// which the canonical codec does not parse. That was a split identity:
+    /// `<IdentityKey as CapabilitySigner>::did()` — the trait's default,
+    /// installed by mission 0873a — returns the canonical form, so one key
+    /// had two spellings and a minted bundle and the issuer's own wallet
+    /// record named one issuer two ways (RFC-0873 Rule F6.1). Both now
+    /// return the same string.
     ///
-    /// This bare-hex form is what the governance substrate records as an
-    /// attester's DID (`WalletSignerAdapter::did()` in the CLI, which
-    /// implements the `EnvelopeSigner` trait's no-default `did()`), so it
-    /// is load-bearing in its own right and must not be "fixed" to the
-    /// canonical form without a migration of the recorded ledger.
+    /// A key that is **not 32 bytes** has no identity form at all
+    /// (RFC-0873 A1.1): the canonical codec derives its payload from a
+    /// 32-byte key, so there is nothing to hash. Such a key keeps the
+    /// legacy hex spelling, and a caller MUST treat that value as
+    /// unverified (RFC-0873 Rule F8) — the same fallback the
+    /// `CapabilitySigner::did()` default makes, so the two still agree.
     ///
-    /// **That migration is mission `0873b`**, and it lands with the switch
-    /// of this method: the wallet index moves to version 2, every record's
-    /// DID is re-minted from its own `pubkey_bytes`, and the governance
-    /// attestation's content address is recomputed in the same change
-    /// (RFC-0873 Rules F5 to F11, and §Data Migration Mechanism).
+    /// The switch moved the wallet's recorded DIDs, so it moved with it the
+    /// migration that rewrites them: the wallet index moves to version 2,
+    /// every record's DID is re-minted from its own `pubkey_bytes`, and the
+    /// governance attestation's content address is recomputed in the same
+    /// change (RFC-0873 Rules F5 to F11, and §Data Migration Mechanism).
+    /// That migration is mission `0873b`.
     #[must_use]
     pub fn did(&self) -> crate::identity_record::Did {
-        crate::identity_record::Did(format!("did:octo:{}", hex::encode(&self.public_key)))
+        crate::identity_record::Did(match <[u8; 32]>::try_from(self.public_key.as_slice()) {
+            Ok(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
+            // RFC-0873 A1.1: no identity form exists for a non-32-byte key.
+            // The caller MUST treat this value as unverified (Rule F8).
+            Err(_) => format!("did:octo:{}", hex::encode(&self.public_key)),
+        })
     }
 
     /// Ed25519 signature over `msg`, with **no** signable prefix.
@@ -1138,6 +1145,19 @@ impl octo_cap_macaroon::CapabilitySigner for IdentityKey {
     /// rather than restated, so the two cannot drift (mission `0009-e5`).
     fn algorithm_id(&self) -> octo_ident::AlgorithmId {
         IdentityKey::algorithm_id(self)
+    }
+
+    /// The identity's DID — **the same string** the inherent
+    /// `IdentityKey::did()` returns (RFC-0873 Rule F6.1).
+    ///
+    /// The trait's default derives the canonical form from the key, which
+    /// agrees with the inherent method for a 32-byte key. It is overridden
+    /// here anyway, and not for tidiness: the two must not be able to drift
+    /// apart again, and the only way to guarantee that is for there to be
+    /// one implementation. A default that happened to agree today is an
+    /// agreement waiting to be broken by a change to either side.
+    fn did(&self) -> String {
+        IdentityKey::did(self).0
     }
 }
 

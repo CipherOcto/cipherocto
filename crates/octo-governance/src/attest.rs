@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use blake3::Hasher;
-use octo_governance_core::{AttestationReceipt, GovernanceError};
+use octo_governance_core::{AttestationDidMigration, AttestationReceipt, GovernanceError};
 use serde::{Deserialize, Serialize};
 
 use crate::session::GovernanceSession;
@@ -211,6 +211,66 @@ impl AttestationLog {
     }
 }
 
+/// The canonical envelope bytes of an attestation.
+///
+/// `subject_did || 0x00 || kind_ref || 0x00 || evidence_hash ||
+/// signer_did || 0x00 || expires_at_unix_be || 0x00 ||
+/// snapshot_id || 0x00 || allow_stale_bool`.
+///
+/// A **function** rather than an inline block, because the old-to-new
+/// mapping needs the envelope built over the *old* spellings as well
+/// as over the new ones, and two hand-written copies of a byte layout
+/// are two chances to spell it differently. The address a pre-migration
+/// ledger holds is the hash of the old layout, so the old layout has
+/// to be the same layout.
+#[allow(clippy::too_many_arguments)]
+fn attestation_envelope(
+    subject_did: &str,
+    kind_ref: &str,
+    evidence_hash: &[u8; 32],
+    signer_did: &str,
+    expires_at_unix: Option<u64>,
+    snapshot_id: Option<&[u8; 32]>,
+    allow_stale: bool,
+) -> Vec<u8> {
+    let mut envelope: Vec<u8> = Vec::new();
+    envelope.extend_from_slice(subject_did.as_bytes());
+    envelope.push(0x00);
+    envelope.extend_from_slice(kind_ref.as_bytes());
+    envelope.push(0x00);
+    envelope.extend_from_slice(evidence_hash);
+    envelope.extend_from_slice(signer_did.as_bytes());
+    envelope.push(0x00);
+    if let Some(exp) = expires_at_unix {
+        envelope.extend_from_slice(&exp.to_be_bytes());
+    }
+    envelope.push(0x00);
+    if let Some(snap) = snapshot_id {
+        envelope.extend_from_slice(snap);
+    }
+    envelope.push(0x00);
+    envelope.push(u8::from(allow_stale));
+    envelope
+}
+
+/// The canonical identity form of a DID, for the attestation envelope
+/// (RFC-0873 Rule F10).
+///
+/// A **legacy hex** spelling re-mints by A2: the hex form carries the
+/// key in its payload, so the canonical DID follows from it without a
+/// key source. A canonical spelling is returned unchanged. Anything
+/// else — a scoped DID, a signature-form DID that A2 cannot
+/// distinguish from a canonical one, a string that is not a DID at all
+/// — is returned **exactly as it is**: this boundary holds only the
+/// string, so it treats such a value as unverified (Rule F8) rather
+/// than guessing a form for it.
+fn canonicalize_attestation_did(did: &str) -> String {
+    match octo_ident::did_forms::legacy_hex_did_to_key(did) {
+        Some(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
+        None => did.to_owned(),
+    }
+}
+
 /// Sub-group attestation prereq gate (RFC-0855p-d). Until
 /// `RFC-0855p-d` reaches Accepted, any subject DID prefixed
 /// `did:octo:subgroup:` fails-closed with
@@ -280,9 +340,22 @@ pub fn attest_v2(
     // parameter used to be passed in and recorded on trust, which meant a
     // caller could name any DID as the attester regardless of which key
     // actually signed (mission `0009-e9`).
-    let signer_did = signer.did();
+    let signer_did_raw = signer.did();
 
     prereq_attest_subgroup_check(subject_did)?;
+
+    // RFC-0873 Rule F10: the DIDs the envelope names are rewritten to
+    // the canonical identity form **before** the envelope is hashed,
+    // because they are inside it. A legacy hex spelling re-mints by A2
+    // — the hex form carries the key, so no key source is needed. A
+    // DID that is not a recognized identity form is left exactly as it
+    // is: this boundary holds only the string, so it treats such a
+    // value as unverified (Rule F8) rather than guessing a form for
+    // it.
+    let subject_did_canonical = canonicalize_attestation_did(subject_did);
+    let signer_did_canonical = canonicalize_attestation_did(&signer_did_raw);
+    let subject_moved = subject_did_canonical != subject_did;
+    let signer_moved = signer_did_canonical != signer_did_raw;
 
     let _kind = resolve_kind(kind_ref)?;
 
@@ -302,25 +375,42 @@ pub fn attest_v2(
         }
     };
 
-    let mut envelope: Vec<u8> = Vec::new();
-    envelope.extend_from_slice(subject_did.as_bytes());
-    envelope.push(0x00);
-    envelope.extend_from_slice(kind_ref.as_bytes());
-    envelope.push(0x00);
-    envelope.extend_from_slice(&computed_evidence_hash);
-    envelope.extend_from_slice(signer_did.as_bytes());
-    envelope.push(0x00);
-    if let Some(exp) = expires_at_unix {
-        envelope.extend_from_slice(&exp.to_be_bytes());
-    }
-    envelope.push(0x00);
-    if let Some(snap) = snapshot_id {
-        envelope.extend_from_slice(snap);
-    }
-    envelope.push(0x00);
-    envelope.push(u8::from(allow_stale));
+    let envelope = attestation_envelope(
+        &subject_did_canonical,
+        kind_ref,
+        &computed_evidence_hash,
+        &signer_did_canonical,
+        expires_at_unix,
+        snapshot_id,
+        allow_stale,
+    );
 
     let attestation_id = blake3_256(&envelope);
+
+    // The old-to-new mapping (RFC-0873 Rule F10). It is recorded when
+    // something moved, and it carries the **old** content address: the
+    // address the envelope had while it still named the old spelling
+    // is the key a pre-migration ledger holds the row under.
+    let did_migration = if subject_moved || signer_moved {
+        let old_envelope = attestation_envelope(
+            subject_did,
+            kind_ref,
+            &computed_evidence_hash,
+            &signer_did_raw,
+            expires_at_unix,
+            snapshot_id,
+            allow_stale,
+        );
+        Some(AttestationDidMigration {
+            subject_did_before: subject_moved.then(|| subject_did.to_string()),
+            subject_did_after: subject_did_canonical.clone(),
+            signer_did_before: signer_moved.then(|| signer_did_raw.clone()),
+            signer_did_after: signer_did_canonical.clone(),
+            attestation_id_before: Some(blake3_256(&old_envelope)),
+        })
+    } else {
+        None
+    };
 
     let _signature = signer
         .sign_envelope(&envelope)
@@ -328,9 +418,9 @@ pub fn attest_v2(
 
     let receipt = AttestationReceipt {
         attestation_id,
-        subject_did: subject_did.to_string(),
+        subject_did: subject_did_canonical.clone(),
         kind_ref: kind_ref.to_string(),
-        signer_did,
+        signer_did: signer_did_canonical.clone(),
         evidence_hash: computed_evidence_hash,
         expires_at_unix,
         appended_at_unix,
@@ -339,6 +429,7 @@ pub fn attest_v2(
         } else {
             None
         },
+        did_migration,
     };
     session.attestation_log().append(receipt.clone())?;
     Ok(receipt)
@@ -556,6 +647,144 @@ mod tests {
         let session =
             GovernanceSession::new(did, Arc::new(crate::session::FixedClock::new(clock_unix)));
         (session, signer)
+    }
+
+    /// RFC-0873 Rule F10: the DIDs the envelope names are rewritten to
+    /// the canonical identity form **before** the envelope is hashed,
+    /// because they are inside it. A legacy hex spelling re-mints by A2.
+    #[test]
+    fn a_legacy_hex_did_in_the_envelope_is_rewritten_before_the_hash() {
+        let key = [0x21u8; 32];
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key).to_string();
+
+        let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
+        let receipt = attest_v2(
+            &session,
+            &legacy,
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &*signer,
+        )
+        .expect("attest");
+
+        assert_eq!(
+            receipt.subject_did, canonical,
+            "the receipt carries the canonical DID, not the legacy spelling"
+        );
+
+        let migration = receipt
+            .did_migration
+            .as_ref()
+            .expect("the move is recorded");
+        assert_eq!(
+            migration.subject_did_before.as_deref(),
+            Some(legacy.as_str()),
+            "the mapping records the spelling before the rewrite"
+        );
+        assert_eq!(
+            migration.subject_did_after, canonical,
+            "and the spelling after it"
+        );
+        let before = migration
+            .attestation_id_before
+            .expect("the address before the rewrite is recorded");
+        assert_ne!(
+            before, receipt.attestation_id,
+            "the address moved with the DID it names — that is why the mapping exists"
+        );
+        assert!(
+            migration.signer_did_before.is_none(),
+            "the signer DID was already canonical, so it did not move"
+        );
+    }
+
+    /// The content address moves with the DID it names. Two attestations
+    /// that differ only in the spelling of one DID have two content
+    /// addresses, and the address of the canonical form is the one the
+    /// canonical envelope hashes to.
+    #[test]
+    fn the_content_address_moves_with_the_did_it_names() {
+        let key = [0x31u8; 32];
+        let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&key).to_string();
+
+        let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
+        let over_legacy = attest_v2(
+            &session,
+            &legacy,
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &*signer,
+        )
+        .expect("attest over the legacy spelling");
+        // The second attestation is refused as a **duplicate**: the
+        // canonicalization made the two spellings one envelope, so the
+        // second one hashes to the address the first already holds. That
+        // refusal is the proof — one identity spelled two ways is one
+        // attestation, not two.
+        let second = attest_v2(
+            &session,
+            &canonical,
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &*signer,
+        );
+
+        match second {
+            Err(GovernanceError::DuplicateAttestation { attestation_id }) => assert_eq!(
+                attestation_id, over_legacy.attestation_id,
+                "the duplicate is refused under the address the first attestation holds"
+            ),
+            other => panic!("expected DuplicateAttestation, got {other:?}"),
+        }
+        assert_eq!(
+            over_legacy.subject_did, canonical,
+            "the first attestation carries the canonical DID"
+        );
+    }
+
+    /// A DID that is not a recognized identity form is left exactly as
+    /// it is: this boundary holds only the string, so it treats such a
+    /// value as unverified (RFC-0873 Rule F8) rather than guessing a
+    /// form for it.
+    #[test]
+    fn a_did_that_is_not_an_identity_form_is_left_untouched() {
+        let scoped = "did:octo:peer:alice";
+        let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
+        let receipt = attest_v2(
+            &session,
+            scoped,
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &*signer,
+        )
+        .expect("attest");
+
+        assert_eq!(
+            receipt.subject_did, scoped,
+            "a scoped DID is not an identity form, so nothing is rewritten"
+        );
+        assert!(
+            receipt.did_migration.is_none(),
+            "nothing moved, so no mapping is recorded"
+        );
     }
 
     #[test]

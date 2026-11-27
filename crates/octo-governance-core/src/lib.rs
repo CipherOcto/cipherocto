@@ -52,5 +52,5 @@ pub use capability::CapabilityToken;
 pub use error::GovernanceError;
 pub use policy::{EmergencyAuthority, GovernanceModel, GovernancePolicy};
 pub use proposal::{DecisionType, GovernanceProposal, ProposalState};
-pub use receipt::{AttestationReceipt, VoteReceipt};
+pub use receipt::{AttestationDidMigration, AttestationReceipt, VoteReceipt};
 pub use tally::{tally_quorum, voting_weight};

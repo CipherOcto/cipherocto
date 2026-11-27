@@ -4,7 +4,14 @@
 //! tree. Pure additions to the existing identity substrate — does NOT modify
 //! any existing `IdentityKey` fields, methods, or behavior.
 //!
-//! Per RFC-0010 alignment, the canonical DID form is `did:octo:<encoded-pubkey>`.
+//! **The canonical DID form is `did:octo:z<base58btc>`** — the RFC-0010
+//! canonical codec's wire form over the hash of the key. It is **not**
+//! `did:octo:<encoded-pubkey>`: the payload is the canonical codec's
+//! base58btc encoding, and the encoded bytes are a **hash** of the key, not
+//! the key itself. RFC-0873 §A1 elected this form as the one identity form
+//! and retired the legacy hex forms, and RFC-0874 §A2 tells the forms apart
+//! by their **shape** rather than by their prefix.
+//!
 //! This module exposes a `Did` newtype wrapper that the CLI composes into
 //! `IdentityShowOutput` rows.
 
@@ -73,10 +80,11 @@ mod serde_lifecycle_state {
     }
 }
 
-/// Canonical DID per RFC-0010 alignment. Newtype wrapper for `String`.
+/// The canonical DID. Newtype wrapper for `String`.
 ///
-/// The wrapped string is the wire-format DID (e.g. `did:octo:z<base58btc>...`).
-/// Validation against `octo_ident::CanonicalCodec` is intentionally NOT done
+/// The wrapped string is the canonical wire form `did:octo:z<base58btc>` —
+/// the RFC-0010 canonical codec's encoding of the key's hash. Validation
+/// against `octo_ident::CanonicalCodec` is intentionally NOT done
 /// here — the CLI decides whether to accept legacy forms based on its own
 /// policy. The substrate just carries the bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -117,7 +125,8 @@ impl From<&str> for Did {
 /// reads.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IdentityRecord {
-    /// Canonical DID (RFC-0010 form).
+    /// The canonical DID — the RFC-0010 canonical codec's wire form
+    /// `did:octo:z<base58btc>` over the key's hash (RFC-0873 §A1).
     pub did: Did,
     /// The identity's public key, whatever length its algorithm uses.
     ///
@@ -183,7 +192,8 @@ pub struct IdentityRotationEvent {
     pub started_at_unix: i64,
     /// Unix timestamp (seconds) when the grace period expires.
     pub grace_expires_at_unix: i64,
-    /// DID of the successor identity (RFC-0010 form).
+    /// The canonical DID of the successor identity — the same RFC-0010
+    /// canonical wire form (RFC-0873 §A1).
     pub successor_did: Did,
     /// The predecessor's rotation proof, whatever length its algorithm produces.
     ///

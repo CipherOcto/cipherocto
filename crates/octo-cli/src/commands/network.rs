@@ -765,9 +765,10 @@ pub struct NodeBindArgs {
     /// per RFC-0011-q §Pastejacking Defense pattern.
     #[arg(value_parser = parse_specialized_node_id_hex)]
     pub node_id: [u8; 32],
-    /// Holder DID in canonical `did:octo:0x<hex>` format
+    /// Holder DID in the canonical wire form `did:octo:z<base58btc>`
     /// (RFC-0011-q §Subcommand Taxonomy Phase 9 `node bind`
-    /// `--holder-did`).
+    /// `--holder-did`). The retired legacy hex spellings are refused
+    /// (RFC-0873 §A1).
     #[arg(long = "holder-did")]
     pub holder_did: String,
     /// Emit preview envelope without substrate dispatch
@@ -849,11 +850,12 @@ pub enum ReputationFilterKind {
 
 /// `octo network reputation show <peer_did>` arguments
 /// (RFC-0011-r §Subcommand Taxonomy Phase 10 `reputation show`).
-/// `peer_did` is a canonical `did:octo:0x<hex>` string;
+/// `peer_did` is the canonical wire form `did:octo:z<base58btc>` —
+/// the form the substrate's `RecorderDid::to_wire()` emits;
 /// substrate-faithful to `RecorderDid` (RFC-0860).
 #[derive(Parser, Debug, Clone, PartialEq, Eq)]
 pub struct ReputationShowArgs {
-    /// Canonical peer DID (`did:octo:0x<hex>`).
+    /// The canonical peer DID (`did:octo:z<base58btc>`).
     /// Decoded by the handler into a `RecorderDid` substrate
     /// lookup (RFC-0011-r §Subcommand Taxonomy Phase 10).
     pub peer_did: String,
@@ -1141,7 +1143,7 @@ pub struct PeerReputationProjection {
 #[derive(Serialize, Debug, Clone, schemars::JsonSchema)]
 pub struct NetworkReputationShowOutput {
     /// Peer DID that was looked up
-    /// (`did:octo:0x<hex>` echo).
+    /// (the canonical `did:octo:z<base58btc>` echo).
     pub peer_did: String,
     /// Optional peer reputation record (None when peer
     /// has no recorded reputation).
@@ -3859,8 +3861,8 @@ fn network_reputation_list(args: &ReputationListArgs, cli: &Octo) -> Result<(), 
 /// Per-extension impl crates (Layer D) provide real
 /// lookups.
 fn network_reputation_show(args: &ReputationShowArgs, cli: &Octo) -> Result<(), OctoCliError> {
-    // Input validation FIRST: parse the canonical
-    // `did:octo:0x<hex>` peer_did into a substrate
+    // Input validation FIRST: parse the canonical wire form
+    // `did:octo:z<base58btc>` peer_did into a substrate
     // `RecorderDid`. Per-extension crates may accept
     // additional DID methods. Order matters: operator
     // input errors surface before substrate errors.
@@ -3922,54 +3924,28 @@ fn reputation_to_projection(p: PeerReputation) -> PeerReputationProjection {
     }
 }
 
-/// Decode a canonical `did:octo:0x<104-hex>` peer DID
-/// into the substrate 52-byte `RecorderDid` array
-/// (RFC-0011-r §Subcommand Taxonomy Phase 10). Reject
-/// mixed-case hex (pastejacking defense per Phase 5
-/// RFC-0011-m precedent).
+/// Decode a canonical peer DID into the substrate 52-byte `RecorderDid`
+/// array (RFC-0011-r §Subcommand Taxonomy Phase 10).
+///
+/// **The parser reads the form the substrate emits** — the RFC-0010
+/// canonical wire form `did:octo:z<base58btc>` — through
+/// [`octo_reputation::types::RecorderDid::from_wire`], the exact inverse
+/// of the encoder the substrate uses.
+///
+/// The retired `did:octo:0x<104-hex>` spelling is **not** accepted:
+/// RFC-0873 elected the canonical DID as the one identity form and retired
+/// the legacy hex forms, and the hex body this parser used to take was
+/// not the form the substrate emits — so the command could not read what
+/// the reputation store holds. The old pastejacking defense (mixed-case
+/// hex, Phase 5 RFC-0011-m precedent) is no longer needed here: the
+/// canonical wire form is base58btc, which has no case to confuse.
 fn parse_reputation_peer_did(s: &str) -> Result<[u8; 52], OctoCliError> {
-    let prefix = "did:octo:0x";
-    let body = s
-        .strip_prefix(prefix)
-        .ok_or_else(|| OctoCliError::ConfirmationRequired {
-            command: format!("peer_did must start with {prefix} (got {s:?})"),
-        })?;
-    if body.len() != 104 {
-        return Err(OctoCliError::ConfirmationRequired {
-            command: format!(
-                "peer_did body must be 104 hex chars (got {len})",
-                len = body.len()
-            ),
-        });
-    }
-    let mut all_lower = true;
-    let mut all_upper = true;
-    for ch in body.chars() {
-        if ch.is_ascii_lowercase() {
-            all_upper = false;
-        } else if ch.is_ascii_uppercase() {
-            all_lower = false;
-        } else if !ch.is_ascii_digit() {
-            return Err(OctoCliError::ConfirmationRequired {
-                command: format!("peer_did body must be hex (got {body:?})"),
-            });
+    let recorder = octo_reputation::types::RecorderDid::from_wire(s).map_err(|e| {
+        OctoCliError::ConfirmationRequired {
+            command: format!("peer_did must be the canonical wire form did:octo:z<base58btc>: {e}"),
         }
-    }
-    if !(all_lower || all_upper) {
-        return Err(OctoCliError::ConfirmationRequired {
-            command: "peer_did hex must be all-lowercase or all-uppercase (mixed-case rejected)"
-                .to_string(),
-        });
-    }
-    let mut out = [0u8; 52];
-    for (idx, slot) in out.iter_mut().enumerate() {
-        let byte_str = &body[idx * 2..idx * 2 + 2];
-        *slot =
-            u8::from_str_radix(byte_str, 16).map_err(|e| OctoCliError::ConfirmationRequired {
-                command: format!("peer_did hex parse failed: {e}"),
-            })?;
-    }
-    Ok(out)
+    })?;
+    Ok(*recorder.as_bytes())
 }
 
 /// `octo network topology render [--format ascii|dot]
@@ -6405,27 +6381,48 @@ mod tests {
         }
     }
 
-    // tv_net10_5: reputation show pastejacking defense —
-    // mixed-case hex rejected by parse_reputation_peer_did.
+    // tv_net10_5: reputation show refuses the retired
+    // marked hex spelling — RFC-0873 retired the legacy
+    // hex forms, so the parser reads the canonical wire form
+    // and not a hex body of any case.
     #[test]
     fn tv_net10_5_reputation_show_rejects_mixed_case_hex() {
         let mixed = format!("did:octo:0x{}", "Aa".repeat(52));
         let result = parse_reputation_peer_did(&mixed);
         assert!(
             matches!(result, Err(OctoCliError::ConfirmationRequired { .. })),
-            "mixed-case hex peer_did must be rejected"
+            "the retired hex spelling must be rejected"
         );
     }
 
-    // tv_net10_6: reputation show accepts uppercase-only hex.
+    // tv_net10_6: the retired marked hex spelling is
+    // refused whatever its case — the pastejacking defense
+    // of Phase 5 RFC-0011-m is now moot, because the
+    // accepted spelling is base58btc, which has no case to
+    // confuse.
     #[test]
-    fn tv_net10_6_reputation_show_accepts_uppercase_hex() {
+    fn tv_net10_6_reputation_show_rejects_uppercase_hex() {
         let upper = format!("did:octo:0x{}", "F".repeat(104));
         let result = parse_reputation_peer_did(&upper);
         assert!(
-            result.is_ok(),
-            "uppercase-only hex peer_did must be accepted"
+            matches!(result, Err(OctoCliError::ConfirmationRequired { .. })),
+            "the retired hex spelling must be rejected whatever its case"
         );
+    }
+
+    // tv_net10_6b: the canonical wire form is what the
+    // parser accepts, and it is the form the substrate
+    // emits.
+    #[test]
+    fn tv_net10_6b_reputation_show_accepts_the_canonical_wire_form() {
+        let recorder = octo_reputation::types::RecorderDid::from_array([0u8; 52]);
+        let wire = recorder.to_wire().expect("the substrate encodes it");
+        let result = parse_reputation_peer_did(&wire);
+        assert!(
+            result.is_ok(),
+            "the canonical wire form must be accepted, got {result:?}"
+        );
+        assert_eq!(result.expect("parsed"), *recorder.as_bytes());
     }
 
     // tv_net10_7: reputation list dispatch exercises the
@@ -6544,7 +6541,9 @@ mod tests {
     // Substrate-faithful per Phase 1 slash_list precedent.
     #[test]
     fn tv_net10_8_reputation_show_substrate_dispatch() {
-        let peer_did = format!("did:octo:0x{}", "a".repeat(104));
+        let peer_did = octo_reputation::types::RecorderDid::from_array([0u8; 52])
+            .to_wire()
+            .expect("the substrate encodes it");
         let cli = TestPhase10Cli::try_parse_from(["test", "reputation", "show", &peer_did])
             .expect("parse");
         let args = match cli.action {
@@ -6577,9 +6576,8 @@ mod tests {
     }
 
     // tv_net10_10: parse_reputation_peer_did rejects a
-    // peer_did body that is not 104 hex chars
-    // (pastejacking defense per Phase 5 RFC-0011-m
-    // precedent).
+    // peer_did that is not the canonical wire form — a
+    // short hex body is one of the retired spellings.
     #[test]
     fn tv_net10_10_reputation_show_rejects_wrong_length() {
         let short = format!("did:octo:0x{}", "a".repeat(50));
@@ -6591,9 +6589,8 @@ mod tests {
     }
 
     // tv_net10_11: parse_reputation_peer_did rejects a
-    // peer_did body containing non-hex characters
-    // (pastejacking defense per Phase 5 RFC-0011-m
-    // precedent).
+    // peer_did that is not the canonical wire form — the
+    // retired hex spelling is refused whatever it contains.
     #[test]
     fn tv_net10_11_reputation_show_rejects_non_hex() {
         let non_hex = format!("did:octo:0x{}", "z".repeat(104));
@@ -6601,6 +6598,18 @@ mod tests {
         assert!(
             matches!(result, Err(OctoCliError::ConfirmationRequired { .. })),
             "non-hex peer_did must be rejected"
+        );
+    }
+
+    // tv_net10_11b: the unmarked retired hex spelling is
+    // refused as well — RFC-0873 retired both.
+    #[test]
+    fn tv_net10_11b_reputation_show_rejects_the_unmarked_hex_spelling() {
+        let unmarked = format!("did:octo:{}", "a".repeat(104));
+        let result = parse_reputation_peer_did(&unmarked);
+        assert!(
+            matches!(result, Err(OctoCliError::ConfirmationRequired { .. })),
+            "the retired unmarked hex spelling must be rejected"
         );
     }
 

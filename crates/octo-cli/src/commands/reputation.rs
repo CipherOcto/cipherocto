@@ -235,40 +235,32 @@ fn show_reputation(
 /// Parse a canonical `did:octo:` DID string into the substrate
 /// `RecorderDid` 52-byte array.
 ///
-/// v1.0 accepts the raw 104-char hex form of the 52-byte payload
-/// (RFC-0968 §2 — the substrate canonical raw key). The substrate's
-/// wire form (`did:octo:z<base58btc>` per `to_wire()`) is **not**
-/// round-trippable through this CLI input parser in Phase 1 — the
-/// substrate does not expose a `from_wire()` inverse (gap to close
-/// in Phase 2). For v1.0 the canonical CLI input shape is the raw
-/// hex form; the
-/// output shape (`ReputationShowOutput.did`) is the substrate's
-/// wire form.
+/// **The parser reads the form the substrate emits** — the RFC-0010
+/// canonical wire form `did:octo:z<base58btc>` — through
+/// [`octo_reputation::types::RecorderDid::from_wire`], which is the exact
+/// inverse of the encoder the substrate uses.
 ///
-/// Anything other than the 104-char hex form returns
-/// `IdentityNotFound` (exit 4) per the substrate `[ADD]` error map
-/// in RFC-0011-b §Substrate `[ADD]` Signatures — the
-/// operator-friendly fallback when the DID cannot be resolved.
+/// The two **retired** hex spellings — `did:octo:<104 hex>` and
+/// `did:octo:0x<104 hex>` — are **not** accepted. RFC-0873 elected the
+/// canonical DID as the one identity form and retired the legacy hex
+/// forms, so a command that took them as input named a form the substrate
+/// does not emit. The old parser accepted the raw 104-char hex body and
+/// refused the substrate's own wire form, so neither command could read
+/// what the other one wrote.
+///
+/// Anything that is not the canonical wire form returns `IdentityNotFound`
+/// (exit 4) per the substrate `[ADD]` error map in RFC-0011-b §Substrate
+/// `[ADD]` Signatures — the operator-friendly fallback when the DID cannot
+/// be resolved.
 fn parse_did_bytes(s: &str) -> Result<octo_reputation::RecorderDid, OctoCliError> {
-    const PREFIX: &str = "did:octo:";
-    let payload = s
-        .strip_prefix(PREFIX)
-        .ok_or_else(|| OctoCliError::IdentityNotFound(sanitize_substrate_error(s)))?;
-    if payload.len() != 104 {
-        // Substrate wire form (`did:octo:z<base58btc>` per
-        // `RecorderDid::to_wire()`) and any other non-hex shape
-        // fall through here. Future Phase 2 wiring will need a
-        // base58btc multibase decoder; until then this is the
-        // substrate gap (documented in the mission YAML §Notes).
-        return Err(OctoCliError::IdentityNotFound(sanitize_substrate_error(s)));
-    }
-    let mut bytes = [0u8; 52];
-    // `decode_to_slice` rejects any non-hex byte (including odd
-    // length) and panics only if the output buffer is too small
-    // — guarded above by the 104-char length check.
-    hex::decode_to_slice(payload, &mut bytes)
-        .map_err(|_| OctoCliError::IdentityNotFound(sanitize_substrate_error(s)))?;
-    Ok(octo_reputation::RecorderDid::from_array(bytes))
+    octo_reputation::types::RecorderDid::from_wire(s).map_err(|_| {
+        // The rejection **names the shape it rejected** — the canonical wire
+        // form the substrate emits — so the operator is told what to type.
+        OctoCliError::IdentityNotFound(format!(
+            "the reputation identifier must be the canonical wire form did:octo:z<base58btc>; {} is not",
+            sanitize_substrate_error(s)
+        ))
+    })
 }
 
 /// Render an output envelope for the given payload (serializable).
@@ -302,12 +294,60 @@ fn mode_label(m: OperatorMode) -> &'static str {
 mod tests {
     use super::*;
 
+    /// The parser reads the form the substrate emits: the canonical wire
+    /// form `did:octo:z<base58btc>`. A DID that went out through the
+    /// substrate's own encoder comes back as the same 52 bytes.
     #[test]
-    fn parse_did_accepts_canonical_hex_form() {
-        let hex = "0".repeat(104);
-        let did = format!("did:octo:{hex}");
-        let parsed = parse_did_bytes(&did).expect("104-char hex DID must parse");
-        assert_eq!(parsed.as_bytes(), &[0u8; 52]);
+    fn parse_did_accepts_the_canonical_wire_form() {
+        // The 32-byte hash prefix carries the identity; the 20-byte
+        // version discriminator is the zero tail every construction in the
+        // tree uses, and the wire form does not carry it.
+        let mut bytes = [0u8; 52];
+        for (i, b) in bytes.iter_mut().take(32).enumerate() {
+            *b = (i as u8).wrapping_mul(7);
+        }
+        let recorder = octo_reputation::types::RecorderDid::from_array(bytes);
+        assert!(recorder.has_zero_discriminator());
+        let wire = recorder.to_wire().expect("the substrate encodes it");
+        let parsed = parse_did_bytes(&wire).expect("the canonical wire form must parse");
+        assert_eq!(parsed.as_bytes(), recorder.as_bytes());
+    }
+
+    /// The wire form carries the 32-byte hash prefix only, so a DID whose
+    /// 20-byte discriminator is not the zero tail does not survive the
+    /// wire. The substrate's own constructions all use the zero tail, and
+    /// `has_zero_discriminator` is how a caller checks that.
+    #[test]
+    fn a_did_with_a_non_zero_discriminator_does_not_survive_the_wire() {
+        let mut bytes = [0u8; 52];
+        bytes[32] = 1;
+        let recorder = octo_reputation::types::RecorderDid::from_array(bytes);
+        assert!(!recorder.has_zero_discriminator());
+        let wire = recorder.to_wire().expect("the substrate encodes it");
+        let parsed = parse_did_bytes(&wire).expect("the canonical wire form must parse");
+        assert_ne!(
+            parsed.as_bytes(),
+            recorder.as_bytes(),
+            "the discriminator does not travel, so the 52 bytes differ"
+        );
+    }
+
+    /// RFC-0873 retired the legacy hex forms, so the parser refuses them:
+    /// a `did:octo:<104 hex>` body is not a form the substrate emits.
+    #[test]
+    fn parse_did_rejects_the_retired_unmarked_hex_spelling() {
+        let did = format!("did:octo:{}", "a".repeat(104));
+        let err = parse_did_bytes(&did).unwrap_err();
+        // Wraps the `IdentityNotFound` variant; exact message is sanitized.
+        assert!(matches!(err, OctoCliError::IdentityNotFound(_)));
+    }
+
+    /// The marked hex spelling is retired too.
+    #[test]
+    fn parse_did_rejects_the_retired_marked_hex_spelling() {
+        let did = format!("did:octo:0x{}", "a".repeat(104));
+        let err = parse_did_bytes(&did).unwrap_err();
+        assert!(matches!(err, OctoCliError::IdentityNotFound(_)));
     }
 
     #[test]

@@ -36,6 +36,55 @@ impl RecorderDid {
         Self(arr)
     }
 
+    /// Decode the canonical wire form (`did:octo:z<base58btc>`) back into
+    /// the 52-byte `RecorderDid` bytes.
+    ///
+    /// **The inverse of [`RecorderDid::to_wire`] under this type's zero-tail
+    /// invariant.** `to_wire` encodes the 32-byte hash prefix, and the
+    /// RFC-0010 codec's `raw_to_wire` truncates to that prefix, so the
+    /// 20-byte version discriminator does **not** travel on the wire. Every
+    /// construction in the tree fills that tail with zeros
+    /// (`octo_network::dc::slash_bridge::sync_peer_to_recorder_did`,
+    /// `octo_network::mon::bootstrap::peer_id_to_recorder_did`), and this
+    /// decoder restores exactly that — so a DID that went out through
+    /// `to_wire` comes back as the same 52 bytes.
+    ///
+    /// **This mission does not touch the wire form itself.** The RFC-0010
+    /// (`z`, base58btc) and RFC-0968 §2 (`b`, base32) spellings of the
+    /// reputation identifier disagree, and the disagreement is RFC-0873's
+    /// FW-2. This decoder reads the form the substrate emits **today**; the
+    /// RFC-0968-A2 amendment, when it lands, decides whether there is a
+    /// second spelling to read.
+    ///
+    /// The two **retired** hex spellings — `did:octo:<104 hex>` and
+    /// `did:octo:0x<104 hex>` — are **not** accepted: they are not the form
+    /// the substrate emits, and RFC-0873 retired the legacy hex forms.
+    pub fn from_wire(s: &str) -> Result<Self, crate::error::ReputationError> {
+        use octo_ident::{CanonicalCodec, DidCodec, WireDid};
+        let wire = WireDid::new(s.to_owned());
+        let raw = CanonicalCodec::wire_to_raw(&wire).map_err(|_e| {
+            crate::error::ReputationError::RecorderDidMalformed(
+                "recorder did is not in the canonical wire form",
+            )
+        })?;
+        let mut arr = [0u8; 52];
+        arr[..32].copy_from_slice(&raw.hash);
+        // The 20-byte tail is the zero tail every construction in the tree
+        // uses; the wire form does not carry it.
+        Ok(Self(arr))
+    }
+
+    /// Whether the 20-byte version discriminator is the zero tail.
+    ///
+    /// `to_wire` drops the discriminator, so a `RecorderDid` whose tail is
+    /// not zero **does not survive the wire**: it decodes back to a
+    /// different 52 bytes. Every construction in the tree uses the zero
+    /// tail, and this predicate is how a caller checks that.
+    #[must_use]
+    pub fn has_zero_discriminator(&self) -> bool {
+        self.0[32..].iter().all(|b| *b == 0)
+    }
+
     pub fn as_bytes(&self) -> &[u8; 52] {
         &self.0
     }

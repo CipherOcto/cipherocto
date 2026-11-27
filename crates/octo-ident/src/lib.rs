@@ -226,7 +226,7 @@ pub enum DidError {
     HashPartMismatch,
 
     /// The deprecation window has closed and the legacy form is no longer accepted.
-    #[error("legacy DID form post-deprecation-window; mint a canonical DID via DidCodec::mint")]
+    #[error("legacy DID form post-deprecation-window; mint a canonical DID via CanonicalCodec::mint")]
     LegacyFormExpired,
 }
 

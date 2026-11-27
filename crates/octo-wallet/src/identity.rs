@@ -724,6 +724,12 @@ impl IdentityKey {
     /// implements the `EnvelopeSigner` trait's no-default `did()`), so it
     /// is load-bearing in its own right and must not be "fixed" to the
     /// canonical form without a migration of the recorded ledger.
+    ///
+    /// **That migration is mission `0873b`**, and it lands with the switch
+    /// of this method: the wallet index moves to version 2, every record's
+    /// DID is re-minted from its own `pubkey_bytes`, and the governance
+    /// attestation's content address is recomputed in the same change
+    /// (RFC-0873 Rules F5 to F11, and §Data Migration Mechanism).
     #[must_use]
     pub fn did(&self) -> crate::identity_record::Did {
         crate::identity_record::Did(format!("did:octo:{}", hex::encode(&self.public_key)))

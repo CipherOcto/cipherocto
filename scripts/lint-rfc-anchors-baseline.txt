@@ -146,7 +146,7 @@ compatibility #4 8-pattern	rfcs/accepted/process/0016-a-audit-receipt-write-path
 compatibility > §forward	rfcs/accepted/process/0009-identity-evolution-v12.md:1582
 compatibility partial	rfcs/accepted/process/0011-d-role-provisioning.md:1604
 compatibility partial	rfcs/accepted/process/0011-d-role-provisioning.md:1673
-compatibility phase 10	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:157
+compatibility phase 10	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:161
 compatibility phase 9	rfcs/accepted/process/0011-q-oct-cli-network-phase-9.md:191
 compatibility §backward	rfcs/accepted/economics/0959-ask-settlement-chain.md:992
 compatibility §forward compatibility	rfcs/accepted/process/0009-identity-management.md:460
@@ -518,8 +518,8 @@ stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-o-o
 stark curve	rfcs/accepted/process/0009-identity-management.md:82
 subcommand taxonomy)"	rfcs/accepted/process/0011-a-audit-subcommands.md:1078
 subdcdelegationpolicy (no	rfcs/accepted/networking/0855p-d3-routing-aggregation-teardown.md:379
-substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:159
-substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:173
+substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:164
+substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:179
 substrate migration	rfcs/accepted/economics/0967-a1-policy-registry.md:17
 substrate migration	rfcs/accepted/economics/0967-a1-policy-registry.md:19
 substrate migration	rfcs/accepted/economics/0967-a1-policy-registry.md:345

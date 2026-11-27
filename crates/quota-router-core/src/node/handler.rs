@@ -7,7 +7,7 @@ use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::{SendContext, TransportError};
 
 use super::announce::{RouterAnnouncePayload, RouterWithdrawPayload, SignedPayload};
-use super::envelope_v2::wrap_outbound_envelope;
+use super::envelope_v2::{wrap_outbound_envelope, wrap_outbound_envelope_to};
 use super::forward::{
     ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload, ForwardResponsePayload,
 };
@@ -83,7 +83,10 @@ impl QuotaRouterHandler {
 enum DropAction {
     Reject(ForwardRejectReason),
     LocalDispatch(ProviderCapacity),
-    Forward,
+    /// Forward to the peer whose node id is carried here (RFC-0876 Rule
+    /// G5.19: the hop envelope names one peer, and the relay resolves
+    /// that name before it delivers).
+    Forward(RouterNodeId),
 }
 
 #[async_trait]
@@ -287,7 +290,7 @@ impl QuotaRouterHandler {
                     Some(Destination::Local { provider, .. }) => {
                         DropAction::LocalDispatch(provider.clone())
                     }
-                    Some(Destination::Remote { .. }) => DropAction::Forward,
+                    Some(Destination::Remote { peer_id, .. }) => DropAction::Forward(*peer_id),
                     None => unreachable!(),
                 },
                 SelectionState::CapacityExhausted => {
@@ -309,16 +312,26 @@ impl QuotaRouterHandler {
                     .map_err(|e| TransportError::AdapterFailure(e.to_string()))?;
                 self.send_forward_response(req.request_id, response).await?;
             }
-            DropAction::Forward => {
+            DropAction::Forward(peer_id) => {
+                // RFC-0876 Rule G5.19: the hop names the peer it is for by
+                // canonical DID, and the relay resolves that name to a node
+                // id before it delivers. A name that resolves to no cached
+                // peer is **not** forwarded.
+                let destination_did =
+                    octo_protocol::node::canonical_did_from_key(peer_id.as_bytes());
+                let resolved_peer = node
+                    .resolve_named_recipient(&destination_did)
+                    .map_err(|e| TransportError::AdapterFailure(e.to_string()))?;
                 let fwd_bytes = {
                     let mut fwd = req.clone();
                     fwd.ttl -= 1;
                     fwd.hop_count += 1;
                     let body = bincode::serialize(&fwd)
                         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-                    wrap_outbound_envelope(
+                    wrap_outbound_envelope_to(
                         &node.identity_key,
                         &node.config.network_id,
+                        octo_protocol::recipient::RecipientRef::Named(destination_did.clone()),
                         octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                         body,
                         u64::from(node.config.forwarding.max_ttl),
@@ -326,8 +339,10 @@ impl QuotaRouterHandler {
                     )
                     .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?
                 };
+                // To the one peer the name resolved to, and to no other
+                // peer (RFC-0876 Rule G5.19).
                 node.transport
-                    .send_best(&fwd_bytes, &SendContext::default())
+                    .send_to_peer(&fwd_bytes, &SendContext::default(), resolved_peer.0)
                     .await?;
             }
         }

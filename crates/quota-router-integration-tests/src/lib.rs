@@ -88,6 +88,30 @@ impl NetworkSender for InProcessSender {
         Ok(())
     }
 
+    /// Deliver to **one** peer (RFC-0876 Rule G5.19).
+    ///
+    /// The in-process mesh knows which peer is which, so the peer-targeted
+    /// send is exact: the payload goes to the named peer and to no other.
+    async fn send_to_peer(
+        &self,
+        peer: [u8; 32],
+        payload: &[u8],
+        _ctx: &SendContext,
+    ) -> Result<(), TransportError> {
+        let target = {
+            let peers = self.peers.lock().unwrap();
+            peers
+                .iter()
+                .find(|(id, _)| id.0 == peer)
+                .map(|(_, s)| s.clone())
+        };
+        let Some(target) = target else {
+            return Err(TransportError::PeerUnbound);
+        };
+        let _ = target.try_send((self.self_id, payload.to_vec()));
+        Ok(())
+    }
+
     fn name(&self) -> &str {
         "in-process"
     }
@@ -105,6 +129,10 @@ pub struct MockLocalProvider {
     health: ProviderHealth,
     captured: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
     responses: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+    /// How long the provider waits before it answers. The default is
+    /// zero; a fixture sets it to model a slow provider, which is how a
+    /// forward reaches its timeout with the peer still addressable.
+    delay: Arc<Mutex<std::time::Duration>>,
 }
 
 impl MockLocalProvider {
@@ -114,7 +142,13 @@ impl MockLocalProvider {
             health: ProviderHealth::Healthy,
             captured: Arc::new(Mutex::new(Vec::new())),
             responses: Arc::new(Mutex::new(BTreeMap::new())),
+            delay: Arc::new(Mutex::new(std::time::Duration::ZERO)),
         }
+    }
+
+    /// Make the provider answer after `delay`.
+    pub fn set_delay(&self, delay: std::time::Duration) {
+        *self.delay.lock().unwrap() = delay;
     }
 
     pub fn with_health(mut self, health: ProviderHealth) -> Self {
@@ -142,6 +176,10 @@ impl LocalProvider for MockLocalProvider {
         messages: &[u8],
         _params: &ProviderCapacity,
     ) -> Result<Vec<u8>, ProviderError> {
+        let delay = *self.delay.lock().unwrap();
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
         self.captured
             .lock()
             .unwrap()

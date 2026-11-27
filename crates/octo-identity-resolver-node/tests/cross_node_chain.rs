@@ -65,7 +65,21 @@ fn resolver_identity() -> Arc<octo_wallet::identity::IdentityKey> {
 
 /// A `RemoteResolverBackend` that can sign its hop request.
 fn remote_backend(transport: Arc<octo_transport::NodeTransport>) -> Arc<dyn ResolverBackend> {
-    RemoteResolverBackend::arc_with_identity(transport, resolver_identity())
+    RemoteResolverBackend::arc_with_peers(transport, resolver_identity(), Arc::new(FixturePeers))
+}
+
+/// The peers the fixture sender knows (RFC-0876 Rule G5.19).
+///
+/// The fixture resolves **every** canonical DID to the same node id, so a
+/// test that does not care which peer is addressed still exercises the
+/// resolution step: the hop DID resolves, the request is addressed to the
+/// resolved node, and the delivery goes to that one peer.
+struct FixturePeers;
+
+impl octo_ident::PeerDirectory for FixturePeers {
+    fn node_id_for_canonical_did(&self, _did: &str) -> Option<[u8; 32]> {
+        Some([0x5Au8; 32])
+    }
 }
 
 /// Mint a canonical DID wire form from a 32-byte seed-pubkey.
@@ -117,6 +131,9 @@ struct CannedReplySender {
     /// Captured outbound borsh-encoded `NodeEnvelope` bytes; `None`
     /// until `send_request` is called at least once.
     captured_outbound: std::sync::Mutex<Option<Vec<u8>>>,
+    /// The peer the last peer-targeted request was addressed to
+    /// (RFC-0876 Rule G5.19).
+    captured_peer: std::sync::Mutex<Option<[u8; 32]>>,
 }
 
 impl CannedReplySender {
@@ -124,6 +141,7 @@ impl CannedReplySender {
         Arc::new(Self {
             reply,
             captured_outbound: std::sync::Mutex::new(None),
+            captured_peer: std::sync::Mutex::new(None),
         })
     }
 
@@ -132,6 +150,11 @@ impl CannedReplySender {
     /// happened yet.
     fn captured_outbound(&self) -> Option<Vec<u8>> {
         self.captured_outbound.lock().unwrap().clone()
+    }
+
+    /// The peer the last peer-targeted request was addressed to.
+    fn captured_peer(&self) -> Option<[u8; 32]> {
+        *self.captured_peer.lock().unwrap()
     }
 }
 
@@ -152,6 +175,22 @@ impl octo_transport::sender::NetworkSender for CannedReplySender {
         _timeout: std::time::Duration,
     ) -> Result<Vec<u8>, octo_transport::sender::TransportError> {
         *self.captured_outbound.lock().unwrap() = Some(payload.to_vec());
+        Ok(self.reply.clone())
+    }
+    /// The peer-targeted request (RFC-0876 Rule G5.19): the hop request
+    /// goes to the one peer the sender resolved the hop's canonical DID
+    /// to. The fixture answers it exactly as it answers the fan-out
+    /// request, and records the peer it was addressed to.
+    async fn send_request_to_peer(
+        &self,
+        peer: [u8; 32],
+        payload: &[u8],
+        _envelope_id: [u8; 32],
+        _ctx: &octo_transport::sender::SendContext,
+        _timeout: std::time::Duration,
+    ) -> Result<Vec<u8>, octo_transport::sender::TransportError> {
+        *self.captured_outbound.lock().unwrap() = Some(payload.to_vec());
+        *self.captured_peer.lock().unwrap() = Some(peer);
         Ok(self.reply.clone())
     }
     fn name(&self) -> &str {
@@ -285,11 +324,13 @@ async fn local_backend_yields_empty_signature_chain() {
     );
 }
 
-/// AC-15: `RemoteResolverBackend` wired to a transport with NO
-/// `send_request` senders fails-closed: the chain handler catches
-/// the `TransportError::Unsupported("no sender implements send_request")`
-/// and surfaces it via the `From<ResolverBackendError>` bridge as
-/// `IdentityResolveError::Unsupported(RemoteBackendNotWired, ...)`.
+/// AC-15: `RemoteResolverBackend` wired to a transport with NO sender
+/// that can address the resolved peer fails-closed: the hop request is
+/// not sent, and the chain handler surfaces the failure via the
+/// `From<ResolverBackendError>` bridge as
+/// `IdentityResolveError::Unsupported(RemoteBackendNotWired, ...)`
+/// (RFC-0876 Rule G5.19: a sender that cannot resolve and address the
+/// named peer MUST NOT deliver the envelope).
 #[tokio::test]
 async fn remote_backend_empty_transport_fails_closed() {
     let transport = Arc::new(octo_transport::NodeTransport::new(Vec::new()));
@@ -313,12 +354,131 @@ async fn remote_backend_empty_transport_fails_closed() {
                 "Unsupported discriminant must be RemoteBackendNotWired"
             );
             assert!(
-                msg.contains("send_request"),
-                "Unsupported message must mention send_request: {msg}"
+                msg.contains("peer"),
+                "Unsupported message must name the peer addressing: {msg}"
             );
         }
         other => panic!("expected Unsupported, got {other:?}"),
     }
+}
+
+/// RFC-0876 Rule G5.19 — the hop request reaches the one peer the
+/// sender resolved the hop's canonical DID to, and no other.
+///
+/// The sender resolves the name before it delivers, and the delivery goes
+/// to that peer. The fixture records the peer the request was addressed
+/// to, so the assertion pins the addressing, not merely that a request
+/// went out.
+#[tokio::test]
+async fn remote_backend_addresses_the_resolved_peer_only() {
+    let hop_did = canonical_did(20);
+    let canned = CannedReplySender::new(reply_for_hop(&hop_did));
+    let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
+    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc_with_peers(
+        transport_a,
+        resolver_identity(),
+        Arc::new(OnePeer { did: hop_did.clone() }),
+    );
+
+    let handler = ResolveChainHandler::new(backend_a);
+    let req = ChainResolveRequest {
+        target: canonical_did(11),
+        hops: vec![ResolverHop::local(hop_did.clone())],
+        ttl_remaining_ms: 100,
+    };
+    handler
+        .handle(&req, [0x42u8; 32])
+        .await
+        .expect("the hop resolves");
+
+    assert_eq!(
+        canned.captured_peer(),
+        Some(ONE_PEER_NODE_ID),
+        "the hop request must be addressed to the peer the name resolved to"
+    );
+}
+
+/// RFC-0876 Rule G5.19 — a name that resolves to no known peer is **not**
+/// delivered. The sender MUST NOT deliver the envelope.
+#[tokio::test]
+async fn remote_backend_refuses_an_unresolvable_hop() {
+    let canned = CannedReplySender::new(reply_for_hop(&canonical_did(20)));
+    let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
+    // The directory knows no peer by that name.
+    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc_with_peers(
+        transport_a,
+        resolver_identity(),
+        Arc::new(NoPeers),
+    );
+
+    let handler = ResolveChainHandler::new(backend_a);
+    let req = ChainResolveRequest {
+        target: canonical_did(11),
+        hops: vec![ResolverHop::local(canonical_did(20))],
+        ttl_remaining_ms: 100,
+    };
+    let err = handler
+        .handle(&req, [0x42u8; 32])
+        .await
+        .expect_err("an unresolvable hop must not be delivered");
+    let msg = format!("{err:?}");
+    assert!(
+        msg.contains("resolves to no known node"),
+        "the refusal must name the unresolved name: {msg}"
+    );
+    assert!(
+        canned.captured_outbound().is_none(),
+        "the hop request must not have been sent at all"
+    );
+}
+
+/// The node id the fixture peer resolves to.
+const ONE_PEER_NODE_ID: [u8; 32] = [0x5Au8; 32];
+
+/// A directory that knows exactly one peer, by one canonical DID.
+struct OnePeer {
+    did: String,
+}
+
+impl octo_ident::PeerDirectory for OnePeer {
+    fn node_id_for_canonical_did(&self, did: &str) -> Option<[u8; 32]> {
+        (did == self.did).then_some(ONE_PEER_NODE_ID)
+    }
+}
+
+/// A directory that knows no peer at all.
+struct NoPeers;
+
+impl octo_ident::PeerDirectory for NoPeers {
+    fn node_id_for_canonical_did(&self, _did: &str) -> Option<[u8; 32]> {
+        None
+    }
+}
+
+/// A canned reply for a hop, built the way the other fixtures build one.
+fn reply_for_hop(hop_did: &str) -> Vec<u8> {
+    let hop_sig = octo_protocol::HopSignature::new(0, hop_did.to_owned(), [0x55; 64], [0x66; 32]);
+    let chain_resp = ChainResolveResponse {
+        canonical_did: canonical_did(11),
+        public_key: [0x99u8; 32],
+        hops_traversed: 1,
+        signature_chain: vec![hop_sig],
+        envelope_id: [0x42u8; 32],
+    };
+    let payload = borsh::to_vec(&chain_resp).unwrap();
+    use octo_protocol::envelope::VERSION_TAG_V2;
+    let envelope = octo_protocol::NodeEnvelope::build(
+        octo_ident::WireDid::new(hop_did.to_owned()),
+        octo_protocol::recipient::RecipientRef::Broadcast,
+        octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN_RESPONSE,
+        payload,
+        vec![],
+        [0x42u8; 32],
+        u64::MAX,
+        VERSION_TAG_V2,
+    )
+    .unwrap();
+    borsh::to_vec(&envelope).unwrap()
 }
 
 /// AC-16: full round-trip — handler constructs response with populated

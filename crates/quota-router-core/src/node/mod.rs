@@ -27,7 +27,7 @@ use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext};
 
 use announce::SignedPayload;
-use envelope_v2::wrap_outbound_envelope;
+use envelope_v2::{wrap_outbound_envelope, wrap_outbound_envelope_to};
 use forward::{ForwardOutcome, ForwardRequestPayload, PendingRequests};
 use gossip::{monotonic_now, CapacityGossipPayload, GossipCache};
 use provider::{
@@ -717,7 +717,24 @@ impl QuotaRouterNode {
                     .await
                     .map_err(RouterNodeError::Provider)
             }
-            Destination::Remote { .. } => {
+            Destination::Remote { peer_id, .. } => {
+                // RFC-0876 Rule G5.19: the forward envelope names its
+                // recipient by canonical DID, and the sender resolves that
+                // name to a node id before it delivers. A name that
+                // resolves to no cached peer is **not** forwarded — the
+                // sender has no node it may deliver to, and delivering to
+                // somebody else is what the rule forbids.
+                let destination_did =
+                    octo_protocol::node::canonical_did_from_key(peer_id.as_bytes());
+                let resolved_peer = match self.resolve_named_recipient(&destination_did) {
+                    Ok(node_id) => node_id,
+                    Err(e) => {
+                        if let Some(m) = &self.metrics {
+                            m.record_outcome("named_recipient_unresolved");
+                        }
+                        return Err(e);
+                    }
+                };
                 // Concurrent-forward gate. If we've hit the configured
                 // cap, refuse the forward rather than queuing — keeps the
                 // in-flight set bounded so backpressure is observable to
@@ -757,9 +774,10 @@ impl QuotaRouterNode {
                 self.pending.insert(request_id, tx, self.config.node_id);
                 let fwd_body = bincode::serialize(&fwd)
                     .map_err(|e| RouterNodeError::Serialization(e.to_string()))?;
-                let fwd_bytes = wrap_outbound_envelope(
+                let fwd_bytes = wrap_outbound_envelope_to(
                     &self.identity_key,
                     &self.config.network_id,
+                    octo_protocol::recipient::RecipientRef::Named(destination_did.clone()),
                     octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                     fwd_body,
                     u64::from(self.config.forwarding.max_ttl),
@@ -769,9 +787,14 @@ impl QuotaRouterNode {
                 if let Some(m) = &self.metrics {
                     m.active_forwards.inc();
                 }
+                // The envelope goes to the one peer the name resolved to,
+                // and to no other peer (RFC-0876 Rule G5.19). When the
+                // transport cannot address that peer the send fails
+                // closed: the fan-out is not a fallback, because the
+                // fan-out delivers to peers the rule does not name.
                 let send_result = self
                     .transport
-                    .send_best(&fwd_bytes, &SendContext::default())
+                    .send_to_peer(&fwd_bytes, &SendContext::default(), resolved_peer.0)
                     .await;
                 if let Err(e) = send_result {
                     self.pending.cancel(request_id);

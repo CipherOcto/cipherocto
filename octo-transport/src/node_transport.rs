@@ -149,6 +149,132 @@ impl NodeTransport {
         }
     }
 
+    /// Send to the **one** peer named by `peer_id` (RFC-0876 Rule G5.19).
+    ///
+    /// The payload goes to the one peer whose node id is `peer_id`, and to
+    /// no other peer. The send is offered to each healthy sender in turn;
+    /// a sender that cannot address one peer answers
+    /// [`TransportError::Unsupported`] and the next one is tried. When no
+    /// healthy sender can address that peer the send fails closed with
+    /// [`TransportError::PeerUnbound`]: a sender that cannot address one
+    /// peer MUST NOT fall back to the fan-out, because the fan-out
+    /// delivers the envelope to peers the rule does not name.
+    pub async fn send_to_peer(
+        &self,
+        payload: &[u8],
+        ctx: &SendContext,
+        peer_id: [u8; 32],
+    ) -> Result<(), TransportError> {
+        let mut last_err: Option<TransportError> = None;
+        let mut attempted = false;
+        for sender in &self.senders {
+            if !sender.is_healthy() {
+                continue;
+            }
+            match sender.send_to_peer(peer_id, payload, ctx).await {
+                Ok(()) => return Ok(()),
+                Err(TransportError::Unsupported(_)) => {
+                    // This sender cannot address one peer. The next one may.
+                }
+                Err(e) => {
+                    attempted = true;
+                    last_err = Some(e);
+                }
+            }
+        }
+        if !attempted {
+            // No healthy sender can address that peer, so the envelope was
+            // not delivered. The fan-out is not a fallback.
+            return Err(TransportError::PeerUnbound);
+        }
+        Err(last_err.unwrap_or(TransportError::PeerUnbound))
+    }
+
+    /// Send a request to the **one** peer bound to `peer_id` and await its
+    /// correlated response (RFC-0876 Rule G5.19).
+    ///
+    /// The one-peer twin of [`NodeTransport::request_response`]: the same
+    /// correlation by RFC-0871 `envelope_id`, the same timeout, and the
+    /// same fail-closed refusal when no healthy sender is bound to the
+    /// peer.
+    pub async fn request_response_to_peer(
+        &self,
+        payload: &[u8],
+        envelope_id: [u8; 32],
+        context: &SendContext,
+        timeout: Duration,
+        peer_id: [u8; 32],
+    ) -> Result<Vec<u8>, TransportError> {
+        // Register the response handler BEFORE sending, for the same
+        // reason `request_response` does: the reply can arrive before
+        // the await begins.
+        let rx = {
+            let mut pending = self.pending.lock().await;
+            pending
+                .register(envelope_id)
+                .map_err(|_| TransportError::AllTransportsFailed)?
+        };
+
+        // The request goes to the one peer named by `peer_id`. A sender
+        // that cannot address one peer answers `Unsupported` and the next
+        // one is tried; when none can, the request fails closed.
+        let mut last_err: Option<TransportError> = None;
+        let mut sent = false;
+        let mut attempted = false;
+        for sender in &self.senders {
+            if !sender.is_healthy() {
+                continue;
+            }
+            match sender
+                .send_request_to_peer(peer_id, payload, envelope_id, context, timeout)
+                .await
+            {
+                Ok(reply) => {
+                    sent = true;
+                    if !reply.is_empty() {
+                        let mut pending = self.pending.lock().await;
+                        let _ = pending.complete(envelope_id, reply);
+                    }
+                    break;
+                }
+                Err(TransportError::Unsupported(_)) => {
+                    // This sender cannot address one peer. The next one may.
+                }
+                Err(e) => {
+                    attempted = true;
+                    last_err = Some(e);
+                }
+            }
+        }
+
+        if !sent {
+            let mut pending = self.pending.lock().await;
+            pending.cancel(envelope_id);
+            if !attempted {
+                // No healthy sender can address that peer, so the request
+                // was not sent. The fan-out is not a fallback.
+                return Err(TransportError::PeerUnbound);
+            }
+            return Err(last_err.unwrap_or(TransportError::AllTransportsFailed));
+        }
+
+        if !sent {
+            let mut pending = self.pending.lock().await;
+            pending.cancel(envelope_id);
+            return Err(last_err.unwrap_or(TransportError::AllTransportsFailed));
+        }
+
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(payload)) => Ok(payload),
+            Ok(Err(_)) => Err(TransportError::AllTransportsFailed),
+            Err(_elapsed) => {
+                let mut pending = self.pending.lock().await;
+                pending.cancel(envelope_id);
+                Err(TransportError::AllTransportsFailed)
+            }
+        }
+    }
+
     /// Dispatch an inbound payload to all registered receivers.
     /// Calls `on_receive()` on each receiver in registration order.
     /// Returns first error (fail-fast) or Ok if all succeed.
@@ -366,6 +492,124 @@ mod tests {
                 should_fail: true,
             }
         }
+    }
+
+    /// A sender that can address **one** peer (RFC-0876 Rule G5.19).
+    ///
+    /// It records the peer it was asked to address, so a test can pin that
+    /// the delivery went to that peer and to no other.
+    struct PeerSender {
+        name: String,
+        healthy: bool,
+        seen: std::sync::Mutex<Vec<[u8; 32]>>,
+    }
+
+    impl PeerSender {
+        fn new(name: &str) -> Self {
+            Self {
+                name: name.to_string(),
+                healthy: true,
+                seen: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn seen(&self) -> Vec<[u8; 32]> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl NetworkSender for PeerSender {
+        async fn send(&self, _payload: &[u8], _ctx: &SendContext) -> Result<(), TransportError> {
+            Ok(())
+        }
+
+        async fn send_to_peer(
+            &self,
+            peer: [u8; 32],
+            _payload: &[u8],
+            _ctx: &SendContext,
+        ) -> Result<(), TransportError> {
+            if !self.healthy {
+                return Err(TransportError::Unhealthy);
+            }
+            self.seen.lock().unwrap().push(peer);
+            Ok(())
+        }
+
+        fn name(&self) -> &str {
+            &self.name
+        }
+
+        fn is_healthy(&self) -> bool {
+            self.healthy
+        }
+    }
+
+    /// RFC-0876 Rule G5.19: the one-peer send reaches the peer it names,
+    /// and the fan-out is not a fallback.
+    ///
+    /// A sender that cannot address one peer answers `Unsupported`, and
+    /// the sender that can answers it. The peer-targeted send must reach
+    /// the second one and record **only** the peer it was asked for.
+    #[tokio::test]
+    async fn send_to_peer_reaches_the_named_peer_and_no_other() {
+        let plain = Arc::new(MockSender::new("plain"));
+        let peer_sender = Arc::new(PeerSender::new("peer"));
+        let transport = NodeTransport::new(vec![plain, peer_sender.clone()]);
+
+        transport
+            .send_to_peer(b"payload", &ctx(), [0x11u8; 32])
+            .await
+            .expect("the peer sender answers");
+
+        assert_eq!(
+            peer_sender.seen(),
+            vec![[0x11u8; 32]],
+            "the delivery must reach the named peer, and only it"
+        );
+    }
+
+    /// RFC-0876 Rule G5.19: when no sender can address the named peer,
+    /// the send fails closed. It MUST NOT fall back to the fan-out.
+    #[tokio::test]
+    async fn send_to_peer_fails_closed_when_no_sender_can_address_the_peer() {
+        let plain = Arc::new(MockSender::new("plain"));
+        let transport = NodeTransport::new(vec![plain]);
+
+        let err = transport
+            .send_to_peer(b"payload", &ctx(), [0x22u8; 32])
+            .await
+            .expect_err("no sender can address the peer");
+
+        assert!(
+            matches!(err, TransportError::PeerUnbound),
+            "the refusal must be the unbound-peer error, got {err:?}"
+        );
+    }
+
+    /// RFC-0876 Rule G5.19: the request twin fails closed the same way,
+    /// and it does not leave a pending response registered.
+    #[tokio::test]
+    async fn request_response_to_peer_fails_closed_when_no_sender_can_address_the_peer() {
+        let plain = Arc::new(MockSender::new("plain"));
+        let transport = NodeTransport::new(vec![plain]);
+
+        let err = transport
+            .request_response_to_peer(
+                b"payload",
+                [0x33u8; 32],
+                &ctx(),
+                Duration::from_millis(50),
+                [0x44u8; 32],
+            )
+            .await
+            .expect_err("no sender can address the peer");
+
+        assert!(
+            matches!(err, TransportError::PeerUnbound),
+            "the refusal must be the unbound-peer error, got {err:?}"
+        );
     }
 
     #[async_trait]

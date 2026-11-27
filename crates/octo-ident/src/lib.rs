@@ -43,8 +43,8 @@ pub use chain::{
 pub use in_memory_did_registry::InMemoryDidRegistry;
 pub use registry::{DidDocument, DidRegistry, DidRegistryError};
 pub use resolver_backend::{
-    BackendResolveOutcome, LocalResolverBackend, ResolverBackend, ResolverBackendError,
-    ResolverChainContext,
+    BackendResolveOutcome, LocalResolverBackend, PeerDirectory, ResolverBackend,
+    ResolverBackendError, ResolverChainContext,
 };
 pub use rich_document::{
     check_controller_cycles, CapabilityDelegation, ControllerCycleError, ControllerReference,

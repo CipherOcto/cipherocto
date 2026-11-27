@@ -60,6 +60,15 @@ pub enum TransportError {
         /// The ceiling the payload exceeded.
         ceiling: usize,
     },
+
+    /// No healthy sender is bound to the peer the envelope names.
+    ///
+    /// RFC-0876 Rule G5.19: a sender that cannot resolve the name to a
+    /// node it knows MUST NOT deliver the envelope. The one-peer send
+    /// fails closed with this rather than falling back to the fan-out,
+    /// because the fan-out delivers to peers the rule does not name.
+    #[error("no healthy sender is bound to the peer the envelope names")]
+    PeerUnbound,
 }
 
 /// General-purpose outbound transport trait.
@@ -121,6 +130,55 @@ pub trait NetworkSender: Send + Sync {
     /// sender that does not declare that code.
     fn transport_type(&self) -> Option<u16> {
         None
+    }
+
+    /// Send a request to **one** peer and await its correlated response.
+    ///
+    /// The request/response twin of [`NetworkSender::send_to_peer`], and
+    /// the peer-scoped counterpart of [`NetworkSender::send_request`].
+    ///
+    /// The default **refuses** with [`TransportError::Unsupported`], for
+    /// the same reason: a sender that cannot address one peer MUST NOT
+    /// fall back to the fan-out.
+    async fn send_request_to_peer(
+        &self,
+        _peer: [u8; 32],
+        _payload: &[u8],
+        _envelope_id: [u8; 32],
+        _context: &SendContext,
+        _timeout: std::time::Duration,
+    ) -> Result<Vec<u8>, TransportError> {
+        Err(TransportError::Unsupported(
+            "this sender cannot address a single peer".to_owned(),
+        ))
+    }
+
+    /// Send a payload to **one** peer, and to no other peer.
+    ///
+    /// RFC-0876 Rule G5.19: a sender that addresses an envelope to
+    /// `RecipientRef::Named(did)` MUST deliver that envelope to the node
+    /// whose canonical DID is `did`, and to no other node. A sender that
+    /// can reach a named peer answers that here.
+    ///
+    /// The default **refuses** with [`TransportError::Unsupported`]: a
+    /// sender that cannot address one peer MUST NOT fall back to the
+    /// fan-out, because the fan-out delivers the envelope to peers the
+    /// rule does not name. A substrate whose carrier reaches one peer at a
+    /// time (a TCP connection to that peer, say) overrides this.
+    ///
+    /// `peer` is the **node id** of the peer — 32 bytes — because the
+    /// transport layer is envelope-agnostic and does not know a DID form.
+    /// The caller that knows the canonical DID resolves it to a node id
+    /// first (RFC-0876 Rule G5.19).
+    async fn send_to_peer(
+        &self,
+        _peer: [u8; 32],
+        _payload: &[u8],
+        _context: &SendContext,
+    ) -> Result<(), TransportError> {
+        Err(TransportError::Unsupported(
+            "this sender cannot address a single peer".to_owned(),
+        ))
     }
 }
 

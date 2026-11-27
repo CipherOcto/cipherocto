@@ -177,6 +177,26 @@ pub trait ResolverBackend: Send + Sync {
     ) -> Result<BackendResolveOutcome, ResolverBackendError>;
 }
 
+/// Layer B trait: the peers a sender knows, keyed by canonical DID.
+///
+/// RFC-0876 Rule G5.19: a sender that addresses an envelope to
+/// `RecipientRef::Named(did)` MUST deliver that envelope to the node
+/// whose canonical DID is `did`, and to no other node. If the sender
+/// cannot resolve `did` to a node it knows, it MUST NOT deliver the
+/// envelope. The resolution is therefore a **sender-side** step, and this
+/// trait is where the knowledge it needs lives.
+///
+/// Layer B lifetime: years-stable per CLAUDE.md §crate-level stability.
+/// Variant additions land via additive RFC; the trait itself is closed
+/// for modification.
+pub trait PeerDirectory: Send + Sync {
+    /// The node id of the peer whose canonical DID is `did`.
+    ///
+    /// `None` when the sender knows no peer by that name. The caller
+    /// MUST then refuse to deliver rather than deliver to somebody else.
+    fn node_id_for_canonical_did(&self, did: &str) -> Option<[u8; 32]>;
+}
+
 /// In-process `ResolverBackend` that delegates to the local
 /// `DidRegistry`. Mirrors mission `0871b-cross-domain-resolution-impl`
 /// behavior (no cross-network I/O, no signing) but exposes the

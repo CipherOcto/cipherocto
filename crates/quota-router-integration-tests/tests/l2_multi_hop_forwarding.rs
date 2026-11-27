@@ -14,7 +14,6 @@
 
 use std::time::Duration;
 
-use quota_router_core::node::provider::RouterNodeId;
 use quota_router_core::node::RouterNodeError;
 use quota_router_integration_tests::{make_request, TestCluster};
 
@@ -236,10 +235,17 @@ async fn l2_t8_forward_timeout() {
         cluster.node_mut(0).await.config.forwarding.forward_timeout = Duration::from_millis(50);
     }
 
-    // Sever node 1 from the in-process mesh so the forward goes into
-    // the void. The originator's gossip cache is untouched, so its
-    // select_destinations still picks node 1.
-    cluster.sever_peer(RouterNodeId([2u8; 32]));
+    // Make node 1's provider answer later than the originator's forward
+    // timeout, so the forward goes into the void: the originator waits
+    // for a reply that never comes.
+    //
+    // The peer stays addressable on purpose. A peer-addressed forward
+    // (RFC-0876 Rule G5.19) refuses to deliver to a peer the transport
+    // cannot address, so severing the peer would now fail fast instead
+    // of timing out — and the timeout is what this test is about.
+    cluster.nodes[1]
+        .provider
+        .set_delay(Duration::from_millis(500));
 
     let ctx = make_request("gpt-4o");
     let result = tokio::time::timeout(

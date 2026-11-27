@@ -130,6 +130,15 @@ pub struct RemoteResolverBackend {
     /// The outbound hop request carries a signature under this key, so a
     /// backend without one cannot produce a request the receiver admits.
     identity: Option<Arc<octo_wallet::identity::IdentityKey>>,
+    /// The peers this sender knows, keyed by canonical DID
+    /// (RFC-0876 Rule G5.19).
+    ///
+    /// The hop request names the hop by its canonical DID, so the sender
+    /// MUST resolve that name to a node before it delivers, and MUST NOT
+    /// deliver when it cannot. A backend without a directory therefore
+    /// refuses every hop rather than delivering to every healthy
+    /// transport.
+    peers: Option<Arc<dyn octo_ident::PeerDirectory>>,
 }
 
 impl RemoteResolverBackend {
@@ -151,6 +160,7 @@ impl RemoteResolverBackend {
         Self {
             transport,
             identity: None,
+            peers: None,
         }
     }
 
@@ -168,6 +178,27 @@ impl RemoteResolverBackend {
         Self {
             transport,
             identity: Some(identity),
+            peers: None,
+        }
+    }
+
+    /// Construct a `RemoteResolverBackend` bound to the resolver's own
+    /// identity **and** to the peers it knows (RFC-0876 Rule G5.19).
+    ///
+    /// The peer directory is what turns the hop's canonical DID into a
+    /// node the sender may deliver to. A backend without one refuses every
+    /// hop: the sender cannot resolve the name, and a sender that cannot
+    /// resolve a name MUST NOT deliver the envelope.
+    #[must_use]
+    pub fn with_peers(
+        transport: Arc<NodeTransport>,
+        identity: Arc<octo_wallet::identity::IdentityKey>,
+        peers: Arc<dyn octo_ident::PeerDirectory>,
+    ) -> Self {
+        Self {
+            transport,
+            identity: Some(identity),
+            peers: Some(peers),
         }
     }
 
@@ -186,6 +217,17 @@ impl RemoteResolverBackend {
         identity: Arc<octo_wallet::identity::IdentityKey>,
     ) -> Arc<dyn ResolverBackend> {
         Arc::new(Self::with_identity(transport, identity))
+    }
+
+    /// Convenience: wrap a peer-bound backend in `Arc<dyn ResolverBackend>`
+    /// for handler injection (RFC-0876 Rule G5.19).
+    #[must_use]
+    pub fn arc_with_peers(
+        transport: Arc<NodeTransport>,
+        identity: Arc<octo_wallet::identity::IdentityKey>,
+        peers: Arc<dyn octo_ident::PeerDirectory>,
+    ) -> Arc<dyn ResolverBackend> {
+        Arc::new(Self::with_peers(transport, identity, peers))
     }
 }
 
@@ -243,6 +285,24 @@ impl ResolverBackend for RemoteResolverBackend {
                 "this identity's key is not 32 bytes and cannot sign a hop request".to_owned(),
             )
         })?;
+        // RFC-0876 Rule G5.19: the sender resolves the hop's canonical DID
+        // to a node before it delivers, and MUST NOT deliver when it
+        // cannot. The hop request names one node, so the delivery must go
+        // to that node and to no other.
+        let peers = self.peers.as_ref().ok_or_else(|| {
+            octo_ident::ResolverBackendError::Unsupported(
+                "the remote resolver backend has no peer directory, so it cannot resolve the \
+                 hop's canonical DID to a node (RFC-0876 Rule G5.19); construct it with \
+                 RemoteResolverBackend::with_peers"
+                    .to_owned(),
+            )
+        })?;
+        let hop_node_id = peers.node_id_for_canonical_did(hop_did).ok_or_else(|| {
+            octo_ident::ResolverBackendError::Unsupported(format!(
+                "the hop {hop_did} resolves to no known node, so the hop request was not sent \
+                 (RFC-0876 Rule G5.19)"
+            ))
+        })?;
         let from_did = octo_protocol::node::signature_did_from_key(&pk);
         let expires_at_unix_ms = {
             use octo_protocol::time::Clock;
@@ -299,21 +359,36 @@ impl ResolverBackend for RemoteResolverBackend {
         //    the response surfaces the underlying cause.
         let reply_bytes = self
             .transport
-            .request_response(
+            .request_response_to_peer(
                 &bytes,
                 envelope.envelope_id,
                 &SendContext::default(),
                 RESOLVE_TIMEOUT,
+                hop_node_id,
             )
             .await
             .map_err(|e| match e {
                 octo_transport::sender::TransportError::Unsupported(msg) => {
                     octo_ident::ResolverBackendError::Unsupported(format!(
-                        "request_response: {msg}"
+                        "request_response_to_peer: {msg}"
                     ))
                 }
+                // No healthy sender can address the resolved peer. That is
+                // a wiring problem, not a data problem, so it surfaces on
+                // the operator's `Unsupported` channel rather than as a
+                // storage failure (RFC-0876 Rule G5.19: the hop request
+                // was not sent).
+                octo_transport::sender::TransportError::PeerUnbound => {
+                    octo_ident::ResolverBackendError::Unsupported(
+                        "no healthy sender can address the peer the hop resolved to, so the hop \
+                         request was not sent (RFC-0876 Rule G5.19)"
+                            .to_owned(),
+                    )
+                }
                 other => {
-                    octo_ident::ResolverBackendError::Backing(format!("request_response: {other}"))
+                    octo_ident::ResolverBackendError::Backing(format!(
+                        "request_response_to_peer: {other}"
+                    ))
                 }
             })?;
 

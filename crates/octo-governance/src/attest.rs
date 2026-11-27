@@ -264,10 +264,34 @@ fn attestation_envelope(
 /// — is returned **exactly as it is**: this boundary holds only the
 /// string, so it treats such a value as unverified (Rule F8) rather
 /// than guessing a form for it.
-fn canonicalize_attestation_did(did: &str) -> String {
-    match octo_ident::did_forms::legacy_hex_did_to_key(did) {
-        Some(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
-        None => did.to_owned(),
+fn canonicalize_attestation_did(did: &str) -> Result<String, GovernanceError> {
+    // The tree's own vocabulary, not a second copy of the shape rules:
+    // `parse_identity_did` reads a DID by shape (RFC-0874 §A2), re-mints
+    // the retired hex spellings by the key they carry, and leaves the
+    // canonical and signature forms alone.
+    //
+    // The two refusals are told apart, because they mean different
+    // things:
+    //
+    // - the **retired base32** spelling is refused outright. It is an
+    //   identity form that this tree has retired, so recording it in an
+    //   attestation envelope would put a dead spelling into a content
+    //   address.
+    // - a value that is not an identity form at all is left exactly as
+    //   it is. An attestation's subject may be a scoped DID, and this
+    //   boundary holds only the string, so it treats such a value as
+    //   unverified (Rule F8) rather than guessing a form for it.
+    match octo_ident::did_forms::parse_identity_did(did) {
+        Ok(canonical) => Ok(canonical.as_str().to_owned()),
+        Err(octo_ident::DidError::LegacyFormExpired) => {
+            Err(GovernanceError::InvalidArgument {
+                reason: format!(
+                    "{did}: the retired base32 spelling must not be recorded in an attestation \
+                     envelope"
+                ),
+            })
+        }
+        Err(_) => Ok(did.to_owned()),
     }
 }
 
@@ -352,8 +376,8 @@ pub fn attest_v2(
     // is: this boundary holds only the string, so it treats such a
     // value as unverified (Rule F8) rather than guessing a form for
     // it.
-    let subject_did_canonical = canonicalize_attestation_did(subject_did);
-    let signer_did_canonical = canonicalize_attestation_did(&signer_did_raw);
+    let subject_did_canonical = canonicalize_attestation_did(subject_did)?;
+    let signer_did_canonical = canonicalize_attestation_did(&signer_did_raw)?;
     let subject_moved = subject_did_canonical != subject_did;
     let signer_moved = signer_did_canonical != signer_did_raw;
 

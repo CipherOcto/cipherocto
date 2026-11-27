@@ -91,15 +91,20 @@ pub struct AttestationReceipt {
     /// names **moved** to the canonical identity form (RFC-0873
     /// Rule F10).
     ///
-    /// The switch of the wallet's DID to the canonical form moved the
-    /// signer's DID, and the signer's DID is inside the canonical
-    /// envelope, so the attestation's **content address** moved with
-    /// it. A ledger that recorded the old address holds a row under a
-    /// key that no longer names the attestation; the mapping is what
-    /// lets it find the new one.
+    /// The signer's DID is inside the canonical envelope, so a signer
+    /// whose DID moved also moved the attestation's **content address**.
+    /// A ledger that recorded the old address holds a row under a key
+    /// that no longer names the attestation; the mapping is what lets it
+    /// find the new one.
     ///
-    /// `None` when nothing moved, which is the ordinary case: an
-    /// attestation whose DIDs were already canonical.
+    /// `None` when nothing moved, which is the ordinary case. It is
+    /// worth being precise about which case that is: the wallet's
+    /// signer DID is canonical **already** — `IdentityKey::did()`
+    /// returns the canonical form — so a wallet-signed attestation
+    /// records `None`, and only a signer that presents a retired hex
+    /// spelling (a legacy key store, a CLI argument typed in the old
+    /// form) moves the address. The mapping covers the transition; it
+    /// is not a record that the transition happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub did_migration: Option<AttestationDidMigration>,
 }

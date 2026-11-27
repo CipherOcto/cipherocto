@@ -90,8 +90,15 @@ pub struct PersistedRegistry {
 /// same as "this entry is canonical" — see
 /// [`canonicalize_holder_did`].
 fn legacy_hex_canonical_did(did: &str) -> Option<String> {
-    let key = octo_ident::did_forms::legacy_hex_did_to_key(did)?;
-    Some(octo_ident::did_forms::canonical_did_from_key(&key).to_string())
+    // The tree's own vocabulary, not a second copy of the shape rules:
+    // `parse_identity_did` reads a DID by shape (RFC-0874 §A2), re-mints
+    // the retired hex spellings by the key they carry, leaves the
+    // canonical and signature forms alone, and refuses the retired
+    // base32 spelling.
+    match octo_ident::did_forms::parse_identity_did(did) {
+        Ok(canonical) => Some(canonical.as_str().to_owned()),
+        Err(_) => None,
+    }
 }
 
 /// The form a holder DID is **compared** in.
@@ -260,9 +267,12 @@ fn load_registry(wallet_root: &Path) -> Result<PersistedRegistry, PersistError> 
     //
     // The rewrite is by A2 — the legacy hex form carries the key, so an
     // entry re-mints without a key source. An entry whose holder DID
-    // is not a legacy hex form is left untouched and reported; the
+    // is not a legacy hex form is left untouched and reported. The
     // lookup path compares canonically, so such an entry still matches
-    // the holder it names.
+    // the holder it names **when that holder is spelled in a form the
+    // vocabulary reads** — the canonical form and the signature form
+    // both read as the same holder, and a value that is not an identity
+    // form at all reads as no holder.
     //
     // A write failure is **not** fatal: the in-memory registry is
     // already canonical, and the next load migrates again and lands on

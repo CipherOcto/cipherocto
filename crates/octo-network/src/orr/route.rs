@@ -36,7 +36,7 @@ use std::collections::BTreeSet;
 
 use crate::dot::domain::PlatformType;
 
-use super::types::TransportVector;
+use super::types::{TransportVector, MAX_HOP_COUNT, MIN_HOP_COUNT};
 
 /// The DOT envelope's overhead in bytes: the serialised RFC-0850
 /// `DeterministicEnvelope` without its payload.
@@ -102,6 +102,29 @@ pub fn is_always_excluded(platform: PlatformType) -> bool {
     )
 }
 
+/// Whether the carrier is excluded from an onion route of `hop_count` hops.
+///
+/// §2.7.7's rule, with the threshold that depends on the route's own hop
+/// count: "a carrier whose ceiling is ≤ `DOT_OVERHEAD +
+/// ONION_OVERHEAD(H) = 282 + (320 + 370 * H)` bytes cannot carry an `H`-hop
+/// onion **with any payload**, and such a transport **MUST be excluded from
+/// onion routes by route selection".
+///
+/// A carrier with **no finite byte ceiling** imposes no bound and is never
+/// excluded by this rule. The character-valued ceilings of QQ, WeChat,
+/// Reddit, DingTalk and Lark bound characters rather than bytes, so they are
+/// not excluded by this rule either — §2.7.7 requires a source to check
+/// a message's size against such a carrier separately.
+pub fn is_excluded_at(platform: PlatformType, hop_count: u16) -> bool {
+    match carrier_max_payload(platform) {
+        Some(ceiling) => {
+            let threshold = DOT_OVERHEAD as i64 + onion_overhead(hop_count) as i64;
+            ceiling as i64 <= threshold
+        }
+        None => false,
+    }
+}
+
 /// The maximum payload a route of `hop_count` hops over the given carriers
 /// can carry.
 ///
@@ -123,15 +146,38 @@ pub fn max_plaintext(carriers: &[PlatformType], hop_count: u16) -> i64 {
         });
     }
     match bound {
-        // If every hop is unbounded, the source's own payload limit governs.
-        None => MAX_FINITE_CEILING as i64 - overhead,
+        // If every hop is unbounded, the source's own payload limit governs
+        // — and that limit is the protocol maximum of §3.4, **65536 bytes**.
+        //
+        // It is **not** `MAX_FINITE_CEILING - overhead`: that figure is the
+        // largest value a *finite* carrier (Matrix) permits, and it already
+        // has the overhead subtracted from it. Subtracting the overhead a
+        // second time understates the bound by the overhead, and §3.4's
+        // 68816-byte envelope — the arithmetic maximum at the maximum route
+        // — then comes out unconstructible, which §3.4 says it is not: "the
+        // 68816-byte envelope is constructible after all" on a route whose
+        // hops are all unbounded.
+        None => crate::orr::types::MAX_PAYLOAD as i64,
         Some(value) => value,
     }
 }
 
 /// Whether a route over the given carriers is admissible for a payload of
 /// `payload_len` bytes.
+///
+/// A route is admissible only when **both** hold:
+///
+/// - its hop count is in the protocol's range of 2 to 8 (§3.4: "A route
+///   with `hop_count < 2` MUST be rejected at construction and MUST be
+///   dropped at the relays, and a route with `hop_count > 8` MUST be
+///   rejected at construction"), and
+/// - its `MAX_PLAINTEXT` is at least 1, which is the same §2.7.7 rule the
+///   carrier exclusion implements ("the route is admissible only when
+///   `MAX_PLAINTEXT(route) ≥ 1`").
 pub fn route_admits(carriers: &[PlatformType], hop_count: u16, payload_len: usize) -> bool {
+    if !(MIN_HOP_COUNT..=MAX_HOP_COUNT).contains(&hop_count) {
+        return false;
+    }
     let bound = max_plaintext(carriers, hop_count);
     bound >= 1 && payload_len as i64 <= bound
 }
@@ -154,8 +200,15 @@ pub enum CarrierSelectionStrategy {
 
 /// Multi-transport path builder.
 ///
-/// Constructs onion paths where each hop uses a different carrier
-/// to maximize censorship resistance and traffic analysis resistance.
+/// Constructs onion paths where each hop uses a different carrier.
+///
+/// **What this builder does and does not claim.** It **ranks** candidate
+/// carriers by the strategy given, and it **excludes** the carriers that
+/// §2.7.7 excludes. It does **not** deliver censorship resistance or
+/// traffic-analysis resistance, and it does not claim them: §8's diversity
+/// objective is a **target, not a constraint**, the `censorship_score` it
+/// ranks on is **source-local** with no published provenance (§5.2.1), and
+/// nothing here makes the route unobservable.
 pub struct MultiTransportPathBuilder {
     /// Available carriers per hop position
     available: Vec<Vec<TransportVector>>,
@@ -179,14 +232,24 @@ impl MultiTransportPathBuilder {
 
     /// Build the path by selecting one carrier per hop.
     ///
-    /// Maximizes transport diversity: each hop picks a different
-    /// transport_type when possible.
+    /// Each hop picks a different `transport_type` when the strategy is
+    /// diversity, and the carriers §2.7.7 excludes are never picked.
+    ///
+    /// A hop with **no** admissible carrier contributes nothing, so the
+    /// returned path can be **shorter** than the hop count that was added.
+    /// The caller checks the result's length against the hop count it
+    /// intended: a path shorter than the route's hop count is not a route.
     pub fn build(&self) -> Vec<TransportVector> {
         let mut selected = Vec::with_capacity(self.available.len());
         let mut used_types: BTreeSet<u16> = BTreeSet::new();
+        // The route being built has one hop per added hop position, so the
+        // exclusion threshold is the one for that hop count.
+        let hop_count = u16::try_from(self.available.len()).unwrap_or(u16::MAX);
 
         for carriers in &self.available {
-            let best = self.select_best_carrier(carriers, &used_types);
+            let Some(best) = self.select_best_carrier(carriers, &used_types, hop_count) else {
+                continue;
+            };
             used_types.insert(best.transport_type);
             selected.push(best);
         }
@@ -195,49 +258,61 @@ impl MultiTransportPathBuilder {
     }
 
     /// Select the best carrier from available options, preferring unused types.
+    ///
+    /// The carriers §2.7.7 excludes are removed **before** the ranking, not
+    /// after it: "a carrier whose ceiling is ≤ `DOT_OVERHEAD +
+    /// ONION_OVERHEAD(H)` cannot carry an `H`-hop onion with any payload and
+    /// **MUST be excluded** from onion routes by route selection". The
+    /// threshold is the one for **the route being built**, so it is applied
+    /// with this path's own hop count.
+    ///
+    /// `None` means the hop has **no** admissible carrier.
     fn select_best_carrier(
         &self,
         carriers: &[TransportVector],
         used_types: &BTreeSet<u16>,
-    ) -> TransportVector {
-        match self.strategy {
+        hop_count: u16,
+    ) -> Option<TransportVector> {
+        let admissible: Vec<&TransportVector> = carriers
+            .iter()
+            .filter(
+                |carrier| match PlatformType::from_u16(carrier.transport_type) {
+                    Some(platform) => !is_excluded_at(platform, hop_count),
+                    // A transport type this build does not know is not on the
+                    // RFC-0850 exclusion list, so it is not excluded here.
+                    None => true,
+                },
+            )
+            .collect();
+
+        let best = match self.strategy {
             CarrierSelectionStrategy::MaxDiversity => {
                 // Prefer carrier with unused transport_type, highest censorship_score
-                carriers
-                    .iter()
-                    .max_by(|a, b| {
-                        let a_new = !used_types.contains(&a.transport_type) as u8;
-                        let b_new = !used_types.contains(&b.transport_type) as u8;
-                        a_new
-                            .cmp(&b_new)
-                            .then(a.censorship_score.cmp(&b.censorship_score))
-                    })
-                    .cloned()
-                    .unwrap_or_else(|| carriers[0].clone())
-            }
-            CarrierSelectionStrategy::CensorshipResistance => carriers
-                .iter()
-                .max_by_key(|c| c.censorship_score)
-                .cloned()
-                .unwrap_or_else(|| carriers[0].clone()),
-            CarrierSelectionStrategy::Bandwidth => carriers
-                .iter()
-                .max_by_key(|c| c.bandwidth_class)
-                .cloned()
-                .unwrap_or_else(|| carriers[0].clone()),
-            CarrierSelectionStrategy::Balanced => carriers
-                .iter()
-                .max_by_key(|c| {
-                    let diversity_bonus = if !used_types.contains(&c.transport_type) {
-                        100u16
-                    } else {
-                        0
-                    };
-                    diversity_bonus + c.censorship_score as u16 + c.bandwidth_class as u16
+                admissible.iter().copied().max_by(|a, b| {
+                    let a_new = !used_types.contains(&a.transport_type) as u8;
+                    let b_new = !used_types.contains(&b.transport_type) as u8;
+                    a_new
+                        .cmp(&b_new)
+                        .then(a.censorship_score.cmp(&b.censorship_score))
                 })
-                .cloned()
-                .unwrap_or_else(|| carriers[0].clone()),
-        }
+            }
+            CarrierSelectionStrategy::CensorshipResistance => admissible
+                .iter()
+                .copied()
+                .max_by_key(|c| c.censorship_score),
+            CarrierSelectionStrategy::Bandwidth => {
+                admissible.iter().copied().max_by_key(|c| c.bandwidth_class)
+            }
+            CarrierSelectionStrategy::Balanced => admissible.iter().copied().max_by_key(|c| {
+                let diversity_bonus = if !used_types.contains(&c.transport_type) {
+                    100u16
+                } else {
+                    0
+                };
+                diversity_bonus + c.censorship_score as u16 + c.bandwidth_class as u16
+            }),
+        };
+        best.cloned()
     }
 
     /// Compute transport diversity score for a path.
@@ -319,6 +394,12 @@ pub struct RouteRotator {
     pub config: RotationConfig,
     /// Whether rotation is in progress
     pub rotation_in_progress: bool,
+    /// Whether a suspicion-based rotation has been triggered (§9's
+    /// "relay compromise suspicion" trigger).
+    ///
+    /// The suspicion is observed outside this crate, so the trigger is a flag
+    /// the caller sets with [`RouteRotator::trigger_rotation`].
+    pub suspicion_triggered: bool,
 }
 
 impl RouteRotator {
@@ -330,6 +411,7 @@ impl RouteRotator {
             current_epoch: 0,
             config,
             rotation_in_progress: false,
+            suspicion_triggered: false,
         }
     }
 
@@ -348,10 +430,7 @@ impl RouteRotator {
             RotationTrigger::TimeBased => {
                 current_epoch.saturating_sub(self.current_epoch) >= self.config.interval
             }
-            RotationTrigger::SuspicionBased => {
-                // Suspicion-based rotation is triggered externally via `trigger_rotation()`
-                false
-            }
+            RotationTrigger::SuspicionBased => self.suspicion_triggered,
             RotationTrigger::Manual => false,
         }
     }
@@ -359,10 +438,27 @@ impl RouteRotator {
     /// Start seamless rotation: establish new route while old is still active.
     ///
     /// Returns true if rotation started successfully.
+    ///
+    /// The new route id **must differ** from the current one. §9 item 2: "A
+    /// new `route_id`. The route id is derived from the preimage of §2.1, so
+    /// a fresh `route_nonce` yields a fresh route id. **The new route id MUST
+    /// differ from the old one**; a source that cannot guarantee that MUST NOT
+    /// rotate onto the old route id." Rotating onto the old id would restart
+    /// the counter on an unchanged route id, which §9 item 4 calls safe
+    /// "**only** because the route id is new" — so it would repeat every
+    /// `message_id` on the route.
     pub fn start_rotation(&mut self, new_route_id: [u8; 32]) -> bool {
         if self.rotation_in_progress {
             return false; // already rotating
         }
+        if self.current_route == Some(new_route_id) {
+            // The new route id must differ from the old one (§9 item 2).
+            return false;
+        }
+        if self.next_route == Some(new_route_id) {
+            return false;
+        }
+        self.suspicion_triggered = false;
         if self.config.seamless {
             self.next_route = Some(new_route_id);
             self.rotation_in_progress = true;
@@ -386,11 +482,19 @@ impl RouteRotator {
         true
     }
 
-    /// Trigger suspicion-based rotation.
+    /// Whether a suspicion-based rotation has been triggered.
+    ///
+    /// §9 lists "Relay compromise suspicion" among the five rotation
+    /// triggers. The suspicion itself is **outside** this crate: it is
+    /// something the node observes about a relay, and this type does not
+    /// observe anything. So the trigger is a **flag** the caller sets, and
+    /// [`RouteRotator::should_rotate`] then reports the rotation as due.
+    ///
+    /// The flag is cleared by [`RouteRotator::start_rotation`], which is what
+    /// starts the rotation.
     pub fn trigger_rotation(&mut self) {
         if self.config.trigger == RotationTrigger::SuspicionBased {
-            // The caller should call start_rotation with the new route
-            // This just marks that rotation is needed
+            self.suspicion_triggered = true;
         }
     }
 

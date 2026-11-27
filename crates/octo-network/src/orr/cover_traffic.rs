@@ -63,7 +63,9 @@ pub enum CoverPolicy {
     /// second), in **basis points**.
     ///
     /// 10000 = 1.0x. The field is a `u16`, so the representable range is 0 to
-    /// 65535 inclusive.
+    /// 65535 inclusive ([`COVER_RATIO_FIELD_MAX`]). The largest value that
+    /// still meets the cover overhead target is [`MAX_COVER_RATIO`] (4285),
+    /// and a domain above it MUST record that it exceeds the target.
     Proportional {
         /// `COVER_RATIO`: the multiple of the live rate to cover, in basis
         /// points.
@@ -84,6 +86,51 @@ pub enum CoverPolicy {
     Disabled,
 }
 
+impl CoverPolicy {
+    /// Whether the policy's values fall inside the ranges the §Operational
+    /// Requirements table permits.
+    ///
+    /// The table gives `MIN_COVER_RATE` a range of 0 to 1000000 messages per
+    /// second, and `COVER_RATIO` a range of 0 to 65535 basis points — the
+    /// range of the `u16` that carries it, so the ratio's field cannot be out
+    /// of range.
+    pub fn validate(&self) -> Result<(), CoverPolicyError> {
+        match self {
+            CoverPolicy::Constant { min_rate } if *min_rate > MAX_MIN_COVER_RATE => {
+                Err(CoverPolicyError::MinCoverRateOutOfRange {
+                    min_rate: *min_rate,
+                })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether the policy's cover fraction of the **total** exceeds the 30%
+    /// overhead target.
+    ///
+    /// §Operational Requirements: the target is a constraint on the domain's
+    /// cover fraction of the total, "whichever variant sets it". For a
+    /// `Proportional` domain the fraction is `r / (1 + r)` with
+    /// `r = ratio / 10000`, so the target is met exactly when the ratio is at
+    /// most [`MAX_COVER_RATIO`]. For a `Constant` domain the fraction is
+    /// `min_rate / (live + min_rate)`, which the ratio condition does **not**
+    /// bound at all.
+    ///
+    /// A domain that exceeds the target MUST record that it has, so this
+    /// predicate is what a source reports.
+    pub fn exceeds_overhead_target(&self, live_traffic_rate: u32) -> bool {
+        match self {
+            CoverPolicy::Proportional { ratio } => *ratio > MAX_COVER_RATIO,
+            CoverPolicy::Constant { min_rate } => {
+                // min / (live + min) > 0.30, computed without floats:
+                // 10 * min > 3 * (live + min), i.e. 7 * min > 3 * live.
+                (*min_rate as u64).saturating_mul(7) > (live_traffic_rate as u64).saturating_mul(3)
+            }
+            CoverPolicy::Burst { .. } | CoverPolicy::Disabled => false,
+        }
+    }
+}
+
 /// The label the cover payload's filler is keyed under.
 ///
 /// §4.1's family table is **exhaustive** over the labelled derivations: every
@@ -102,11 +149,50 @@ pub enum CoverPolicy {
 /// cover rate is never larger than the proportional term implies.
 pub const COVER_RATIO_DIVISOR: u32 = 10_000;
 
-/// The largest `COVER_RATIO` the `u16` that carries it can hold.
-pub const MAX_COVER_RATIO: u16 = 65_535;
+/// The largest `COVER_RATIO` that still meets the cover overhead target.
+///
+/// §Operational Requirements: "`COVER_RATIO` MUST NOT exceed 4285 basis
+/// points if the domain is to meet the overhead target", because cover over
+/// live of `r` is a fraction `r / (1 + r)` of the total, and
+/// `r / (1 + r) ≤ 0.30` is `r ≤ 3 / 7`, that is 4285 basis points.
+///
+/// A domain that needs more cover traffic than that is choosing to exceed
+/// the target, and MUST record that it has — see
+/// [`CoverPolicy::exceeds_overhead_target`].
+pub const MAX_COVER_RATIO: u16 = 4_285;
+
+/// The largest value the `u16` that carries `COVER_RATIO` can hold.
+///
+/// This is the **field's** range, not the target: the §Operational
+/// Requirements table gives the field's range as 0 to 65535 basis points,
+/// and the target's 4285 is [`MAX_COVER_RATIO`].
+pub const COVER_RATIO_FIELD_MAX: u16 = u16::MAX;
 
 /// The largest `MIN_COVER_RATE` the §Operational Requirements table permits.
 pub const MAX_MIN_COVER_RATE: u32 = 1_000_000;
+
+/// A cover policy that the RFC's configuration ranges do not permit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoverPolicyError {
+    /// `MIN_COVER_RATE` is above the §Operational Requirements table's range.
+    MinCoverRateOutOfRange {
+        /// The offending value.
+        min_rate: u32,
+    },
+}
+
+impl std::fmt::Display for CoverPolicyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CoverPolicyError::MinCoverRateOutOfRange { min_rate } => write!(
+                f,
+                "MIN_COVER_RATE {min_rate} is outside the range 0 to {MAX_MIN_COVER_RATE}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CoverPolicyError {}
 
 /// The cover rate for a domain, in messages per second (§6.2).
 ///
@@ -139,8 +225,14 @@ pub fn cover_rate(
     min_rate: u32,
     cover_ratio: u16,
 ) -> u32 {
-    let proportional =
-        (live_traffic_rate as u64 * cover_ratio as u64 / COVER_RATIO_DIVISOR as u64) as u32;
+    // The product is computed in 64 bits and the result is **saturated**,
+    // not truncated: `live_traffic_rate * cover_ratio / 10000` can exceed
+    // `u32::MAX` (a live rate of 1e9 with the largest ratio gives about
+    // 6.5e9), and a truncating cast would wrap that into a small number — a
+    // cover rate *below* the one the formula says, which is the wrong
+    // direction to fail in.
+    let proportional = (live_traffic_rate as u64 * cover_ratio as u64 / COVER_RATIO_DIVISOR as u64)
+        .min(u32::MAX as u64) as u32;
     proportional.max(min_rate)
 }
 
@@ -375,5 +467,76 @@ mod tests {
             find("Onion construction").is_none(),
             "the shipped row named the AEAD, which this RFC calls encryption/decryption"
         );
+    }
+
+    /// The proportional term is computed in 64 bits and **saturated**, never
+    /// truncated: a truncating cast would turn an over-large cover rate into
+    /// a rate *below* the one the formula says.
+    #[test]
+    fn the_proportional_term_saturates_instead_of_truncating() {
+        // 65535 basis points of a 1e9 messages/second live rate is about
+        // 6.55e9 messages/second, which does not fit in a u32.
+        assert_eq!(
+            cover_rate(1_000_000_000, 0, COVER_RATIO_FIELD_MAX),
+            u32::MAX
+        );
+        // A rate that fits is exact.
+        assert_eq!(cover_rate(1_000_000, 0, 10_000), 1_000_000);
+    }
+
+    /// `MIN_COVER_RATE`'s range is the §Operational Requirements table's, and
+    /// the policy is validated against it.
+    #[test]
+    fn the_min_cover_rate_range_is_enforced() {
+        let ok = CoverPolicy::Constant {
+            min_rate: MAX_MIN_COVER_RATE,
+        };
+        assert!(ok.validate().is_ok());
+        let too_high = CoverPolicy::Constant {
+            min_rate: MAX_MIN_COVER_RATE + 1,
+        };
+        assert_eq!(
+            too_high.validate(),
+            Err(CoverPolicyError::MinCoverRateOutOfRange {
+                min_rate: MAX_MIN_COVER_RATE + 1,
+            })
+        );
+        // The other variants carry no out-of-range value.
+        assert!(CoverPolicy::Proportional { ratio: 0 }.validate().is_ok());
+        assert!(CoverPolicy::Burst { sensitivity: 9 }.validate().is_ok());
+        assert!(CoverPolicy::Disabled.validate().is_ok());
+    }
+
+    /// The overhead target's 4285 basis points is the largest ratio that
+    /// still keeps the cover fraction of the total at or below 30%.
+    #[test]
+    fn the_overhead_target_is_the_rfc_s_cap() {
+        assert_eq!(MAX_COVER_RATIO, 4_285);
+        let at_target = CoverPolicy::Proportional {
+            ratio: MAX_COVER_RATIO,
+        };
+        assert!(!at_target.exceeds_overhead_target(0));
+        let over_target = CoverPolicy::Proportional {
+            ratio: MAX_COVER_RATIO + 1,
+        };
+        assert!(over_target.exceeds_overhead_target(0));
+    }
+
+    /// A `Constant` domain's overhead is set by its floor, and the ratio
+    /// condition does not bound it: the fraction is `min / (live + min)`.
+    #[test]
+    fn the_constant_variant_reports_its_own_overhead() {
+        // 3 messages/second of cover against 10 live is 23% of the total.
+        let under = CoverPolicy::Constant { min_rate: 3 };
+        assert!(!under.exceeds_overhead_target(10));
+        // 5 against 10 is 33% of the total, which is over the target.
+        let over = CoverPolicy::Constant { min_rate: 5 };
+        assert!(over.exceeds_overhead_target(10));
+        // An idle source emits cover at 100% of its envelopes.
+        let idle = CoverPolicy::Constant { min_rate: 1 };
+        assert!(idle.exceeds_overhead_target(0));
+        // The variants that emit nothing never exceed the target.
+        assert!(!CoverPolicy::Burst { sensitivity: 3 }.exceeds_overhead_target(0));
+        assert!(!CoverPolicy::Disabled.exceeds_overhead_target(0));
     }
 }

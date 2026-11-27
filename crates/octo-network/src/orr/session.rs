@@ -477,7 +477,7 @@ mod kdf_tests {
 // would let a forged blob advance the mark, which is a permanent denial of
 // service on that route.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::orr::types::MAX_HOP_COUNT;
 
@@ -506,7 +506,39 @@ pub struct RelayReplayState {
     /// The route ids, least recently used first.
     route_order: VecDeque<[u8; 32]>,
     /// The replay cache, in insertion order.
-    cache: VecDeque<([u8; 32], u64)>,
+    cache: VecDeque<ReplayCacheEntry>,
+    /// The replay keys in the cache, for an O(1) membership test.
+    ///
+    /// §10.2's cache lookup happens **before** the hop MAC verifies, so it is
+    /// on the unauthenticated path: a linear scan of the whole cache would
+    /// make every probe cost the cache's full length.
+    index: HashSet<[u8; 32]>,
+    /// The next insertion sequence number.
+    sequence: u64,
+}
+
+/// One entry of the relay's replay cache.
+///
+/// The entry carries the **route it belongs to** because §10.2's age rule is
+/// per route: "an entry whose witness is `e` is evictable on age grounds once
+/// **the route's** mark `m` satisfies `m >= e + ORR_REPLAY_WINDOW`". The
+/// `freshness_witness` is a per-route counter, so witnesses from different
+/// routes are **not** comparable, and one route's mark says nothing about
+/// another route's entries.
+#[derive(Clone, Debug)]
+struct ReplayCacheEntry {
+    /// The replay key (§10.2).
+    key: [u8; 32],
+    /// The freshness witness the entry was recorded with.
+    witness: u64,
+    /// The route the entry belongs to.
+    route_id: [u8; 32],
+    /// The insertion sequence number: the cache's primary eviction order.
+    ///
+    /// §10.2's rule 2 evicts "in **insertion order, oldest first**", with the
+    /// lexicographic order of the `replay_key` bytes as the tiebreaker for
+    /// entries inserted at the same moment.
+    sequence: u64,
 }
 
 impl Default for RelayReplayState {
@@ -524,6 +556,8 @@ impl RelayReplayState {
             marks: HashMap::new(),
             route_order: VecDeque::new(),
             cache: VecDeque::new(),
+            index: HashSet::new(),
+            sequence: 0,
         }
     }
 
@@ -550,7 +584,7 @@ impl RelayReplayState {
 
     /// Whether the replay key is already in the cache.
     pub fn is_known(&self, replay_key: &[u8; 32]) -> bool {
-        self.cache.iter().any(|(key, _)| key == replay_key)
+        self.index.contains(replay_key)
     }
 
     /// Record an opened envelope: insert the replay key and advance the
@@ -571,56 +605,98 @@ impl RelayReplayState {
 
     fn insert_replay_key(&mut self, replay_key: [u8; 32], route_id: &[u8; 32], witness: u64) {
         if self.cache.len() >= MAX_REPLAY_CACHE_ENTRIES {
-            self.evict_by_age(route_id);
+            self.evict_by_age();
         }
         while self.cache.len() >= MAX_REPLAY_CACHE_ENTRIES {
             self.evict_oldest();
         }
-        self.cache.push_back((replay_key, witness));
+        let sequence = self.sequence;
+        // The sequence is the cache's primary eviction order, so it must
+        // never wrap: a wrap would make the order meaningless. Saturating
+        // stops the increase, and the lexicographic tiebreaker then orders
+        // the entries that share the saturated value.
+        self.sequence = self.sequence.saturating_add(1);
+        self.cache.push_back(ReplayCacheEntry {
+            key: replay_key,
+            witness,
+            route_id: *route_id,
+            sequence,
+        });
+        self.index.insert(replay_key);
     }
 
-    /// Evict the entries the route's high-water mark has moved past, oldest
-    /// first. The window is counted in **messages**, not in time.
-    fn evict_by_age(&mut self, route_id: &[u8; 32]) {
-        let mark = self.mark_for_route(route_id);
-        let Some(mark) = mark else { return };
+    /// Evict the entries the **entry's own route's** high-water mark has moved
+    /// past, oldest first. The window is counted in **messages**, not in time.
+    ///
+    /// §10.2's rule 1 is per route: "an entry whose witness is `e` is
+    /// evictable on age grounds once **the route's** mark `m` satisfies
+    /// `m >= e + ORR_REPLAY_WINDOW`". The `freshness_witness` is a per-route
+    /// counter, so a witness from one route says nothing about another
+    /// route's entries, and one route's mark must not evict another route's
+    /// entries.
+    ///
+    /// The mark used is the **route's** mark — the largest mark over the
+    /// route's hops — which is what §10.2's wording names. The cache entry
+    /// does not carry its hop index, so the per-`(route, hop)` mark is not
+    /// available here; the route's maximum is the conservative reading,
+    /// because an entry can be evicted slightly earlier than its own hop's
+    /// mark would allow.
+    fn evict_by_age(&mut self) {
         let window = self.window;
+        // Snapshot the per-route marks first: the drain below borrows
+        // `self.cache` mutably, so the marks cannot be read from `self` while
+        // the entries are being walked.
+        let route_marks = self.route_mark_snapshot();
         let mut kept = VecDeque::with_capacity(self.cache.len());
-        for (key, witness) in self.cache.drain(..) {
-            // The entry is evictable once the route's mark has moved past its
+        for entry in self.cache.drain(..) {
+            // The entry is evictable once ITS route's mark has moved past its
             // witness by at least the window.
-            let evictable = mark >= witness.saturating_add(window);
+            let evictable = route_marks
+                .get(&entry.route_id)
+                .is_some_and(|mark| *mark >= entry.witness.saturating_add(window));
             if !evictable {
-                kept.push_back((key, witness));
+                kept.push_back(entry);
             }
         }
         self.cache = kept;
+        self.index = self.cache.iter().map(|entry| entry.key).collect();
     }
 
     /// Evict the oldest entry, breaking a tie on the lexicographic order of
     /// the replay key's bytes.
+    ///
+    /// §10.2's rule 2 evicts "in **insertion order, oldest first** — the rule
+    /// the destination's duplicate set already uses — with the lexicographic
+    /// order of the `replay_key` bytes as the tiebreaker for entries inserted
+    /// at the same moment". The insertion sequence is the primary order; the
+    /// lexicographic order is only the tiebreaker.
     fn evict_oldest(&mut self) {
         if self.cache.is_empty() {
             return;
         }
         let mut oldest = 0usize;
-        for (i, (key, _)) in self.cache.iter().enumerate() {
-            if key < &self.cache[oldest].0 {
+        for (i, entry) in self.cache.iter().enumerate() {
+            let best = &self.cache[oldest];
+            if (entry.sequence, entry.key) < (best.sequence, best.key) {
                 oldest = i;
             }
         }
-        self.cache.remove(oldest);
+        let evicted = self.cache.remove(oldest);
+        if let Some(evicted) = evicted {
+            self.index.remove(&evicted.key);
+        }
     }
 
-    /// The largest mark over the route's hops.
-    fn mark_for_route(&self, route_id: &[u8; 32]) -> Option<u64> {
-        let mut best: Option<u64> = None;
-        for ((rid, _), mark) in &self.marks {
-            if rid == route_id {
-                best = Some(best.map_or(*mark, |b: u64| b.max(*mark)));
+    /// The largest mark over each route's hops, as a snapshot.
+    fn route_mark_snapshot(&self) -> HashMap<[u8; 32], u64> {
+        let mut snapshot: HashMap<[u8; 32], u64> = HashMap::new();
+        for ((route_id, _), mark) in &self.marks {
+            let slot = snapshot.entry(*route_id).or_insert(0);
+            if *mark > *slot {
+                *slot = *mark;
             }
         }
-        best
+        snapshot
     }
 
     fn touch_route(&mut self, route_id: &[u8; 32]) {
@@ -701,10 +777,19 @@ impl DestinationDuplicateSet {
 /// The source's per-route counter store (§10.1).
 ///
 /// The counter is **monotonic** (it starts at zero and increases by exactly
-/// one per message), **durable** (it is recorded before the message is
-/// emitted, and the source does not emit if the write fails), **bounded**
-/// (64 bits, and it must not wrap) and **exclusive** (it is reserved
-/// atomically, so two concurrent emissions never receive the same value).
+/// one per message), **bounded** (64 bits, and it must not wrap) and
+/// **exclusive** (it is reserved atomically, so two concurrent emissions
+/// never receive the same value).
+///
+/// **Durability is the deploying source's job, not this type's.** The RFC
+/// binds the durable record on "the source" (§10.1 rule 2): the source MUST
+/// record the counter value in durable storage before it emits the message
+/// that uses it, MUST NOT emit if the record cannot be written, and MUST read
+/// the persisted counter on restart and continue from the next value. This
+/// store is the in-memory half of that: [`SourceCounterStore::reserve`] hands
+/// out the value and [`SourceCounterStore::restore`] takes it back after a
+/// restart. A caller that emits without persisting the value it was given
+/// has broken the rule itself.
 ///
 /// The store holds the **counter value most recently reserved**, not the next
 /// value to use: on restart the source reads `N` and continues from `N + 1`.
@@ -759,15 +844,32 @@ impl SourceCounterStore {
                 });
             }
         }
+        // The counter must not wrap (§10.1 rule 3): a restored value of
+        // `u64::MAX` would make the next value wrap to zero, which repeats
+        // the route's first counter value and therefore its first
+        // `message_id` and `(key, nonce)` pair.
+        let next = counter.checked_add(1).ok_or(CounterError::Exhausted)?;
         let entry = self.counters.entry(route_id).or_insert(0);
-        if counter + 1 > *entry {
-            *entry = counter + 1;
+        if next > *entry {
+            *entry = next;
         }
         Ok(())
     }
 
     /// Forget a route's counter, which a source MAY do when the route is
-    /// retired.
+    /// **retired**.
+    ///
+    /// §10.1 rule 1: the counter "**MUST NOT** be reset while the `route_id`
+    /// is unchanged", and §10.1's bound says a source "that prunes a counter
+    /// store for a route it might still use MUST keep the route's high-water
+    /// mark for as long as it might still use the route, because the mark is
+    /// what detects a rewind".
+    ///
+    /// So this call is safe only for a route whose id **can never be reused** —
+    /// which §2.1's route nonce guarantees once the route is retired. Pruning
+    /// a live route's counter resets it to zero, which repeats that route's
+    /// first `message_id` and its `(key, nonce)` pair: the exact outcome the
+    /// counter machinery exists to prevent.
     pub fn prune(&mut self, route_id: &[u8; 32]) {
         self.counters.remove(route_id);
     }
@@ -788,6 +890,24 @@ pub enum CounterError {
         /// The high-water mark the restored counter is below.
         mark: u64,
     },
+}
+
+impl CounterError {
+    /// The operator-visible reason name for this condition.
+    ///
+    /// A rewind is the RFC's **critical** condition: §10.1 says "a source
+    /// that cannot detect a rewind has no defence against nonce reuse", and
+    /// the registry names it `counter_rewind` — the second of the two names
+    /// bound to §2.4's `MessageIdCollision` variant. The counter's exhaustion
+    /// is not a drop and carries no name.
+    pub fn reason_name(&self) -> Option<&'static str> {
+        match self {
+            CounterError::Rewound { .. } => {
+                Some(crate::orr::error::OrrError::COUNTER_REWIND_REASON)
+            }
+            CounterError::Exhausted => None,
+        }
+    }
 }
 
 /// The largest hop index a route may carry.

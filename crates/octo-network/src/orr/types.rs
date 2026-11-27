@@ -40,6 +40,22 @@ pub const MAX_HOP_COUNT: u16 = 8;
 /// The protocol's maximum payload, in bytes.
 pub const MAX_PAYLOAD: usize = 65536;
 
+/// The largest envelope a route of `hop_count` hops can have, in bytes.
+///
+/// §2.7.5's sizes: `320 + 370 * hop_count + payload_length`, with the
+/// protocol's maximum payload of 65536 bytes. At the maximum route of 8 hops
+/// that is **68816** bytes.
+///
+/// This is the bound a peer applies to an envelope it receives, **before any
+/// decryption**: §3.4 says "a relay MUST reject an envelope whose declared
+/// or measured size exceeds the bounds above, or the carrier ceiling of the
+/// transport it arrived on, before any decryption". It is the bound that
+/// keeps a peer's work proportional to the protocol's own maximum rather than
+/// to anything the peer controls.
+pub const fn max_envelope_len(hop_count: u16) -> usize {
+    320 + 370 * hop_count as usize + MAX_PAYLOAD
+}
+
 /// The outer header (RFC-0858 §2.7.1). Every field is cleartext.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OuterHeader {
@@ -899,12 +915,49 @@ impl RouteCommitment {
 }
 
 /// CoverEnvelope — cover traffic envelope (RFC-0858 §6.1)
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// §6.1 gives this struct three fields, and the cover envelope carries **no
+/// cover-specific field** in this revision: a cover envelope is an ordinary
+/// envelope on a **cover route**.
+///
+/// This struct is the source's **local assembly, not a wire form**: the wire
+/// form of a cover envelope is §2.7's assembly, exactly as for a live
+/// envelope, and the `Vec` fields here describe the **logical** nesting
+/// rather than a layout any peer parses.
+///
+/// The struct carries **no** serde derive: a `Vec` of 354-byte arrays has
+/// no serde representation, and §6.1 says the struct is a local assembly
+/// rather than a wire form in the first place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
 pub struct CoverEnvelope {
-    /// Same structure as OnionRoute
-    pub route: OnionRoute,
-    /// Same layered encryption as real traffic
-    pub layered_payload: Vec<u8>,
+    /// The same structure as a live envelope's outer header and hop records
+    /// (§2.7.1, §2.7.2), including the cover envelope's own route id and
+    /// freshness witness.
+    ///
+    /// The bytes are [`OuterHeader::to_bytes`].
+    pub outer_header: [u8; OUTER_HEADER_LEN],
+    /// The same nested layer assembly as live traffic (§2.7.5): the record of
+    /// each hop followed by the payload blob of the next hop, with the
+    /// destination layer at the bottom.
+    pub hop_records: Vec<[u8; HOP_RECORD_LEN]>,
+    /// The nested payload blobs, innermost first (§2.7.5).
+    pub payload_blobs: Vec<Vec<u8>>,
+}
+
+impl CoverEnvelope {
+    /// Assemble a cover envelope from its typed parts.
+    pub fn new(
+        outer_header: &OuterHeader,
+        hop_records: Vec<[u8; HOP_RECORD_LEN]>,
+        payload_blobs: Vec<Vec<u8>>,
+    ) -> Self {
+        Self {
+            outer_header: outer_header.to_bytes(),
+            hop_records,
+            payload_blobs,
+        }
+    }
 }
 
 /// OnionDomain — mission-scoped anonymity domain (RFC-0858 §7.1)
@@ -1027,24 +1080,28 @@ mod types_tests {
 
     #[test]
     fn test_cover_envelope_creation() {
-        let route = OnionRoute {
+        let header = OuterHeader {
             route_id: [0u8; 32],
-            mission_id: [0u8; 32],
-            route_epoch: 0,
-            hop_count: 3,
-            entry_gateway: [1u8; 32],
-            exit_gateway: [2u8; 32],
+            message_id: [0u8; 32],
             layered_route_root: [0u8; 32],
-            construction_timestamp: 0,
-            flags: 0,
+            protocol_version: PROTOCOL_VERSION,
+            hop_count: 3,
+            dest_ephemeral_public: [0u8; 32],
             route_nonce: [0u8; 32],
+            freshness_witness: 7,
         };
-        let cover = CoverEnvelope {
-            route,
-            layered_payload: vec![0u8; 128],
-        };
-        assert_eq!(cover.route.hop_count, 3);
-        assert_eq!(cover.layered_payload.len(), 128);
+        let cover = CoverEnvelope::new(
+            &header,
+            vec![[0u8; HOP_RECORD_LEN]; 3],
+            vec![vec![0u8; 128]],
+        );
+        // §6.1's shape: the outer header's bytes, the hop records and the
+        // payload blobs. The cover envelope carries no cover-specific field.
+        assert_eq!(cover.outer_header, header.to_bytes());
+        assert_eq!(cover.outer_header.len(), OUTER_HEADER_LEN);
+        assert_eq!(cover.hop_records.len(), 3);
+        assert_eq!(cover.payload_blobs.len(), 1);
+        assert_eq!(cover.payload_blobs[0].len(), 128);
     }
 
     #[test]

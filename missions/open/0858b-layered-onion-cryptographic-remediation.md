@@ -6,7 +6,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-20T00:00:00.000Z
-  v: "1.90"
+  v: "1.91"
   depends_on:
     - RFC-0858
     - RFC-0850
@@ -52,6 +52,16 @@ Vectors are the acceptance oracle: **32** tests in
 the vectors do not cover. The eighteen live functional code defects, the eighteen
 documentation and struct defects, and the five in the DRS path are all closed. **What is left
 is the review pass and the merge**, and the mission stays Open until that is done.
+
+**The review pass has now been made, and it found defects of its own (2026-11-27).** The
+implementation was reviewed in **three rounds** against RFC-0858's own text — the oracle is
+the specification, not the tests — and **twenty-six defects** were found in the code that the
+previous rounds had declared closed. **All twenty-six are fixed**, the fixes carry **nineteen
+new regression tests** (the ORR suite went from **32** tests to **51**), and an independent
+fourth pass verified every fix against the RFC. The review also forced **one amendment to
+RFC-0858 itself (v1.93.0)**: §Key Files to Modify said there was "no production consumer of
+the ORR module", and the bridge at `octo-transport/src/orr_bridge.rs` is one. The detail is
+§The implementation review below.
 
 The **neighbour amendments** this loop made to the Accepted RFCs it touched — RFC-0850, RFC-0851,
 RFC-0853, RFC-0862 and RFC-0008 — are **ratified** (2026-11-26, @mmacedoeu), each in its own
@@ -576,6 +586,127 @@ there is nothing to implement beyond the rate. `Burst { sensitivity }` produces 
 traffic, because §2.5 defines no behaviour for it and F15 carries it. And the mission's own
 **source-authentication gap** is **not** closed here: it is a descriptor format change, and
 it is F11.
+
+### The implementation review — three rounds against the RFC's own text (2026-11-27)
+
+**What this was.** The implementation landed on the tree on 2026-11-26 and the mission's
+remaining work was the review of it. That review was carried out in **three rounds**, each
+by a set of agents that did not see the others' conclusions, and **every finding was checked
+against RFC-0858's text by hand before it was acted on**. The oracle is the specification:
+where the code and the RFC disagree, the code is wrong, and a test that agrees with the code
+is not evidence.
+
+**Round 1 — four lenses.** The **key-material lens** (the KDF family, the nonces, the MAC's
+AAD) and the **wire-layout lens** (the header, the record, the instruction block, the layer
+assembly) found **nothing**: the wire format reproduces the published vectors byte for byte.
+The **relay lens** (the replay state, the destination's procedure) found **6**, and the
+**route, cover and error lens** found **15**.
+
+**Round 2 — three lenses, on new ground.** A **refutation pass** took round 1's claims and
+tried to kill them: **11 of 12 survived**, and **1 was refuted** — the claim that
+`route_admits` must bound the hop count was wrong, because the hop bound is enforced by the
+construction and `route_admits` is a helper the RFC does not define. **A refuted claim is
+not a defect**, and the bound was re-added as defence in depth rather than as a spec
+violation. A **fresh-eyes pass** on untouched ground found **9** more, including the one
+that mattered most: **the transport bridge forwarded the inner layer alone**, stripping the
+172-byte outer header, so the chain died at the first hop. A **red-team pass** built an
+attack harness and found **11**, of which two were spec violations with measured
+consequences: a relay with no carrier ceiling accepted a **64 MiB** envelope, and the
+destination buffered a **256 MiB** layer — **+1.02 GiB** of RSS and **51.9 s** — before the
+descriptor check refused it. **200,000 mutated envelopes produced no panic**, and the replay
+state was untouched on every error path.
+
+**Round 3 — an independent verification, and a fourth pair of eyes on the fixes.** An agent
+that had seen none of the earlier rounds checked **every** fix against the RFC: **16
+verified, 1 partially verified, 0 refuted**, and it found **six LOW defects that the fixes
+had introduced** — a merged function signature, two doc claims the RFC does not support, a
+reason-name count that was off by one, a missing `repr(C)`, a truncating conversion and a
+wrapping counter. **All six are closed**, and two further LOW notes (a wrapping insertion
+sequence and a hop-count conversion) were closed at the same time.
+
+#### The twenty-seven findings, by group
+
+**Twenty-six of them are in the code and one is in the RFC itself**, which is amended to
+v1.93.0 below. The groups are the bridge (**3**), the replay and counter state (**4**), the
+relay's and the destination's procedures (**4**), the route, cover and error surfaces
+(**13**), and the tree (**3** — the e2e test that did not compile, the bridge's doc claim,
+and the RFC's own §Key Files table).
+
+**The bridge — 3.** The forwarded bytes were the inner layer alone, without the outer
+header (§3.2 step 16), so no hop could parse what it received. The transport vector was
+never read: the bridge used `send_best`, the first healthy sender, and `transport_supported`
+was dead code. The carrier's ceiling was never checked on the way out (§3.4).
+
+**The replay and counter state — 4.** The age eviction compared an entry's witness against
+**another route's** mark, and the witness is a per-route counter, so one route's high-water
+mark evicted another route's entries. The oldest-entry eviction was ordered by the key's
+bytes rather than by **insertion order** (§10.2's rule 2). `restore` incremented the counter
+without a checked add, so `u64::MAX` wrapped. `counter_rewind` was **unreachable**: the
+reason-name function could not produce it, and the registry binds it to the same variant
+under a second condition.
+
+**The relay's and the destination's procedures — 4.** The destination had **no pre-open
+duplicate check** (§3.2's preamble): it opened the layer first and looked afterwards, and
+the check it does have is a **post-open** insert, which a peer that knows the destination's
+static key could flush at will. A relay had **no protocol-max envelope check** (§3.4). The
+destination **buffered an unbounded layer** before the payload check. The relay's read floor
+was 526 bytes where §3.2's table gives **670**.
+
+**The route, cover and error surfaces — 13.** `max_plaintext` understated the all-unbounded
+case. `route_admits` accepted hop counts outside 2 to 8. The path builder **never applied
+§2.7.7's carrier exclusion**, so a route could be built over a carrier the RFC bars from
+every onion route. The builder **panicked** on an empty carrier list. The rotator accepted a
+"new" route id **equal to the old one** (§9 item 2). The rotator's suspicion trigger was an
+empty stub. The builder's doc claimed it "maximizes censorship resistance and traffic
+analysis resistance"; §8's diversity is a **target, not a constraint**. `cover_rate`
+truncated the proportional term with `as u32`, turning an over-large cover rate into one
+**below** the formula's. `MAX_COVER_RATIO` was 65535 and labelled the RFC's maximum; the
+RFC's normative cap is **4285 basis points**. `MIN_COVER_RATE`'s range was unenforced and
+`MAX_MIN_COVER_RATE` was dead. `CoverEnvelope` was not §6.1's struct. `reason_name()`'s doc
+said a name implies `orr_drop_total`, but `high_water_state_lost` has **its own metric** and
+is not a drop. The module map said the error module holds the version gate; it does not.
+
+**The tree — 3.** `sync-e2e-tests/tests/l4_bridge_integration.rs` did **not compile**: the
+ORR types live at `orr::onion::PeeledLayer` and `orr::types::TransportVector`, and the
+module re-exports neither. The bridge's doc claimed it "resolves the transport vector to a
+concrete sender" when it resolved nothing. And RFC-0858's own §Key Files to Modify said
+there was "no production consumer of the ORR module" — **amended in v1.93.0**.
+
+#### What the fixes are
+
+The bridge now forwards `header || plaintext`, which is §3.2 step 16's rule in both of its
+forms; it enforces the protocol bound and the carrier's ceiling **before** the send; it
+refuses a next hop the discovery cache does not know to support the named transport; and it
+pins the payload to a sender that declares the named transport code. The substrate gained
+`NetworkSender::transport_type() -> Option<u16>` — where `None` means "this sender does not
+declare a code" and **not** "this sender may carry any code" — and
+`NodeTransport::send_via_transport_type`. The replay cache carries each entry's route and
+its insertion sequence, and both eviction rules now follow §10.2 as written. The destination
+checks the duplicate pair **before** it opens anything, and does **not** insert at that
+check. The relay and the destination both bound what they will buffer, **before** the AEAD
+open. The route builder honours §2.7.7's exclusion list and no longer panics. The RFC's own
+numbers — 4285 basis points, the 65536-byte payload limit, the 670-byte read floor, the
+68816-byte maximum envelope — are now the numbers in the code.
+
+#### The gates, after the fixes
+
+`cargo test -p octo-network --all-targets` passes with **1527** lib tests and **51** in the
+ORR suite. `cargo clippy -p octo-network --all-targets --all-features -- -D warnings` is
+clean, and so is the workspace's `cargo clippy --all-targets -- -D warnings` on default
+features. `cargo test --manifest-path octo-transport/Cargo.toml --lib` passes **156** with
+**3** failures that are **pre-existing** and unrelated — the three `bootstrap::tests::*`
+cases fail on a stashed tree too. `cargo test --manifest-path sync-e2e-tests/Cargo.toml
+--test l4_bridge_integration` passes **13**. The RFC's linters — frontmatter, anchors, type
+references, version pins, version-history order and version-record consistency — report no
+new finding; `lint_status_vh_sync.sh` fails **repo-wide, for other documents**, and fails
+the same way with this mission's RFC amendment stashed.
+
+#### What the review did not find
+
+The key material, the wire format and the published vectors held under every lens: the
+family, the nonces, the MAC's AAD, the header, the record, the instruction block and the
+layer assembly are as the RFC specifies them, and the vectors reproduce byte for byte. The
+mutation harness found no panic and no state written on an error path.
 
 ### Phase 3 — the regression tests
 

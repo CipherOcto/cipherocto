@@ -46,6 +46,20 @@ pub enum TransportError {
     /// implement request/response.
     #[error("operation not supported: {0}")]
     Unsupported(String),
+
+    /// The payload does not fit the carrier it is bound for.
+    ///
+    /// RFC-0858 §3.4: a relay MUST reject an envelope whose declared or
+    /// measured size exceeds the carrier ceiling of the transport it arrived
+    /// on. The bridge raises this instead of forwarding an envelope the
+    /// carrier cannot carry.
+    #[error("payload too large: {measured} bytes exceeds the ceiling of {ceiling} bytes")]
+    PayloadTooLarge {
+        /// The measured size of the payload that was refused.
+        measured: usize,
+        /// The ceiling the payload exceeded.
+        ceiling: usize,
+    },
 }
 
 /// General-purpose outbound transport trait.
@@ -93,6 +107,21 @@ pub trait NetworkSender: Send + Sync {
 
     /// Whether this transport is currently healthy and can send.
     fn is_healthy(&self) -> bool;
+
+    /// The RFC-0850 transport code this sender carries, when it declares one.
+    ///
+    /// RFC-0858 §3.2 requires a relay to forward an envelope over the
+    /// transport the layer's transport vector names, so the substrate needs a
+    /// way to bind a sender to a transport code. A sender that does not
+    /// implement a platform returns `None`, which means "this sender does
+    /// not declare a code" — **not** "this sender may carry any code".
+    ///
+    /// The default is `None` so that existing adapters keep compiling; a
+    /// bridge that must forward over a named transport refuses to pick a
+    /// sender that does not declare that code.
+    fn transport_type(&self) -> Option<u16> {
+        None
+    }
 }
 
 #[cfg(test)]

@@ -57,6 +57,76 @@ impl NodeTransport {
         results.into_iter().filter(|r| r.is_ok()).count()
     }
 
+    /// Send over a sender bound to an RFC-0850 transport code.
+    ///
+    /// RFC-0858 §3.2 requires a relay to forward an envelope over the
+    /// transport the layer's transport vector names. A sender that declares
+    /// its code through [`NetworkSender::transport_type`] is **pinned** to
+    /// it: only a sender whose declared code equals `transport_type` may
+    /// carry the payload.
+    ///
+    /// The three cases are:
+    ///
+    /// - a healthy sender declares the requested code — it carries the
+    ///   payload;
+    /// - healthy senders exist and declare codes, but **none** of them
+    ///   declares the requested one — the send fails closed with
+    ///   [`TransportError::Unsupported`]. **This is a local policy, not a
+    ///   rule of the protocol**: RFC-0858 §5.3 permits the transport layer
+    ///   to fall back to another carrier, because "a fallback changes the
+    ///   **carrier** the envelope is sent over and **nothing else**" — the
+    ///   relay forwards the same bytes to the same next hop. A caller that
+    ///   wants the fallback asks for it;
+    /// - **no** healthy sender declares any code — the substrate holds no
+    ///   carrier information at all, so the payload goes to the first
+    ///   healthy sender. This is a substrate limitation, not a guarantee:
+    ///   the caller cannot rely on the payload having travelled over the
+    ///   requested code.
+    pub async fn send_via_transport_type(
+        &self,
+        payload: &[u8],
+        ctx: &SendContext,
+        transport_type: u16,
+    ) -> Result<(), TransportError> {
+        let mut last_err = None;
+        let mut any_declared = false;
+        let mut matched = false;
+        for sender in &self.senders {
+            if !sender.is_healthy() {
+                continue;
+            }
+            match sender.transport_type() {
+                Some(code) => {
+                    any_declared = true;
+                    if code != transport_type {
+                        continue;
+                    }
+                    matched = true;
+                    match sender.send(payload, ctx).await {
+                        Ok(()) => return Ok(()),
+                        Err(e) => last_err = Some(e),
+                    }
+                }
+                None => {
+                    // The sender declares no code. It is not a candidate for
+                    // a pinned send; the "no sender declares a code" case is
+                    // handled after the loop.
+                }
+            }
+        }
+        if matched {
+            return Err(last_err.unwrap_or(TransportError::AllTransportsFailed));
+        }
+        if any_declared {
+            return Err(TransportError::Unsupported(format!(
+                "no healthy sender declares transport type 0x{transport_type:04x}"
+            )));
+        }
+        // No healthy sender declares a code: the substrate cannot pin the
+        // payload to a carrier, so fall back to the first healthy sender.
+        self.send_best(payload, ctx).await
+    }
+
     /// Send to the best available transport (failover).
     /// Tries transports in order, skips unhealthy, returns first success.
     pub async fn send_best(&self, payload: &[u8], ctx: &SendContext) -> Result<(), TransportError> {

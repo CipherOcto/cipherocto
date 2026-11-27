@@ -224,10 +224,68 @@ pub const REASON_NAMES: [&str; 18] = [
     "destination_decryption_failure",
 ];
 
+/// Which of the two source-side conditions raised
+/// [`OrrError::MessageIdCollision`].
+///
+/// §2.4's variant carries **two** operator-visible reason names, and the
+/// variant's own fields (`route_id` and `message_id`) do not say which
+/// condition raised it. The RFC's registry binds the names to *conditions*,
+/// and says "an implementation MUST expose every drop it counts under the
+/// name this registry gives it" — so the condition travels **beside** the
+/// variant, and this enum is that carrier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageIdCondition {
+    /// The derived `message_id` collided within the route: the name is
+    /// `message_id_collision`.
+    Collision,
+    /// The source's counter store was rewound below its high-water mark: the
+    /// name is `counter_rewind`, and the RFC calls this the **critical** one,
+    /// because an undetected rewind repeats a `message_id` and a
+    /// `(key, nonce)` pair.
+    CounterRewind,
+}
+
+impl MessageIdCondition {
+    /// The operator-visible reason name for the condition.
+    pub fn reason_name(self) -> &'static str {
+        match self {
+            MessageIdCondition::Collision => "message_id_collision",
+            MessageIdCondition::CounterRewind => "counter_rewind",
+        }
+    }
+}
+
+impl OrrError {
+    /// The operator-visible reason name for a [`OrrError::MessageIdCollision`]
+    /// raised under `condition`.
+    ///
+    /// [`OrrError::reason_name`] gives the variant's **default** name,
+    /// `message_id_collision`. A source that detected a counter rewind counts
+    /// it under `counter_rewind` instead, and this is how it says so.
+    pub fn message_id_reason_name(condition: MessageIdCondition) -> &'static str {
+        condition.reason_name()
+    }
+}
+
 impl OrrError {
     /// The operator-visible reason name for this condition, or `None` when the
-    /// condition is **not a drop** of an envelope and so is counted on its own
-    /// counter rather than on `orr_drop_total`.
+    /// condition carries **no** reason name at all.
+    ///
+    /// This is the RFC's registry binding: **seventeen** of the registry's
+    /// **eighteen** names are reachable through it — the eighteenth,
+    /// `counter_rewind`, is bound to the same variant under a second
+    /// condition and is reachable through
+    /// [`OrrError::message_id_reason_name`]. The seventeen include
+    /// `high_water_state_lost`, whose metric
+    /// is the RFC's own `orr_high_water_state_lost_total` — a **security
+    /// event, not a drop**: "no envelope was discarded, so it is counted on
+    /// its own counter and **not** on `orr_drop_total`".
+    ///
+    /// A [`OrrError::MessageIdCollision`] is reported under
+    /// `message_id_collision` here, which is the variant's default name. The
+    /// variant's **other** name, `counter_rewind`, belongs to the source-side
+    /// counter condition: use [`OrrError::message_id_reason_name`] to select
+    /// between the two.
     pub fn reason_name(&self) -> Option<&'static str> {
         Some(match self {
             OrrError::InvalidHopIndex { .. } => "invalid_hop_index",
@@ -261,4 +319,29 @@ impl OrrError {
     /// behind [`OrrError::MessageIdCollision`] and the one an operator must be
     /// able to tell apart from a plain collision.
     pub const COUNTER_REWIND_REASON: &'static str = "counter_rewind";
+
+    /// Whether this condition is counted on the RFC's `orr_drop_total`
+    /// counter.
+    ///
+    /// The RFC's registry gives each name a **metric identifier**, and they
+    /// are not all the same: seventeen of the eighteen names are counted on
+    /// `orr_drop_total{reason="..."}`, while `high_water_state_lost` is
+    /// counted on `orr_high_water_state_lost_total` — "this is **not a
+    /// drop**: no envelope was discarded, so it is counted on its own counter
+    /// and **not** on `orr_drop_total`".
+    ///
+    /// So a reason name and a drop are two different things, and this method
+    /// is the second one.
+    pub fn counts_on_drop_total(&self) -> bool {
+        !matches!(
+            self,
+            OrrError::HighWaterStateLost { .. }
+                | OrrError::RouteExpired { .. }
+                | OrrError::InvalidRouteCount { .. }
+                | OrrError::TransportFallbackExhausted { .. }
+                | OrrError::CoverTrafficGenerationFailed { .. }
+                | OrrError::DomainIsolationViolation { .. }
+                | OrrError::ForwardSecrecyViolation { .. }
+        )
+    }
 }

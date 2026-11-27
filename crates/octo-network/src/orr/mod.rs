@@ -25,7 +25,7 @@
 //! | [`onion`]    | §3.1, §3.2  | Construction at the source and peeling at each relay.   |
 //! | [`route`]    | §2.7.7, §5, §8, §9 | The carrier ceiling and the maximum plaintext, multi-transport paths and route rotation. |
 //! | [`cover_traffic`] | §6   | The cover rate, the cover payload and the cover route's constraints. |
-//! | [`error`]    | §2.4, §2.7.6 | The twenty-three variants, the eighteen reason names and the version gate. |
+//! | [`error`]    | §2.4, §2.7.6 | The twenty-three variants and the eighteen reason names. The **version gate** itself is not here: it is [`types::OuterHeader::peek_version`] plus the check in [`onion`]'s peel and open procedures (§3.2 step 2). |
 
 pub mod cover_traffic;
 pub mod error;

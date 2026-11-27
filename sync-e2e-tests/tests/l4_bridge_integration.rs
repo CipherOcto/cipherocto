@@ -13,7 +13,8 @@ use octo_network::drs::DeterministicRoute;
 use octo_network::gdp::identity::GdpGatewayIdentity;
 use octo_network::gdp::overlay_endpoint::OverlayEndpoint;
 use octo_network::gdp::types::GatewayCapability;
-use octo_network::orr::PeeledLayer;
+use octo_network::orr::onion::PeeledLayer;
+use octo_network::orr::types::{OuterHeader, TransportVector, OUTER_HEADER_LEN, PROTOCOL_VERSION};
 use octo_network::sync::TransportBroadcaster;
 use octo_transport::broadcaster::NodeTransportBroadcaster;
 use octo_transport::discovery::TransportDiscovery;
@@ -28,6 +29,7 @@ use octo_transport::sender::{NetworkSender, SendContext, TransportError};
 struct RecordingSender {
     name: String,
     payloads: PMutex<Vec<Vec<u8>>>,
+    peers: PMutex<Vec<[u8; 32]>>,
 }
 
 impl RecordingSender {
@@ -35,6 +37,7 @@ impl RecordingSender {
         Self {
             name: name.to_string(),
             payloads: PMutex::new(Vec::new()),
+            peers: PMutex::new(Vec::new()),
         }
     }
 
@@ -45,12 +48,18 @@ impl RecordingSender {
     fn payload_count(&self) -> usize {
         self.payloads.lock().len()
     }
+
+    /// The source peer of the last send.
+    fn last_source_peer(&self) -> Option<[u8; 32]> {
+        self.peers.lock().last().copied()
+    }
 }
 
 #[async_trait]
 impl NetworkSender for RecordingSender {
-    async fn send(&self, payload: &[u8], _ctx: &SendContext) -> Result<(), TransportError> {
+    async fn send(&self, payload: &[u8], ctx: &SendContext) -> Result<(), TransportError> {
         self.payloads.lock().push(payload.to_vec());
+        self.peers.lock().push(ctx.source_peer);
         Ok(())
     }
 
@@ -73,11 +82,71 @@ fn make_identity() -> GdpGatewayIdentity {
 }
 
 fn make_discovery() -> Arc<Mutex<TransportDiscovery>> {
-    Arc::new(Mutex::new(TransportDiscovery::new(
+    let discovery = Arc::new(Mutex::new(TransportDiscovery::new(
         make_identity(),
         [0xABu8; 32],
         100,
-    )))
+    )));
+    // The ORR bridge forwards to a next hop the discovery cache knows and
+    // that advertises the transport the layer's transport vector names.
+    {
+        let disc = discovery.lock().unwrap();
+        disc.cache_insert(
+            octo_network::gdp::cache::GatewayCacheEntry {
+                advertisement_hash: [0x55; 32],
+                first_seen: 1000,
+                last_seen: 1000,
+                trust_score: 500,
+                identity: GatewayIdentity {
+                    gateway_id: [0x05; 32],
+                    public_key: [0x05; 32],
+                    network_id: 1,
+                    gateway_class: GatewayClass::Edge,
+                    creation_epoch: 1000,
+                    supported_platforms: 0,
+                    capabilities: 0,
+                },
+                capabilities: vec![GatewayCapability::Relay],
+                endpoints: vec![OverlayEndpoint {
+                    transport_type: 0x0015,
+                    endpoint_hash: [0u8; 32],
+                    priority: 100,
+                    bandwidth_class: 0,
+                    flags: 0,
+                }],
+            },
+            1000,
+        );
+        // A second gateway, so a test can name a next hop other than the
+        // default one.
+        disc.cache_insert(
+            octo_network::gdp::cache::GatewayCacheEntry {
+                advertisement_hash: [0x66; 32],
+                first_seen: 1000,
+                last_seen: 1000,
+                trust_score: 500,
+                identity: GatewayIdentity {
+                    gateway_id: [0xAA; 32],
+                    public_key: [0xAA; 32],
+                    network_id: 1,
+                    gateway_class: GatewayClass::Edge,
+                    creation_epoch: 1000,
+                    supported_platforms: 0,
+                    capabilities: 0,
+                },
+                capabilities: vec![GatewayCapability::Relay],
+                endpoints: vec![OverlayEndpoint {
+                    transport_type: 0x0015,
+                    endpoint_hash: [0u8; 32],
+                    priority: 100,
+                    bandwidth_class: 0,
+                    flags: 0,
+                }],
+            },
+            1000,
+        );
+    }
+    discovery
 }
 
 fn make_senders() -> (Vec<Arc<dyn NetworkSender>>, Vec<Arc<RecordingSender>>) {
@@ -133,16 +202,35 @@ fn make_intent() -> OverlayIntent {
 
 fn make_peeled() -> PeeledLayer {
     PeeledLayer {
+        header: OuterHeader {
+            route_id: [0u8; 32],
+            message_id: [0u8; 32],
+            layered_route_root: [0u8; 32],
+            protocol_version: PROTOCOL_VERSION,
+            hop_count: 3,
+            dest_ephemeral_public: [0u8; 32],
+            route_nonce: [0u8; 32],
+            freshness_witness: 0,
+        },
+        record: octo_network::orr::types::HopRecord {
+            hop_index: 0,
+            relay_gateway: [0u8; 32],
+            transport_vector_root: [0u8; 32],
+            ephemeral_public_key: [0u8; 32],
+            inclusion_path: [[0u8; 32]; 3],
+            encrypted_next_hop: [0u8; 128],
+            hop_mac: [0u8; 32],
+        },
         next_gateway: [0x05; 32],
-        transport: octo_network::orr::TransportVector {
-            transport_type: 0x0009,
+        transport: TransportVector {
+            transport_type: 0x0015,
             domain_id: [0u8; 32],
             priority: 100,
             bandwidth_class: 0,
             censorship_score: 0,
         },
-        inner_payload: b"encrypted-hop-data".to_vec(),
-        hop_index: 1,
+        plaintext: b"encrypted-hop-data".to_vec(),
+        is_exit: false,
     }
 }
 
@@ -354,23 +442,32 @@ async fn orr_forward_hop_delivers_inner_payload() {
 
     bridge.forward_hop(&peeled, &mission_id).await.unwrap();
 
-    // send_best picks first sender
+    // The forwarded bytes are the outer header followed by the inner layer
+    // (RFC-0858 §3.2 step 16).
     let received = records[0].last_payload().unwrap();
-    assert_eq!(received, b"encrypted-hop-data");
+    assert_eq!(
+        received.len(),
+        OUTER_HEADER_LEN + b"encrypted-hop-data".len()
+    );
+    assert_eq!(&received[..OUTER_HEADER_LEN], &peeled.header.to_bytes());
+    assert_eq!(&received[OUTER_HEADER_LEN..], b"encrypted-hop-data");
 }
 
 #[tokio::test]
 async fn orr_forward_hop_sets_next_gateway_as_source() {
-    let (senders, _) = make_senders();
+    let (senders, records) = make_senders();
     let transport = Arc::new(NodeTransport::new(senders));
     let bridge = OrrTransportBridge::new(transport, make_discovery());
 
     let mut peeled = make_peeled();
+    // A next hop other than the default one, and one the discovery knows.
     peeled.next_gateway = [0xAA; 32];
     let mission_id = [0xBF; 32];
 
     let result = bridge.forward_hop(&peeled, &mission_id).await;
     assert!(result.is_ok());
+    // The next hop is the send's source peer.
+    assert_eq!(records[0].last_source_peer(), Some([0xAA; 32]));
 }
 
 #[tokio::test]
@@ -380,14 +477,15 @@ async fn orr_forward_hop_empty_payload() {
     let bridge = OrrTransportBridge::new(transport, make_discovery());
 
     let mut peeled = make_peeled();
-    peeled.inner_payload = vec![];
-    peeled.hop_index = 0;
+    peeled.plaintext = vec![];
 
     bridge.forward_hop(&peeled, &[0xCE; 32]).await.unwrap();
 
-    // Empty payload still gets sent
+    // An empty inner layer still gets sent, behind the outer header.
     assert_eq!(records[0].payload_count(), 1);
-    assert!(records[0].last_payload().unwrap().is_empty());
+    let received = records[0].last_payload().unwrap();
+    assert_eq!(received.len(), OUTER_HEADER_LEN);
+    assert_eq!(&received[..], &peeled.header.to_bytes());
 }
 
 #[tokio::test]

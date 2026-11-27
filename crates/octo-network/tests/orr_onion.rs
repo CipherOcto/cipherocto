@@ -1429,3 +1429,512 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
         "a delivered message MUST be delivered once"
     );
 }
+
+/// Forward the envelope through every relay, so the result is the form the
+/// exit hands to the destination: `outer_header || destination layer`.
+fn forward_to_destination(common: &Common, built: &onion::ConstructedOnion) -> Vec<u8> {
+    let hops = hops(common);
+    let header = &built.envelope[..OUTER_HEADER_LEN];
+    let mut current = built.envelope.clone();
+    for (hop_index, hop) in hops.iter().enumerate() {
+        let mut local = RelayReplayState::new(1000);
+        let peeled = onion::peel(
+            &current,
+            &common.hop_static_private[hop_index],
+            &[hop.relay_gateway],
+            &mut local,
+            None,
+        )
+        .expect("the relay opens its layer");
+        let mut forwarded = Vec::new();
+        forwarded.extend_from_slice(header);
+        forwarded.extend_from_slice(&peeled.plaintext);
+        current = forwarded;
+    }
+    current
+}
+
+// ------------------------------------------------------------------
+// The adversarial-review regressions.
+//
+// Each test below pins a behaviour that the multi-round adversarial
+// review of RFC-0858 found to be wrong, or to be missing. The RFC's
+// own text is the oracle; the review is only the instrument that
+// pointed at the passage.
+// ------------------------------------------------------------------
+
+/// The destination's **pre-open duplicate check** (§3.2's destination
+/// preamble, §10.1) rejects a duplicate pair **before the layer is
+/// opened**, and the pre-open check never **inserts**: a peer that knows
+/// the destination's static public key could otherwise flush the
+/// duplicate set at will.
+#[test]
+fn the_destination_refuses_a_duplicate_before_opening_the_layer() {
+    let common = common();
+    let built = build(&common);
+    let forwarded = forward_to_destination(&common, &built);
+
+    let mut duplicates = session::DestinationDuplicateSet::new();
+    // The pair is already known: a re-delivery.
+    duplicates.insert(built.route.route_id, built.message_id);
+    let before = duplicates.len();
+
+    let result = onion::open_destination(
+        &forwarded,
+        &common.destination_static_private,
+        &mut duplicates,
+    );
+    assert!(
+        matches!(
+            result,
+            Err(octo_network::orr::OrrError::ReplayDetected { .. })
+        ),
+        "a duplicate MUST be rejected before the layer is opened"
+    );
+    assert_eq!(
+        duplicates.len(),
+        before,
+        "the pre-open check MUST NOT insert the pair"
+    );
+}
+
+/// The pre-open check is a check on the **pair**, not on the route: a
+/// second message on the same route is not a duplicate.
+#[test]
+fn the_pre_open_check_does_not_refuse_a_second_message_on_the_route() {
+    let common = common();
+    let built = build(&common);
+    let forwarded = forward_to_destination(&common, &built);
+
+    let mut duplicates = session::DestinationDuplicateSet::new();
+    // A different message id on the same route.
+    duplicates.insert(built.route.route_id, [0xEE; 32]);
+
+    let opened = onion::open_destination(
+        &forwarded,
+        &common.destination_static_private,
+        &mut duplicates,
+    )
+    .expect("a second message on the route is not a duplicate");
+    assert_eq!(opened.payload, common.payload);
+}
+
+/// §3.4: a relay MUST reject an envelope whose declared or measured size
+/// exceeds the protocol's bounds **before any decryption**. The bound is
+/// the one for the route's own hop count.
+#[test]
+fn the_relay_refuses_an_envelope_over_the_protocol_bound() {
+    let common = common();
+    let built = build(&common);
+    let hops = hops(&common);
+
+    // The bound for this route's hop count.
+    let ceiling = types::max_envelope_len(built.route.hop_count);
+    let mut oversized = built.envelope.clone();
+    oversized.resize(ceiling + 1, 0u8);
+
+    let mut state = RelayReplayState::new(1000);
+    let result = onion::peel(
+        &oversized,
+        &common.hop_static_private[0],
+        &[hops[0].relay_gateway],
+        &mut state,
+        None,
+    );
+    assert!(
+        matches!(result, Err(octo_network::orr::OrrError::Oversize { .. })),
+        "an envelope over the protocol bound MUST be refused before any decryption"
+    );
+    assert_eq!(
+        state.cache_len(),
+        0,
+        "a refused envelope MUST NOT touch the replay state"
+    );
+}
+
+/// The destination's own layer ceiling: a destination layer longer than
+/// the descriptor's fixed part plus the maximum payload plus the AEAD tag
+/// cannot be a conforming one, and the destination MUST NOT buffer it.
+#[test]
+fn the_destination_refuses_an_oversized_layer() {
+    let common = common();
+    let built = build(&common);
+    let forwarded = forward_to_destination(&common, &built);
+
+    let ceiling = OUTER_HEADER_LEN
+        + types::DESTINATION_DESCRIPTOR_FIXED_LEN
+        + types::MAX_PAYLOAD
+        + types::ENCRYPTED_NEXT_HOP_PADDING;
+    let mut oversized = forwarded.clone();
+    oversized.resize(ceiling + 1, 0u8);
+
+    let mut duplicates = session::DestinationDuplicateSet::new();
+    let result = onion::open_destination(
+        &oversized,
+        &common.destination_static_private,
+        &mut duplicates,
+    );
+    assert!(
+        matches!(result, Err(octo_network::orr::OrrError::Oversize { .. })),
+        "a destination layer over the ceiling MUST be refused before the AEAD open"
+    );
+}
+
+/// The protocol's own bound on the envelope, for the route's hop count.
+#[test]
+fn the_protocol_bound_on_the_envelope_follows_the_hop_count() {
+    // §2.7.7: the maximum envelope is `320 + 370 x hop_count + payload`, and
+    // the maximum payload is 65536 bytes.
+    assert_eq!(types::max_envelope_len(8), 68_816);
+    assert_eq!(types::max_envelope_len(3), 320 + 370 * 3 + 65_536);
+    assert_eq!(types::max_envelope_len(1), 320 + 370 + 65_536);
+}
+
+/// §10.2's age rule is **per route**: one route's high-water mark must not
+/// evict another route's entries, because the freshness witness is a
+/// per-route counter and witnesses from different routes are not
+/// comparable.
+#[test]
+fn the_age_eviction_is_per_route() {
+    let window = 1u64;
+    let mut state = RelayReplayState::new(window);
+
+    let route_a = [0xAA; 32];
+    let route_b = [0xBB; 32];
+    let route_c = [0xCC; 32];
+
+    // Route A's oldest entry, and a newer one.
+    let a_old = session::replay_key(&route_a, &[0x01; 32], 0);
+    state.record(&route_a, 0, 0, a_old);
+    let a_new = session::replay_key(&route_a, &[0x02; 32], 0);
+    state.record(&route_a, 0, 5, a_new);
+
+    // Route B's only entry, whose route mark stays at zero.
+    let b_only = session::replay_key(&route_b, &[0x03; 32], 0);
+    state.record(&route_b, 0, 0, b_only);
+
+    // Fill the cache, then insert once more: the age eviction runs when the
+    // cache is already at its bound.
+    while state.cache_len() < session::MAX_REPLAY_CACHE_ENTRIES {
+        let key = session::replay_key(&route_c, &[0x04; 32], 0);
+        state.record(&route_c, 0, 0, key);
+    }
+    let trigger = session::replay_key(&route_c, &[0x07; 32], 0);
+    state.record(&route_c, 0, 0, trigger);
+
+    assert!(
+        !state.is_known(&a_old),
+        "route A's aged entry MUST be evicted"
+    );
+    assert!(
+        state.is_known(&a_new),
+        "route A's entry inside the window MUST survive"
+    );
+    assert!(
+        state.is_known(&b_only),
+        "route B's entry MUST NOT be evicted by route A's mark"
+    );
+}
+
+/// §10.2's second rule evicts in **insertion order, oldest first**. The
+/// lexicographic order of the replay key's bytes is only the tiebreaker.
+#[test]
+fn the_eviction_order_is_the_insertion_order() {
+    // A window this large never ages an entry out, so the only eviction
+    // that can happen is the insertion-order rule.
+    let mut state = RelayReplayState::new(session::MAX_ORR_REPLAY_WINDOW);
+
+    let route = [0xAA; 32];
+    let mut first = [0u8; 32];
+    first[0] = 0xFF;
+    let oldest = session::replay_key(&route, &first, 0);
+    state.record(&route, 0, 0, oldest);
+
+    while state.cache_len() < session::MAX_REPLAY_CACHE_ENTRIES {
+        let key = session::replay_key(&route, &[0x05; 32], 0);
+        state.record(&route, 0, 0, key);
+    }
+
+    // One more insertion evicts the oldest entry, not an arbitrary one.
+    let newest = session::replay_key(&route, &[0x06; 32], 0);
+    state.record(&route, 0, 0, newest);
+
+    assert!(
+        !state.is_known(&oldest),
+        "the oldest inserted entry MUST be the one evicted"
+    );
+    assert!(state.is_known(&newest));
+    assert_eq!(state.cache_len(), session::MAX_REPLAY_CACHE_ENTRIES);
+}
+
+/// §10.1: a restore below the route's high-water mark is a **rewind** — the
+/// critical condition, because an undetected rewind repeats a message id
+/// and a `(key, nonce)` pair.
+#[test]
+fn the_counter_store_refuses_a_rewind() {
+    let mut store = session::SourceCounterStore::new();
+    let route = [0xAA; 32];
+    store.reserve(&route).expect("the first reservation");
+    store.reserve(&route).expect("the second reservation");
+
+    let err = store
+        .restore(route, 0)
+        .expect_err("a restore below the high-water mark MUST be refused");
+    assert!(
+        matches!(err, session::CounterError::Rewound { .. }),
+        "the refusal MUST name the rewind"
+    );
+}
+
+/// A restore at `u64::MAX` cannot be incremented: the counter store MUST
+/// refuse it rather than wrap or panic.
+#[test]
+fn the_counter_store_refuses_an_overflowing_restore() {
+    let mut store = session::SourceCounterStore::new();
+    let route = [0xAA; 32];
+    let err = store
+        .restore(route, u64::MAX)
+        .expect_err("a counter that cannot be incremented MUST be refused");
+    assert!(
+        matches!(err, session::CounterError::Exhausted),
+        "the refusal MUST name the exhaustion"
+    );
+}
+
+/// The registry's two names for §2.4's `MessageIdCollision` variant are
+/// both reachable, and the counter's own reason name is the rewind's.
+#[test]
+fn the_counter_rewind_name_is_reachable() {
+    use octo_network::orr::error::MessageIdCondition;
+    use octo_network::orr::OrrError;
+
+    assert_eq!(
+        OrrError::message_id_reason_name(MessageIdCondition::Collision),
+        "message_id_collision"
+    );
+    assert_eq!(
+        OrrError::message_id_reason_name(MessageIdCondition::CounterRewind),
+        "counter_rewind"
+    );
+    assert_eq!(
+        session::CounterError::Rewound {
+            restored: 0,
+            mark: 1
+        }
+        .reason_name(),
+        Some("counter_rewind")
+    );
+    assert_eq!(session::CounterError::Exhausted.reason_name(), None);
+}
+
+/// `high_water_state_lost` is a **security event, not a drop**: the RFC
+/// counts it on its own counter and not on `orr_drop_total`.
+#[test]
+fn the_high_water_state_lost_is_not_a_drop() {
+    let err = octo_network::orr::OrrError::HighWaterStateLost { routes: 1 };
+    assert_eq!(err.reason_name(), Some("high_water_state_lost"));
+    assert!(
+        !err.counts_on_drop_total(),
+        "no envelope was discarded, so it MUST NOT be counted as a drop"
+    );
+    assert!(
+        octo_network::orr::OrrError::Oversize {
+            measured: 10,
+            ceiling: 5,
+        }
+        .counts_on_drop_total(),
+        "an oversize envelope IS a drop"
+    );
+}
+
+/// A route over carriers with **no finite byte ceiling** still has a
+/// maximum payload: §2.7.7's payload limit is 65536 bytes, and the
+/// 68816-byte envelope it implies is constructible.
+#[test]
+fn the_all_unbounded_route_has_a_maximum_plaintext() {
+    let unbounded = [
+        PlatformType::Webhook,
+        PlatformType::NativeP2P,
+        PlatformType::Quic,
+        PlatformType::Tcp,
+    ];
+    assert_eq!(route::max_plaintext(&unbounded, 3), 65_536);
+    assert_eq!(route::max_plaintext(&unbounded, 8), 65_536);
+    // A route that can carry the maximum payload admits it.
+    assert!(route::route_admits(&unbounded, 3, 65_536));
+    assert!(!route::route_admits(&unbounded, 3, 65_537));
+}
+
+/// A route's hop count is bounded by §2.7.7, and a hop count outside the
+/// bound is not a route.
+#[test]
+fn the_route_admits_no_hop_count_outside_the_bound() {
+    let carriers = [PlatformType::Webhook, PlatformType::Quic];
+    assert!(!route::route_admits(&carriers, 0, 1));
+    assert!(!route::route_admits(&carriers, 1, 1));
+    assert!(route::route_admits(&carriers, 2, 1));
+    assert!(route::route_admits(&carriers, 8, 1));
+    assert!(!route::route_admits(&carriers, 9, 1));
+}
+
+/// §2.7.7's exclusion threshold depends on the route's **own** hop count:
+/// a carrier that cannot carry an `H`-hop onion with any payload is
+/// excluded from an `H`-hop route.
+#[test]
+fn the_excluded_carrier_rule_follows_the_hop_count() {
+    // Discord's ceiling is 2000 bytes. The threshold is
+    // `282 + (320 + 370 x H)`, so Discord is admissible at three hops
+    // (1712) and excluded from four hops (2082).
+    assert!(!route::is_excluded_at(PlatformType::Discord, 3));
+    assert!(route::is_excluded_at(PlatformType::Discord, 4));
+    // The five always-excluded carriers are excluded at every hop count.
+    for hop_count in 1..=8u16 {
+        assert!(route::is_excluded_at(PlatformType::Twitter, hop_count));
+        assert!(route::is_excluded_at(PlatformType::Bluesky, hop_count));
+        assert!(route::is_excluded_at(PlatformType::Bluetooth, hop_count));
+        assert!(route::is_excluded_at(PlatformType::LoRa, hop_count));
+        assert!(route::is_excluded_at(PlatformType::IRC, hop_count));
+    }
+    // A carrier with no finite ceiling is never excluded by this rule.
+    assert!(!route::is_excluded_at(PlatformType::Webhook, 8));
+    assert!(!route::is_excluded_at(PlatformType::Quic, 8));
+}
+
+/// §2.7.7: the excluded carriers **MUST be excluded from onion routes by
+/// route selection**, so the builder never picks one.
+#[test]
+fn the_builder_never_picks_an_excluded_carrier() {
+    use octo_network::orr::route::{CarrierSelectionStrategy, MultiTransportPathBuilder};
+
+    let excluded = TransportVector {
+        // IRC's ceiling is below the threshold at every hop count.
+        transport_type: 0x0006,
+        domain_id: [0u8; 32],
+        priority: 100,
+        bandwidth_class: 100,
+        censorship_score: 255,
+    };
+    let admissible = TransportVector {
+        // Webhook has no finite ceiling.
+        transport_type: 0x0009,
+        domain_id: [0u8; 32],
+        priority: 100,
+        bandwidth_class: 100,
+        censorship_score: 1,
+    };
+
+    let mut builder = MultiTransportPathBuilder::new(CarrierSelectionStrategy::MaxDiversity);
+    builder.add_hop_carriers(vec![excluded.clone(), admissible.clone()]);
+    let path = builder.build();
+    assert_eq!(path.len(), 1);
+    assert_eq!(
+        path[0].transport_type, admissible.transport_type,
+        "the excluded carrier MUST NOT be selected"
+    );
+}
+
+/// A hop with **no** admissible carrier contributes nothing, and a builder
+/// with no hop at all returns an empty path instead of panicking.
+#[test]
+fn the_builder_returns_an_empty_path_rather_than_panicking() {
+    use octo_network::orr::route::{CarrierSelectionStrategy, MultiTransportPathBuilder};
+
+    let builder = MultiTransportPathBuilder::new(CarrierSelectionStrategy::MaxDiversity);
+    assert!(builder.build().is_empty());
+
+    let excluded = TransportVector {
+        transport_type: 0x0006,
+        domain_id: [0u8; 32],
+        priority: 100,
+        bandwidth_class: 100,
+        censorship_score: 255,
+    };
+    let mut builder = MultiTransportPathBuilder::new(CarrierSelectionStrategy::MaxDiversity);
+    builder.add_hop_carriers(vec![excluded]);
+    assert!(
+        builder.build().is_empty(),
+        "a hop with no admissible carrier contributes nothing"
+    );
+}
+
+/// §9 item 2: the new route id **MUST differ** from the old one, because
+/// the counter restarts on a new route id and only there.
+#[test]
+fn the_rotator_refuses_to_rotate_onto_the_same_route_id() {
+    use octo_network::orr::route::{RotationConfig, RotationTrigger, RouteRotator};
+
+    let mut rotator = RouteRotator::new(RotationConfig {
+        interval: 300,
+        trigger: RotationTrigger::TimeBased,
+        seamless: true,
+        grace_period: 30,
+    });
+    let route = [0xAA; 32];
+    rotator.set_route(route, 0);
+
+    assert!(
+        !rotator.start_rotation(route),
+        "a rotation onto the old route id MUST be refused"
+    );
+    assert_eq!(rotator.current_route, Some(route));
+    assert!(rotator.next_route.is_none());
+
+    // A different route id is accepted.
+    assert!(rotator.start_rotation([0xBB; 32]));
+}
+
+/// §9's suspicion trigger is a flag the caller sets, and the flag is
+/// cleared when the rotation starts.
+#[test]
+fn the_suspicion_trigger_is_a_flag_the_caller_sets() {
+    use octo_network::orr::route::{RotationConfig, RotationTrigger, RouteRotator};
+
+    let mut rotator = RouteRotator::new(RotationConfig {
+        interval: 300,
+        trigger: RotationTrigger::SuspicionBased,
+        seamless: true,
+        grace_period: 30,
+    });
+    rotator.set_route([0xAA; 32], 0);
+    assert!(
+        !rotator.should_rotate(0),
+        "no suspicion has been reported yet"
+    );
+    rotator.trigger_rotation();
+    assert!(rotator.should_rotate(0));
+    assert!(rotator.start_rotation([0xBB; 32]));
+    assert!(
+        !rotator.should_rotate(0),
+        "the flag is cleared when the rotation starts"
+    );
+}
+
+/// §3.2's minimum-lengths table gives **670 bytes** (526 + 128 + 16) as the
+/// floor for the read of the record's `encrypted_next_hop` and the payload
+/// blob that follows it. An envelope shorter than that is a
+/// malformed-envelope drop.
+#[test]
+fn the_relay_read_floor_is_the_rfc_s_670_bytes() {
+    let common = common();
+    let built = build(&common);
+    let hops = hops(&common);
+
+    assert_eq!(onion::RELAY_READ_FLOOR, 670);
+
+    // One byte under the floor is refused.
+    let mut short = built.envelope.clone();
+    short.truncate(onion::RELAY_READ_FLOOR - 1);
+    let mut state = RelayReplayState::new(1000);
+    let result = onion::peel(
+        &short,
+        &common.hop_static_private[0],
+        &[hops[0].relay_gateway],
+        &mut state,
+        None,
+    );
+    assert!(
+        matches!(result, Err(octo_network::orr::OrrError::MalformedEnvelope { .. })),
+        "an envelope under the read floor MUST be a malformed-envelope drop"
+    );
+    assert_eq!(state.cache_len(), 0);
+}

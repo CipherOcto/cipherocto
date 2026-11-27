@@ -30,8 +30,8 @@ use crate::orr::error::OrrError;
 use crate::orr::session;
 use crate::orr::types::{
     self, DestinationDescriptor, DiversityScores, HopRecord, NextHopInstructions, OnionRoute,
-    OuterHeader, TransportVector,
-    ENCRYPTED_NEXT_HOP_LEN, HOP_RECORD_LEN, INSTRUCTION_BLOCK_LEN, MAX_HOP_COUNT, MAX_PAYLOAD,
+    OuterHeader, TransportVector, DESTINATION_DESCRIPTOR_FIXED_LEN, ENCRYPTED_NEXT_HOP_LEN,
+    ENCRYPTED_NEXT_HOP_PADDING, HOP_RECORD_LEN, INSTRUCTION_BLOCK_LEN, MAX_HOP_COUNT, MAX_PAYLOAD,
     MIN_HOP_COUNT, OUTER_HEADER_LEN, PROTOCOL_VERSION,
 };
 
@@ -41,6 +41,15 @@ const MAC_LABEL: &[u8] = b"ocrypt:onion:v2:mac";
 /// The destination layer's plaintext floor at the exit hop: the descriptor's
 /// fixed part plus a tag.
 pub const EXIT_PLAINTEXT_FLOOR: usize = 148;
+
+/// The floor for the relay's read of the record's `encrypted_next_hop` and
+/// the payload blob that follows it: **670 bytes** (526 + 128 + 16).
+///
+/// §3.2's minimum-lengths table gives this floor for **that read**. The
+/// smallest **conforming** envelope is larger still — 1060 bytes at the
+/// minimum route of 2 hops and a zero-length payload (§2.7.5) — so the
+/// floor rejects nothing that conforms.
+pub const RELAY_READ_FLOOR: usize = OUTER_HEADER_LEN + HOP_RECORD_LEN + 128 + 16;
 /// The relay-hop plaintext floor: the next record plus a next blob.
 pub const RELAY_PLAINTEXT_FLOOR: usize = 518;
 
@@ -566,10 +575,39 @@ pub fn peel(
             });
         }
     }
+    // The protocol's own maximum envelope for this route's hop count, which
+    // is the bound that applies whether or not the carrier has a ceiling of
+    // its own. §3.4: "a relay MUST reject an envelope whose declared or
+    // measured size exceeds the bounds above, or the carrier ceiling of the
+    // transport it arrived on, before any decryption".
+    //
+    // The bound is checked **before any decryption**, so a peer cannot make
+    // this node allocate or decrypt an arbitrarily large buffer.
+    let protocol_ceiling = types::max_envelope_len(header.hop_count);
+    if envelope.len() > protocol_ceiling {
+        return Err(OrrError::Oversize {
+            measured: envelope.len(),
+            ceiling: protocol_ceiling,
+        });
+    }
     // Step 5: the relay's own record.
-    if envelope.len() < OUTER_HEADER_LEN + HOP_RECORD_LEN {
+    //
+    // §3.2's minimum-lengths table gives three floors, and each guards the
+    // read it precedes: **100 bytes** for the version and the hop count,
+    // **172 bytes** for the whole outer header, **526 bytes** (172 + 354) for
+    // this hop's record, and **670 bytes** (526 + 128 + 16) for the read of
+    // the record's `encrypted_next_hop` and the payload blob that follows
+    // it. A shorter envelope is a malformed-envelope drop.
+    //
+    // The floor enforced here is the **670-byte** one, because the read this
+    // step performs is the read of the `encrypted_next_hop` and the blob that
+    // follows it. The 526-byte floor is implied by it. The smallest
+    // **conforming** envelope is larger still — 1060 bytes at the minimum
+    // route of 2 hops and a zero-length payload (§2.7.5) — so the floor
+    // rejects nothing that conforms.
+    if envelope.len() < RELAY_READ_FLOOR {
         return Err(OrrError::MalformedEnvelope {
-            expected_min: OUTER_HEADER_LEN + HOP_RECORD_LEN,
+            expected_min: RELAY_READ_FLOOR,
             actual: envelope.len(),
         });
     }
@@ -769,10 +807,11 @@ pub struct OpenedDestination {
 /// checks, the duplicate check and the insert.
 ///
 /// **The order is normative.** The version gate comes first (§2.7.6), then
-/// the AEAD open, then the descriptor's checks in their numbered order — and
-/// each failing check raises `DescriptorFailure { check }` with the **number
-/// of the step that failed**. The payload-length ceiling is check **5**, and
-/// it happens **before** the payload is buffered or delivered, because the
+/// the **pre-open duplicate check** (§3.2's destination preamble, §10.1),
+/// then the AEAD open, then the descriptor's checks in their numbered order —
+/// and each failing check raises `DescriptorFailure { check }` with the
+/// **number of the step that failed**. The payload-length ceiling is check
+/// **5**, and it happens **before the payload is delivered**, because the
 /// destination is the only party that knows the payload's length: a peer
 /// holding only the destination's static public key could otherwise mint a
 /// layer declaring a payload of up to 2^32 − 1 bytes.
@@ -792,6 +831,24 @@ pub fn open_destination(
     }
     let header = OuterHeader::from_bytes(envelope)?;
 
+    // The destination's **pre-open duplicate check** (§3.2's destination
+    // preamble, §10.1): "Before opening anything it MUST check its
+    // `(route_id, message_id)` set for a duplicate ... A hit at this pre-open
+    // check is a REJECTION: the destination MUST reject the envelope without
+    // opening the layer and MUST count it as a duplicate".
+    //
+    // This check is **advisory**: it reads unauthenticated bytes, so it MUST
+    // NOT insert the pair. The pair is inserted only after the descriptor's
+    // step 6 has passed. A peer that knows the destination's static public
+    // key can put any pair it likes in the header, and an inserting pre-open
+    // check would let that peer flush the set at will.
+    if duplicates.contains(&header.route_id, &header.message_id) {
+        return Err(OrrError::ReplayDetected {
+            route_id: header.route_id,
+            sequence: header.freshness_witness,
+        });
+    }
+
     // The destination's input is exactly the byte string the exit forwards:
     // the 172-byte outer header followed by the still-encrypted destination
     // layer (the ciphertext and its 16-byte tag), and nothing else.
@@ -799,6 +856,23 @@ pub fn open_destination(
         return Err(OrrError::MalformedEnvelope {
             expected_min: OUTER_HEADER_LEN + EXIT_PLAINTEXT_FLOOR,
             actual: envelope.len(),
+        });
+    }
+    // The destination layer's own ceiling: the descriptor's fixed part, the
+    // protocol's maximum payload and the AEAD tag. §3.2's destination step 5
+    // caps the payload at 65536 bytes, so a destination layer longer than
+    // this cannot be a conforming one.
+    //
+    // The check is here, **before the AEAD open**, because the open
+    // allocates the plaintext: without it a peer that knows only the
+    // destination's static public key could make this node buffer an
+    // arbitrarily large layer.
+    let destination_layer_ceiling =
+        DESTINATION_DESCRIPTOR_FIXED_LEN + MAX_PAYLOAD + ENCRYPTED_NEXT_HOP_PADDING;
+    if envelope.len() > OUTER_HEADER_LEN + destination_layer_ceiling {
+        return Err(OrrError::Oversize {
+            measured: envelope.len(),
+            ceiling: OUTER_HEADER_LEN + destination_layer_ceiling,
         });
     }
     let destination_layer = &envelope[OUTER_HEADER_LEN..];

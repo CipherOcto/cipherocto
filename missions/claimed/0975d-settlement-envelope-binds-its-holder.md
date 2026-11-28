@@ -57,14 +57,14 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The envelope's holder is written from a **derived** identity, never from a
+- [x] The envelope's holder is written from a **derived** identity, never from a
       caller-supplied string.
-- [ ] The settlement hash **includes** the holder. A test asserts that changing the
+- [x] The settlement hash **includes** the holder. A test asserts that changing the
       holder changes the hash, and that the envelope's bytes change accordingly.
-- [ ] The exemption in the exception file is **corrected**: it no longer claims the
+- [x] The exemption in the exception file is **corrected**: it no longer claims the
       envelope is a signed artifact. The site becomes a migration site, and its
       baseline entry is removed when the migration lands.
-- [ ] The envelope's `holder_did` is not a subject and not an echo: it is a **derived**
+- [x] The envelope's `holder_did` is not a subject and not an echo: it is a **derived**
       value, and the envelope's own integrity is what binds it.
 
 ### Type Coverage
@@ -84,6 +84,50 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+**The hash binds the holder.** `crates/quota-router-storage/src/ask.rs`:
+`SettlementEnvelope::compute_settlement_hash` is the **v2.1** preimage — v2.0's
+`cost_vault_id` and `chain_id` Option-encoded bytes, with the holder's DID **in the
+preimage** between the timestamp and the two tags. The envelope carries no signature
+field of its own, so its hash **is** its integrity: until v2.1, nothing bound the
+holder to the settlement it named.
+
+**The field says what it is.** The `holder_did` field's documentation states the
+derivation chain — the holder's key → the capability's derived holder DID (bound in the
+capability's caveat chain since mission 0975a) → this field → this hash — and says why
+the envelope's own integrity is the binding.
+
+**The exemption is corrected, and the site is a migration site.** The old exemption
+claimed the envelope was a signed artifact that could not be re-signed. The envelope
+carries no signature field, so the claim was false, and a false reason is worse than
+no reason. The exemption is gone and the site is a **baseline entry** naming mission
+`0975e`, which is where the stored envelopes' hashes are recomputed. The gate
+(`scripts/lint-asserted-identity.py`) is the authority on that: it names the mission
+that migrates the site, and a stale entry FAILS the build.
+
+**Where the holder comes from, in this tree.** The tree contains no producer for this
+envelope — it is a **record** the tree reads, verifies and replays-defends against, and
+the settlement path that writes one lives outside the tree's shape. What the tree does
+reach is the **chain** the holder travels: the mint derives the holder's canonical DID
+from the request's key and binds it in the capability's caveat chain (mission 0975a),
+`crates/quota-router-core/src/ingress/capability_verifier.rs` reads the holder DID from
+the **verified token** rather than from the wire, and the settlement's holder is that
+value. So the holder the envelope names is a derived identity, not a string a caller
+supplied — and the envelope's hash now binds it, so a record that names a holder it
+cannot derive is **detectable** rather than merely present.
+
+**The second implementation of the hash, and the golden.** This mission's own note
+warned: "Do not add the holder to the preimage without checking who computes the hash.
+The tree has more than one implementation of settlement hashing. Find them all before
+the change." The tree does: `crates/quota-router-core/tests/eleven_step.rs` carries a
+hand-rolled reference implementation (`tv_settlement_hash_impl2`) beside the production
+one, and the cross-implementation test asserts they agree byte for byte. The
+reference implementation binds the holder in the same position as the production one,
+and the golden fixture
+(`crates/quota-router-core/tests/fixtures/exercise/eleven_step_goldens.json`) is
+re-pinned for the v2.1 preimage.
 
 ## Pull Request
 

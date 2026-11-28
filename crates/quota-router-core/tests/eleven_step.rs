@@ -697,6 +697,7 @@ fn tv_settlement_hash_impl2(
     ask_id: &[u8; 32],
     nonce: &[u8; 32],
     ts: u64,
+    holder_did: &str,
 ) -> [u8; 32] {
     let mut msg = Vec::with_capacity(model.len() + 64 + 8 + 2);
     msg.extend_from_slice(model.as_bytes());
@@ -704,6 +705,11 @@ fn tv_settlement_hash_impl2(
     msg.extend_from_slice(ask_id);
     msg.extend_from_slice(nonce);
     msg.extend_from_slice(&ts.to_le_bytes());
+    // v2.1: the holder is in the preimage. The envelope carries no
+    // signature field of its own, so its hash is its integrity — and
+    // until the holder was in the preimage, nothing bound the holder to
+    // the settlement it named (RFC-0975 mission 0975d).
+    msg.extend_from_slice(holder_did.as_bytes());
     // v2.0 Option<[u8; 32]> canonical encoding (None case — the
     // cross-impl TV fixtures use None for both new fields).
     msg.push(0x00); // cost_vault_id: None
@@ -736,6 +742,7 @@ fn cross_impl_tv1_settlement_hash_matches() {
         &env.ask_id,
         &env.nonce,
         env.timestamp_unix,
+        &env.holder_did,
     );
     // TV1 AC-10 byte-equivalent assertion (R3 fix): after the impl2
     // canonicalization was reconciled with `serde_json::to_vec` output,
@@ -778,6 +785,7 @@ fn cross_impl_tv2_settlement_hash_matches() {
         &env.ask_id,
         &env.nonce,
         env.timestamp_unix,
+        &env.holder_did,
     );
     assert_eq!(
         h1, h2,
@@ -820,6 +828,7 @@ fn step10_settlement_hash_cross_impl_byte_equivalent() {
         &canonical_env.ask_id,
         &canonical_env.nonce,
         canonical_env.timestamp_unix,
+        &canonical_env.holder_did,
     );
     assert_eq!(
         h1, h2,

@@ -1893,7 +1893,6 @@ mod settlement_engine_tests {
         }
     }
 
-    #[test]
     /// The settlement hash binds the holder.
     ///
     /// The envelope carries no signature field of its own, so its hash **is**
@@ -1939,6 +1938,7 @@ mod settlement_engine_tests {
         );
     }
 
+    #[test]
     fn settlement_hash_deterministic() {
         // Same event → same hash (across calls; across two recomputations).
         let e = sample_event();

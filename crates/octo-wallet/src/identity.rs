@@ -1156,8 +1156,17 @@ impl octo_cap_macaroon::CapabilitySigner for IdentityKey {
     /// apart again, and the only way to guarantee that is for there to be
     /// one implementation. A default that happened to agree today is an
     /// agreement waiting to be broken by a change to either side.
-    fn did(&self) -> String {
-        IdentityKey::did(self).0
+    fn did(&self) -> Option<octo_ident::WireDid> {
+        // The wallet's own `IdentityKey::did()` is the wallet's `Did`
+        // wrapper — a string with no derivation invariant. RFC-0976 Rule G2
+        // retires that wrapper, and this impl is where it goes: the trait
+        // reports the substrate's canonical `WireDid`.
+        //
+        // The value is the same DID the inherent method returns (RFC-0873
+        // Rule F6.1): the two must not be able to drift apart again, and
+        // the only way to guarantee that is for there to be one
+        // implementation.
+        Some(octo_ident::WireDid::new(IdentityKey::did(self).0))
     }
 }
 

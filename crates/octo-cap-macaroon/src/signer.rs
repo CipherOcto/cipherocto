@@ -79,7 +79,7 @@ pub trait CapabilitySigner {
     /// `0009-e5` exists to remove.
     fn algorithm_id(&self) -> octo_ident::AlgorithmId;
 
-    /// Return this signer's DID.
+    /// Return this signer's DID, if it has one.
     ///
     /// Substrate-truth invariant (RFC-0011-d §7.4): the DID returned by
     /// this method is the substrate-derived DID — it is the same DID the
@@ -101,40 +101,31 @@ pub trait CapabilitySigner {
     /// Rule F5 replaces that with "a key comes from the key", so no
     /// consumer needs an invertible DID any more.
     ///
-    /// A signer's key is width-agnostic (RFC-0873 A1.1). For a key that is
-    /// not 32 bytes there is no canonical form, and the default falls back
-    /// to the retired hex form; a caller MUST treat such a value as
-    /// unverified (RFC-0873 Rule F8).
+    /// # Why `Option`
+    ///
+    /// A signer's key is width-agnostic (RFC-0873 A1.1), and for a key
+    /// that is not 32 bytes there is **no** canonical form. This method
+    /// used to fall back to the retired hex form and report an identity for
+    /// a key that has none — and every consumer that compared the result
+    /// was comparing a value that was never an identity. RFC-0976 Rule G3
+    /// retires that fallback: a key of another width has **no** DID, and
+    /// "no identity" is a state this type can express. `None` means the
+    /// signer has no identity, and a caller MUST treat that as a mismatch
+    /// rather than as an empty comparison (RFC-0873 Rule F8).
     ///
     /// Signer backends that carry a substrate-authored DID (e.g. HSM-backed
     /// devices) SHOULD override this method to return the authoritative DID
     /// rather than the derived form.
-    fn did(&self) -> String {
+    fn did(&self) -> Option<octo_ident::WireDid> {
         let pk = self.public_key_bytes();
-        match <[u8; 32]>::try_from(pk.as_slice()) {
-            Ok(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
-            // RFC-0873 A1.1: no identity form exists for a non-32-byte key.
-            Err(_) => legacy_hex_did(&pk),
-        }
+        <[u8; 32]>::try_from(pk.as_slice())
+            .ok()
+            .map(|key| octo_ident::did_forms::canonical_did_from_key(&key))
     }
 
     /// Return the holder public key. The width is the algorithm's.
     #[must_use]
     fn public_key_bytes(&self) -> Vec<u8>;
-}
-
-/// The retired hex DID form: `did:octo:0x<hex(public_key)>`.
-///
-/// **Retired by RFC-0873 Rule F3.** This is private to the crate: it is
-/// reachable only through [`CapabilitySigner::did`]'s fallback for a key
-/// that is not 32 bytes (RFC-0873 A1.1), and no producer may call it.
-fn legacy_hex_did(pk: &[u8]) -> String {
-    let mut s = String::with_capacity(11 + 2 * pk.len());
-    s.push_str("did:octo:0x");
-    for byte in pk {
-        s.push_str(&format!("{byte:02x}"));
-    }
-    s
 }
 
 
@@ -147,7 +138,7 @@ impl CapabilitySigner for Box<dyn CapabilitySigner + '_> {
     fn algorithm_id(&self) -> octo_ident::AlgorithmId {
         (**self).algorithm_id()
     }
-    fn did(&self) -> String {
+    fn did(&self) -> Option<octo_ident::WireDid> {
         (**self).did()
     }
 
@@ -164,7 +155,7 @@ impl CapabilitySigner for std::sync::Arc<dyn CapabilitySigner> {
     fn algorithm_id(&self) -> octo_ident::AlgorithmId {
         (**self).algorithm_id()
     }
-    fn did(&self) -> String {
+    fn did(&self) -> Option<octo_ident::WireDid> {
         (**self).did()
     }
 
@@ -197,10 +188,10 @@ mod tests {
             Ok(sig.to_bytes().to_vec())
         }
 
-        fn did(&self) -> String {
+        fn did(&self) -> Option<octo_ident::WireDid> {
             // The canonical form, exactly as the trait's default derives it.
             let pk = self.0.verifying_key().to_bytes();
-            octo_ident::did_forms::canonical_did_from_key(&pk).to_string()
+            Some(octo_ident::did_forms::canonical_did_from_key(&pk))
         }
 
         fn algorithm_id(&self) -> octo_ident::AlgorithmId {
@@ -408,10 +399,32 @@ mod tests {
     fn default_did_is_the_canonical_form() {
         let signer = TestSigner(SigningKey::from_bytes(&[7u8; 32]));
         let expected =
-            octo_ident::did_forms::canonical_did_from_key(&signer.0.verifying_key().to_bytes())
-                .to_string();
-        assert_eq!(signer.did(), expected);
-        assert!(signer.did().starts_with("did:octo:z"));
+            octo_ident::did_forms::canonical_did_from_key(&signer.0.verifying_key().to_bytes());
+        assert_eq!(signer.did(), Some(expected.clone()));
+        assert!(expected.as_str().starts_with("did:octo:z"));
+    }
+
+    /// RFC-0976 Rule G3: a key that is not 32 bytes wide has **no**
+    /// identity, and the signer reports none rather than fabricating a
+    /// value that was never an identity.
+    #[test]
+    fn a_key_of_another_width_has_no_identity() {
+        struct WideSigner(Vec<u8>);
+
+        impl CapabilitySigner for WideSigner {
+            fn sign(&self, _msg: &[u8]) -> Result<Vec<u8>, CapabilitySignerError> {
+                Ok(vec![0u8; 64])
+            }
+            fn algorithm_id(&self) -> octo_ident::AlgorithmId {
+                ed25519_id()
+            }
+            fn public_key_bytes(&self) -> Vec<u8> {
+                self.0.clone()
+            }
+        }
+
+        let signer = WideSigner(vec![1u8; 48]);
+        assert_eq!(signer.did(), None);
     }
 
     #[test]

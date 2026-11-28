@@ -177,10 +177,14 @@ pub enum OctoCliError {
         reason: String,
     },
     /// Active signer DID does not match the operator DID (F-16).
-    #[error("signer mismatch: signer did `{signer_did}` != operator did `{operator_did}`")]
+    #[error("signer mismatch: signer did `{signer_did:?}` != operator did `{operator_did}`")]
     SignerMismatch {
-        /// Signer DID derived from the active public key.
-        signer_did: String,
+        /// Signer DID derived from the active public key, if it has one.
+        ///
+        /// `None` since RFC-0976 Rule G3: a key that is not 32 bytes wide
+        /// has no identity form, and reporting one would report a value
+        /// that was never an identity.
+        signer_did: Option<octo_ident::WireDid>,
         /// Operator DID supplied on the command line.
         operator_did: String,
     },
@@ -3892,7 +3896,7 @@ mod tests {
             ),
             (
                 OctoCliError::SignerMismatch {
-                    signer_did: "a".into(),
+                    signer_did: Some(octo_ident::WireDid::new("a".into())),
                     operator_did: "b".into(),
                 },
                 35,
@@ -4291,7 +4295,7 @@ mod tests {
                 reason: "x".to_string(),
             },
             OctoCliError::SignerMismatch {
-                signer_did: "x".to_string(),
+                signer_did: Some(octo_ident::WireDid::new("x".to_string())),
                 operator_did: "x".to_string(),
             },
             OctoCliError::GroupBindingRejected {

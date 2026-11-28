@@ -433,7 +433,7 @@ mod tests {
             reason: "x".into(),
         });
         let _ = map_role_error(RoleError::SignerMismatch {
-            signer_did: "a".into(),
+            signer_did: Some(octo_ident::WireDid::new("a".into())),
             operator_did: "b".into(),
         });
         let _ = map_role_error(RoleError::SigningFailed {
@@ -470,7 +470,7 @@ mod tests {
         ));
         assert!(matches!(
             map_role_error(RoleError::SignerMismatch {
-                signer_did: "a".into(),
+                signer_did: Some(octo_ident::WireDid::new("a".into())),
                 operator_did: "b".into()
             }),
             OctoCliError::SignerMismatch { .. }

@@ -177,15 +177,23 @@ impl<'a> IssueHandler<'a> {
         let mut nonce = [0u8; 16];
         nonce.copy_from_slice(&req.capability[..16]);
         let token_id: MacaroonId = macaroon_id(&req.capability, &nonce);
+        // RFC-0976 Rule G3: the issuer's key is 32 bytes wide, so it has an
+        // identity — and if it ever does not, the issuer cannot issue,
+        // because a token with no issuer is a token nobody can trace.
         let issuer_did =
-            <octo_wallet::identity::IdentityKey as CapabilitySigner>::did(self.identity);
+            <octo_wallet::identity::IdentityKey as CapabilitySigner>::did(self.identity)
+                .ok_or_else(|| {
+                    ProtocolError::AuthorizationFailed(
+                        "issuer key has no identity form, so it cannot issue".to_string(),
+                    )
+                })?;
         let token_v2 = CapabilityTokenV2 {
             chain_depth: 0,
             chain_parent: [0u8; 32],
             audience_did: req.holder_did.clone(),
             channel_id: token_id,
             expires_at_unix_secs: u64::MAX,
-            issuer_did,
+            issuer_did: issuer_did.to_string(),
         };
         // The real record, serialized — not the root secret.
         let holder_record_bytes = record

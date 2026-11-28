@@ -297,6 +297,10 @@ pub fn select_with_chain_id(
     // obtain the identity form from the key holder instead.
     let operator_pubkey = operator_pubkey_from_signer(signer)?;
     let canonical_from_key = octo_ident::did_forms::canonical_did_from_key(&operator_pubkey);
+    // RFC-0976 Rule G3: a signer whose key is not 32 bytes wide has no
+    // identity, and this comparison is over the **key** anyway — the
+    // signer's reported DID is carried for the diagnostic, not for the
+    // decision.
     let signer_did = signer.did();
 
     // A DID that is not a recognized identity form at all is refused

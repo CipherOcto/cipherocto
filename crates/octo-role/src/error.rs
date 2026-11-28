@@ -40,10 +40,16 @@ pub enum RoleError {
     /// `select` with `signer.did()` ≠ `operator_did`.
     ///
     /// Per RFC-0011-d F-16 reserved slot — exits 35 in the CLI mapping.
-    #[error("signer mismatch: signer_did {signer_did} != operator_did {operator_did}")]
+    ///
+    /// The signer's DID is **optional** since RFC-0976 Rule G3: a signer
+    /// whose key is not 32 bytes wide has no identity, and `None` is that
+    /// state. A signer with no identity cannot be the operator, so the
+    /// mismatch is reported with `None` rather than with a value that was
+    /// never an identity.
+    #[error("signer mismatch: signer_did {signer_did:?} != operator_did {operator_did}")]
     SignerMismatch {
-        /// DID reported by the capability signer.
-        signer_did: String,
+        /// DID reported by the capability signer, if it has one.
+        signer_did: Option<octo_ident::WireDid>,
         /// Slash-ledger PK DID expected by the binding.
         operator_did: String,
     },
@@ -117,7 +123,7 @@ mod tests {
                 reason: "auditor mode".into(),
             },
             RoleError::SignerMismatch {
-                signer_did: "did:octo:a".into(),
+                signer_did: Some(octo_ident::WireDid::new("did:octo:a".into())),
                 operator_did: "did:octo:b".into(),
             },
             RoleError::SigningFailed {
@@ -139,7 +145,7 @@ mod tests {
         assert!(stake.is_recoverable());
 
         let signer = RoleError::SignerMismatch {
-            signer_did: "did:octo:a".into(),
+            signer_did: Some(octo_ident::WireDid::new("did:octo:a".into())),
             operator_did: "did:octo:b".into(),
         };
         assert!(!signer.is_recoverable());

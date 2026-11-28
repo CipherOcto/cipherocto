@@ -2758,10 +2758,10 @@ mod holder_registry_accessor_tests {
         fn public_key_bytes(&self) -> Vec<u8> {
             self.0.verifying_key().to_bytes().to_vec()
         }
-        fn did(&self) -> String {
+        fn did(&self) -> Option<octo_ident::WireDid> {
             // The canonical form, exactly as the trait's default derives it.
             let pk = self.0.verifying_key().to_bytes();
-            octo_ident::did_forms::canonical_did_from_key(&pk).to_string()
+            Some(octo_ident::did_forms::canonical_did_from_key(&pk))
         }
         fn algorithm_id(&self) -> octo_ident::AlgorithmId {
             octo_algo_ed25519::ed25519_algorithm_id()

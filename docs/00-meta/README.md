@@ -60,6 +60,8 @@ docs/
 ├── 07-developers/        # Developer resources
 │   ├── getting-started.md  # Quick start
 │   ├── local-setup.md    # Development environment
+│   ├── derived-identity-implementation-guide.md  # RFC-0976's substrate and the gate
+│   ├── key-travel-implementation-guide.md        # RFC-0975's protocols
 │   └── contributing.md   # Contribution guidelines
 │
 └── 08-investors/         # Investor resources
@@ -89,7 +91,9 @@ docs/
 2. [Product Overview](../02-product/overview.md)
 3. [AI Stack](../03-technology/ai-stack.md)
 4. [System Architecture](../03-technology/system-architecture.md)
-5. [Contributing](../07-developers/contributing.md)
+5. [Derived Identity](../07-developers/derived-identity-implementation-guide.md) — RFC-0976's substrate and the gate
+6. [Key Travel](../07-developers/key-travel-implementation-guide.md) — RFC-0975's protocols
+7. [Contributing](../07-developers/contributing.md)
 
 ### For Partners
 

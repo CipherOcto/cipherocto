@@ -44,23 +44,27 @@ impl std::fmt::Debug for InMemoryDidRegistry {
 impl DidRegistry for InMemoryDidRegistry {
     fn register(
         &self,
-        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
         doc: DidDocument,
     ) -> Result<(), DidRegistryError> {
-        // A5 (RFC-0873 Rule F7): the canonical hash MUST be the mint of the
-        // document's public key. Without this check one key could be
-        // registered under two identities — the canonical DID and the
-        // signature form hash the same key to different bytes.
-        if !crate::registry::hash_key_pair_is_consistent(canonical_hash, &doc.public_key) {
+        // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what
+        // makes the check structural: the row's key is **derived** from
+        // the key, so a caller cannot file a record under a spelling.
+        //
+        // The remaining check is that the document belongs to the key:
+        // a document that carries another key would be a record whose
+        // contents do not match the identity it is filed under.
+        if doc.public_key != *public_key {
             return Err(DidRegistryError::HashMismatch);
         }
+        let canonical_hash = crate::registry::canonical_hash_for_key(public_key);
         let mut guard = self.inner.write();
-        if let Some(existing) = guard.get(canonical_hash) {
+        if let Some(existing) = guard.get(&canonical_hash) {
             if existing.revoked {
                 return Err(DidRegistryError::AlreadyRevoked);
             }
         }
-        guard.insert(*canonical_hash, doc);
+        guard.insert(canonical_hash, doc);
         Ok(())
     }
 
@@ -70,20 +74,15 @@ impl DidRegistry for InMemoryDidRegistry {
         Ok(guard.get(canonical_hash).cloned().filter(|d| !d.revoked))
     }
 
-    fn revoke(
-        &self,
-        canonical_hash: &[u8; 32],
-        public_key: &[u8; 32],
-    ) -> Result<(), DidRegistryError> {
-        // A5 (RFC-0873 Rule F7), on the revoke path too: the canonical hash
-        // MUST be the mint of the key. RFC-0975 Rule P3 makes the key part
-        // of the revoke call, so the binding is discharged where the record
-        // is stored and not only in the handler above it.
-        if !crate::registry::hash_key_pair_is_consistent(canonical_hash, public_key) {
-            return Err(DidRegistryError::HashMismatch);
-        }
+    fn revoke(&self, public_key: &[u8; 32]) -> Result<(), DidRegistryError> {
+        // RFC-0975 Rule P3 and Rule G1, on the revoke path too: the row
+        // is named by the **derived** identity, so the binding is
+        // discharged where the record is stored and not only in the
+        // handler above it. There is no spelling to supply, so there is
+        // no spelling to get wrong.
+        let canonical_hash = crate::registry::canonical_hash_for_key(public_key);
         let mut guard = self.inner.write();
-        match guard.get_mut(canonical_hash) {
+        match guard.get_mut(&canonical_hash) {
             Some(existing) => {
                 existing.revoked = true;
                 Ok(())
@@ -140,7 +139,7 @@ mod tests {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(1);
         let d = sample_doc(1);
-        r.register(&h, d.clone()).unwrap();
+        r.register(&sample_key(1), d.clone()).unwrap();
         let resolved = r.resolve(&h).unwrap();
         assert_eq!(resolved, Some(d));
     }
@@ -149,13 +148,13 @@ mod tests {
     fn register_upsert_overwrites_existing() {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(2);
-        r.register(&h, sample_doc(2)).unwrap();
+        r.register(&sample_key(2), sample_doc(2)).unwrap();
         let new_doc = DidDocument {
             public_key: sample_key(2),
             revoked: false,
             ..Default::default()
         };
-        r.register(&h, new_doc.clone()).unwrap();
+        r.register(&sample_key(2), new_doc.clone()).unwrap();
         assert_eq!(r.resolve(&h).unwrap(), Some(new_doc));
     }
 
@@ -169,7 +168,7 @@ mod tests {
             revoked: false,
             ..Default::default()
         };
-        let err = r.register(&sample_hash(2), doc).unwrap_err();
+        let err = r.register(&sample_key(2), doc).unwrap_err();
         assert_eq!(err, DidRegistryError::HashMismatch);
         assert_eq!(r.resolve(&sample_hash(2)).unwrap(), None);
     }
@@ -184,8 +183,8 @@ mod tests {
     fn revoke_marks_resolve_none() {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(3);
-        r.register(&h, sample_doc(3)).unwrap();
-        r.revoke(&h, &sample_key(3)).unwrap();
+        r.register(&sample_key(3), sample_doc(3)).unwrap();
+        r.revoke(&sample_key(3)).unwrap();
         // Revoked → indistinguishable from unknown.
         assert_eq!(r.resolve(&h).unwrap(), None);
     }
@@ -193,27 +192,26 @@ mod tests {
     #[test]
     fn revoke_unknown_errors() {
         let r = InMemoryDidRegistry::default();
-        let err = r.revoke(&sample_hash(42), &sample_key(42)).unwrap_err();
+        let err = r.revoke(&sample_key(42)).unwrap_err();
         assert_eq!(err, DidRegistryError::UnknownDid);
     }
 
     #[test]
     fn register_after_revoke_errors() {
         let r = InMemoryDidRegistry::default();
-        let h = sample_hash(4);
-        r.register(&h, sample_doc(4)).unwrap();
-        r.revoke(&h, &sample_key(4)).unwrap();
-        let err = r.register(&h, sample_doc(4)).unwrap_err();
+        r.register(&sample_key(4), sample_doc(4)).unwrap();
+        r.revoke(&sample_key(4)).unwrap();
+        let err = r.register(&sample_key(4), sample_doc(4)).unwrap_err();
         assert_eq!(err, DidRegistryError::AlreadyRevoked);
     }
 
     #[test]
     fn list_returns_all_active_dids() {
         let r = InMemoryDidRegistry::default();
-        r.register(&sample_hash(10), sample_doc(10)).unwrap();
-        r.register(&sample_hash(11), sample_doc(11)).unwrap();
-        r.register(&sample_hash(12), sample_doc(12)).unwrap();
-        r.revoke(&sample_hash(11), &sample_key(11)).unwrap();
+        r.register(&sample_key(10), sample_doc(10)).unwrap();
+        r.register(&sample_key(11), sample_doc(11)).unwrap();
+        r.register(&sample_key(12), sample_doc(12)).unwrap();
+        r.revoke(&sample_key(11)).unwrap();
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
         // Sorted by public_key (proxy for canonical_hash) ascending.
@@ -224,12 +222,11 @@ mod tests {
     #[test]
     fn revoke_is_idempotent_for_already_revoked() {
         let r = InMemoryDidRegistry::default();
-        let h = sample_hash(5);
-        r.register(&h, sample_doc(5)).unwrap();
-        r.revoke(&h, &sample_key(5)).unwrap();
+        r.register(&sample_key(5), sample_doc(5)).unwrap();
+        r.revoke(&sample_key(5)).unwrap();
         // Second revoke: row IS still present (just marked revoked), so
         // idempotent semantics — no error.
-        r.revoke(&h, &sample_key(5))
+        r.revoke(&sample_key(5))
             .expect("idempotent revoke of revoked DID must succeed");
     }
 }

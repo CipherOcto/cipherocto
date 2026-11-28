@@ -185,9 +185,24 @@ fn tv_0976_7d_the_four_identity_types_are_flagged() {
 /// record in the exception file instead.
 #[test]
 fn tv_0976_7e_write_baseline_refuses_to_widen() {
-    // A baseline that admits nothing: every current finding is new.
+    // A baseline that admits nothing, and an exception file that exempts
+    // nothing.
+    //
+    // The tree's own sites are exempted, so the gate reports **no**
+    // finding on the tree as it stands — and a baseline that admits
+    // nothing is not a widening of an empty set. The exemption file is
+    // therefore emptied too, which turns the tree's own sites back into
+    // findings: that is the situation the refusal is about, and it is
+    // produced by the tree's real code rather than by a fixture.
     let baseline = TempFile::new("empty.txt", "# An empty baseline.\n");
-    let (status, stdout) = gate(&["--write-baseline", "--baseline", baseline.path()]);
+    let exemptions = TempFile::new("empty-exemptions.toml", "# No exemptions.\n");
+    let (status, stdout) = gate(&[
+        "--write-baseline",
+        "--baseline",
+        baseline.path(),
+        "--exemptions",
+        exemptions.path(),
+    ]);
     assert_ne!(status, 0, "widening the baseline must be refused: {stdout}");
     assert!(
         stdout.contains("REFUSING to widen the baseline"),

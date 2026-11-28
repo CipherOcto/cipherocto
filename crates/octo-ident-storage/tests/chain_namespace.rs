@@ -71,9 +71,9 @@ fn register_in_chain_isolates_dids_across_chains() {
     let hash_partner = sample_hash(0x20);
     let doc_partner = sample_doc(0x20);
 
-    reg.register_in_chain(&mainnet, &hash_mainnet, doc_mainnet.clone())
+    reg.register_in_chain(&mainnet, &sample_pk(0x10), doc_mainnet.clone())
         .expect("register on mainnet");
-    reg.register_in_chain(&partner, &hash_partner, doc_partner.clone())
+    reg.register_in_chain(&partner, &sample_pk(0x20), doc_partner.clone())
         .expect("register on partner");
 
     // Resolve on mainnet → mainnet doc.
@@ -116,22 +116,27 @@ fn register_in_chain_isolates_dids_across_chains() {
 }
 
 /// The chain-scoped write path verifies the A5 pair (RFC-0873 Rule F7) just
-/// like the single-chain path: a hash that is not the mint of the stored key
-/// is refused.
+/// like the single-chain path: a document that belongs to **another** key is
+/// refused.
+///
+/// RFC-0975 Rule G1 is what makes the check structural. The write path
+/// takes the key and derives the row's key from it, so there is no
+/// spelling to supply — and a document whose contents belong to another
+/// key is a record that does not match the identity it is filed under.
 #[test]
-fn register_in_chain_rejects_an_inconsistent_hash_key_pair() {
+fn register_in_chain_rejects_a_document_that_belongs_to_another_key() {
     let _guard = MIGRATION_LOCK
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
 
     let mainnet = ChainId::default();
-    let hash = sample_hash(0x42);
+    let key = sample_pk(0x42);
     let unrelated_doc = sample_doc(0x10);
 
     let err = reg
-        .register_in_chain(&mainnet, &hash, unrelated_doc.clone())
-        .expect_err("an inconsistent (hash, key) pair must be refused");
+        .register_in_chain(&mainnet, &key, unrelated_doc.clone())
+        .expect_err("a document that belongs to another key must be refused");
     assert!(
         matches!(err, octo_ident::DidRegistryError::HashMismatch),
         "expected HashMismatch, got {err:?}"
@@ -139,7 +144,7 @@ fn register_in_chain_rejects_an_inconsistent_hash_key_pair() {
 
     // The row was not written.
     assert!(
-        reg.resolve_in_chain(&mainnet, &hash)
+        reg.resolve_in_chain(&mainnet, &sample_hash(0x42))
             .expect("resolve after refusal")
             .is_none(),
         "a refused write must not leave a row behind"

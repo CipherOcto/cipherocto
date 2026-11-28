@@ -112,6 +112,15 @@ fn witness_from_tv1_fixture() -> PrivateWitness {
     }
 }
 
+/// The holder's key for the fixture whose DID is `sample_did(seed)`.
+///
+/// The mint derives the holder's DID from the holder's key and refuses a
+/// public input whose holder is not that derivation, so each fixture
+/// carries the key its DID was minted from.
+fn holder_key(seed: u8) -> [u8; 32] {
+    octo_ident::test_helpers::sample_public_key(seed)
+}
+
 fn public_inputs_tv1() -> octo_cap_zk::PublicInputs {
     octo_cap_zk::PublicInputs {
         ask_id: [0x11; 32],
@@ -212,10 +221,11 @@ fn mint_with_stub_proof(
     node_type: NodeType,
     witness: &PrivateWitness,
     pi: &octo_cap_zk::PublicInputs,
+    holder_public_key: &[u8; 32],
     casm: [u8; 32],
 ) -> octo_cap_zk::ProofBundle {
     let signers: Vec<[u8; 32]> = vec![[0x42; 32]];
-    mint_with_zk_and_signers(node_type, witness, pi, casm, &signers)
+    mint_with_zk_and_signers(node_type, witness, pi, holder_public_key, casm, &signers)
         .expect("batch mint with stub proof")
 }
 
@@ -227,7 +237,7 @@ fn tv1_selfhost_mint_and_verify_round_trip() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
     assert_eq!(bundle.output_hash(), pi.output_hash);
     assert_eq!(bundle.stark_proof.len(), 32);
 
@@ -261,7 +271,7 @@ fn tv2_hybrid_no_trace_mint_and_verify_round_trip() {
     let casm = bundled_casm_hash();
     let witness = witness_no_trace();
     let pi = public_inputs_tv2();
-    let bundle = mint_with_stub_proof(NodeType::Hybrid, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::Hybrid, &witness, &pi, &holder_key(119), casm);
     assert!(bundle.output_hash().is_none(), "Hybrid must not carry PoI");
     assert_eq!(bundle.stark_proof.len(), 32);
 
@@ -291,7 +301,7 @@ fn tv3_wholesale_mint_rejected_fail_closed() {
     let casm = bundled_casm_hash();
     let witness = witness_no_trace();
     let pi = public_inputs_tv3();
-    let err = mint_with_zk(NodeType::Wholesale, &witness, &pi, casm)
+    let err = mint_with_zk(NodeType::Wholesale, &witness, &pi, &holder_key(117), casm)
         .expect_err("TV3 wholesale must fail-closed");
     assert!(
         matches!(err, octo_cap_zk::ZkMintError::NodeTypeCannotMintZKCap),
@@ -307,7 +317,7 @@ fn tv4_public_input_mismatch_detected() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, casm).expect("mint TV4");
+    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV4");
 
     let qr = qr_bundle_from(&bundle);
     // Corrupt the expected ask_id and call verify.
@@ -339,7 +349,7 @@ fn tv5_casm_drift_detected_at_mint() {
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
     let wrong_casm = [0u8; 32];
-    let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, wrong_casm)
+    let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), wrong_casm)
         .expect_err("TV5 mint must reject on casm drift");
     assert!(
         matches!(err, octo_cap_zk::ZkMintError::CasmHashMismatch { .. }),
@@ -353,7 +363,7 @@ fn tv5_casm_drift_detected_at_verify() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, casm).expect("mint TV5v");
+    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV5v");
 
     let qr = qr_bundle_from(&bundle);
     let wrong_casm = [0u8; 32];
@@ -381,7 +391,7 @@ fn tv6_tampered_stark_proof_rejected() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let mut bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let mut bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
     assert_eq!(
         bundle.stark_proof.len(),
         32,
@@ -412,7 +422,7 @@ fn tv7_clock_skew_exceeded_rejected() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
 
     let qr = qr_bundle_from(&bundle);
     // Skew deliberately violates MAX_SKEW_SECS (R1 H8 fix). Verifier fires
@@ -443,7 +453,7 @@ fn tv7_clock_skew_within_window_accepted() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
 
     let qr = qr_bundle_from(&bundle);
     // Skew within window (100s < 300s) but commitment built with the
@@ -492,7 +502,14 @@ fn tv8_cross_impl_two_prover_paths_byte_equivalent() {
     // `batch_proof_commitment` binds the signer set, so a mismatch
     // here now legitimately fails the cross-impl test (pre-R4 the
     // commitment didn't bind signers, so the mismatch was silent).
-    let path_a = mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, casm, &[[0x42; 32]])
+    let path_a = mint_with_zk_and_signers(
+        NodeType::SelfHost,
+        &witness,
+        &pi,
+        &holder_key(118),
+        casm,
+        &[[0x42; 32]],
+    )
         .expect("A");
     assert_eq!(
         path_a.stark_proof.len(),
@@ -738,6 +755,7 @@ fn r3_axes_consumed_canonical_sort_independent_of_input_order() {
         NodeType::SelfHost,
         &witness_from_tv1_fixture(),
         &pi_a,
+        &holder_key(118),
         casm,
         &signers,
     )
@@ -746,6 +764,7 @@ fn r3_axes_consumed_canonical_sort_independent_of_input_order() {
         NodeType::SelfHost,
         &witness_from_tv1_fixture(),
         &pi_b,
+        &holder_key(118),
         casm,
         &signers,
     )
@@ -779,7 +798,7 @@ fn ac9_public_input_mismatch_detected_under_slot_binding_drift() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
 
     let qr = qr_bundle_from(&bundle);
     let mut expected = qr.public_inputs.clone();
@@ -826,7 +845,7 @@ fn tv9_stage2_split_round_trip() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
     assert_eq!(bundle.stark_proof.len(), 32);
     assert!(bundle.output_hash().is_some(), "TV1 SelfHost carries PoI");
 

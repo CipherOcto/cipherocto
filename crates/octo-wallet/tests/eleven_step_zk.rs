@@ -30,6 +30,15 @@ use zk_circuit::verify_mock_batch_proof;
 
 use ed25519_dalek::Signature;
 
+/// The holder's key — the key the fixture's holder DID is derived from.
+///
+/// The mint derives the holder's DID from the holder's key and refuses a
+/// public input whose holder is not that derivation, so the fixture holds
+/// the key and not only the DID it mints.
+fn holder_key() -> [u8; 32] {
+    octo_ident::test_helpers::sample_public_key(86)
+}
+
 /// Build a 11-signer batch envelope and verify it.
 #[test]
 fn eleven_step_batch_zk_round_trip() {
@@ -69,7 +78,7 @@ fn eleven_step_batch_zk_round_trip() {
 
     let casm = bundled_casm_hash();
     let bundle =
-        mint_with_zk_and_signers(NodeType::SelfHost, &witness, &public_inputs, casm, &signers)
+        mint_with_zk_and_signers(NodeType::SelfHost, &witness, &public_inputs, &holder_key(), casm, &signers)
             .expect("11-signer batch mint succeeds");
     assert_eq!(
         bundle.stark_proof.len(),
@@ -183,6 +192,7 @@ fn eleven_step_wholesale_mint_fails_closed() {
         NodeType::Wholesale,
         &witness,
         &public_inputs,
+        &octo_ident::test_helpers::sample_public_key(86),
         bundled_casm_hash(),
         &signers,
     )
@@ -225,9 +235,23 @@ fn eleven_step_batch_proof_is_deterministic() {
         provider_slot_id: "slot-det-001".to_owned(),
     };
     let casm = bundled_casm_hash();
-    let a = mint_with_zk_and_signers(NodeType::SelfHost, &witness, &public_inputs, casm, &signers)
+    let a = mint_with_zk_and_signers(
+            NodeType::SelfHost,
+            &witness,
+            &public_inputs,
+            &octo_ident::test_helpers::sample_public_key(86),
+            casm,
+            &signers,
+        )
         .unwrap();
-    let b = mint_with_zk_and_signers(NodeType::SelfHost, &witness, &public_inputs, casm, &signers)
+    let b = mint_with_zk_and_signers(
+            NodeType::SelfHost,
+            &witness,
+            &public_inputs,
+            &octo_ident::test_helpers::sample_public_key(86),
+            casm,
+            &signers,
+        )
         .unwrap();
     assert_eq!(
         a.stark_proof, b.stark_proof,

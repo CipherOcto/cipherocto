@@ -3671,6 +3671,27 @@ fn specialized_node_registry(
     None
 }
 
+/// The node's own key — the public key of the wallet identity the node
+/// runs as.
+///
+/// RFC-0975 Rule G1: the specialized node record's holder is derived
+/// from the node's own key. The derivation needs the **public** key
+/// only, so no unlock is required.
+fn node_own_key() -> Result<[u8; 32], OctoCliError> {
+    let store = octo_wallet::WalletStore::open().map_err(|e| {
+        OctoCliError::Internal(sanitize_substrate_error(&format!("wallet store: {e}")))
+    })?;
+    let active = store.active_did().ok_or(OctoCliError::NoActiveIdentity)?;
+    let record = store
+        .identity_record(active)
+        .map_err(|_| OctoCliError::IdentityNotFound(active.as_str().to_owned()))?;
+    record
+        .pubkey_bytes
+        .as_slice()
+        .try_into()
+        .map_err(|_| OctoCliError::NoActiveIdentity)
+}
+
 /// `octo network node show <node_id_hex>` handler
 /// (RFC-0011-q Phase 9 G11).
 fn network_node_show(args: &NodeShowArgs, cli: &Octo) -> Result<(), OctoCliError> {
@@ -3729,7 +3750,27 @@ fn network_node_bind(args: &NodeBindArgs, cli: &Octo) -> Result<(), OctoCliError
             companion: "G11",
             detail: "".to_string(),
         })?;
-        let holder = octo_network::specialized::node_record::HolderDid::new(&args.holder_did);
+        // RFC-0975 Rule G1: the specialized node record's holder is the
+        // wallet that holds the key, and the record's holder is
+        // **derived** from that key rather than copied from the
+        // `--holder-did` string.
+        //
+        // The `--holder-did` argument is an **echo** (RFC-0976 Rule G5):
+        // it must name the identity the node's own key derives, and a
+        // value that does not is refused. The refusal names both values,
+        // because the operator reading it has to see which identity was
+        // claimed and which identity was proved.
+        let derived = crate::commands::identity::derived_active_did()?;
+        if args.holder_did != derived {
+            return Err(OctoCliError::NetworkSubstrateUnavailable {
+                companion: "G11",
+                detail: "the holder DID does not name the identity the node's own key derives"
+                    .to_string(),
+            });
+        }
+        let holder = octo_network::specialized::node_record::HolderDid::from_key(
+            &node_own_key()?,
+        );
         match store.bind_to_did(&args.node_id, &holder) {
             Ok(()) => {}
             Err(node_err) => {

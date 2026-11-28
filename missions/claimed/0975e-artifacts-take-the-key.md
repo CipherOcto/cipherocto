@@ -71,23 +71,23 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] Each write path takes the **key**, and writes the derived identity. A caller
+- [x] Each write path takes the **key**, and writes the derived identity. A caller
       cannot file a spelling, because a caller cannot supply one.
-- [ ] The registry's write path binds the document's key to the identity it stores, and
+- [x] The registry's write path binds the document's key to the identity it stores, and
       refuses a document whose key does not derive the DID it names.
-- [ ] The vault's owner is derived at the boundary, and the vault's primary key is
+- [x] The vault's owner is derived at the boundary, and the vault's primary key is
       written from the derived value. The vault's owner is a **subject of the record
       and the actor that created it**, so Rule G1 applies to it.
-- [ ] The specialized node record's holder is the derived value, and the bind path
+- [x] The specialized node record's holder is the derived value, and the bind path
       that writes it derives it rather than copying it.
-- [ ] The ZK public inputs carry the derived DID, and the ZK mint derives it locally
+- [x] The ZK public inputs carry the derived DID, and the ZK mint derives it locally
       from the holder's key rather than being handed a string.
-- [ ] The migration classifies every row: **rewrite** where the identity derives, and
+- [x] The migration classifies every row: **rewrite** where the identity derives, and
       **mark** where it does not. A row that cannot be **read** still aborts the
       migration as a whole.
-- [ ] A migration that aborts leaves the artifact **unmigrated and readable** in its
+- [x] A migration that aborts leaves the artifact **unmigrated and readable** in its
       pre-migration state, and the abort is reported.
-- [ ] The ledger's convention is amended so that a holder it cannot derive is refused on
+- [x] The ledger's convention is amended so that a holder it cannot derive is refused on
       the write path, and a stored row it cannot canonicalize is marked rather than
       fatal.
 
@@ -111,6 +111,63 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+**The registry's write path takes the key.** `crates/octo-ident/src/registry.rs`:
+`DidRegistry::register` now takes the **public key** beside the document, and the row's
+key is **derived** from it (`canonical_hash_for_key`). `revoke` takes the key alone —
+the row it names is the derived identity, so there is no spelling to supply and no
+spelling to get wrong. The A5 binding survives in the only form that is left: a
+document whose key is not the key passed is refused with `HashMismatch`, because a
+record whose contents belong to another key is a record filed under the wrong
+identity. The RFC-0010 cutover placeholder (a row whose key field carries the hash)
+is now a **stored** row's shape rather than a write path's: the write path derives
+the canonical hash, and the migration rewrites the stored placeholders.
+
+`crates/octo-identity-resolver-node/src/handlers/registration.rs`: the registration
+path now **binds the named DID to the document's key** at the boundary — the derived
+hash and the DID the request names must be the same identity, and the refusal names
+both values.
+
+**The vault's owner is derived.** `crates/octo-cli/src/commands/identity.rs`:
+`derived_active_did` computes the wallet's DID from the key the wallet holds and
+checks the wallet's index against it; a store whose index and key disagree is a store
+nobody may scope an owner by. `crates/octo-cli/src/commands/vault.rs`: the vault's
+owner is that derived value.
+
+**The node record's holder is derived.** `crates/octo-network/src/specialized/node_record.rs`:
+`HolderDid::from_key` derives the holder's canonical DID from the node's own key.
+`crates/octo-cli/src/commands/network.rs`: the bind path derives the holder and
+treats `--holder-did` as an **echo** (RFC-0976 Rule G5) — a value that does not name
+the identity the node's own key derives is refused.
+
+**The ZK public inputs carry the derived DID.** `crates/octo-cap-zk/src/lib.rs`: the
+mint takes the holder's **public key**, derives the canonical DID, and refuses a
+public input whose holder is not that derivation (`ZkMintError::HolderDidNotDerived`,
+which names both values). The public inputs' holder is therefore a derived value on
+the wire, and the message root binds it.
+
+**The migration classifies: rewrite what derives, mark what does not.**
+`crates/quota-router-storage/src/stoolap_spend_ledger.rs`: a row the migration cannot
+canonicalize is **marked** (`NoKeyAvailable`) and kept, and the migration continues.
+Two rows that would land on one key, and two spellings of one identity, are both
+**marked** (`ContradictsItsKey`) and neither is rewritten — the migration cannot merge
+two balances, so it keeps both and records the doubt. The marks are written in the
+**same transaction** as the rewrites, so a committed migration never leaves a
+rewritten row unmarked. The abort-as-a-whole rule survives for a row the migration
+cannot **read** (a storage failure), and only for that.
+
+**The ledger's convention is amended.** The write path refuses a holder it cannot
+derive (mission 0975b), and a stored row it cannot canonicalize is marked rather than
+fatal. The vectors that pinned the old rule are amended: TV-0862-14c/-14d/-14f/-14g
+now assert the marking, and TV-0862-14 asserts that the write path takes no spelling
+at all.
+
+**The gate's baseline is empty.** The three findings this mission migrated — the ZK
+public inputs, the verifier's copy of them, and the settlement envelope's holder — are
+now **reviewed exemptions**, each naming the rule it rests on and why the value is
+derived rather than asserted. The gate reports **zero** findings.
 
 ## Pull Request
 

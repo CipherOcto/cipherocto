@@ -111,6 +111,25 @@ pub struct DidDocument {
     pub capability_delegations: Vec<CapabilityDelegation>,
 }
 
+/// The registry's key for an identity: the canonical hash **derived** from
+/// the identity's key.
+///
+/// RFC-0975 Rule G1: an identity is derived, never asserted. The
+/// registry's row is keyed by this value, and it is computed from the
+/// key rather than supplied beside it — so a caller cannot file a
+/// record under a spelling, because a caller cannot supply one.
+///
+/// The other accepted shape is RFC-0010's cutover placeholder, where the
+/// key field carries the hash itself. That shape is a **stored** row's
+/// shape, not a write path's: the artifacts' migration (RFC-0975
+/// Phase 2) rewrites such a row onto the derived key, and the write
+/// path has no reason to produce one.
+#[must_use]
+pub fn canonical_hash_for_key(public_key: &[u8; 32]) -> [u8; 32] {
+    use crate::DidCodec;
+    crate::CanonicalCodec::mint(public_key).hash
+}
+
 /// Whether a `(canonical_hash, public_key)` pair is one an implementation
 /// of [`DidRegistry`] MUST accept (RFC-0873 Rule F7 / A5).
 ///
@@ -188,7 +207,21 @@ pub trait DidRegistry: Send + Sync + 'static {
     /// - `DidRegistryError::HashMismatch` if the hash is not the mint of the
     ///   document's public key.
     /// - `DidRegistryError::Storage` on underlying storage failure.
-    fn register(&self, canonical_hash: &[u8; 32], doc: DidDocument)
+    ///
+    /// The write path takes the **key**, and the row's key is derived
+    /// from it (RFC-0975 Rule G1). A caller cannot file a record under
+    /// a spelling, because a caller cannot supply one.
+    ///
+    /// The document's own key must be the key passed: the record is the
+    /// key's document, and a document that belongs to another key is
+    /// refused (RFC-0873 Rule F7 / A5).
+    ///
+    /// # Errors
+    /// - `DidRegistryError::HashMismatch` if the document's key is not
+    ///   the key passed.
+    /// - `DidRegistryError::AlreadyRevoked` if a revoked record exists.
+    /// - `DidRegistryError::Storage` on underlying storage failure.
+    fn register(&self, public_key: &[u8; 32], doc: DidDocument)
         -> Result<(), DidRegistryError>;
 
     /// Resolve a `canonical_hash` to its `DidDocument`.
@@ -208,23 +241,16 @@ pub trait DidRegistry: Send + Sync + 'static {
     ///
     /// Revoke an identity.
     ///
-    /// The **key** is taken as well as the hash, so the binding is
-    /// discharged at the boundary that **stores** the record and not only
-    /// in the handler above it (RFC-0975 Rule P3). The check is the same
-    /// A5 binding the register path carries (RFC-0873 Rule F7): the
-    /// canonical hash MUST be the mint of the key, so one key cannot be
-    /// revoked under another identity's spelling.
+    /// The **key** is taken, and the row it names is derived from it
+    /// (RFC-0975 Rule P3 and Rule G1), so the binding is discharged at
+    /// the boundary that **stores** the record and not only in the
+    /// handler above it. One key cannot be revoked under another
+    /// identity's spelling, because there is no spelling to supply.
     ///
     /// # Errors
-    /// - `DidRegistryError::HashMismatch` if the hash is not the mint of
-    ///   the key.
     /// - `DidRegistryError::UnknownDid` if no record exists.
     /// - `DidRegistryError::Storage` on underlying storage failure.
-    fn revoke(
-        &self,
-        canonical_hash: &[u8; 32],
-        public_key: &[u8; 32],
-    ) -> Result<(), DidRegistryError>;
+    fn revoke(&self, public_key: &[u8; 32]) -> Result<(), DidRegistryError>;
 
     /// List all active (non-revoked) DID documents.
     ///
@@ -250,10 +276,10 @@ pub trait DidRegistry: Send + Sync + 'static {
     fn register_in_chain(
         &self,
         _chain_id: &crate::chain::ChainId,
-        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
         doc: DidDocument,
     ) -> Result<(), DidRegistryError> {
-        self.register(canonical_hash, doc)
+        self.register(public_key, doc)
     }
 
     /// Resolve a DID on an explicit chain namespace (RFC-0010).

@@ -874,16 +874,11 @@ fn transfers_path(home: &Path) -> PathBuf {
 //         material is touched in this helper)
 
 fn active_owner_did() -> Result<String, OctoCliError> {
-    let store = octo_wallet::WalletStore::open().map_err(|e| {
-        OctoCliError::Internal(sanitize_substrate_error(&format!("wallet store: {e}")))
-    })?;
-    // Metadata read: the active DID is a store index field, not a key.
-    // `try_active_identity` is the signing primitive and returns
-    // `Locked` unconditionally under the unlock split.
-    store
-        .active_did()
-        .map(|d| d.as_str().to_owned())
-        .ok_or(OctoCliError::NoActiveIdentity)
+    // The vault's owner is the wallet that holds the key, and the DID is
+    // **derived** from that key (RFC-0975 Rule G1). Reading the owner
+    // out of an index field would make the index the authority on who
+    // the owner is, and the index is a stored string.
+    crate::commands::identity::derived_active_did()
 }
 
 // ---------------------------------------------------------------------------

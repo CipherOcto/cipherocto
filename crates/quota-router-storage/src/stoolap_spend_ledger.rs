@@ -147,6 +147,20 @@ use octo_ident::{UnverifiedIdentity, UnverifiedReason, UnverifiedReportEntry};
 /// The old spelling, the canonical spelling it becomes, and the row's
 /// other columns — which travel with it, because a balance is the
 /// holder's money.
+/// A row the migration could not rewrite, and the reason it is marked.
+///
+/// The row is **kept**: a balance is never destroyed by a doubt
+/// (RFC-0975's amendment to RFC-0873 §Data Migration Mechanism, item 5).
+#[derive(Clone, Debug)]
+struct MarkRow {
+    /// The holder DID as the row is filed.
+    holder: String,
+    /// The macaroon id the balance belongs to.
+    macaroon_id: Vec<u8>,
+    /// Why the row could not be rewritten.
+    reason: UnverifiedReason,
+}
+
 struct RowRewrite {
     /// The holder DID as the row is filed now.
     old_holder: Vec<u8>,
@@ -913,12 +927,17 @@ impl StoolapSpendLedger {
         // A **set**, not a vector: the check is inside the row loop, so
         // a vector's linear scan made the whole pass O(n^2) in the
         // number of rows. The set makes it O(n).
-        let mut targets: std::collections::HashSet<(String, Vec<u8>)> =
-            std::collections::HashSet::new();
+        let mut targets: std::collections::HashMap<(String, Vec<u8>), (String, Vec<u8>)> =
+            std::collections::HashMap::new();
         // Every holder spelling the ledger holds, for the two-spellings
         // check below.
         let mut holders: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut plan: Vec<RowRewrite> = Vec::new();
+        // The rows the migration cannot canonicalize, and the rows it
+        // cannot rewrite without merging two balances. Both are **marked**
+        // and kept (RFC-0975's amendment to RFC-0873 §Data Migration
+        // Mechanism, item 5).
+        let mut marks: Vec<MarkRow> = Vec::new();
 
         // The holder spellings the ledger holds. The rows are read once,
         // so the set is filled from the same pass; the two-spellings
@@ -944,30 +963,58 @@ impl StoolapSpendLedger {
                 Ok(()) => (holder_text.clone(), false),
                 Err(_) => match octo_ident::did_forms::parse_identity_did(&holder_text) {
                     Ok(wire) => (wire.as_str().to_owned(), true),
-                    Err(e) => {
-                        return Err(SpendLedgerError::MigrationAborted {
-                            detail: format!(
-                                "the spend ledger holds a row whose holder DID \
-                                 {holder_text} is not a recognized identity form ({e}), so it \
-                                 cannot be migrated. The ledger is left exactly as it was and no \
-                                 row was written."
-                            ),
+                    Err(_e) => {
+                        // The migration cannot canonicalize this row. It is
+                        // **marked** and kept, and the migration continues.
+                        //
+                        // RFC-0975's amendment to RFC-0873 §Data Migration
+                        // Mechanism, item 5: "a row it cannot canonicalize
+                        // is marked and the migration continues: the
+                        // record is kept, marked unverified, excluded from
+                        // verified aggregates, and reported. The migration
+                        // aborts as a whole only on a row it cannot
+                        // **read**."
+                        //
+                        // The row's balance is the holder's money. A doubt
+                        // about one row's spelling must not cost the holder
+                        // a balance, and it must not strand every other
+                        // row's migration.
+                        marks.push(MarkRow {
+                            holder: holder_text.clone(),
+                            macaroon_id: macaroon_id.clone(),
+                            reason: UnverifiedReason::NoKeyAvailable,
                         });
+                        holders.insert(holder_text.clone());
+                        read_rows.push((holder_text, macaroon_id.clone()));
+                        continue;
                     }
                 },
             };
 
             let target = (canonical.clone(), macaroon_id.clone());
-            if !targets.insert(target) {
-                return Err(SpendLedgerError::MigrationAborted {
-                    detail: format!(
-                        "the spend ledger holds two rows for the identity {canonical} and the \
-                         same macaroon id, so the migration cannot rewrite them without \
-                         merging two balances. The ledger is left exactly as it was and no row \
-                         was written."
-                    ),
+            if let Some(other) = targets.get(&target).cloned() {
+                // Two rows would land on one key, so rewriting them would
+                // merge two balances and the migration is not entitled to
+                // decide which balance is the holder's. Both are **marked**
+                // and kept, and neither is rewritten: the doubt is
+                // recorded, and no holder loses a balance to it.
+                marks.push(MarkRow {
+                    holder: other.0.clone(),
+                    macaroon_id: other.1.clone(),
+                    reason: UnverifiedReason::ContradictsItsKey,
                 });
+                marks.push(MarkRow {
+                    holder: holder_text.clone(),
+                    macaroon_id: macaroon_id.clone(),
+                    reason: UnverifiedReason::ContradictsItsKey,
+                });
+                plan.retain(|r| {
+                    !((r.canonical_holder == other.0 && r.macaroon_id == other.1)
+                        || (r.canonical_holder == canonical && r.macaroon_id == macaroon_id))
+                });
+                continue;
             }
+            targets.insert(target, (holder_text.clone(), macaroon_id.clone()));
             holders.insert(holder_text.clone());
             read_rows.push((holder_text, macaroon_id.clone()));
 
@@ -1017,15 +1064,24 @@ impl StoolapSpendLedger {
             if !holders.contains(&sibling) {
                 continue;
             }
-            return Err(SpendLedgerError::MigrationAborted {
-                detail: format!(
-                    "the spend ledger holds two spellings of one identity: {holder_text} and \
-                     {sibling} (macaroon id {}). One of them is the signature form of the key \
-                     the other names, so the holder would have two balances for one identity \
-                     (RFC-0873 Rule F9). The migration cannot merge two balances, so it aborts \
-                     as a whole: the ledger is left exactly as it was and no row was written.",
-                    hex_of(macaroon_id)
-                ),
+            // Two spellings of one identity. One of them is the signature
+            // form of the key the other names, so the holder would have
+            // two balances for one identity (RFC-0873 Rule F9), and the
+            // migration cannot merge two balances. Both rows are
+            // **marked** and kept, and neither is rewritten.
+            marks.push(MarkRow {
+                holder: holder_text.clone(),
+                macaroon_id: macaroon_id.clone(),
+                reason: UnverifiedReason::ContradictsItsKey,
+            });
+            marks.push(MarkRow {
+                holder: sibling.clone(),
+                macaroon_id: macaroon_id.clone(),
+                reason: UnverifiedReason::ContradictsItsKey,
+            });
+            plan.retain(|r| {
+                r.macaroon_id != *macaroon_id
+                    || (r.canonical_holder != *holder_text && r.canonical_holder != sibling)
             });
         }
 
@@ -1069,6 +1125,27 @@ impl StoolapSpendLedger {
             )
             .map_err(|e| SpendLedgerError::Storage(format!("migrate: map: {e}")))?;
         }
+        // The marks are written in the SAME transaction as the rewrites,
+        // so a committed migration never leaves a rewritten row unmarked
+        // and a rolled-back migration leaves no marks behind.
+        for mark in &marks {
+            let record_id = Self::marker_record_id(&mark.holder, &mark.macaroon_id);
+            tx.execute(
+                "INSERT INTO unverified_identity_markers \
+                 (artifact, record_id, stored_identity, reason, observed_at_unix_ms, macaroon_id) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    Self::MARKER_ARTIFACT.as_bytes().to_vec(),
+                    record_id.as_bytes().to_vec(),
+                    mark.holder.as_bytes().to_vec(),
+                    mark.reason.as_str().as_bytes().to_vec(),
+                    self.clock.unix_millis() as i64,
+                    mark.macaroon_id.clone(),
+                ),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migrate: mark: {e}")))?;
+        }
+
         // Record that the migration ran, in the SAME transaction as the
         // rewrite (RFC-0873 §Data Migration Mechanism, item 4: the
         // mapping is recorded with the rewrite). The state row is what

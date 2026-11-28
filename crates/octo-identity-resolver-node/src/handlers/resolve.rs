@@ -185,15 +185,14 @@ mod tests {
         // the placeholder hash derived from the DID itself.
         let registry = Arc::new(InMemoryDidRegistry::default());
         let did_str = sample_did();
-        let raw = octo_ident::CanonicalCodec::mint(&sample_did_bytes());
-        // RFC-0873 Rule F7: the registry accepts a pair only when the
-        // hash is the mint of the key (or the key IS the hash — the
-        // RFC-0010 placeholder shape), so the fixture registers the
-        // key the DID was derived from.
+        // RFC-0975 Rule G1: the registry's write path takes the **key**,
+        // and the row's key is derived from it. The fixture registers the
+        // key the DID was derived from, so the row lands under the
+        // identity the DID names.
         let custom_pubkey = sample_did_bytes();
         registry
             .register(
-                &raw.hash,
+                &custom_pubkey,
                 octo_ident::DidDocument {
                     public_key: custom_pubkey,
                     revoked: false,
@@ -215,13 +214,19 @@ mod tests {
 
     #[test]
     fn handle_byte_exact_cutover_placeholder_vs_registry() {
-        // TV: wire_shape_byte_exact_across_cutover — when the registry's
-        // DidDocument.public_key IS the placeholder hash, the response
-        // is byte-equal to the pre-cutover placeholder output.
+        // TV: wire_shape_byte_exact_across_cutover — the cutover
+        // placeholder is a **stored** row's shape, not a write path's.
+        //
+        // RFC-0975 Rule G1: the registry's write path takes the key and
+        // derives the row's key from it, so a document whose public key
+        // IS the placeholder hash is filed under the identity that key
+        // derives — and the placeholder hash itself names no row. The
+        // old shape survives only in rows a pre-cutover store wrote,
+        // and the artifacts' migration rewrites those onto the derived
+        // key.
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let did_str = sample_did();
         let raw = octo_ident::CanonicalCodec::mint(&sample_did_bytes());
-        // Register with public_key = raw.hash (the OLD placeholder).
+        // The document carries the placeholder hash as its key.
         registry
             .register(
                 &raw.hash,
@@ -232,12 +237,17 @@ mod tests {
                 },
             )
             .unwrap();
-        let handler = ResolveHandler::new(registry);
-        let req = ResolveRequest(did_str.clone());
-        let out = handler.handle(&req).unwrap();
-        let payload = out.response_payload.unwrap();
-        let resp: ResolveResponse = borsh::from_slice(&payload).unwrap();
-        assert_eq!(resp.canonical_did, did_str);
-        assert_eq!(resp.public_key, raw.hash);
+        // The row is filed under the derived identity, so the placeholder
+        // hash names nothing and the derived identity does.
+        assert!(
+            registry.resolve(&raw.hash).unwrap().is_none(),
+            "the placeholder hash must not name a row the write path filed"
+        );
+        let derived = octo_ident::registry::canonical_hash_for_key(&raw.hash);
+        assert_eq!(
+            registry.resolve(&derived).unwrap().map(|d| d.public_key),
+            Some(raw.hash),
+            "the row is filed under the identity the key derives"
+        );
     }
 }

@@ -53,19 +53,21 @@ impl DidRegistry for MultiChainMockRegistry {
     fn register_in_chain(
         &self,
         chain_id: &ChainId,
-        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
         doc: DidDocument,
     ) -> Result<(), DidRegistryError> {
-        // A5 (RFC-0873 Rule F7): the chain-scoped write path verifies the
-        // (hash, key) pair exactly like the single-chain path. A mock that
-        // dropped the check would let the suite encode a shape the
-        // production registry refuses.
-        if !octo_ident::registry::hash_key_pair_is_consistent(canonical_hash, &doc.public_key) {
+        // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what makes
+        // the check structural: the row's key is **derived** from the key.
+        // The chain-scoped write path verifies the pair exactly like the
+        // single-chain path. A mock that dropped the check would let the
+        // suite encode a shape the production registry refuses.
+        if doc.public_key != *public_key {
             return Err(DidRegistryError::HashMismatch);
         }
+        let canonical_hash = octo_ident::registry::canonical_hash_for_key(public_key);
         self.inner
             .write()
-            .insert((chain_id.to_string(), *canonical_hash), doc);
+            .insert((chain_id.to_string(), canonical_hash), doc);
         Ok(())
     }
 
@@ -81,7 +83,7 @@ impl DidRegistry for MultiChainMockRegistry {
             .cloned())
     }
 
-    fn revoke(&self, _: &[u8; 32], _: &[u8; 32]) -> Result<(), DidRegistryError> {
+    fn revoke(&self, _: &[u8; 32]) -> Result<(), DidRegistryError> {
         Err(DidRegistryError::UnknownDid)
     }
 
@@ -124,15 +126,17 @@ fn resolve_with_chain_handler_routes_to_correct_chain() {
     let hash_partner = sample_hash(0x20);
     let partner_doc = sample_doc(0x20);
 
+    // RFC-0975 Rule G1: the write path takes the key, and the row's key
+    // is derived from it.
     reg.register_in_chain(
         &ChainId::default(),
-        &hash_mainnet,
+        &mainnet_doc.public_key,
         mainnet_doc.clone(),
     )
     .expect("register on mainnet");
     reg.register_in_chain(
         &ChainId::new("partner-mainnet").expect("valid partner"),
-        &hash_partner,
+        &partner_doc.public_key,
         partner_doc.clone(),
     )
     .expect("register on partner");

@@ -41,6 +41,24 @@ impl HolderDid {
         Self(did.into())
     }
 
+    /// The holder DID **derived** from the holder's key.
+    ///
+    /// RFC-0975 Rule G1: an identity is derived, never asserted. The
+    /// specialized node record's holder is the wallet that holds the
+    /// key, so the record's holder is computed from that key rather than
+    /// copied from a string a caller supplied.
+    ///
+    /// The derivation needs the **public** key only, so the holder of a
+    /// node is knowable from metadata.
+    #[must_use]
+    pub fn from_key(public_key: &[u8; 32]) -> Self {
+        Self(
+            octo_ident::did_forms::canonical_did_from_key(public_key)
+                .as_str()
+                .to_owned(),
+        )
+    }
+
     /// Borrow the underlying DID string.
     pub fn as_str(&self) -> &str {
         &self.0

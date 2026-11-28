@@ -952,10 +952,11 @@ mod tests {
     /// coordinator. Setup for the read paths only — the write paths stay on the
     /// envelope and assert their fail-closed refusal.
     fn seed_registry(node: &IdentityResolverNode, pk: &[u8; 32]) {
-        let canonical_hash = octo_ident::CanonicalCodec::mint(pk).hash;
+        // RFC-0975 Rule G1: the write path takes the key, and the row's
+        // key is derived from it.
         node.registry
             .register(
-                &canonical_hash,
+                pk,
                 DidDocument {
                     public_key: *pk,
                     revoked: false,
@@ -1192,7 +1193,7 @@ mod tests {
         let custom_pubkey = pk_bytes;
         registry
             .register(
-                &raw.hash,
+                &custom_pubkey,
                 DidDocument {
                     public_key: custom_pubkey,
                     revoked: false,
@@ -1251,11 +1252,16 @@ mod tests {
         let raw = octo_ident::CanonicalCodec::mint(&pk_bytes);
         let wire = octo_ident::CanonicalCodec::raw_to_wire(&raw).unwrap();
         let wire_str = wire.as_str().to_owned();
+        // RFC-0975 Rule G1: the write path takes the key, and the row's
+        // key is derived from it. The cutover placeholder is a stored
+        // row's shape, not a write path's — the row the write path files
+        // is the identity the key derives, and the resolve finds it under
+        // that identity.
         node.registry()
             .register(
-                &raw.hash,
+                &pk_bytes,
                 DidDocument {
-                    public_key: raw.hash,
+                    public_key: pk_bytes,
                     revoked: false,
                     ..Default::default()
                 },
@@ -1272,10 +1278,10 @@ mod tests {
         let resp_bytes = out.response_payload.expect("response payload present");
         let resp: crate::handlers::ResolveResponse = borsh::from_slice(&resp_bytes).unwrap();
         assert_eq!(resp.canonical_did, wire_str);
-        // Pre-cutover placeholder public_key (RawDid::hash) survives the
-        // cutover when the registry returns it explicitly — regression guard
-        // for `wire_shape_byte_exact_across_cutover` TV.
-        assert_eq!(resp.public_key, raw.hash);
+        // The registry's public_key survives the cutover when the registry
+        // returns it explicitly — regression guard for the
+        // `wire_shape_byte_exact_across_cutover` TV.
+        assert_eq!(resp.public_key, pk_bytes);
     }
 
     // ---- RFC-0875: the refusals the node's envelope path now makes ----

@@ -1948,6 +1948,52 @@ impl CapabilitySigner for DevSigner {
 }
 
 // ---------------------------------------------------------------------------
+// The active identity, derived — RFC-0975 Rule G1
+// ---------------------------------------------------------------------------
+
+/// The active wallet's DID, **derived** from its key.
+///
+/// The wallet's index names the active identity; the index is a stored
+/// string, and a stored string is not an authority on who the wallet is.
+/// The DID the wallet commands scope by — the vault's owner-of-record,
+/// the specialized node's holder — is computed from the key the wallet
+/// holds, and the index is checked against it.
+///
+/// The derivation needs the **public** key only, so no unlock is
+/// required: the wallet's identity is knowable from metadata.
+///
+/// # Errors
+/// - `OctoCliError::NoActiveIdentity` when no identity is active, or the
+///   active identity's key has no identity form (a key of another width
+///   has no DID, RFC-0976 Rule G3).
+/// - `OctoCliError::IdentityNotFound` when the index names an identity
+///   the wallet holds no record for.
+/// - `OctoCliError::Internal` when the index and the key disagree about
+///   who the wallet is. A store that says one thing and holds another
+///   is a store nobody may scope an owner by.
+pub fn derived_active_did() -> Result<String, OctoCliError> {
+    let store = octo_wallet::WalletStore::open().map_err(|e| {
+        OctoCliError::Internal(sanitize_substrate_error(&format!("wallet store: {e}")))
+    })?;
+    let active = store.active_did().ok_or(OctoCliError::NoActiveIdentity)?;
+    let record = store
+        .identity_record(active)
+        .map_err(|_| OctoCliError::IdentityNotFound(active.as_str().to_owned()))?;
+    let key: [u8; 32] = record.pubkey_bytes.as_slice().try_into().map_err(|_| {
+        // A key of another width has no identity form at all
+        // (RFC-0976 Rule G3), so there is no identity to derive.
+        OctoCliError::NoActiveIdentity
+    })?;
+    let derived = octo_ident::did_forms::canonical_did_from_key(&key);
+    if derived.as_str() != active.as_str() {
+        return Err(OctoCliError::Internal(sanitize_substrate_error(
+            "the wallet's active identity does not derive the DID its index names",
+        )));
+    }
+    Ok(derived.as_str().to_owned())
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 

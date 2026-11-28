@@ -982,11 +982,28 @@ fn tv_0862_14_the_write_path_files_the_derived_did_and_takes_no_spelling() {
             .expect("insert the legacy row");
     }
     let migrated = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
-    let abort = migrated.migration_abort().expect("the migration aborted");
     assert!(
-        abort.contains("did:octo:zTV086214CanonicalAccept"),
-        "TV-0862-14: the abort names the row that stopped it: {abort}"
+        migrated.migration_abort().is_none(),
+        "TV-0862-14: a row the migration cannot canonicalize is marked, not fatal"
     );
+    // The row is kept, with its balance, and it is marked: the doubt is
+    // recorded for the operator, and no holder loses a balance to it.
+    assert_eq!(
+        stored_balance(
+            &migrated,
+            "did:octo:zTV086214CanonicalAccept",
+            &TV_0862_MACAROON_ID_14
+        ),
+        Some(350),
+        "TV-0862-14: the doubtful row keeps its balance"
+    );
+    let marks = marked_rows(&migrated);
+    assert_eq!(
+        marks.len(),
+        1,
+        "TV-0862-14: the doubtful row is marked: {marks:?}"
+    );
+    assert_eq!(marks[0].0, "did:octo:zTV086214CanonicalAccept");
 }
 
 /// The balance stored under a **stored** row's key.
@@ -1013,6 +1030,20 @@ fn stored_balance(
             .get::<i64>(0)
             .unwrap_or_default()
     })
+}
+
+/// The marked rows the ledger holds: the stored identity and the reason.
+///
+/// The marker is the migration's doubt record (RFC-0975's amendment to
+/// RFC-0873 §Data Migration Mechanism, item 5), so the operator's report
+/// and the tests read the same set.
+fn marked_rows(ledger: &StoolapSpendLedger) -> Vec<(String, String)> {
+    ledger
+        .unverified_markers()
+        .expect("the markers are readable")
+        .into_iter()
+        .map(|marker| (marker.stored_identity.clone(), marker.reason.as_str().to_owned()))
+        .collect()
 }
 
 /// The lowercase hex of a key — the retired spelling's payload.
@@ -1196,22 +1227,31 @@ fn tv_0862_14e_one_holder_with_two_macaroons_migrates_and_records_both() {
 /// §Data Migration Mechanism, item 5: a migration that cannot finish
 /// leaves the artifact unmigrated and readable in its pre-migration
 /// form. So the abort is not fatal to the open, and no row is written.
+/// TV-0862-14c (amended, RFC-0975): a row the migration cannot
+/// canonicalize is **marked**, and the migration **continues**.
+///
+/// The rule the amendment replaces: "The migration aborts as a whole only
+/// on a row it cannot **read**." A doubt about one row's spelling must
+/// not strand every other row's migration, and it must not cost a
+/// holder a balance.
+///
+/// So the good legacy row is rewritten, the bad row is kept, marked,
+/// excluded from the verified aggregate and reported, and the migration
+/// completes.
 #[test]
-fn tv_0862_14c_a_row_that_cannot_be_canonicalized_aborts_the_whole_migration() {
+fn tv_0862_14c_a_row_that_cannot_be_canonicalized_is_marked_and_the_migration_continues() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
     // One **good** legacy row and one row whose holder is not a DID form.
-    //
-    // The good row is the point: a migration that wrote as it went would
-    // have moved the good row before it reached the bad one, and the
-    // ledger would be half migrated. The abort must leave **both** rows
-    // exactly as they were.
     let mut key = [0u8; 32];
     for (i, byte) in key.iter_mut().enumerate() {
         *byte = (i as u8).wrapping_add(9);
     }
     let good = format!("did:octo:{}", hex_encode(&key));
+    let canonical = octo_ident::did_forms::canonical_did_from_key(&key)
+        .as_str()
+        .to_owned();
     {
         let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
         ledger
@@ -1234,50 +1274,50 @@ fn tv_0862_14c_a_row_that_cannot_be_canonicalized_aborts_the_whole_migration() {
     }
 
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
-    let abort = ledger.migration_abort().expect("the migration aborted");
     assert!(
-        abort.contains("did:octo:zNotAKeyAtAll"),
-        "the abort names the row that stopped it: {abort}"
+        ledger.migration_abort().is_none(),
+        "the migration must not abort on a row it cannot canonicalize"
     );
 
-    // And **both** rows are exactly as they were — the migration wrote
-    // nothing. The bad row keeps its spelling and its balance, and so
-    // does the good one: the abort happened before the first write.
-    let rows = ledger
-        .raw_query(
-            "SELECT holder_did, balance FROM spend_ledger",
-            (Vec::new(), Vec::new()),
-        )
-        .expect("the rows are readable");
-    let mut seen = 0;
-    for row in rows {
-        let row = row.expect("the row is readable");
-        seen += 1;
-        let holder =
-            String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()).to_string();
-        let balance = row.get::<i64>(1).unwrap_or_default();
-        assert!(
-            (holder == "did:octo:zNotAKeyAtAll" && balance == 111)
-                || (holder == good && balance == 222),
-            "the rows keep their spelling and their balance: {holder} / {balance}"
-        );
-    }
-    assert_eq!(seen, 2, "the abort wrote no rows");
-
-    // And the **mapping** is empty: the mapping is written with the
-    // rewrite (RFC-0873 §Data Migration Mechanism, item 4), and there
-    // was no rewrite.
-    let mapping = ledger
-        .raw_query(
-            "SELECT old_did FROM did_migration_map",
-            (Vec::new(), Vec::new()),
-        )
-        .expect("the mapping table is readable");
-    let mut mapping_iter = mapping;
-    assert!(
-        mapping_iter.next().is_none(),
-        "an aborted migration records no mapping: the mapping is written with the rewrite"
+    // The **good** row was rewritten onto the canonical key — the
+    // migration continued past the doubtful row.
+    assert_eq!(
+        stored_balance(&ledger, &canonical, &TV_0862_MACAROON_ID_14),
+        Some(222),
+        "the good row is rewritten onto the derived key"
     );
+    assert_eq!(
+        stored_balance(&ledger, &good, &TV_0862_MACAROON_ID_14),
+        None,
+        "the retired spelling no longer names a row"
+    );
+
+    // The **bad** row is kept, with its balance, and it is marked.
+    assert_eq!(
+        stored_balance(&ledger, "did:octo:zNotAKeyAtAll", &TV_0862_MACAROON_ID_14),
+        Some(111),
+        "a doubt about a row's spelling must not cost the holder a balance"
+    );
+    let marks = marked_rows(&ledger);
+    assert_eq!(marks.len(), 1, "the doubtful row is marked: {marks:?}");
+    assert_eq!(marks[0].0, "did:octo:zNotAKeyAtAll");
+    assert_eq!(marks[0].1, "NoKeyAvailable");
+
+    // And the marked row is **excluded from the verified aggregate** and
+    // **reported**.
+    assert_eq!(
+        ledger.verified_balance_total().expect("the verified aggregate"),
+        222,
+        "the marked row's balance is not in the verified aggregate"
+    );
+    assert_eq!(
+        ledger.unverified_balance_total().expect("the marked total"),
+        111,
+        "the marked row's balance is accounted for separately"
+    );
+    let report = ledger.unverified_report().expect("the operator report");
+    assert_eq!(report.len(), 1, "the doubtful row is reported");
+    assert_eq!(report[0].balance, Some(111));
 }
 
 /// TV-0862-14d: two rows that would land on the **same** key abort the
@@ -1287,8 +1327,15 @@ fn tv_0862_14c_a_row_that_cannot_be_canonicalized_aborts_the_whole_migration() {
 /// rows that would become one row. The migration cannot invent which of
 /// the two balances is the holder's, so it refuses — and it refuses
 /// before it writes, so neither balance is touched.
+/// TV-0862-14d (amended, RFC-0975): two rows that would land on the
+/// **same** key are both **marked**, and neither is rewritten.
+///
+/// The migration cannot invent which of the two balances is the holder's,
+/// so it does not merge them. It records the doubt and keeps both rows
+/// where they are — a doubt about one row must not cost a holder a
+/// balance, nor strand every other row's migration.
 #[test]
-fn tv_0862_14d_two_rows_that_would_land_on_one_key_abort_the_migration() {
+fn tv_0862_14d_two_rows_that_would_land_on_one_key_are_both_marked() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
@@ -1318,32 +1365,34 @@ fn tv_0862_14d_two_rows_that_would_land_on_one_key_abort_the_migration() {
     }
 
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
-    let abort = ledger.migration_abort().expect("the migration aborted");
     assert!(
-        abort.contains("two rows"),
-        "the abort names the collision: {abort}"
+        ledger.migration_abort().is_none(),
+        "the migration must not abort on a collision it cannot merge"
     );
 
-    // And both balances are exactly where they were.
-    let rows = ledger
-        .raw_query(
-            "SELECT holder_did, balance FROM spend_ledger",
-            (Vec::new(), Vec::new()),
-        )
-        .expect("the rows are readable");
-    let mut seen = 0;
-    for row in rows {
-        let row = row.expect("the row is readable");
-        seen += 1;
-        let holder =
-            String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()).to_string();
-        let balance = row.get::<i64>(1).unwrap_or_default();
-        assert!(
-            (holder == unmarked && balance == 111) || (holder == marked && balance == 222),
-            "the rows keep their spelling and their balance: {holder} / {balance}"
-        );
+    // Both balances are exactly where they were — neither was rewritten,
+    // and neither was destroyed.
+    assert_eq!(
+        stored_balance(&ledger, &unmarked, &TV_0862_MACAROON_ID_14),
+        Some(111)
+    );
+    assert_eq!(
+        stored_balance(&ledger, &marked, &TV_0862_MACAROON_ID_14),
+        Some(222)
+    );
+
+    // And both are marked, with the reason.
+    let marks = marked_rows(&ledger);
+    assert_eq!(marks.len(), 2, "both rows are marked: {marks:?}");
+    for (holder, reason) in &marks {
+        assert!(holder == &unmarked || holder == &marked, "{holder}");
+        assert_eq!(reason, "ContradictsItsKey");
     }
-    assert_eq!(seen, 2, "the abort wrote no rows");
+    assert_eq!(
+        ledger.unverified_balance_total().expect("the marked total"),
+        333,
+        "the marked rows' balances are accounted for separately"
+    );
 }
 
 /// TV-0862-14f: a legacy row whose **canonical key is already taken**
@@ -1354,8 +1403,15 @@ fn tv_0862_14d_two_rows_that_would_land_on_one_key_abort_the_migration() {
 /// cannot invent which of the two balances is the holder's, so it
 /// refuses — and it refuses before it writes, so neither balance is
 /// touched.
+/// TV-0862-14f (amended, RFC-0975): a legacy row whose **canonical key
+/// is already taken** is **marked**, and neither row is rewritten.
+///
+/// The legacy spelling and the canonical spelling of one key, with the
+/// same macaroon id, are two rows that would become one. The migration
+/// cannot invent which of the two balances is the holder's, so it keeps
+/// both and records the doubt.
 #[test]
-fn tv_0862_14f_a_legacy_row_whose_canonical_key_is_taken_aborts_the_migration() {
+fn tv_0862_14f_a_legacy_row_whose_canonical_key_is_taken_is_marked() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
@@ -1387,32 +1443,28 @@ fn tv_0862_14f_a_legacy_row_whose_canonical_key_is_taken_aborts_the_migration() 
     }
 
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
-    let abort = ledger.migration_abort().expect("the migration aborted");
     assert!(
-        abort.contains("two rows"),
-        "the abort names the collision: {abort}"
+        ledger.migration_abort().is_none(),
+        "the migration must not abort on a collision it cannot merge"
     );
 
     // Both balances are exactly where they were.
-    let rows = ledger
-        .raw_query(
-            "SELECT holder_did, balance FROM spend_ledger",
-            (Vec::new(), Vec::new()),
-        )
-        .expect("the rows are readable");
-    let mut seen = 0;
-    for row in rows {
-        let row = row.expect("the row is readable");
-        seen += 1;
-        let holder =
-            String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()).to_string();
-        let balance = row.get::<i64>(1).unwrap_or_default();
-        assert!(
-            (holder == legacy && balance == 111) || (holder == canonical && balance == 222),
-            "the rows keep their spelling and their balance: {holder} / {balance}"
-        );
+    assert_eq!(
+        stored_balance(&ledger, &legacy, &TV_0862_MACAROON_ID_14),
+        Some(111)
+    );
+    assert_eq!(
+        stored_balance(&ledger, &canonical, &TV_0862_MACAROON_ID_14),
+        Some(222)
+    );
+
+    // And both are marked.
+    let marks = marked_rows(&ledger);
+    assert_eq!(marks.len(), 2, "both rows are marked: {marks:?}");
+    for (holder, reason) in &marks {
+        assert!(holder == &legacy || holder == &canonical, "{holder}");
+        assert_eq!(reason, "ContradictsItsKey");
     }
-    assert_eq!(seen, 2, "the abort wrote no rows");
 }
 
 /// TV-0862-14g: two **spellings of one identity** abort the migration.
@@ -1429,8 +1481,23 @@ fn tv_0862_14f_a_legacy_row_whose_canonical_key_is_taken_aborts_the_migration() 
 /// The migration cannot merge two balances, so it aborts and names both
 /// spellings, rather than leaving the holder with two balances and
 /// calling the ledger migrated.
+/// TV-0862-14g (amended, RFC-0975): two **spellings of one identity**
+/// are both **marked**, and neither is rewritten.
+///
+/// The canonical form and the signature form are byte-indistinguishable
+/// (RFC-0873 A2), so the ledger's own refusal cannot tell them apart —
+/// but the signature form is invertible: its payload IS the key, so the
+/// canonical DID of that key is computable from the row's bytes. A row
+/// whose payload is a key therefore has a canonical **sibling**, and when
+/// the ledger also holds a row under that sibling, the two rows are two
+/// spellings of one identity — the split RFC-0873 Rule F9 exists to
+/// prevent.
+///
+/// The migration cannot merge two balances, so it keeps both, marks
+/// both, and reports the doubt — rather than leaving the holder with two
+/// balances and calling the ledger migrated.
 #[test]
-fn tv_0862_14g_two_spellings_of_one_identity_abort_the_migration() {
+fn tv_0862_14g_two_spellings_of_one_identity_are_both_marked() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dsn = tmp.path().to_str().expect("utf8 path").to_string();
 
@@ -1468,55 +1535,38 @@ fn tv_0862_14g_two_spellings_of_one_identity_abort_the_migration() {
     }
 
     let ledger = StoolapSpendLedger::open_path(&dsn).expect("the ledger still opens");
-    let abort = ledger.migration_abort().expect("the migration aborted");
     assert!(
-        abort.contains("two spellings of one identity"),
-        "the abort names the split: {abort}"
-    );
-    assert!(
-        abort.contains(&signature_form) && abort.contains(&canonical),
-        "the abort names both spellings: {abort}"
+        ledger.migration_abort().is_none(),
+        "the migration must not abort on a split it cannot merge"
     );
 
-    // And neither balance was touched.
-    let rows = ledger
-        .raw_query(
-            "SELECT holder_did, balance FROM spend_ledger",
-            (Vec::new(), Vec::new()),
-        )
-        .expect("the rows are readable");
-    let mut seen = 0;
-    for row in rows {
-        let row = row.expect("the row is readable");
-        seen += 1;
-        let holder =
-            String::from_utf8_lossy(&row.get::<Vec<u8>>(0).unwrap_or_default()).to_string();
-        let balance = row.get::<i64>(1).unwrap_or_default();
+    // Both balances are exactly where they were.
+    assert_eq!(
+        stored_balance(&ledger, &signature_form, &TV_0862_MACAROON_ID_14),
+        Some(490)
+    );
+    assert_eq!(
+        stored_balance(&ledger, &canonical, &TV_0862_MACAROON_ID_14),
+        Some(500)
+    );
+
+    // And both spellings are marked.
+    let marks = marked_rows(&ledger);
+    assert_eq!(marks.len(), 2, "both rows are marked: {marks:?}");
+    for (holder, reason) in &marks {
         assert!(
-            (holder == signature_form && balance == 490) || (holder == canonical && balance == 500),
-            "the rows keep their spelling and their balance: {holder} / {balance}"
+            holder == &signature_form || holder == &canonical,
+            "the marked row is one of the two spellings: {holder}"
         );
+        assert_eq!(reason, "ContradictsItsKey");
     }
-    assert_eq!(seen, 2, "the abort wrote no rows");
+    assert_eq!(
+        ledger.unverified_balance_total().expect("the marked total"),
+        990,
+        "both balances are accounted for as marked"
+    );
 }
 
-// =============================================================================
-// TV-0862-20 — open_path fails-closed on pre-existing symlink at
-// .spend_ledger.lock (mission 0862-c11 AC-1, S6c Round 3
-// `toctou-symlink-race` HIGH finding).
-// =============================================================================
-
-/// TV-0862-20: `open_path` MUST surface
-/// `SpendLedgerError::LockPathSymlink` when an attacker pre-creates
-/// `<dsn-dir>/.spend_ledger.lock` as a symlink before substrate open.
-/// Per mission 0862-c11 AC-1: the substrate pre-checks
-/// `symlink_metadata` on the lock path and rejects any pre-existing
-/// symlink to prevent `flock(2)` being acquired on an
-/// attacker-controlled inode. The pre-check narrows the
-/// check-then-open race window but does NOT eliminate it; a strict
-/// O_NOFOLLOW fix would require a libc dep which is reserved for a
-/// separate RFC. This test pins the fail-closed contract against
-/// the pre-check surface.
 #[test]
 fn tv_0862_20_open_path_rejects_symlink_at_lock_path() {
     let tmp = tempfile::tempdir().expect("tempdir");

@@ -97,28 +97,27 @@ fn canonical_did(seed: u8) -> String {
 
 /// Register a DID against `registry`, and return the key it is stored under.
 ///
-/// RFC-0873 Rule F7: the registry accepts a pair only when the canonical
-/// hash is the mint of the stored key — or when the key IS the hash, the
-/// placeholder spelling. The fixture stores the placeholder spelling, so
-/// the DID under test keeps its own identity and the chain still answers
-/// with a key that is not the seed's key.
+/// RFC-0975 Rule G1: the registry's write path takes the **key**, and the
+/// row's key is derived from it — so the cutover placeholder shape (a
+/// document whose key is the hash) is a **stored** row's shape, not a
+/// write path's. The fixture registers the key the DID was derived from,
+/// and the chain answers with that key.
 fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
     let mut pk = [0u8; 32];
     for (i, b) in pk.iter_mut().enumerate() {
         *b = (i as u8).wrapping_add(seed);
     }
-    let raw = CanonicalCodec::mint(&pk);
     registry
         .register(
-            &raw.hash,
+            &pk,
             DidDocument {
-                public_key: raw.hash,
+                public_key: pk,
                 revoked: false,
                 ..Default::default()
             },
         )
         .unwrap();
-    raw.hash
+    pk
 }
 
 /// `NetworkSender` that returns a pre-canned reply AND captures the

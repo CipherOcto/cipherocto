@@ -75,7 +75,7 @@ fn register_resolve_round_trip_preserves_rich_fields() {
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let hash = sample_hash(0x10);
     let doc = rich_doc(0x10);
-    reg.register(&hash, doc.clone()).expect("register");
+    reg.register(&sample_pk(0x10), doc.clone()).expect("register");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     assert_eq!(resolved.public_key, doc.public_key);
     assert_eq!(resolved.service_endpoints, doc.service_endpoints);
@@ -96,7 +96,7 @@ fn migrated_document_still_resolves_with_a_verification_method() {
     first.revoked_at = Some(1_700_000_000);
     doc.verification_methods[0] = first;
 
-    reg.register(&hash, doc.clone()).expect("register");
+    reg.register(&sample_pk(0x30), doc.clone()).expect("register");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     assert_eq!(resolved.verification_methods.len(), 2);
     assert_eq!(
@@ -116,9 +116,8 @@ fn listed_documents_carry_their_verification_methods() {
     // returning zero verification methods for every row — the same silent
     // downgrade as the resolver path, reached by a shorter route.
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
-    let hash = sample_hash(0x40);
     let doc = rich_doc(0x40);
-    reg.register(&hash, doc.clone()).expect("register");
+    reg.register(&sample_pk(0x40), doc.clone()).expect("register");
 
     let listed = reg.list().expect("list");
     assert_eq!(listed.len(), 1);
@@ -138,13 +137,12 @@ fn listed_documents_report_per_key_revocation() {
     // also returns nothing to revoke. This pins that `list` surfaces the
     // per-key state a revocation cascade would act on.
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
-    let hash = sample_hash(0x50);
     let mut doc = rich_doc(0x50);
     let mut revoked_first = doc.verification_methods[0].clone();
     revoked_first.revoked_at = Some(1_700_000_000);
     doc.verification_methods[0] = revoked_first;
 
-    reg.register(&hash, doc.clone()).expect("register");
+    reg.register(&sample_pk(0x50), doc.clone()).expect("register");
     let listed = reg.list().expect("list");
     assert!(listed[0].verification_methods[0].is_revoked());
     assert!(!listed[0].verification_methods[1].is_revoked());
@@ -154,7 +152,7 @@ fn listed_documents_report_per_key_revocation() {
 fn register_upsert_overwrites_rich_fields() {
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let hash = sample_hash(0x20);
-    reg.register(&hash, rich_doc(0x20)).expect("register #1");
+    reg.register(&sample_pk(0x20), rich_doc(0x20)).expect("register #1");
     // The upsert keeps the **same key** and changes the rich fields. A
     // different key under the same hash is refused by A5 (RFC-0873 Rule F7),
     // so the "second registration wins" vector has to move the rich fields
@@ -164,7 +162,7 @@ fn register_upsert_overwrites_rich_fields() {
     updated.controllers = rich_doc(0x21).controllers;
     updated.verification_methods = rich_doc(0x21).verification_methods;
     updated.capability_delegations = rich_doc(0x21).capability_delegations;
-    reg.register(&hash, updated.clone())
+    reg.register(&sample_pk(0x20), updated.clone())
         .expect("register #2 upsert");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     // Second registration wins on all rich fields.
@@ -225,7 +223,6 @@ fn resolve_legacy_row_returns_empty_vecs() {
 fn register_with_max_service_endpoints() {
     use octo_ident::MAX_SERVICE_ENDPOINTS;
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
-    let hash = sample_hash(0x40);
     let mut doc = DidDocument {
         public_key: sample_pk(0x40),
         revoked: false,
@@ -240,8 +237,11 @@ fn register_with_max_service_endpoints() {
             .unwrap(),
         );
     }
-    reg.register(&hash, doc.clone()).expect("register max");
-    let resolved = reg.resolve(&hash).expect("resolve").expect("present");
+    reg.register(&sample_pk(0x40), doc.clone()).expect("register max");
+    let resolved = reg
+        .resolve(&sample_hash(0x40))
+        .expect("resolve")
+        .expect("present");
     assert_eq!(resolved.service_endpoints.len(), MAX_SERVICE_ENDPOINTS);
     assert_eq!(resolved.service_endpoints, doc.service_endpoints);
 }
@@ -250,7 +250,6 @@ fn register_with_max_service_endpoints() {
 fn register_with_max_verification_methods() {
     use octo_ident::MAX_VERIFICATION_METHODS;
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
-    let hash = sample_hash(0x50);
     let mut doc = DidDocument {
         public_key: sample_pk(0x50),
         revoked: false,
@@ -263,8 +262,11 @@ fn register_with_max_verification_methods() {
             CustodyPosture::Hardware,
         ));
     }
-    reg.register(&hash, doc.clone()).expect("register max");
-    let resolved = reg.resolve(&hash).expect("resolve").expect("present");
+    reg.register(&sample_pk(0x50), doc.clone()).expect("register max");
+    let resolved = reg
+        .resolve(&sample_hash(0x50))
+        .expect("resolve")
+        .expect("present");
     assert_eq!(
         resolved.verification_methods.len(),
         MAX_VERIFICATION_METHODS

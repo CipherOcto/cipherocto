@@ -13,6 +13,3 @@
 # asserted identity, and it fails the build unless an amnesty record
 # (file, finding, mission, reason, reviewer, reviewed_on) admits it in
 # scripts/lint-asserted-identity-exemptions.toml.
-crates/octo-cap-zk/src/lib.rs	PublicInputs::holder_did	String	0975e
-crates/quota-router-core/src/zk_verify/mod.rs	PublicInputs::holder_did	String	0975e
-crates/quota-router-storage/src/ask.rs	SettlementEnvelope::holder_did	String	0975e

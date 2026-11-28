@@ -192,6 +192,18 @@ pub struct PublicInputs {
     pub axes_consumed: Vec<(String, u64)>,
     pub cap_root_hash: [u8; 32],
     pub invocation_hash: [u8; 32],
+    /// The holder's DID — a **derived** value.
+    ///
+    /// The mint derives the holder's canonical DID from the holder's key
+    /// and **refuses** a public input whose holder is not that
+    /// derivation (RFC-0975 Rule G1). The field is not an assertion the
+    /// mint accepts: it is a value the mint checks against the key it
+    /// travels with, and the message root binds whichever value the
+    /// check accepted.
+    ///
+    /// The derivation chain is the tree's: the holder's key → the
+    /// capability's derived holder DID (bound in the caveat chain,
+    /// RFC-0975 Rule P1) → this field → the message root → the proof.
     pub holder_did: String,
     pub current_unix_time: u64,
     pub output_hash: Option<[u8; 32]>,
@@ -354,6 +366,24 @@ pub enum ZkMintError {
     #[error("provider_slot_id is empty (RFC-0958 IA-11: slot binding required)")]
     EmptySlotId,
 
+    /// **RFC-0975 Rule G1 / Rule G5:** the holder DID in the public
+    /// inputs is not the DID **derived** from the holder's key, so the
+    /// mint cannot derive the holder it is about to bind into the
+    /// message root.
+    ///
+    /// The refusal names both values: the holder the request named and
+    /// the holder the key derives. A caller that supplied a spelling
+    /// must be able to see which spelling the key refuses, and a
+    /// diagnostic that names only one of them sends the reader looking
+    /// in the wrong place.
+    #[error("holder DID {holder_did} is not the DID derived from the holder's key ({derived})")]
+    HolderDidNotDerived {
+        /// The holder DID the public inputs carried.
+        holder_did: String,
+        /// The DID the holder's key derives.
+        derived: String,
+    },
+
     /// **RFC-0873 Rule F8:** the holder DID is not a recognized identity
     /// form, so the message root would bind a shape the substrate does
     /// not own. The mint refuses rather than binding a root over it.
@@ -490,12 +520,20 @@ pub fn mint_with_zk(
     node_type: NodeType,
     witness: &PrivateWitness,
     public_inputs: &PublicInputs,
+    holder_public_key: &[u8; 32],
     casm_hash: [u8; 32],
 ) -> Result<ProofBundle, ZkMintError> {
     // Mock shim: delegates to the signers-aware variant with an empty
     // signer list (single-capability MVP stub path). See the doc
     // comment above for why this is intentional and not a workaround.
-    mint_with_zk_and_signers(node_type, witness, public_inputs, casm_hash, &[])
+    mint_with_zk_and_signers(
+        node_type,
+        witness,
+        public_inputs,
+        holder_public_key,
+        casm_hash,
+        &[],
+    )
 }
 
 /// Mint a ZK-bearing capability proof bundle with explicit batch signature
@@ -523,6 +561,7 @@ pub fn mint_with_zk_and_signers(
     node_type: NodeType,
     witness: &PrivateWitness,
     public_inputs: &PublicInputs,
+    holder_public_key: &[u8; 32],
     casm_hash: [u8; 32],
     signers: &[[u8; 32]],
 ) -> Result<ProofBundle, ZkMintError> {
@@ -561,6 +600,24 @@ pub fn mint_with_zk_and_signers(
     //    IA-11). Real proofer sources this from holder vault (RFC-0009 §Vault).
     if public_inputs.provider_slot_id.is_empty() {
         return Err(ZkMintError::EmptySlotId);
+    }
+
+    // 5b. **RFC-0975 Rule G1:** the holder's identity is **derived** from
+    //     the holder's key, and the public inputs carry the derived
+    //     value. A public input whose holder is not that derivation is
+    //     refused — the mint does not bind a message root over a holder
+    //     it cannot derive, and it does not silently correct one either:
+    //     a silent correction would leave the caller believing it had
+    //     minted for a holder it did not name.
+    //
+    //     Both values are named in the refusal, because the caller's
+    //     question is which of the two the key refuses.
+    let derived_holder = octo_ident::did_forms::canonical_did_from_key(holder_public_key);
+    if public_inputs.holder_did != derived_holder.as_str() {
+        return Err(ZkMintError::HolderDidNotDerived {
+            holder_did: public_inputs.holder_did.clone(),
+            derived: derived_holder.as_str().to_owned(),
+        });
     }
 
     // 6. CASM hash MUST match compiled CASM at proof gen time.
@@ -812,6 +869,16 @@ mod tests {
         }
     }
 
+    /// The holder's **key** — the key the fixture's holder DID is
+    /// derived from.
+    ///
+    /// The mint derives the holder's DID from this key and refuses a
+    /// public input whose holder is not that derivation, so the fixture
+    /// has to hold the key, not only the DID it mints.
+    fn holder_key() -> [u8; 32] {
+        octo_ident::test_helpers::sample_public_key(19)
+    }
+
     fn sample_public_inputs(node_type: NodeType) -> PublicInputs {
         PublicInputs {
             ask_id: [0x11; 32],
@@ -831,12 +898,37 @@ mod tests {
         }
     }
 
+    /// RFC-0975 Rule G1: the mint **derives** the holder's identity from
+    /// the holder's key, and refuses a holder it cannot derive.
+    ///
+    /// The refusal names both values — the holder the public inputs named
+    /// and the holder the key derives — because the caller's question is
+    /// which of the two the key refuses.
+    #[test]
+    fn a_holder_the_key_does_not_derive_is_refused() {
+        let witness = sample_witness(NodeType::SelfHost);
+        let mut pi = sample_public_inputs(NodeType::SelfHost);
+        pi.holder_did = octo_ident::test_helpers::sample_did(77);
+        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash())
+            .expect_err("a holder the key does not derive must be refused");
+        let ZkMintError::HolderDidNotDerived { holder_did, derived } = err else {
+            panic!("expected a derivation refusal, got {err:?}");
+        };
+        assert_eq!(holder_did, octo_ident::test_helpers::sample_did(77));
+        assert_eq!(
+            derived,
+            octo_ident::did_forms::canonical_did_from_key(&holder_key())
+                .as_str()
+                .to_owned()
+        );
+    }
+
     #[test]
     fn wholesale_mint_rejected() {
         let witness = sample_witness(NodeType::Wholesale);
         let pi = sample_public_inputs(NodeType::Wholesale);
         let err =
-            mint_with_zk(NodeType::Wholesale, &witness, &pi, bundled_casm_hash()).unwrap_err();
+            mint_with_zk(NodeType::Wholesale, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap_err();
         assert!(matches!(err, ZkMintError::NodeTypeCannotMintZKCap));
     }
 
@@ -844,7 +936,7 @@ mod tests {
     fn selfhost_mint_succeeds_with_output_hash() {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
-        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
         assert_eq!(bundle.security_bits, zk_circuit::stwo_security_bits() as u8);
         assert_eq!(bundle.output_hash(), pi.output_hash);
     }
@@ -870,6 +962,7 @@ mod tests {
             NodeType::SelfHost,
             &sample_witness(NodeType::SelfHost),
             &sample_public_inputs(NodeType::SelfHost),
+            &holder_key(),
             bundled_casm_hash(),
         )
         .expect("selfhost mint");
@@ -877,6 +970,7 @@ mod tests {
             NodeType::Hybrid,
             &sample_witness(NodeType::Hybrid),
             &sample_public_inputs(NodeType::Hybrid),
+            &holder_key(),
             bundled_casm_hash(),
         )
         .expect("hybrid mint");
@@ -896,6 +990,7 @@ mod tests {
             NodeType::SelfHost,
             &witness_no_trace,
             &pi,
+            &holder_key(),
             bundled_casm_hash(),
         )
         .unwrap_err();
@@ -907,7 +1002,7 @@ mod tests {
         let witness = sample_witness(NodeType::Hybrid);
         let mut pi = sample_public_inputs(NodeType::Hybrid);
         pi.output_hash = Some([0x44; 32]);
-        let err = mint_with_zk(NodeType::Hybrid, &witness, &pi, bundled_casm_hash()).unwrap_err();
+        let err = mint_with_zk(NodeType::Hybrid, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap_err();
         assert!(matches!(err, ZkMintError::HybridCannotEmitPoI));
     }
 
@@ -915,7 +1010,7 @@ mod tests {
     fn hybrid_mint_succeeds_without_output_hash() {
         let witness = sample_witness(NodeType::Hybrid);
         let pi = sample_public_inputs(NodeType::Hybrid);
-        let bundle = mint_with_zk(NodeType::Hybrid, &witness, &pi, bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(NodeType::Hybrid, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
         assert!(bundle.output_hash().is_none());
     }
 
@@ -924,7 +1019,7 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
         let wrong_casm = [0xff; 32];
-        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, wrong_casm).unwrap_err();
+        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), wrong_casm).unwrap_err();
         assert!(matches!(err, ZkMintError::CasmHashMismatch { .. }));
     }
 
@@ -932,7 +1027,7 @@ mod tests {
     fn proof_bundle_wire_roundtrip() {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
-        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
         let bytes = proof_bundle_to_wire(&bundle).unwrap();
         let back = proof_bundle_from_wire(&bytes).unwrap();
         assert_eq!(back.public_inputs, bundle.public_inputs);
@@ -957,7 +1052,7 @@ mod tests {
             .map(|i| [u8::try_from(i).expect("11 signers fit in u8"); 32])
             .collect();
         let bundle =
-            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, casm, &signers).unwrap();
+            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, &holder_key(), casm, &signers).unwrap();
         // Batch proof path emits a non-empty stark_proof (32-byte BLAKE3
         // commitment from the mock prover).
         assert_eq!(bundle.stark_proof.len(), 32);
@@ -981,6 +1076,7 @@ mod tests {
             NodeType::Wholesale,
             &witness,
             &pi,
+            &holder_key(),
             bundled_casm_hash(),
             &signers,
         )
@@ -994,7 +1090,7 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
         let bundle =
-            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, bundled_casm_hash(), &[])
+            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash(), &[])
                 .unwrap();
         assert!(bundle.stark_proof.is_empty());
     }
@@ -1005,7 +1101,7 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let mut pi = sample_public_inputs(NodeType::SelfHost);
         pi.provider_slot_id = String::new();
-        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, bundled_casm_hash())
+        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash())
             .expect_err("empty provider_slot_id must be rejected");
         assert!(
             matches!(err, ZkMintError::EmptySlotId),

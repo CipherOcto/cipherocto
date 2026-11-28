@@ -257,7 +257,7 @@ mod tests {
         let raw = sample_raw(11);
         registry
             .register(
-                &raw.hash,
+                &sample_pubkey(11),
                 DidDocument {
                     public_key: sample_pubkey(11),
                     revoked: false,

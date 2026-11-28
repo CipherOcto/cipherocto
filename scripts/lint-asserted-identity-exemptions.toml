@@ -108,6 +108,30 @@ reason = "The buyer and the seller are subjects the settling party names in a ma
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
+[[exemption]]
+file = "crates/octo-cap-zk/src/lib.rs"
+field = "PublicInputs::holder_did"
+rule = "RFC-0976 Rule G5"
+reason = "The ZK mint **derives** the holder's canonical DID from the holder's key and refuses a holder it cannot derive, naming both values (RFC-0975 Rule G1). The public inputs therefore carry the derived value, and the message root binds it. The field survives on the wire because RFC-0958's public-input shape is the circuit's contract."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
+[[exemption]]
+file = "crates/quota-router-core/src/zk_verify/mod.rs"
+field = "PublicInputs::holder_did"
+rule = "RFC-0976 Rule G5"
+reason = "The bundle's public inputs carry the value the mint derived from the holder's key, and the mint refuses a holder it cannot derive (RFC-0975 Rule G1). The verifier compares that value against the capability's derived holder DID, so a bundle that names another holder does not verify."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
+[[exemption]]
+file = "crates/quota-router-storage/src/ask.rs"
+field = "SettlementEnvelope::holder_did"
+rule = "RFC-0976 Rule G5"
+reason = "The settlement envelope's holder is the derived DID the **verified capability** carries -- the capability's caveat chain binds the holder's canonical DID, derived at mint from the holder's key (RFC-0975 Rule P1), and the capability verifier reads the holder from the verified token rather than from the wire. The envelope's own hash binds it (the v2.1 preimage), so the record's integrity is what holds the holder to the settlement it names."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
 # --------------------------------------------------------------------------
 # Amnesty — temporary, admitted by a reviewed record, migrated by a mission.
 #

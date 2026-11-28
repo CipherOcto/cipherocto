@@ -90,6 +90,15 @@ fn no_trace_witness() -> PrivateWitness {
     }
 }
 
+/// The holder's key for the fixture whose DID is `sample_did(seed)`.
+///
+/// The mint derives the holder's DID from the holder's key and refuses a
+/// public input whose holder is not that derivation, so each fixture
+/// carries the key its DID was minted from.
+fn holder_key(seed: u8) -> [u8; 32] {
+    octo_ident::test_helpers::sample_public_key(seed)
+}
+
 fn selfhost_pub() -> octo_cap_zk::PublicInputs {
     octo_cap_zk::PublicInputs {
         ask_id: [0x11; 32],
@@ -152,10 +161,11 @@ fn mint_with_stub_proof(
     node_type: NodeType,
     witness: &PrivateWitness,
     pi: &octo_cap_zk::PublicInputs,
+    holder_public_key: &[u8; 32],
     casm: [u8; 32],
 ) -> octo_cap_zk::ProofBundle {
     let signers: Vec<[u8; 32]> = vec![[0x42; 32]];
-    mint_with_zk_and_signers(node_type, witness, pi, casm, &signers)
+    mint_with_zk_and_signers(node_type, witness, pi, holder_public_key, casm, &signers)
         .expect("batch mint with stub proof")
 }
 
@@ -174,7 +184,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV1: SelfHost round-trip ----
     let pi = selfhost_pub();
     let w = selfhost_witness();
-    let bundle = mint_with_stub_proof(NodeType::SelfHost, &w, &pi, casm);
+    let bundle = mint_with_stub_proof(NodeType::SelfHost, &w, &pi, &holder_key(200), casm);
     let qr = qr_bundle_from(&bundle);
     // 1-signer batch proof: use verify_batch_capability_zk (R4 fix-up).
     let r = verify_batch_capability_zk(
@@ -195,7 +205,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV2: Hybrid no-trace round-trip ----
     let pi2 = hybrid_pub();
     let w2 = no_trace_witness();
-    let bundle2 = mint_with_stub_proof(NodeType::Hybrid, &w2, &pi2, casm);
+    let bundle2 = mint_with_stub_proof(NodeType::Hybrid, &w2, &pi2, &holder_key(121), casm);
     let qr2 = qr_bundle_from(&bundle2);
     let r2 = verify_batch_capability_zk(
         &qr2,
@@ -215,7 +225,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV3: Wholesale reject ----
     let pi3 = wholesale_pub();
     let w3 = no_trace_witness();
-    let err3 = mint_with_zk(NodeType::Wholesale, &w3, &pi3, casm);
+    let err3 = mint_with_zk(NodeType::Wholesale, &w3, &pi3, &holder_key(57), casm);
     report.push(VectorReport {
         name: "TV3 Wholesale reject",
         outcome: if matches!(err3, Err(octo_cap_zk::ZkMintError::NodeTypeCannotMintZKCap)) {
@@ -229,7 +239,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV4: PublicInputMismatch on corrupted ask_id ----
     let pi4 = selfhost_pub();
     let w4 = selfhost_witness();
-    let bundle4 = mint_with_stub_proof(NodeType::SelfHost, &w4, &pi4, casm);
+    let bundle4 = mint_with_stub_proof(NodeType::SelfHost, &w4, &pi4, &holder_key(200), casm);
     let qr4 = qr_bundle_from(&bundle4);
     let mut expected4 = qr4.public_inputs.clone();
     expected4.ask_id = [0xff; 32];
@@ -257,7 +267,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV5: CASM drift at verify ----
     let pi5 = selfhost_pub();
     let w5 = selfhost_witness();
-    let bundle5 = mint_with_stub_proof(NodeType::SelfHost, &w5, &pi5, casm);
+    let bundle5 = mint_with_stub_proof(NodeType::SelfHost, &w5, &pi5, &holder_key(200), casm);
     let qr5 = qr_bundle_from(&bundle5);
     // Pass a CASM hash the verifier's accepted list does NOT include.
     let wrong_casm_verifier = CapabilityVerifier {
@@ -283,7 +293,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV6: STWO fail on tampered stark_proof ----
     let pi6 = selfhost_pub();
     let w6 = selfhost_witness();
-    let mut bundle6 = mint_with_stub_proof(NodeType::SelfHost, &w6, &pi6, casm);
+    let mut bundle6 = mint_with_stub_proof(NodeType::SelfHost, &w6, &pi6, &holder_key(200), casm);
     bundle6.stark_proof[0] ^= 0xFF;
     let qr6 = qr_bundle_from(&bundle6);
     // Tampered stark_proof breaks the batch commitment → BatchSignerSetMismatch.
@@ -309,7 +319,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV7: ClockSkewExceeded at MAX_SKEW + 1 ----
     let pi7 = selfhost_pub();
     let w7 = selfhost_witness();
-    let bundle7 = mint_with_stub_proof(NodeType::SelfHost, &w7, &pi7, casm);
+    let bundle7 = mint_with_stub_proof(NodeType::SelfHost, &w7, &pi7, &holder_key(200), casm);
     let qr7 = qr_bundle_from(&bundle7);
     let skewed_now = pi7.current_unix_time + MAX_SKEW_SECS + 1;
     let r7 = verify_batch_capability_zk(
@@ -334,7 +344,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- TV8: Cross-impl TV1 batch + stub_commitment byte-equivalent ----
     let pi8 = selfhost_pub();
     let w8 = selfhost_witness();
-    let bundle8 = mint_with_stub_proof(NodeType::SelfHost, &w8, &pi8, casm);
+    let bundle8 = mint_with_stub_proof(NodeType::SelfHost, &w8, &pi8, &holder_key(200), casm);
     let qr8 = qr_bundle_from(&bundle8);
     let r8 = verify_batch_capability_zk(
         &qr8,
@@ -385,7 +395,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- AC-9: Slot-binding drift → PublicInputMismatch ----
     let pi_slot = selfhost_pub();
     let w_slot = selfhost_witness();
-    let bundle_slot = mint_with_stub_proof(NodeType::SelfHost, &w_slot, &pi_slot, casm);
+    let bundle_slot = mint_with_stub_proof(NodeType::SelfHost, &w_slot, &pi_slot, &holder_key(200), casm);
     let qr_slot = qr_bundle_from(&bundle_slot);
     let mut exp_slot = qr_slot.public_inputs.clone();
     exp_slot.provider_slot_id = "slot-drift-mismatch".to_owned();
@@ -409,7 +419,7 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     let pi_casm = selfhost_pub();
     let w_casm = selfhost_witness();
     let wrong = [0u8; 32];
-    let err_casm = mint_with_zk(NodeType::SelfHost, &w_casm, &pi_casm, wrong);
+    let err_casm = mint_with_zk(NodeType::SelfHost, &w_casm, &pi_casm, &holder_key(200), wrong);
     report.push(VectorReport {
         name: "AC-10 CASM drift at mint",
         outcome: if matches!(

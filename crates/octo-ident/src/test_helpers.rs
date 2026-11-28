@@ -38,3 +38,18 @@ pub fn sample_wire(seed: u8) -> WireDid {
     let s = sample_did(seed);
     WireDid(s)
 }
+
+/// The **public key** `sample_did` mints from.
+///
+/// The two are the same key by construction, so a fixture that holds the
+/// key can derive the DID — which is what an artifact's write path now
+/// asks for (RFC-0975 Rule G1). A fixture that could only produce the
+/// DID would be a fixture that could only assert an identity.
+#[must_use]
+pub fn sample_public_key(seed: u8) -> [u8; 32] {
+    let mut pubkey = [0u8; 32];
+    for (i, byte) in pubkey.iter_mut().enumerate() {
+        *byte = seed.wrapping_add(i as u8);
+    }
+    pubkey
+}

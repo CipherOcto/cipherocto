@@ -495,7 +495,6 @@ mod tests {
     async fn handle_empty_hops_chain_resolves_locally() {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let target_pk = sample_did_bytes(11);
-        let target_raw = octo_ident::CanonicalCodec::mint(&target_pk);
         // RFC-0873 Rule F7: the registry accepts a pair only when the
         // hash is the mint of the key (or the key IS the hash — the
         // RFC-0010 placeholder shape), so the fixture registers the
@@ -503,7 +502,7 @@ mod tests {
         let custom_pubkey = target_pk;
         registry
             .register(
-                &target_raw.hash,
+                &custom_pubkey,
                 DidDocument {
                     public_key: custom_pubkey,
                     revoked: false,
@@ -581,10 +580,9 @@ mod tests {
     async fn chain_handler_uses_injected_backend() {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let target_pk = sample_did_bytes(11);
-        let target_raw = octo_ident::CanonicalCodec::mint(&target_pk);
         registry
             .register(
-                &target_raw.hash,
+                &target_pk,
                 DidDocument {
                     public_key: target_pk,
                     revoked: false,
@@ -641,10 +639,9 @@ mod tests {
     async fn chain_handler_propagates_envelope_id() {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let target_pk = sample_did_bytes(11);
-        let target_raw = octo_ident::CanonicalCodec::mint(&target_pk);
         registry
             .register(
-                &target_raw.hash,
+                &target_pk,
                 DidDocument {
                     public_key: target_pk,
                     revoked: false,
@@ -681,10 +678,9 @@ mod tests {
     async fn resolver_backend_send_across_thread_boundary() {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let target_pk = sample_did_bytes(11);
-        let target_raw = octo_ident::CanonicalCodec::mint(&target_pk);
         registry
             .register(
-                &target_raw.hash,
+                &target_pk,
                 DidDocument {
                     public_key: target_pk,
                     revoked: false,

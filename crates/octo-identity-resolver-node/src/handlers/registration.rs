@@ -276,6 +276,26 @@ impl RegisterHandler {
             )
         })?;
 
+        // 3b. **RFC-0975 Rule G1:** the identity is **derived** from the
+        //     document's key, and the named DID must be that identity.
+        //
+        //     The request names an identity and carries a document. The
+        //     two have to be the same identity: a document whose key
+        //     derives a different DID would file a record under one
+        //     identity and carry another's contents. The refusal names
+        //     both values, because the operator reading it has to see
+        //     which identity was claimed and which identity was proved.
+        let derived_hash = octo_ident::registry::canonical_hash_for_key(&req.document().public_key);
+        if derived_hash != raw.hash {
+            let derived = octo_ident::did_forms::canonical_did_from_key(&req.document().public_key);
+            return Err(IdentityResolveError::AuthorizationFailed(format!(
+                "the registration names {}, but the document's key derives {}; a document \
+                 belongs to the identity it is filed under",
+                wire.as_str(),
+                derived.as_str()
+            )));
+        }
+
         // 4. Coordinator owns the writer-election / WAL / cross-instance
         // dispatch; the local registry is touched only after coordinator
         // returns success.
@@ -285,14 +305,18 @@ impl RegisterHandler {
         // the wire-form decode — the default impl's canonical-hash
         // re-validation would double-compute the BLAKE3 derivation.
         coordinator
-            .submit_register_validated(&raw.hash, &self.chain_id, &req.document())
+            .submit_register_validated(&derived_hash, &self.chain_id, &req.document())
             .await
             .map_err(|e| IdentityResolveError::Coordinator(format!("{e:?}")))?;
 
         // 5. Delegate to the local registry (per-instance mutex +
         // FOR UPDATE row lock provides defense-in-depth).
+        //
+        // The registry's write path takes the **key** (RFC-0975 Rule G1):
+        // the row's key is derived from it, so a caller cannot file a
+        // record under a spelling.
         self.registry
-            .register(&raw.hash, req.document())
+            .register(&req.document().public_key, req.document())
             .map_err(IdentityResolveError::from)?;
 
         let response = RegisterResponse {
@@ -419,9 +443,11 @@ impl RevokeHandler {
 
         // The registry's write path takes the key too, so the binding is
         // discharged at the boundary that **stores** the record and not
-        // only in the handler (RFC-0975 Rule P3).
+        // only in the handler (RFC-0975 Rule P3). The row it names is the
+        // **derived** identity — the revoker's own — so there is no
+        // spelling to supply and no spelling to get wrong.
         self.registry
-            .revoke(&raw.hash, &req.revoker_public_key)
+            .revoke(&req.revoker_public_key)
             .map_err(IdentityResolveError::from)?;
 
         let response = RevokeResponse {

@@ -710,15 +710,21 @@ the vector: it names the sites the missions migrate, and it names nothing else.
 
 ## Implementation Phases
 
+Each phase below becomes a **claimable mission** when this RFC is Accepted — a mission
+is created when its RFC is Accepted (BLUEPRINT §Mission Lifecycle), and this RFC is
+Draft. The phase identifiers (`0975a` and onward) name the phases so the missions can
+take them, and they are referenced from the gate's baseline, which records the two
+sites the protocol phases migrate.
+
 ### Phase 1 — the primitive
 
-Mission `0975a`: the derived identity, the key-holder proof, the canonical body, and the
+Phase `0975a`: the derived identity, the key-holder proof, the canonical body, and the
 signature-algorithm registry, in the identity substrate. Acceptance: TV-0975-1, -2, -3,
 -6.
 
 ### Phase 2 — the gate
 
-Mission `0975b`: the gate script (`scripts/lint-asserted-identity.py`), the exemption
+Phase `0975b`: the gate script (`scripts/lint-asserted-identity.py`), the exemption
 file (`scripts/lint-asserted-identity-exemptions.toml`), and the CI wiring. Acceptance:
 TV-0975-8, and the tree's existing asserted identity fields are each migrated or
 exempted. **The gate ships before the migrations**: it is baselined on the tree's
@@ -726,19 +732,19 @@ current inventory, so it fails on anything new from the day it lands.
 
 ### Phase 3 — the protocols
 
-Mission `0975c`: the mint request carries the holder's key and proof; the wallet derives
-the identity; the asserted field becomes an echo. Mission `0975d`: the paid-query
+Phase `0975c`: the mint request carries the holder's key and proof; the wallet derives
+the identity; the asserted field becomes an echo. Phase `0975d`: the paid-query
 payload carries the holder's key and proof, closing RFC-0873 FW-4; the ledger's holder
 column is written from the derived identity. Acceptance: TV-0975-4, -5.
 
 ### Phase 4 — the artifacts
 
-Mission `0975e`: the registries' write paths take the key; the unverified marker is
+Phase `0975e`: the registries' write paths take the key; the unverified marker is
 persisted and reported; the ledger's convention is amended. Acceptance: TV-0975-7.
 
 ### Phase 5 — the amendments
 
-Mission `0975f`: the amendments this RFC implies, applied as in-place amendments to
+Phase `0975f`: the amendments this RFC implies, applied as in-place amendments to
 RFC-0873, RFC-0874 and RFC-0862, and the amendment of RFC-0957's mint request.
 
 ## Future Work

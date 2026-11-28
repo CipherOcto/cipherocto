@@ -10,7 +10,7 @@
 //! `(operator_did, role_id, chain_id)` tuple overwrites the existing
 //! binding atomically inside the envelope-build step.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use octo_cap_macaroon::signer::CapabilitySigner;
@@ -31,7 +31,13 @@ use crate::types::{ChainId, Hash32, RoleBinding};
 /// transaction.
 #[derive(Debug, Default)]
 pub struct BindingStore {
-    inner: Mutex<HashMap<(String, String, ChainId), RoleBinding>>,
+    /// A **BTreeMap**, not a `HashMap`: the store's iteration order is
+    /// observable — the re-key on read walks the store to find a legacy
+    /// spelling — and a hash map's order is not stable across runs.
+    /// RFC-0873 §Determinism Requirements: a store that holds identity
+    /// keys must not decide which of two spellings wins by the order it
+    /// happens to iterate in.
+    inner: Mutex<BTreeMap<(String, String, ChainId), RoleBinding>>,
 }
 
 impl BindingStore {
@@ -42,27 +48,87 @@ impl BindingStore {
 
     /// Atomic write per RFC-0011-d §Security 2 last-writer-wins semantics.
     ///
-    /// The binding is stored under the **canonical** form of its
-    /// operator DID: RFC-0873 Rule F11 says a store whose key includes a
-    /// DID must store the canonical form, and the canonical and signature
-    /// forms are byte-indistinguishable, so what is stored is the one
-    /// spelling of that identity the store holds.
+    /// The binding is stored under the **canonical DID of the operator's
+    /// key** — `canonical_did_from_key(pk)`, computed from the key the
+    /// caller holds.
+    ///
+    /// The key is a parameter for a reason. RFC-0873 TV-0873-8: "a
+    /// binding produced from that input MUST record the canonical DID
+    /// `canonical_did_from_key(pk)`, or be rejected", and Rule F8: a
+    /// boundary that cannot tell the canonical form from the signature
+    /// form "MUST obtain the identity form from the key holder (Rule F5)
+    /// instead. A boundary that holds only the string MUST treat the
+    /// value as unverified and MUST NOT record it as an identity." The
+    /// store holds only the string, so the identity form comes from the
+    /// key holder, and the store checks the binding's DID against it.
+    ///
+    /// A binding whose DID names a **different** key is refused. That
+    /// covers the signature form: it names the key, but it is not the
+    /// canonical form of it, and recording it would put a form the
+    /// vocabulary cannot tell from the canonical one into an identity
+    /// field.
+    ///
+    /// The binding's hashes are recomputed over the canonical body, so
+    /// the content address agrees with the DID that is stored
+    /// (RFC-0873 Rule F10).
     ///
     /// Returns the previous binding if any (for audit/log callers).
     ///
     /// # Errors
     ///
-    /// Returns [`RoleError::SigningFailed`] when the operator DID is not
-    /// a recognized identity form. A binding whose key has no canonical
-    /// form cannot be filed under one, and storing it under its raw
-    /// spelling is exactly the two-spellings-one-identity defect Rule F11
-    /// exists to prevent.
-    pub fn upsert(&self, binding: RoleBinding) -> Result<Option<RoleBinding>, RoleError> {
-        let canonical = canonical_operator_did(&binding.operator_did)?;
+    /// Returns [`RoleError::SigningFailed`] when the binding's operator
+    /// DID does not name the given key, or is not a recognized identity
+    /// form at all.
+    pub fn upsert(
+        &self,
+        binding: RoleBinding,
+        operator_pubkey: &[u8; 32],
+    ) -> Result<Option<RoleBinding>, RoleError> {
+        let canonical = octo_ident::did_forms::canonical_did_from_key(operator_pubkey);
+        let named = match octo_ident::did_forms::legacy_hex_did_to_key(&binding.operator_did) {
+            // A retired hex spelling carries its key: it is accepted
+            // when it names this key, and re-minted to the canonical
+            // form.
+            Some(named) => named == *operator_pubkey,
+            // Anything else must already be the canonical DID of this
+            // key. The signature form is **not**: it names the key, but
+            // it is not the canonical form of it, and a boundary that
+            // cannot tell the two apart must not record one as an
+            // identity (TV-0873-8).
+            None => binding.operator_did == canonical.as_str(),
+        };
+        if !named {
+            return Err(RoleError::SigningFailed {
+                reason: format!(
+                    "the binding names the operator {} but the key it was given mints {}, so the \
+                     binding is refused rather than filed under a spelling the vocabulary cannot \
+                     tell from the canonical one (RFC-0873 TV-0873-8)",
+                    binding.operator_did, canonical
+                ),
+            });
+        }
         let mut binding = binding;
-        binding.operator_did = canonical.clone();
+        let moved = binding.operator_did != canonical.as_str();
+        binding.operator_did = canonical.as_str().to_owned();
+        if moved {
+            // The content address covers the body, and the body carries
+            // the operator DID — so it is recomputed over the canonical
+            // DID the store now holds. It is recomputed **only** when
+            // the DID moved: the store is not the signer, and a
+            // content address the signer signed is not the store's to
+            // re-derive.
+            let body = canonical_body_bytes(
+                &binding.role_id,
+                &binding.operator_did,
+                &binding.chain_id,
+                binding.stake_octo,
+                binding.nonce,
+            );
+            binding.body_hash = blake3_256(&body);
+            binding.role_binding_hash = blake3_256(&body);
+        }
         let key = (
-            canonical,
+            binding.operator_did.clone(),
             binding.role_id.clone(),
             binding.chain_id,
         );
@@ -97,33 +163,62 @@ impl BindingStore {
         let canonical = canonical_operator_did(operator_did).ok()?;
         let mut guard = self.inner.lock().expect("BindingStore mutex poisoned");
         let key = (canonical.clone(), role_id.to_string(), *chain_id);
+
+        // The entries filed under a **retired spelling** of this
+        // operator, for the same role and the same chain.
+        //
+        // The walk is over a `BTreeMap`, so it is **deterministic**: the
+        // set is the same on every run, and the canonical spelling is
+        // always the one that wins. The retired entries are **removed**,
+        // not left behind: leaving them would mean one operator still
+        // holds two bindings under two spellings — the case RFC-0873's
+        // own adversary table rates HIGH ("One operator holding two
+        // bindings") — and a later lookup would then overwrite the
+        // re-keyed binding with the loser.
+        let legacy_keys: Vec<(String, String, ChainId)> = guard
+            .iter()
+            .filter(|(k, _)| {
+                k.1 == role_id
+                    && k.2 == *chain_id
+                    && k.0 != canonical
+                    && canonical_operator_did(&k.0).ok().as_deref() == Some(canonical.as_str())
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+
         if let Some(found) = guard.get(&key).cloned() {
+            // The canonical record is the record. The retired spellings
+            // of the same operator go with it.
+            for legacy_key in legacy_keys {
+                guard.remove(&legacy_key);
+            }
             return Some(found);
         }
 
-        // Not under the canonical key: look for an entry filed under a
-        // legacy spelling of the same operator, and move it.
-        let legacy_key = {
-            let mut legacy = None;
-            for (k, _) in guard.iter() {
-                if k.1 != role_id || k.2 != *chain_id {
-                    continue;
-                }
-                if k.0 == canonical {
-                    continue;
-                }
-                if let Ok(re_keyed) = canonical_operator_did(&k.0) {
-                    if re_keyed == canonical {
-                        legacy = Some(k.clone());
-                        break;
-                    }
-                }
-            }
-            legacy
-        }?;
+        // Not under the canonical key: move the retired-spelled entry
+        // onto the canonical one.
+        let legacy_key = legacy_keys.first().cloned()?;
 
-        let binding = guard.remove(&legacy_key)?;
+        let mut binding = guard.remove(&legacy_key)?;
+        // The entry moves onto the canonical key **and** its identity
+        // field and its content address are rewritten, because the body
+        // covers the operator DID (RFC-0873 Rule F10).
+        binding.operator_did = canonical.clone();
+        let body = canonical_body_bytes(
+            &binding.role_id,
+            &binding.operator_did,
+            &binding.chain_id,
+            binding.stake_octo,
+            binding.nonce,
+        );
+        binding.body_hash = blake3_256(&body);
+        binding.role_binding_hash = blake3_256(&body);
         guard.insert(key, binding.clone());
+        // Any further retired spelling of the same operator goes too —
+        // one operator holds one binding.
+        for other in legacy_keys.iter().skip(1) {
+            guard.remove(other);
+        }
         Some(binding)
     }
 }
@@ -194,24 +289,45 @@ pub fn select_with_chain_id(
     //    whose key is not 32 bytes reports the retired hex form, which the
     //    vocabulary cannot read; reporting that as a signer mismatch would
     //    name the wrong fault, so the two are told apart here.
-    let operator_did = canonical_operator_did(operator_did)?;
+    // The operator's key comes from the key holder (RFC-0873 Rule F5),
+    // and the identity form is minted from it — never parsed out of a
+    // string. TV-0873-8: a binding produced from a signature-form input
+    // MUST record `canonical_did_from_key(pk)`, and Rule F8: a boundary
+    // that cannot tell the canonical form from the signature form must
+    // obtain the identity form from the key holder instead.
+    let operator_pubkey = operator_pubkey_from_signer(signer)?;
+    let canonical_from_key = octo_ident::did_forms::canonical_did_from_key(&operator_pubkey);
     let signer_did = signer.did();
-    match octo_ident::did_forms::identity_dids_equal_checked(&signer_did, &operator_did) {
-        Ok(true) => {}
-        Ok(false) => {
-            return Err(RoleError::SignerMismatch {
-                signer_did,
-                operator_did,
-            });
+
+    // A DID that is not a recognized identity form at all is refused
+    // before anything else: it is not an operator, and the fault is the
+    // caller's spelling rather than a mismatch with the signer.
+    canonical_operator_did(operator_did)?;
+
+    // The caller's DID must name the signer's key. It may be spelled in
+    // any form that carries or resolves to that key — the canonical
+    // form, the signature form, or a retired hex spelling of it — and
+    // the comparison is over the **key**, not over the spelling, so a
+    // caller that spelled the same identity differently is not told it
+    // is a different operator.
+    let names_the_signer = match octo_ident::did_forms::legacy_hex_did_to_key(operator_did) {
+        Some(named) => named == operator_pubkey,
+        None => {
+            operator_did == canonical_from_key.as_str()
+                || operator_did
+                    == octo_ident::did_forms::signature_did_from_key(&operator_pubkey).as_str()
         }
-        Err(e) => {
-            return Err(RoleError::SigningFailed {
-                reason: format!(
-                    "signer DID {signer_did} and operator DID {operator_did} could not be compared: {e}"
-                ),
-            });
-        }
+    };
+    if !names_the_signer {
+        return Err(RoleError::SignerMismatch {
+            signer_did,
+            operator_did: operator_did.to_owned(),
+        });
     }
+
+    // The DID that is recorded, signed over and stored is the canonical
+    // form of the signer's key.
+    let operator_did = canonical_from_key.as_str().to_owned();
 
     // 3. Read available stake (Phase 1 stub: assume sufficient for non-wallet
     //    roles). Production wires `octo-stake-oracle` substrate read here.
@@ -276,7 +392,7 @@ pub fn select_with_chain_id(
     };
 
     // 8. Atomic upsert (last-writer-wins; no conflict variant).
-    store.upsert(binding.clone())?;
+    store.upsert(binding.clone(), &operator_pubkey)?;
 
     Ok(binding)
 }
@@ -614,6 +730,140 @@ mod tests {
         assert!(store
             .get(&canonical, "builder", &default_chain_id())
             .is_some());
+    }
+
+    /// A binding fixture for the store's own tests.
+    fn sample_binding(operator_did: &str, role_id: &str) -> RoleBinding {
+        RoleBinding {
+            role_id: role_id.to_owned(),
+            operator_did: operator_did.to_owned(),
+            chain_id: default_chain_id(),
+            role_kind_uuid: [0x11; 16],
+            stake_octo: 1_000,
+            stake_role_token: None,
+            body_hash: [0x22; 32],
+            signature_proof: vec![0u8; 64],
+            role_binding_hash: [0x33; 32],
+            nonce: 1,
+        }
+    }
+
+    /// A binding filed under a legacy spelling is **re-keyed on read**,
+    /// and the loser of a two-spellings race is removed rather than left
+    /// behind.
+    ///
+    /// RFC-0873 Rule F11: "a lookup under the canonical spelling MUST NOT
+    /// miss a record that is filed under a legacy spelling". The store's
+    /// key is the canonical form, so a binding inserted under a retired
+    /// spelling has to be moved onto the canonical key to be found at all.
+    ///
+    /// The store is populated through `upsert`, which re-mints a retired
+    /// spelling as it writes, so the legacy-keyed branch of `get` is
+    /// reached by filing the entry under the retired spelling directly —
+    /// which is what an in-process store filled by an older build holds.
+    #[test]
+    fn a_binding_filed_under_a_legacy_spelling_is_rekeyed_on_read() {
+        let pk = [3u8; 32];
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
+        let legacy = format!("did:octo:0x{}", legacy_hex(&pk));
+        let store = BindingStore::new();
+
+        // File the binding under the retired spelling, the way an older
+        // build would have left it.
+        let mut binding = sample_binding(&canonical, "builder");
+        binding.operator_did = legacy.clone();
+        {
+            let mut guard = store.inner.lock().expect("BindingStore mutex poisoned");
+            guard.insert(
+                (legacy.clone(), "builder".to_owned(), default_chain_id()),
+                binding.clone(),
+            );
+        }
+
+        // The lookup under the canonical spelling finds it — Rule F11.
+        let found = store
+            .get(&canonical, "builder", &default_chain_id())
+            .expect("a lookup under the canonical spelling must not miss a legacy-filed record");
+        assert_eq!(
+            found.operator_did, canonical,
+            "the record is re-keyed onto the canonical spelling"
+        );
+
+        // And the retired spelling is **gone**: the two spellings of one
+        // operator must not both be filed.
+        let guard = store.inner.lock().expect("BindingStore mutex poisoned");
+        assert!(
+            !guard.contains_key(&(legacy, "builder".to_owned(), default_chain_id())),
+            "the legacy-keyed entry must not be left behind"
+        );
+    }
+
+    /// Two bindings for **one operator** under two spellings — the case
+    /// RFC-0873's own adversary table rates HIGH ("One operator holding
+    /// two bindings") — resolve to one record, deterministically.
+    ///
+    /// The walk is over a `BTreeMap`, so the winner is the same on every
+    /// run, and the loser is removed.
+    #[test]
+    fn two_spellings_of_one_operator_are_one_binding() {
+        let pk = [4u8; 32];
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
+        let legacy = format!("did:octo:0x{}", legacy_hex(&pk));
+        let store = BindingStore::new();
+
+        {
+            let mut guard = store.inner.lock().expect("BindingStore mutex poisoned");
+            guard.insert(
+                (legacy.clone(), "builder".to_owned(), default_chain_id()),
+                sample_binding(&legacy, "builder"),
+            );
+            guard.insert(
+                (canonical.clone(), "builder".to_owned(), default_chain_id()),
+                sample_binding(&canonical, "builder"),
+            );
+        }
+
+        let found = store
+            .get(&canonical, "builder", &default_chain_id())
+            .expect("the canonical spelling resolves");
+        assert_eq!(
+            found.operator_did, canonical,
+            "the canonical spelling is the record the lookup returns"
+        );
+
+        let guard = store.inner.lock().expect("BindingStore mutex poisoned");
+        assert_eq!(
+            guard
+                .keys()
+                .filter(|(operator, role, _)| {
+                    *role == "builder" && (*operator == canonical || *operator == legacy)
+                })
+                .count(),
+            1,
+            "one operator, one binding: the loser is removed, not left behind"
+        );
+    }
+
+    /// A **scoped** operator DID is refused: it is not an identity form,
+    /// and the store holds only the string, so it cannot re-mint one.
+    #[test]
+    fn a_scoped_operator_did_is_refused() {
+        let pk = [5u8; 32];
+        let signer = TestSigner { pk };
+        let store = BindingStore::new();
+
+        let err = select_with_chain_id(
+            "builder",
+            "did:octo:peer:alice",
+            &signer,
+            &default_chain_id(),
+            &store,
+        )
+        .expect_err("a scoped DID is not an identity form");
+        assert!(
+            format!("{err:?}").contains("not a recognized identity form"),
+            "the refusal names the boundary: {err:?}"
+        );
     }
 
     /// RFC-0874 TV-0874-8 — the `0xb0` regression, end to end: "the

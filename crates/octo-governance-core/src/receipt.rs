@@ -63,8 +63,14 @@ pub struct AttestationReceipt {
     /// BLAKE3-256 PK of the canonical envelope (raw bytes; CLI
     /// hex-encodes at envelope time).
     pub attestation_id: [u8; 32],
-    /// Subject DID the attestation attests to (RFC-0010 canonical
-    /// wire form).
+    /// Subject DID the attestation attests to.
+    ///
+    /// A subject that **is** an identity form is recorded in its
+    /// canonical wire form (RFC-0873 Rule F10). A subject that is not an
+    /// identity form — a scoped DID, say — is recorded **exactly as
+    /// supplied**: the attestation boundary holds only the string, so it
+    /// treats such a value as unverified (Rule F8) rather than guessing a
+    /// canonical form for it.
     pub subject_did: String,
     /// TypedDiscriminator for the attestation kind (e.g.
     /// `route-quality:uptime-30d`). Reserved in the substrate

@@ -15,6 +15,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +58,37 @@ fn ensure_mesh_dir(octo_home: &Path) -> Result<PathBuf, MeshError> {
     Ok(dir)
 }
 
+/// The peer records the last load could **not** migrate, each named.
+///
+/// A row whose DID the vocabulary cannot read is left in its pre-
+/// migration spelling and the read continues (RFC-0873 §Data Migration
+/// Mechanism, item 5). This is where the operator finds out which row
+/// that was: the table stays readable, and the row that was not
+/// migrated is named rather than silently left behind.
+static UNMIGRATED_PEERS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+fn unmigrated_peers_slot() -> &'static Mutex<Vec<String>> {
+    UNMIGRATED_PEERS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn record_unmigrated_peers(dids: Vec<String>) {
+    let mut slot = unmigrated_peers_slot()
+        .lock()
+        .expect("peer-table report mutex poisoned");
+    *slot = dids;
+}
+
+/// The peer records the last load could not migrate.
+///
+/// Empty when every record migrated.
+#[must_use]
+pub fn unmigrated_peer_dids() -> Vec<String> {
+    unmigrated_peers_slot()
+        .lock()
+        .expect("peer-table report mutex poisoned")
+        .clone()
+}
+
 /// Load the peer table from disk. Returns an empty table if the file
 /// does not yet exist (v1.0 initial state — first `add_peer` creates
 /// the file).
@@ -73,13 +105,24 @@ fn load_table(path: &Path) -> Result<PeerTableFile, MeshError> {
         .map_err(|e| MeshError::TomlParse(format!("{}: {e}", path.display())))?;
     // RFC-0873 Rule F11: the table's key is a DID, so the records are
     // stored and looked up in the canonical form. A record filed under a
-    // legacy spelling is **re-keyed** here rather than duplicated, and a
-    // record whose DID cannot be canonicalized aborts the load whole —
-    // the table stays as it is on disk, and the operator is told which
-    // record is the problem.
+    // legacy spelling is **re-keyed** here rather than duplicated.
+    //
+    // A record whose DID the vocabulary cannot read is **left as it is**
+    // and the read continues. RFC-0873 §Data Migration Mechanism, item
+    // 5: a migration that cannot finish leaves the artifact unmigrated
+    // and **readable in its pre-migration form**. Failing the whole
+    // read would leave the table unreadable, which is the opposite of
+    // that: one unreadable record would take every peer with it. The
+    // row that could not be migrated is reported instead — see
+    // [`unmigrated_peer_dids`].
+    let mut unmigrated: Vec<String> = Vec::new();
     for record in &mut parsed.peers {
-        record.peer_did = canonical_peer_did(&record.peer_did)?;
+        match canonical_peer_did(&record.peer_did) {
+            Ok(canonical) => record.peer_did = canonical,
+            Err(_) => unmigrated.push(record.peer_did.clone()),
+        }
     }
+    record_unmigrated_peers(unmigrated);
     Ok(parsed)
 }
 
@@ -237,8 +280,14 @@ pub(crate) fn canonical_peer_did(peer_did: &str) -> Result<String, MeshError> {
 /// than having it silently rewritten into the form the RFC says the
 /// table stores.
 ///
-/// The stored value is the canonical form, so two spellings of one peer
-/// are one record (Rule F11).
+/// The stored value is the canonical form **when the operator gave one**.
+/// The signature form is byte-indistinguishable from the canonical form
+/// (RFC-0874 TV-0874-11) and this boundary holds only the string, so a
+/// signature-form input is stored **as given** — which the RFC's
+/// accepted-forms column for this artifact sanctions. The consequence is
+/// that two spellings of one peer **can still be two records** here: a
+/// peer added under the signature form and the same peer added under the
+/// canonical form are two rows.
 pub(crate) fn validate_peer_did(peer_did: &str) -> Result<String, MeshError> {
     // The vocabulary, not the codec. `parse_identity_did` accepts the
     // canonical form and the signature form — the two are byte-

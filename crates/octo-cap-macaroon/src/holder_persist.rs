@@ -84,12 +84,17 @@ pub struct PersistedRegistry {
 /// key source — which is what lets the registry rewrite an entry whose
 /// key the wallet's identity index does not hold.
 ///
-/// `None` for anything else: a DID that is already canonical, a scoped
-/// DID, or a string that is not a DID at all. The caller treats a
-/// `None` as "this entry is not in a legacy form", which is not the
-/// same as "this entry is canonical" — see
+/// `Some` for every value the vocabulary reads as an identity form:
+/// the retired hex spellings (re-minted by A2), the canonical form, and
+/// the signature form (both returned unchanged, because the vocabulary
+/// cannot tell them apart — RFC-0874 TV-0874-11).
+///
+/// `None` only for the values the vocabulary **refuses**: the retired
+/// base32 spelling, a scoped DID, or a string that is not a DID at all.
+/// The caller treats a `None` as "this entry is not an identity form",
+/// which is not the same as "this entry is canonical" — see
 /// [`canonicalize_holder_did`].
-fn legacy_hex_canonical_did(did: &str) -> Option<String> {
+fn canonical_holder_did_or_none(did: &str) -> Option<String> {
     // The tree's own vocabulary, not a second copy of the shape rules:
     // `parse_identity_did` reads a DID by shape (RFC-0874 §A2), re-mints
     // the retired hex spellings by the key they carry, leaves the
@@ -108,13 +113,16 @@ fn legacy_hex_canonical_did(did: &str) -> Option<String> {
 /// spelling and the canonical spelling of the same key name the same
 /// holder, and a raw string comparison would say they do not.
 ///
-/// A DID that is not a legacy hex form is returned **unchanged**: this
-/// boundary holds only the string, so it treats a value it cannot
-/// canonicalize as unverified (Rule F8) rather than guessing a form
-/// for it.
+/// A DID the vocabulary does not read as an identity form is returned
+/// **unchanged**: this boundary holds only the string, so it treats such
+/// a value as unverified (Rule F8) rather than guessing a form for it.
+/// A DID the vocabulary *does* read is returned in the form the
+/// vocabulary produced — the re-minted canonical form for a legacy hex
+/// spelling, and the value unchanged for the canonical and the
+/// signature forms.
 #[must_use]
 pub fn canonicalize_holder_did(did: &str) -> String {
-    legacy_hex_canonical_did(did).unwrap_or_else(|| did.to_owned())
+    canonical_holder_did_or_none(did).unwrap_or_else(|| did.to_owned())
 }
 
 /// The result of migrating the holder registry to the canonical DID
@@ -125,8 +133,10 @@ pub struct RegistryMigration {
     pub registry: PersistedRegistry,
     /// The holder DIDs that were **left untouched**, each named.
     ///
-    /// An entry whose `holder_did` is not a legacy hex form has no key
-    /// to re-mint from, so it is reported rather than rewritten.
+    /// An entry whose `holder_did` the vocabulary does not read as an
+    /// identity form — the retired base32 spelling, a scoped DID, a
+    /// string that is not a DID — has no canonical form to carry, so it
+    /// is reported rather than rewritten.
     pub uncanonical_holder_dids: Vec<String>,
 }
 
@@ -135,19 +145,23 @@ pub struct RegistryMigration {
 ///
 /// The rewrite is by **A2**: the legacy hex form carries the key, so
 /// an entry re-mints without a key source. An entry whose `holder_did`
-/// is not a legacy hex form is left untouched and reported — a scoped
-/// DID is not an identity, and inventing a form for it would be a
-/// guess.
+/// the vocabulary does not read as an identity form is left untouched
+/// and reported — a scoped DID is not an identity, and inventing a form
+/// for it would be a guess. An entry already in the canonical form is
+/// read as an identity form and rewritten to the value it already
+/// carries; an entry in the signature form is byte-indistinguishable
+/// from a canonical one (RFC-0874 TV-0874-11), so it is likewise
+/// rewritten to the value it already carries.
 ///
 /// **The migration is idempotent.** An entry already in the canonical
-/// form is not a legacy hex form, so it is not rewritten, and a second
-/// pass over a migrated registry changes nothing.
+/// form maps to itself, so a second pass over a migrated registry
+/// changes nothing.
 pub fn migrate_registry_to_canonical(registry: &PersistedRegistry) -> RegistryMigration {
     let mut entries = Vec::with_capacity(registry.entries.len());
     let mut uncanonical_holder_dids = Vec::new();
     for entry in &registry.entries {
         let mut entry = entry.clone();
-        match legacy_hex_canonical_did(&entry.holder_did) {
+        match canonical_holder_did_or_none(&entry.holder_did) {
             Some(canonical) => entry.holder_did = canonical,
             None => uncanonical_holder_dids.push(entry.holder_did.clone()),
         }
@@ -171,6 +185,14 @@ pub enum PersistError {
     /// Caller passed an empty / blank holder DID.
     #[error("holder_did must not be empty")]
     EmptyHolderDid,
+    /// The holder DID is not a recognized identity form.
+    ///
+    /// RFC-0873 Rule F1: a field whose meaning is "which identity"
+    /// carries the canonical DID. A value the vocabulary cannot read
+    /// has no canonical form to carry, so it is refused rather than
+    /// recorded.
+    #[error("holder_did is not a recognized identity form: {0}")]
+    NonCanonicalHolderDid(String),
 }
 
 /// Convert a serialized JSON error into a `PersistError::Parse`.
@@ -202,10 +224,20 @@ pub fn register_mint(
     if holder_did.trim().is_empty() {
         return Err(PersistError::EmptyHolderDid);
     }
+    // The registry's `holder_did` is an identity field (RFC-0873 Rule
+    // F1), so it carries the **canonical** form. The token's holder DID
+    // is canonical by construction — the mint path derives it from the
+    // key — but the registry does not assume that: a retired hex
+    // spelling is re-minted here, and a value the vocabulary cannot read
+    // is refused rather than recorded. Writing the raw spelling would
+    // put a retired form into an identity field immediately after the
+    // load path's migration had persisted the canonical file.
+    let canonical_holder = octo_ident::did_forms::parse_identity_did(holder_did)
+        .map_err(|e| PersistError::NonCanonicalHolderDid(format!("{holder_did}: {e}")))?;
     let summary = summary_from_token(token);
     let mut registry = load_registry(wallet_root)?;
     registry.entries.push(HolderEntry {
-        holder_did: holder_did.to_owned(),
+        holder_did: canonical_holder.as_str().to_owned(),
         summary,
         minted_at_unix: now_unix,
     });
@@ -423,11 +455,33 @@ mod tests {
         }
     }
 
+    /// The fixture signer's fixed key.
+    const FIXTURE_KEY: [u8; 32] = [0xaau8; 32];
+
+    /// A second fixed key, for the "another holder" vector.
+    const OTHER_KEY: [u8; 32] = [0xbbu8; 32];
+
+    /// The canonical DID of the fixture holder — the form the mint path
+    /// actually produces, and the form the registry's identity field
+    /// carries (RFC-0873 Rule F1).
+    fn fixture_holder_did() -> String {
+        octo_ident::did_forms::canonical_did_from_key(&FIXTURE_KEY)
+            .as_str()
+            .to_owned()
+    }
+
+    /// The canonical DID of a *different* holder.
+    fn other_holder_did() -> String {
+        octo_ident::did_forms::canonical_did_from_key(&OTHER_KEY)
+            .as_str()
+            .to_owned()
+    }
+
     fn fixture_token(caveats: &[Caveat]) -> CapabilityToken {
-        let sk = SigningKey::from_bytes(&[0xaau8; 32]);
+        let sk = SigningKey::from_bytes(&FIXTURE_KEY);
         let signer = FixtureSigner(sk);
         let root_secret = [0x42u8; 32];
-        CapabilityToken::mint(&root_secret, &signer, "did:octo:zPersist", caveats)
+        CapabilityToken::mint(&root_secret, &signer, &fixture_holder_did(), caveats)
             .expect("fixture mint")
     }
 
@@ -452,7 +506,7 @@ mod tests {
         // to exercise the filter.
         let mut reg = load_registry(&tmp).expect("load");
         reg.entries.push(HolderEntry {
-            holder_did: "did:octo:zOther".to_owned(),
+            holder_did: other_holder_did(),
             summary: CapabilitySummary {
                 cap_id: "ff".repeat(8),
                 root_id: "00".repeat(8),
@@ -463,10 +517,63 @@ mod tests {
             minted_at_unix: now + 1,
         });
         save_registry(&tmp, &reg).expect("save with second entry");
-        let mine = list_for_holder("did:octo:zPersist", &tmp).expect("list mine");
+        let mine = list_for_holder(&fixture_holder_did(), &tmp).expect("list mine");
         assert_eq!(mine.len(), 1);
-        let others = list_for_holder("did:octo:zOther", &tmp).expect("list others");
+        let others = list_for_holder(&other_holder_did(), &tmp).expect("list others");
         assert_eq!(others.len(), 1);
+    }
+
+    /// A holder DID the vocabulary cannot read is refused, and nothing
+    /// is written (RFC-0873 Rule F1: an identity field carries the
+    /// canonical form, so a value with no canonical form is not
+    /// recorded).
+    #[test]
+    fn register_mint_refuses_an_unreadable_holder_did() {
+        let tmp = tempdir();
+        let sk = SigningKey::from_bytes(&FIXTURE_KEY);
+        let signer = FixtureSigner(sk);
+        let root_secret = [0x42u8; 32];
+        let token = CapabilityToken::mint(
+            &root_secret,
+            &signer,
+            "did:octo:zPersist",
+            &[],
+        )
+        .expect("fixture mint");
+        let err = register_mint(&token, &tmp, 1_700_000_000)
+            .expect_err("an unreadable holder DID must be refused");
+        assert!(
+            matches!(err, PersistError::NonCanonicalHolderDid(_)),
+            "unexpected error: {err:?}"
+        );
+        // Nothing was recorded.
+        let reg = load_registry(&tmp).expect("load");
+        assert!(reg.entries.is_empty());
+    }
+
+    /// A retired legacy hex spelling is *migrated* on the way in: the
+    /// registry records the canonical DID, never the retired one.
+    #[test]
+    fn register_mint_canonicalizes_a_legacy_hex_holder_did() {
+        let tmp = tempdir();
+        let sk = SigningKey::from_bytes(&FIXTURE_KEY);
+        let signer = FixtureSigner(sk);
+        let root_secret = [0x42u8; 32];
+        let legacy = format!("did:octo:0x{}", hex_of(&FIXTURE_KEY));
+        let token =
+            CapabilityToken::mint(&root_secret, &signer, &legacy, &[]).expect("fixture mint");
+        register_mint(&token, &tmp, 1_700_000_000).expect("register");
+        let reg = load_registry(&tmp).expect("load");
+        assert_eq!(reg.entries.len(), 1);
+        assert_eq!(
+            reg.entries[0].holder_did,
+            fixture_holder_did(),
+            "the retired spelling must not reach the identity field"
+        );
+    }
+
+    fn hex_of(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// Atomic write: a crash mid-write leaves the prior file intact.
@@ -498,7 +605,7 @@ mod tests {
         let tmp = tempdir();
         let token = fixture_token(&[Caveat::Before(2_000_000_000)]);
         register_mint(&token, &tmp, 1_700_000_000).expect("register");
-        let listed = list_for_holder("did:octo:zPersist", &tmp).expect("list");
+        let listed = list_for_holder(&fixture_holder_did(), &tmp).expect("list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].cap_id.len(), ID_HEX_PREFIX_LEN);
         assert_eq!(listed[0].root_id.len(), ID_HEX_PREFIX_LEN);

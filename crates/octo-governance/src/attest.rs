@@ -295,6 +295,35 @@ fn canonicalize_attestation_did(did: &str) -> Result<String, GovernanceError> {
     }
 }
 
+/// The signer DID must be an **identity form**.
+///
+/// The subject and the signer are not the same kind of field. A subject
+/// may be a scoped DID — "did:octo:subgroup:alice" is a legitimate
+/// subject — so the subject is left exactly as supplied when the
+/// vocabulary does not read it as an identity (Rule F8: this boundary
+/// holds only the string, so it treats such a value as unverified
+/// rather than guessing a form for it).
+///
+/// The **signer** is different: `AttestationReceipt.signer_did` is the
+/// attester's identity, and it is hashed into the envelope's content
+/// address. A value the vocabulary does not read as an identity form
+/// must not be recorded there (RFC-0873 Rule F1: an identity field
+/// carries the canonical DID). The wallet's own fallback for a
+/// non-32-byte key (RFC-0873 A1.1) is exactly such a value: it has no
+/// identity form, so it is refused here with a diagnostic instead of
+/// being written into a content address.
+fn canonicalize_signer_did(did: &str) -> Result<String, GovernanceError> {
+    match octo_ident::did_forms::parse_identity_did(did) {
+        Ok(canonical) => Ok(canonical.as_str().to_owned()),
+        Err(e) => Err(GovernanceError::InvalidArgument {
+            reason: format!(
+                "{did}: the signer DID is not a recognized identity form ({e}), so it cannot be \
+                 recorded as the attester's identity (RFC-0873 Rule F1)"
+            ),
+        }),
+    }
+}
+
 /// Sub-group attestation prereq gate (RFC-0855p-d). Until
 /// `RFC-0855p-d` reaches Accepted, any subject DID prefixed
 /// `did:octo:subgroup:` fails-closed with
@@ -377,7 +406,9 @@ pub fn attest_v2(
     // value as unverified (Rule F8) rather than guessing a form for
     // it.
     let subject_did_canonical = canonicalize_attestation_did(subject_did)?;
-    let signer_did_canonical = canonicalize_attestation_did(&signer_did_raw)?;
+    // The signer is an identity field, so it is held to the identity
+    // rule and not the subject's permissive rule.
+    let signer_did_canonical = canonicalize_signer_did(&signer_did_raw)?;
     let subject_moved = subject_did_canonical != subject_did;
     let signer_moved = signer_did_canonical != signer_did_raw;
 
@@ -510,8 +541,15 @@ mod tests {
         "did:octo:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
     }
 
+    /// The signer's DID — the canonical DID of a fixed key.
+    ///
+    /// The signer DID is an **identity field** (it is hashed into the
+    /// envelope's content address), so RFC-0873 Rule F1 holds it to the
+    /// identity rule: the attestation refuses a signer DID the
+    /// vocabulary does not read as an identity form. The fixture is
+    /// therefore a real canonical DID, not a made-up string.
     fn signer_did() -> &'static str {
-        "did:octo:z6MkSignerXyzABCDEF1234567890abcdef1234567890ab"
+        "did:octo:zDfY6ZwH3485pkN7zswbPMPkSfeufzvwzxf4wBYaxp3DC"
     }
 
     // These five vectors cover behaviour `attest_v2` did not otherwise
@@ -811,6 +849,93 @@ mod tests {
         );
     }
 
+    /// The retired base32 spelling is **refused**, and the ledger is
+    /// untouched by the refusal.
+    ///
+    /// The base32 spelling is an identity form this tree has retired:
+    /// recording it in an attestation envelope would put a dead spelling
+    /// into the envelope's content address. The refusal happens **before**
+    /// the append, so no record is written — a refusal that still left a
+    /// record behind would be a half-applied write.
+    #[test]
+    fn the_retired_base32_spelling_is_refused_and_the_ledger_is_untouched() {
+        // A base32 payload of 52 characters whose last character is `a`
+        // — the shape RFC-0874 §A2 pins.
+        let retired = format!("did:octo:b{}", "a".repeat(52));
+        let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
+        let before = session.attestation_log().len().expect("the log is readable");
+
+        let err = attest_v2(
+            &session,
+            &retired,
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &*signer,
+        )
+        .expect_err("the retired spelling is refused");
+
+        assert!(
+            format!("{err:?}").contains("base32"),
+            "the refusal names the retired spelling: {err:?}"
+        );
+        assert_eq!(
+            session.attestation_log().len().expect("the log is readable"),
+            before,
+            "a refused attestation writes no record: the refusal happens before the append"
+        );
+    }
+
+    /// A **signer** DID that is not a recognized identity form is
+    /// refused.
+    ///
+    /// The subject may be a scoped DID — a legitimate subject — but the
+    /// signer is the attester's *identity*, and it is hashed into the
+    /// envelope's content address (RFC-0873 Rule F1). The wallet's own
+    /// fallback for a non-32-byte key (RFC-0873 A1.1) is exactly such a
+    /// value, and it must not be written into an identity field.
+    #[test]
+    fn a_signer_did_that_is_not_an_identity_form_is_refused() {
+        struct ScopedSigner;
+        impl EnvelopeSigner for ScopedSigner {
+            fn sign_envelope(&self, _envelope_bytes: &[u8]) -> Result<[u8; 64], String> {
+                Ok([0x11; 64])
+            }
+            fn did(&self) -> String {
+                "did:octo:peer:alice".to_owned()
+            }
+        }
+
+        let (session, _) = attest_session_with_signer(signer_did(), 1_700_000_000);
+        let before = session.attestation_log().len().expect("the log is readable");
+
+        let err = attest_v2(
+            &session,
+            subject_did(),
+            "route-quality:uptime-30d",
+            None,
+            Some([0x42; 32]),
+            None,
+            None,
+            false,
+            &ScopedSigner,
+        )
+        .expect_err("a signer DID that is not an identity form is refused");
+
+        assert!(
+            format!("{err:?}").contains("signer DID"),
+            "the refusal names the signer: {err:?}"
+        );
+        assert_eq!(
+            session.attestation_log().len().expect("the log is readable"),
+            before,
+            "the refusal writes no record"
+        );
+    }
+
     #[test]
     fn attest_a9_session_happy_path_records_receipt() {
         let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
@@ -1009,7 +1134,10 @@ mod tests {
             }
 
             fn did(&self) -> String {
-                "did:octo:z6MkDistinctSignerOnlySourceOfThisIdentity".to_string()
+                // The canonical DID of a second fixed key — a **different**
+                // identity from the fixture signer's, which is the
+                // property the vector is about.
+                "did:octo:zBKvg9oKQ36gTUb6sHafsV29L2z97HbT5kRcQPJV5t45M".to_string()
             }
         }
 
@@ -1028,7 +1156,7 @@ mod tests {
         .expect("attest");
 
         assert_eq!(
-            receipt.signer_did, "did:octo:z6MkDistinctSignerOnlySourceOfThisIdentity",
+            receipt.signer_did, "did:octo:zBKvg9oKQ36gTUb6sHafsV29L2z97HbT5kRcQPJV5t45M",
             "the receipt must carry the signer's own DID; the caller has no \
              other way to influence it"
         );

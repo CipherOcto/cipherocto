@@ -138,8 +138,15 @@ fn a_legacy_spelling_is_rekeyed_to_the_canonical_form() {
 
     // The same key, in the retired legacy hex spelling and in the
     // canonical one.
+    // The retired **unmarked hex** spelling: the hex of the key, with
+    // no `0x` marker. The producer helper for that spelling is
+    // deprecated (RFC-0873 retired it), so the fixture spells the value
+    // out — which is what an old artifact holds anyway.
     let key = [0x21u8; 32];
-    let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
+    let legacy = format!(
+        "did:octo:{}",
+        key.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
     let canonical = canonical_did(0x21);
 
     // The operator's table holds the legacy spelling — a table written
@@ -199,35 +206,44 @@ fn the_retired_base32_spelling_is_refused() {
 /// with the substrate's **vocabulary**, which accepts the whole range,
 /// so an operator whose canonical DID falls in that subset is not told
 /// their DID is an invalid shape.
+///
+/// The fixture is a **canonical** DID, not the signature form: the two
+/// are byte-indistinguishable (RFC-0874 TV-0874-11), so only the
+/// derivation says which one the vector is about. This key's canonical
+/// payload is 42 characters; its signature-form payload is not, which is
+/// exactly the point — the vector is about the canonical form.
 #[test]
 fn a_canonical_did_with_a_42_character_payload_is_accepted() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();
     let uri = EndpointUri::parse("tcp://1.2.3.4:9000").unwrap();
 
-    // Find a key whose canonical DID has a 42-character payload. The
-    // search is over a fixed seed range, so the fixture is deterministic.
-    // The canonical and signature forms are byte-indistinguishable, and
-    // a signature-form payload is the **key** itself — so a key whose
-    // leading bytes are small gives a 42-character payload directly.
-    let mut key = [0u8; 32];
-    key[0] = 0;
-    key[1] = 1;
-    key[2] = 2;
-    let did = octo_ident::did_forms::signature_did_from_key(&key)
+    // A fixed key whose CANONICAL DID has a 42-character payload.
+    let key: [u8; 32] = {
+        let mut k = [0u8; 32];
+        k[0] = 140;
+        k[1] = 191;
+        k[2] = 9;
+        k
+    };
+    let did = octo_ident::did_forms::canonical_did_from_key(&key)
         .as_str()
         .to_owned();
-    let seed = 0u16;
     assert_eq!(
         did.len(),
         "did:octo:z".len() + 42,
-        "the fixture must have a 42-character payload"
+        "the fixture's canonical DID must have a 42-character payload"
+    );
+    assert_ne!(
+        octo_ident::did_forms::signature_did_from_key(&key).as_str(),
+        did,
+        "the fixture is the canonical form, not the signature form"
     );
 
     // The codec would refuse it — that is the point.
     assert!(
         CanonicalCodec::parse(&did, false).is_err(),
-        "the fixture must be one the codec refuses, or the test proves nothing (seed {seed})"
+        "the fixture must be one the codec refuses, or the test proves nothing"
     );
 
     add_peer(&did, &uri, home, 1).expect("a canonical DID is accepted whatever its payload length");
@@ -235,4 +251,42 @@ fn a_canonical_did_with_a_42_character_payload_is_accepted() {
     let peers = list_peers(&PeerFilter::default(), home).unwrap();
     assert_eq!(peers.len(), 1);
     assert_eq!(peers[0].peer_did, did);
+}
+
+/// The **add** path refuses the retired hex spelling.
+///
+/// The load path accepts a retired spelling and re-keys it (a table
+/// written before the form change must still open). The add path is an
+/// operator typing a DID into a command, and the RFC's accepted-forms
+/// column for this artifact does not include the retired form — so the
+/// operator is told so rather than having it silently rewritten.
+#[test]
+fn the_add_path_refuses_the_retired_hex_spelling() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let uri = EndpointUri::parse("tcp://1.2.3.4:9000").unwrap();
+
+    // The retired **unmarked hex** spelling: the hex of the key, with
+    // no `0x` marker. The producer helper for that spelling is
+    // deprecated (RFC-0873 retired it), so the fixture spells the value
+    // out — which is what an old artifact holds anyway.
+    let key = [0x21u8; 32];
+    let legacy = format!(
+        "did:octo:{}",
+        key.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
+
+    let err = add_peer(&legacy, &uri, home, 1)
+        .expect_err("the retired spelling is refused at the add path");
+    assert!(
+        format!("{err:?}").contains("InvalidDidShape"),
+        "the refusal names the shape: {err:?}"
+    );
+
+    // And nothing was written.
+    let peers = list_peers(&PeerFilter::default(), home).unwrap();
+    assert!(
+        peers.is_empty(),
+        "a refused add must not leave a peer behind: {peers:?}"
+    );
 }

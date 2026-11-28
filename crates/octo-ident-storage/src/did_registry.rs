@@ -511,7 +511,18 @@ impl DidRegistry for StoolapDidRegistry {
         }
     }
 
-    fn revoke(&self, canonical_hash: &[u8; 32]) -> Result<(), octo_ident::DidRegistryError> {
+    fn revoke(
+        &self,
+        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        // A5 (RFC-0873 Rule F7), on the revoke path too: the canonical hash
+        // MUST be the mint of the key. RFC-0975 Rule P3 makes the key part
+        // of the revoke call, so the binding is discharged where the record
+        // is stored and not only in the handler above it.
+        if !octo_ident::registry::hash_key_pair_is_consistent(canonical_hash, public_key) {
+            return Err(octo_ident::DidRegistryError::HashMismatch);
+        }
         // Idempotent: revoking an unknown DID is an error; revoking an
         // already-revoked DID is a no-op (UPDATE WHERE revoked=0 is a
         // no-op when row already has revoked=1).
@@ -856,7 +867,7 @@ mod tests {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(3);
         r.register(&h, sample_doc(3)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(3)).unwrap();
         // Revoked → indistinguishable from unknown.
         assert_eq!(r.resolve(&h).unwrap(), None);
     }
@@ -864,7 +875,7 @@ mod tests {
     #[test]
     fn revoke_unknown_errors() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
-        let err = r.revoke(&sample_hash(42)).unwrap_err();
+        let err = r.revoke(&sample_hash(42), &sample_key(42)).unwrap_err();
         assert_eq!(err, octo_ident::DidRegistryError::UnknownDid);
     }
 
@@ -873,7 +884,7 @@ mod tests {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(4);
         r.register(&h, sample_doc(4)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(4)).unwrap();
         let err = r.register(&h, sample_doc(4)).unwrap_err();
         assert_eq!(err, octo_ident::DidRegistryError::AlreadyRevoked);
     }
@@ -884,7 +895,7 @@ mod tests {
         r.register(&sample_hash(10), sample_doc(10)).unwrap();
         r.register(&sample_hash(11), sample_doc(11)).unwrap();
         r.register(&sample_hash(12), sample_doc(12)).unwrap();
-        r.revoke(&sample_hash(11)).unwrap();
+        r.revoke(&sample_hash(11), &sample_key(11)).unwrap();
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
         // Sorted by canonical_hash ASC (the hash, not the key — the hash is
@@ -902,10 +913,11 @@ mod tests {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(5);
         r.register(&h, sample_doc(5)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(5)).unwrap();
         // Second revoke: row IS present, just marked revoked. UPDATE
         // succeeds (idempotent).
-        r.revoke(&h).expect("idempotent revoke must succeed");
+        r.revoke(&h, &sample_key(5))
+            .expect("idempotent revoke must succeed");
     }
 
     #[test]

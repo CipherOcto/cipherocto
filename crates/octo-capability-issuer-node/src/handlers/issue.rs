@@ -36,18 +36,100 @@ use octo_protocol::ProtocolError;
 
 use super::{did_error_to_protocol, HandlerOutput};
 
+/// The domain the issue request's context digest is taken under.
+///
+/// The domain separates this request's digest from every other digest in
+/// the tree: a proof made for one request must not verify in another
+/// (RFC-0976 Rule G4).
+pub const ISSUE_REQUEST_DOMAIN: &[u8] = b"cipherocto/capability-issue/v1";
+
+/// The purpose an issue request's holder proof is made for.
+///
+/// A proof is valid for exactly one purpose **and** one context, and the
+/// purpose is what says the proof was made to issue a capability rather
+/// than to mint one at the wallet or to drain a balance.
+#[must_use]
+pub fn issue_purpose() -> octo_ident::ProofPurpose {
+    octo_ident::ProofPurpose::derive("capability-issue/v1")
+}
+
 /// Request payload for `CAPABILITY_ISSUE`.
 ///
-/// Wire form: borsh (`holder_did`, `capability_root`).
+/// Wire form: borsh (`holder_public_key`, `holder_did`, `capability_root`,
+/// `holder_proof`).
+///
+/// ## The key travels
+///
+/// The request carries the holder's **public key** and the holder's
+/// **key-holder proof** over this request (RFC-0975 Rule P1). The issuer
+/// derives the holder's canonical DID from the key (RFC-0976 B1) and
+/// verifies the proof before it stores, compares or acts on the derived
+/// identity (RFC-0976 B3).
+///
+/// The `holder_did` field is a **non-authoritative echo** (RFC-0976 Rule
+/// G5): it is a display field, the receiver refuses a value that does not
+/// name the key, and **nothing asserted is stored** — the stored identity
+/// is always the derived one.
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
 pub struct IssueRequest {
-    /// Canonical DID of the holder (`did:octo:z<base58btc>`).
+    /// The holder's public key. The identity is **derived** from this, and
+    /// the derivation happens inside the boundary.
+    pub holder_public_key: [u8; 32],
+    /// The asserted holder DID — a **non-authoritative echo**
+    /// (RFC-0976 Rule G5). It is refused when it does not name the key
+    /// above, and it is never stored as an identity.
     pub holder_did: String,
     /// 32-byte capability root secret (random nonce per mint).
+    pub capability: [u8; 32],
+    /// The holder's key-holder proof over this request.
+    ///
+    /// It is **last** in the wire form on purpose: the request's authorized
+    /// body is the bytes before it, so "the request without its proof" is a
+    /// prefix of the wire form rather than an arithmetic exercise.
+    pub holder_proof: octo_ident::IdentityProof,
+}
+
+/// The issue request's fields that the holder's proof authorizes.
+///
+/// This is the request **without** its proof. The proof is what authorizes
+/// the request, so a digest over the request *including* the proof would be
+/// circular.
+///
+/// The fields are listed twice — here and in [`IssueRequest`] — and the
+/// duplication is guarded: `the_request_and_its_body_agree` asserts that
+/// the request's wire form is this body's bytes followed by the proof's, so
+/// a field added to one and forgotten in the other fails the build.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct IssueRequestBody {
+    /// The holder's public key.
+    pub holder_public_key: [u8; 32],
+    /// The asserted holder DID — the echo.
+    pub holder_did: String,
+    /// The capability root secret.
     pub capability: [u8; 32],
 }
 
 impl IssueRequest {
+    /// The request's authorized body — the request without its proof.
+    #[must_use]
+    pub fn body(&self) -> IssueRequestBody {
+        IssueRequestBody {
+            holder_public_key: self.holder_public_key,
+            holder_did: self.holder_did.clone(),
+            capability: self.capability,
+        }
+    }
+
+    /// The context a holder's proof for this request must be made in.
+    ///
+    /// The digest is over the request's body (RFC-0976 §The context), so a
+    /// proof made for one issue request does not verify for another.
+    #[must_use]
+    pub fn context(&self) -> octo_ident::ProofContext {
+        let body = borsh::to_vec(&self.body()).expect("the body's fields are borsh-encodable");
+        octo_ident::request_context(ISSUE_REQUEST_DOMAIN, &body)
+    }
+
     /// Decode from borsh wire form.
     /// # Errors
     /// Returns `ProtocolError::AuthorizationFailed` if borsh decode fails.
@@ -61,6 +143,16 @@ impl IssueRequest {
     pub fn to_borsh(&self) -> Result<Vec<u8>, ProtocolError> {
         borsh::to_vec(self).map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))
     }
+}
+
+/// Install what the issue path needs to verify a holder's proof.
+///
+/// The **purpose** is this protocol's own, and the **algorithms** are the
+/// signature algorithms this deployment supports. Both installs are
+/// idempotent.
+fn install_verification_requirements() {
+    octo_ident::register_proof_purpose(issue_purpose());
+    let _ = octo_algo_ed25519::install();
 }
 
 /// `CAPABILITY_ISSUE` handler implementation.
@@ -94,11 +186,19 @@ impl std::fmt::Debug for IssueHandler<'_> {
 
 impl<'a> IssueHandler<'a> {
     /// Construct a new `IssueHandler`.
+    ///
+    /// The construction **installs** what the handler needs to verify a
+    /// holder's proof: the protocol's proof purpose (RFC-0976's registry
+    /// refuses an unregistered purpose) and the signature algorithms this
+    /// deployment supports (RFC-0009's registry fails closed on an
+    /// unregistered algorithm). A handler that could not verify a proof
+    /// would be a handler that issues a capability it cannot check.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         identity: &'a octo_wallet::identity::IdentityKey,
         registry: &'a dyn octo_cap_macaroon::holder_registry::HolderRegistry,
     ) -> Self {
+        install_verification_requirements();
         Self { identity, registry }
     }
 
@@ -129,18 +229,63 @@ impl<'a> IssueHandler<'a> {
         use octo_cap_macaroon::token::CapabilityToken;
         use octo_cap_macaroon::wire::{compute_cap_root_hash_from_wire, serialize_wire};
 
-        // Validate canonical DID shape; reject legacy bare form.
-        // (RFC-0010 F4 + mission 0010-d wallet-audience-validation.)
+        // ---- The holder's identity is derived, never asserted ----
+        //
+        // RFC-0975 Rule P1 and RFC-0976 Rule G1: the boundary derives the
+        // canonical DID from the key the request carries, and it verifies
+        // the holder's proof of possession before the derived identity is
+        // stored, compared or acted on.
+
+        // 0. The echo's **shape** — a DID-shaped check, not a form check
+        //    (RFC-0010 F4). It rejects the retired hex spelling and the
+        //    strings that are not DIDs at all.
         octo_ident::CanonicalCodec::parse(&req.holder_did, false).map_err(did_error_to_protocol)?;
 
-        // 1. Mint. No initial caveats: an ask binding is a market-side
-        //    decision (RFC-0959 §Phase 3), and guessing one here would
-        //    assert an ask the issuer was never told about.
+        // 1. Derive (RFC-0976 B1). The DID is computed from the key; the
+        //    request cannot supply one.
+        let derived = octo_ident::DerivedIdentity::from_public_key(req.holder_public_key);
+        let derived_did = derived.did().clone();
+
+        // 2. The echo must name the key (RFC-0976 Rule G5 / RFC-0975
+        //    Rule P2). The refusal is **by key**, and the diagnostic names
+        //    **both** values.
+        if !octo_ident::echo_names_this_key(&req.holder_did, &req.holder_public_key) {
+            return Err(ProtocolError::AuthorizationFailed(format!(
+                "the issue request's holder_did {} does not name the supplied holder key, whose \
+                 canonical DID is {}",
+                req.holder_did, derived_did
+            )));
+        }
+
+        // 3. Verify the holder's proof (RFC-0976 B3). The body is
+        //    recomputed here, so a caller cannot supply the bytes that are
+        //    verified.
+        let context = req.context();
+        let authenticated = octo_ident::resolve_actor(
+            req.holder_public_key,
+            &issue_purpose(),
+            &context,
+            &req.holder_proof,
+        )
+        .map_err(|e| {
+            ProtocolError::AuthorizationFailed(format!("holder proof did not verify: {e}"))
+        })?;
+        let holder_did = authenticated.did().clone();
+
+        // 4. Mint. The chain binds the holder's **derived** DID, so the
+        //    capability commits to the holder's identity (RFC-0975
+        //    §Protocol Obligations, the capability token row). The `Before`
+        //    caveat is a market-side fact the issuer was told about; an ask
+        //    binding is not, and guessing one here would assert an ask the
+        //    issuer was never told about (RFC-0959 §Phase 3).
         let token = CapabilityToken::mint(
             &req.capability,
             self.identity,
-            &req.holder_did,
-            &[Caveat::Before(u64::MAX / 1000)],
+            holder_did.as_str(),
+            &[
+                Caveat::Audience(holder_did.to_string()),
+                Caveat::Before(u64::MAX / 1000),
+            ],
         )
         .map_err(|e| ProtocolError::AuthorizationFailed(format!("mint: {e}")))?;
 
@@ -164,7 +309,7 @@ impl<'a> IssueHandler<'a> {
             .map_err(|_| {
                 ProtocolError::AuthorizationFailed("issuer key is not 32 bytes".to_owned())
             })?,
-            &req.holder_did,
+            holder_did.as_str(),
             None,
             0,
         );
@@ -190,7 +335,7 @@ impl<'a> IssueHandler<'a> {
         let token_v2 = CapabilityTokenV2 {
             chain_depth: 0,
             chain_parent: [0u8; 32],
-            audience_did: req.holder_did.clone(),
+            audience_did: holder_did.to_string(),
             channel_id: token_id,
             expires_at_unix_secs: u64::MAX,
             issuer_did: issuer_did.to_string(),
@@ -214,7 +359,7 @@ impl<'a> IssueHandler<'a> {
             v2_envelope_bytes,
             octo_protocol::payload_kind::CAPABILITY_ISSUE_RESPONSE,
         )
-        .with_note(format!("issued and registered for {}", req.holder_did)))
+        .with_note(format!("issued and registered for {holder_did}")))
     }
 }
 
@@ -239,13 +384,78 @@ mod tests {
         CapabilityBundleV2Envelope, CIPHEROCTO_V2_BUNDLE_PREFIX, MAX_CHAIN_DEPTH,
     };
 
-    fn sample_did() -> String {
-        // Derive a canonical DID from a deterministic 32-byte payload so
-        // tests don't depend on a crypto adapter crate (the handler is
-        // pure for the MVP per mission 0871d scope).
-        let pk = [0x42u8; 32];
-        let encoded = bs58::encode(&pk).into_string();
-        format!("did:octo:z{encoded}")
+    /// The holder's signing key — a fixed seed, so the fixture is the same
+    /// on every run.
+    fn holder_signing_key() -> octo_wallet::ed25519_dalek::SigningKey {
+        use octo_wallet::ed25519_dalek::SigningKey;
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x42);
+        }
+        SigningKey::from_bytes(&seed)
+    }
+
+    /// The holder's public key — a 32-byte key, so it has an identity.
+    ///
+    /// It is the **verifying key** of the holder's signing key, not the
+    /// seed: the request carries the public key, and the proof is made
+    /// under the key that public key belongs to.
+    fn sample_holder_key() -> [u8; 32] {
+        holder_signing_key().verifying_key().to_bytes()
+    }
+
+    /// The holder's DID — the **signature form**, which is one of the two
+    /// spellings RFC-0873 §A1 defines and both of which name the key.
+    fn sample_holder_did() -> String {
+        octo_ident::did_forms::signature_did_from_key(&sample_holder_key()).to_string()
+    }
+
+    /// The holder's **canonical** DID — what the boundary stores.
+    fn sample_holder_canonical_did() -> String {
+        octo_ident::did_forms::canonical_did_from_key(&sample_holder_key()).to_string()
+    }
+
+    /// A request whose holder's proof verifies.
+    ///
+    /// The proof is made over the request's own body (RFC-0976 §The
+    /// context), so the request and the proof are built together.
+    fn signed_request(capability: [u8; 32]) -> IssueRequest {
+        let holder_public_key = sample_holder_key();
+        let holder_did = sample_holder_did();
+        let body = IssueRequestBody {
+            holder_public_key,
+            holder_did: holder_did.clone(),
+            capability,
+        };
+        let context = octo_ident::request_context(
+            ISSUE_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let identity = octo_ident::DerivedIdentity::from_public_key(holder_public_key);
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign =
+            octo_ident::identity_proof_body(&issue_purpose(), &context, &identity, algorithm);
+        let signature = sign_with_holder(&to_sign);
+        IssueRequest {
+            holder_public_key,
+            holder_did,
+            capability,
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
+    /// Sign with the holder's key.
+    ///
+    /// The holder is a raw Ed25519 key here rather than a wallet identity:
+    /// the issuer node's tests do not depend on a crypto adapter crate, and
+    /// the point under test is the boundary's derivation and refusal, not
+    /// the wallet's HSM routing.
+    fn sign_with_holder(msg: &[u8]) -> Vec<u8> {
+        use octo_wallet::ed25519_dalek::Signer;
+        holder_signing_key().sign(msg).to_bytes().to_vec()
     }
 
     /// Helper: extract the V2 envelope from `out.response_payload` and
@@ -264,12 +474,88 @@ mod tests {
         CapabilityBundleV2Envelope::canonical_de(bytes).expect("canonical_de")
     }
 
+    /// The request and its authorized body must agree.
+    ///
+    /// The body is the request without its proof, and the two are listed
+    /// separately — the duplication is guarded here. A field added to one
+    /// and forgotten in the other would make the proof authorize a request
+    /// nobody sent.
+    #[test]
+    fn the_request_and_its_body_agree() {
+        let req = signed_request([0xab; 32]);
+        let body_bytes = borsh::to_vec(&req.body()).expect("borsh");
+        let proof_bytes = borsh::to_vec(&req.holder_proof).expect("borsh");
+        let wire = req.to_borsh().expect("borsh");
+        assert_eq!(
+            wire,
+            [body_bytes.clone(), proof_bytes].concat(),
+            "the wire form must be the body followed by the proof"
+        );
+    }
+
+    /// A proof made for one issue request does not verify for another.
+    #[test]
+    fn a_proof_made_for_another_request_does_not_verify() {
+        let sample_id = sample_identity();
+        let sample_reg = sample_registry();
+        let handler = IssueHandler::new(&sample_id, &*sample_reg);
+        // The same holder and the same proof bytes, a different request:
+        // the capability root the proof was made for is not this one.
+        let mut other = signed_request([0xab; 32]);
+        other.capability = [0xcd; 32];
+        let err = handler.handle(&other).unwrap_err();
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(ref msg) if msg.contains("holder proof")),
+            "a proof for another request must not verify: {err:?}"
+        );
+    }
+
+    /// An echo that does not name the supplied key is refused, and the
+    /// diagnostic names **both** values.
+    #[test]
+    fn an_echo_that_does_not_name_the_key_is_refused() {
+        let sample_id = sample_identity();
+        let sample_reg = sample_registry();
+        let handler = IssueHandler::new(&sample_id, &*sample_reg);
+        let mut req = signed_request([0xab; 32]);
+        let mut other_key = [0u8; 32];
+        for (i, b) in other_key.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x77);
+        }
+        req.holder_did = octo_ident::did_forms::canonical_did_from_key(&other_key).to_string();
+        let err = handler.handle(&req).unwrap_err();
+        let ProtocolError::AuthorizationFailed(msg) = err else {
+            panic!("a mismatched echo must be refused: {err:?}");
+        };
+        assert!(
+            msg.contains(&req.holder_did) && msg.contains(&sample_holder_canonical_did()),
+            "the diagnostic must name both values: {msg}"
+        );
+    }
+
+    /// The chain binds the holder's derived DID.
+    #[test]
+    fn the_caveat_chain_binds_the_derived_holder_did() {
+        let sample_id = sample_identity();
+        let derived = sample_holder_canonical_did();
+        let token = octo_cap_macaroon::token::CapabilityToken::mint(
+            &[0xab; 32],
+            sample_id.as_ref(),
+            &derived,
+            &[octo_cap_macaroon::caveat::Caveat::Audience(derived.clone())],
+        )
+        .expect("mint");
+        assert!(
+            token.macaroon.caveats.iter().any(
+                |c| matches!(c, octo_cap_macaroon::caveat::Caveat::Audience(d) if d == &derived)
+            ),
+            "the chain must carry the holder's derived DID"
+        );
+    }
+
     #[test]
     fn issue_request_borsh_round_trip() {
-        let req = IssueRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-        };
+        let req = signed_request([0xab; 32]);
         let bytes = req.to_borsh().unwrap();
         let back = IssueRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
@@ -280,10 +566,8 @@ mod tests {
         let sample_id = sample_identity();
         let sample_reg = sample_registry();
         let handler = IssueHandler::new(&sample_id, &*sample_reg);
-        let req = IssueRequest {
-            holder_did: "did:octo:bad".into(),
-            capability: [0xab; 32],
-        };
+        let mut req = signed_request([0xab; 32]);
+        req.holder_did = "did:octo:bad".into();
         let err = handler.handle(&req).unwrap_err();
         assert!(matches!(err, ProtocolError::InvalidDid(_)));
     }
@@ -296,10 +580,8 @@ mod tests {
         let sample_reg = sample_registry();
         let handler = IssueHandler::new(&sample_id, &*sample_reg);
         let bare = format!("did:octo:{}", "a".repeat(52));
-        let req = IssueRequest {
-            holder_did: bare,
-            capability: [0xab; 32],
-        };
+        let mut req = signed_request([0xab; 32]);
+        req.holder_did = bare;
         let err = handler.handle(&req).unwrap_err();
         assert!(matches!(err, ProtocolError::InvalidDid(_)));
     }
@@ -314,10 +596,7 @@ mod tests {
         let sample_reg = sample_registry();
         let handler = IssueHandler::new(&sample_id, &*sample_reg);
         let capability = [0xcdu8; 32];
-        let req = IssueRequest {
-            holder_did: sample_did(),
-            capability,
-        };
+        let req = signed_request(capability);
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         // channel_id is the deterministic 16-byte token_id.
@@ -341,18 +620,8 @@ mod tests {
         let sample_id = sample_identity();
         let sample_reg = sample_registry();
         let handler = IssueHandler::new(&sample_id, &*sample_reg);
-        let out_a = handler
-            .handle(&IssueRequest {
-                holder_did: sample_did(),
-                capability: [0x01u8; 32],
-            })
-            .unwrap();
-        let out_b = handler
-            .handle(&IssueRequest {
-                holder_did: sample_did(),
-                capability: [0x02u8; 32],
-            })
-            .unwrap();
+        let out_a = handler.handle(&signed_request([0x01u8; 32])).unwrap();
+        let out_b = handler.handle(&signed_request([0x02u8; 32])).unwrap();
         let env_a = envelope_from(&out_a);
         let env_b = envelope_from(&out_b);
         assert_ne!(
@@ -368,10 +637,7 @@ mod tests {
         let sample_id = sample_identity();
         let sample_reg = sample_registry();
         let out = IssueHandler::new(&sample_id, &*sample_reg)
-            .handle(&IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xab; 32],
-            })
+            .handle(&signed_request([0xab; 32]))
             .unwrap();
         let env = envelope_from(&out);
         assert_eq!(env.prefix, *CIPHEROCTO_V2_BUNDLE_PREFIX);
@@ -381,7 +647,13 @@ mod tests {
             "root mint = null parent binding"
         );
         assert!(env.bundle.token_v2.chain_depth <= MAX_CHAIN_DEPTH);
-        assert_eq!(env.bundle.token_v2.audience_did, sample_did());
+        // The envelope names the holder's **canonical derived** DID, not
+        // the request's echo: the echo is a display field (RFC-0976 Rule
+        // G5) and the stored identity is derived.
+        assert_eq!(
+            env.bundle.token_v2.audience_did,
+            sample_holder_canonical_did()
+        );
     }
 
     /// The bundle carries a real `HolderRecord`, and not the capability root
@@ -411,10 +683,7 @@ mod tests {
         let sample_id = sample_identity();
         let sample_reg = sample_registry();
         let out = IssueHandler::new(&sample_id, &*sample_reg)
-            .handle(&IssueRequest {
-                holder_did: sample_did(),
-                capability,
-            })
+            .handle(&signed_request(capability))
             .unwrap();
         let env = envelope_from(&out);
 
@@ -429,7 +698,7 @@ mod tests {
             &env.bundle.holder_record_bytes,
         )
         .expect("holder_record_bytes must decode via the documented boundary");
-        assert_eq!(record.holder_did, sample_did());
+        assert_eq!(record.holder_did, sample_holder_canonical_did());
     }
 
     /// Minting writes a `HolderRecord`, so the registry is no longer empty.
@@ -442,10 +711,7 @@ mod tests {
         let sample_id = sample_identity();
         let sample_reg = sample_registry();
         let out = IssueHandler::new(&sample_id, &*sample_reg)
-            .handle(&IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xb2u8; 32],
-            })
+            .handle(&signed_request([0xb2u8; 32]))
             .unwrap();
         let env = envelope_from(&out);
         let record = octo_cap_macaroon::holder_record::HolderRecord::canonical_de(

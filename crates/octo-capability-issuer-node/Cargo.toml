@@ -16,7 +16,16 @@ octo-protocol = { path = "../octo-protocol" }
 # Layer B identity + wallet core (RFC-0009 HsmAdapter, RFC-0957 macaroon)
 octo-wallet = { path = "../octo-wallet" }
 # Layer B identity (canonical DID codec, RFC-0010)
-octo-ident = { path = "../octo-ident" }
+# RFC-0975 Rule P1: the issue request carries the holder's key and the
+# holder's key-holder proof, and the issuer verifies it. The `borsh`
+# feature puts the proof's algorithm id on the wire (RFC-0976 B3: the
+# algorithm is carried **in the signed bytes**).
+octo-ident = { path = "../octo-ident", features = ["borsh"] }
+
+# RFC-0975 Rule P1: the holder's proof is verified under the algorithm it
+# names, so the algorithms this deployment supports are installed at the
+# handler's construction.
+octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # Layer 4 macaroon crypto foundation (RFC-0957 §3.1–3.2, mission 0957-ext-macaroon).
 # Used for `MacaroonId` derivation (CAPABILITY_REVOKE token_id acceptance) and
 # any future wire-form work. Phase 3 MVP only consumes the type alias.

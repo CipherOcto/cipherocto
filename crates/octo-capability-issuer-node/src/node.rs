@@ -579,7 +579,7 @@ impl octo_protocol::node::SpecializedNode for CapabilityIssuerNode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::handlers::{IssueRequest, RevokeRequest};
+    use crate::handlers::{IssueRequest, IssueRequestBody, RevokeRequest};
     use octo_protocol::envelope::VERSION_TAG_V2;
     use octo_protocol::recipient::RecipientRef;
 
@@ -706,10 +706,53 @@ mod tests {
         }
     }
 
-    fn sample_did() -> String {
-        let pk = [0x42u8; 32];
-        let encoded = bs58::encode(&pk).into_string();
-        format!("did:octo:z{encoded}")
+
+    /// The holder's signing key — a fixed seed, so the fixture is the same
+    /// on every run.
+    fn holder_signing_key() -> octo_wallet::ed25519_dalek::SigningKey {
+        use octo_wallet::ed25519_dalek::SigningKey;
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x42);
+        }
+        SigningKey::from_bytes(&seed)
+    }
+
+    /// A request whose holder's proof verifies.
+    ///
+    /// The proof is made over the request's own body (RFC-0976 §The
+    /// context), so the request and the proof are built together.
+    fn signed_issue_request(capability: [u8; 32]) -> IssueRequest {
+        use octo_wallet::ed25519_dalek::Signer;
+        let holder_public_key = holder_signing_key().verifying_key().to_bytes();
+        let holder_did =
+            octo_ident::did_forms::signature_did_from_key(&holder_public_key).to_string();
+        let body = IssueRequestBody {
+            holder_public_key,
+            holder_did: holder_did.clone(),
+            capability,
+        };
+        let context = octo_ident::request_context(
+            crate::handlers::issue::ISSUE_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &crate::handlers::issue::issue_purpose(),
+            &context,
+            &octo_ident::DerivedIdentity::from_public_key(holder_public_key),
+            algorithm,
+        );
+        let signature = holder_signing_key().sign(&to_sign).to_bytes().to_vec();
+        IssueRequest {
+            holder_public_key,
+            holder_did,
+            capability,
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
     }
 
     #[test]
@@ -771,10 +814,7 @@ mod tests {
     #[test]
     fn handle_envelope_routes_capability_issue() {
         let node = CapabilityIssuerNode::new(test_config()).expect("node");
-        let req = IssueRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-        };
+        let req = signed_issue_request([0xab; 32]);
         let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
             req.to_borsh().unwrap(),
@@ -877,11 +917,7 @@ mod tests {
             fixture_from_did(),
             RecipientRef::Direct(fixture_node_id()),
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xab; 32],
-            }
-            .to_borsh()
+            signed_issue_request([0xab; 32]).to_borsh()
             .unwrap(),
             vec![],
             next_nonce(),
@@ -903,11 +939,7 @@ mod tests {
             fixture_from_did(),
             RecipientRef::Direct([0xEE; 32]),
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xab; 32],
-            }
-            .to_borsh()
+            signed_issue_request([0xab; 32]).to_borsh()
             .unwrap(),
             vec![],
             next_nonce(),
@@ -953,11 +985,7 @@ mod tests {
         let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            IssueRequest {
-                holder_did: sample_did(),
-                capability: [0xab; 32],
-            }
-            .to_borsh()
+            signed_issue_request([0xab; 32]).to_borsh()
             .unwrap(),
         );
         node.handle_envelope(&envelope)

@@ -155,7 +155,7 @@ pub enum VerifyError {
 /// # What this does NOT verify
 ///
 /// **The macaroon caveat chain is not evaluated here, and neither are
-/// third-party discharges.** `verify_holder_sig` at step 4 covers the
+/// third-party discharges.** `verify_issuer_sig` at step 4 covers the
 /// *signature over* the caveat bytes; it does not evaluate the caveats
 /// themselves. A token carrying escrow, revocation or rate-limit caveats
 /// (RFC-0957 §Discharge Protocol) passes this function with those caveats
@@ -201,14 +201,14 @@ pub fn verify_with_resolve(
     // authoritative on holder identity, not the wire's claims).
     let token = deserialize_wire(token_wire, rec.holder_did.clone(), &rec.holder_pub)?;
 
-    // The macaroon caveat CHAIN is not verified below. `verify_holder_sig`
+    // The macaroon caveat CHAIN is not verified below. `verify_issuer_sig`
     // covers the signature over the root id and the caveat wire; it does not
     // evaluate the caveats, and neither third-party discharges nor the
     // catalog lookup happen here. See the function doc — this comment used to
     // describe the chain verify as delegated to the catalog, which described
     // a delegation no caller on this path performs.
     token
-        .verify_holder_sig()
+        .verify_issuer_sig()
         .map_err(|e| VerifyError::HolderSig(format!("{e}")))?;
 
     // RFC-0973: the attestation dispatch runs HERE, inside the production entry
@@ -420,7 +420,7 @@ mod tests {
     ///    so the call would return `HolderNotFound` and assert the wrong
     ///    error. The hash is now taken from the wire itself.
     /// 2. The holder signature is an all-zero placeholder that
-    ///    `verify_holder_sig` would reject at step 5. That does not matter
+    ///    `verify_issuer_sig` would reject at step 5. That does not matter
     ///    here, and the reason is the point: revocation is checked at step 3,
     ///    *before* the wire is deserialized or the signature verified. A
     ///    revoked token is rejected on revocation alone and the placeholder is
@@ -435,15 +435,15 @@ mod tests {
         let minted = crate::capability::macaroon::Macaroon::mint(&[0x33; 32]).unwrap();
         let wired = super::super::wire::serialize_wire(&crate::capability::CapabilityToken {
             macaroon: minted,
-            holder_pub: vec![0xBB; 32],
+            issuer_pub: vec![0xBB; 32],
             holder_did: octo_ident::test_helpers::sample_did(31),
-            holder_sig: crate::capability::HolderSignature::new(
+            issuer_sig: crate::capability::IssuerSignature::new(
                 octo_algo_ed25519::ed25519_algorithm_id(),
                 &[0u8; 64],
             )
             .expect("64-byte signature"),
             discharges: vec![],
-            holder_sig_stale: false,
+            issuer_sig_stale: false,
         })
         .unwrap();
 

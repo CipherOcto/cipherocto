@@ -61,7 +61,7 @@ fn v1_parser_ignores_4th_segment() {
     let (token, _holder) = sample_token();
     let wire_v2 = serialize_wire_v2(&token, Some(b"sentinel_for_v2")).expect("v2 serialize");
     // v1 deserialize_wire must NOT error on the 4th segment.
-    let back = deserialize_wire(&wire_v2, &token.holder_did, &token.holder_pub)
+    let back = deserialize_wire(&wire_v2, &token.holder_did, &token.issuer_pub)
         .expect("v1 parser must succeed with v2 wire");
     assert_eq!(back.macaroon.root_id, token.macaroon.root_id);
 }
@@ -94,7 +94,7 @@ fn v2_parser_extracts_proof_bundle_borsh() {
     let pb_bytes = octo_cap_zk::proof_bundle_to_wire(&pb).expect("proof_bundle_to_wire");
 
     let wire_v2 = serialize_wire_v2(&token, Some(&pb_bytes)).expect("v2 serialize");
-    let parsed = deserialize_wire_v2(&wire_v2, &token.holder_did, &token.holder_pub)
+    let parsed = deserialize_wire_v2(&wire_v2, &token.holder_did, &token.issuer_pub)
         .expect("v2 deserialize");
     // 4th segment round-trips byte-identical.
     let back_bytes = parsed
@@ -114,7 +114,7 @@ fn v2_parser_extracts_proof_bundle_borsh() {
 fn v2_parser_accepts_v1_3segment_wire() {
     let (token, _holder) = sample_token();
     let wire_v1 = serialize_wire(&token).expect("v1 serialize");
-    let parsed = deserialize_wire_v2(&wire_v1, &token.holder_did, &token.holder_pub)
+    let parsed = deserialize_wire_v2(&wire_v1, &token.holder_did, &token.issuer_pub)
         .expect("v2 parser must accept v1 wire");
     assert!(parsed.proof_bundle.is_none(), "v1 wire has no 4th segment");
     assert_eq!(parsed.token.macaroon.root_id, token.macaroon.root_id);

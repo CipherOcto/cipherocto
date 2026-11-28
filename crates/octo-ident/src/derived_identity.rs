@@ -209,6 +209,10 @@ impl std::fmt::Debug for AuthenticatedIdentity {
 /// verifier that dispatches on an algorithm the signature does not commit to
 /// is verifying a signature under an algorithm the signer did not choose.
 #[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "borsh",
+    derive(borsh::BorshSerialize, borsh::BorshDeserialize)
+)]
 pub struct IdentityProof {
     /// The algorithm the signature is under.
     pub algorithm: AlgorithmId,
@@ -301,10 +305,68 @@ impl ProofContext {
     }
 }
 
+/// The context for a request — the digest of the request a proof authorizes.
+///
+/// The digest is over the request's own canonical bytes, **excluding the
+/// proof**: the proof is what authorizes the request, so a digest that
+/// included it would be circular.
+///
+/// The digest is BLAKE3 over a domain prefix and those bytes — the same
+/// construction `canonical_hash` uses, so a request digest and a DID hash
+/// never collide, and two protocols that digest different requests never
+/// produce the same context.
+///
+/// `domain` is the protocol's own: two protocols that digest the same
+/// fields must not produce the same context, or a proof made for one would
+/// verify in the other.
+#[must_use]
+pub fn request_context(domain: &[u8], body: &[u8]) -> ProofContext {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(domain);
+    hasher.update(body);
+    let out = hasher.finalize();
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(out.as_bytes());
+    ProofContext::new(digest.to_vec())
+}
+
 impl std::fmt::Debug for ProofContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ProofContext(<{} bytes>)", self.0.len())
     }
+}
+
+/// Resolve the actor a request names.
+///
+/// RFC-0975 §Algorithms:
+/// ```
+/// resolve_actor(public_key, purpose, context, proof) -> AuthenticatedIdentity:
+///     return authenticate(public_key, purpose, context, proof)?
+/// ```
+///
+/// The boundary does neither step itself and cannot skip either: the
+/// identity is **derived** from the key (RFC-0976 B1) and the holder's
+/// proof is **verified** against it (RFC-0976 B3). The caller cannot
+/// supply the bytes that are verified — the body is recomputed here.
+///
+/// The algorithm the proof names must be registered in the process-wide
+/// registry before this is called; a boundary that has not installed the
+/// algorithms it supports gets [`IdentityError::UnknownAlgorithm`], which
+/// is fail-closed rather than a guess.
+///
+/// # Errors
+/// [`IdentityError::ProofInvalid`] when the proof does not verify,
+/// [`IdentityError::UnknownAlgorithm`] when the proof names an algorithm
+/// this process does not implement, and
+/// [`IdentityError::PurposeNotRegistered`] when the purpose is not
+/// registered.
+pub fn resolve_actor(
+    public_key: [u8; 32],
+    purpose: &ProofPurpose,
+    context: &ProofContext,
+    proof: &IdentityProof,
+) -> Result<AuthenticatedIdentity, IdentityError> {
+    DerivedIdentity::from_public_key(public_key).authenticate(*purpose, context, proof)
 }
 
 /// The canonical body the holder signs.
@@ -547,7 +609,10 @@ mod tests {
         );
         assert!(!echo_names_this_key(&legacy_hex, &k));
         // A scoped DID is a DID with a fragment; it names something else.
-        assert!(!echo_names_this_key(&format!("{}#key-1", canonical.as_str()), &k));
+        assert!(!echo_names_this_key(
+            &format!("{}#key-1", canonical.as_str()),
+            &k
+        ));
         // A string that is not a DID at all.
         assert!(!echo_names_this_key("did:octo:zNOTAREALDID", &k));
         assert!(!echo_names_this_key("", &k));

@@ -92,7 +92,7 @@ const FIELD_TABLE: &[(&str, &str)] = &[
     ("skey", REDACTED_KEY),
     ("sig", REDACTED_SIG),
     ("signature", REDACTED_SIG),
-    ("holder_sig", REDACTED_SIG),
+    ("issuer_sig", REDACTED_SIG),
     ("keypair", REDACTED_PAIR),
     ("pair_code", REDACTED_PAIR),
     ("paircode", REDACTED_PAIR),
@@ -1190,7 +1190,7 @@ mod tests {
     }
 
     #[test]
-    fn redacts_holder_sig_128_hex() {
+    fn redacts_issuer_sig_128_hex() {
         let sig = "a".repeat(128);
         let input = format!("sig is {sig} done");
         let out = redact_string(&input);
@@ -1274,7 +1274,7 @@ mod tests {
             "skey",
             "sig",
             "signature",
-            "holder_sig",
+            "issuer_sig",
             "keypair",
             "pair_code",
             "paircode",

@@ -40,8 +40,8 @@ pub use chain::{
 };
 pub use derived_identity::{
     echo_names_this_key, identity_proof_body, proof_purpose_is_registered, register_proof_purpose,
-    AuthenticatedIdentity, DerivedIdentity, IdentityError, IdentityProof, ProofContext,
-    ProofPurpose, ProofPurposeRegistry, IDENTITY_PROOF_DOMAIN,
+    request_context, resolve_actor, AuthenticatedIdentity, DerivedIdentity, IdentityError,
+    IdentityProof, ProofContext, ProofPurpose, ProofPurposeRegistry, IDENTITY_PROOF_DOMAIN,
 };
 pub use did_forms::{
     canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked,

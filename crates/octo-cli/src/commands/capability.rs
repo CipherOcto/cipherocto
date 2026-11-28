@@ -23,7 +23,7 @@
 //! Site 3  capability.rs attenuate  signing   (exit 0/2/7/8/10/12/64)
 //! Site 4  capability.rs show       metadata  (exit 0/2/4/64)
 //!
-//! `holder_sig` never reaches stdout: it is wrapped in [`RedactedHex`],
+//! `issuer_sig` never reaches stdout: it is wrapped in [`RedactedHex`],
 //! which serializes to `[REDACTED:sig]` unconditionally. `body_hash` is a
 //! public digest and is rendered as plain lowercase hex.
 
@@ -243,9 +243,9 @@ pub struct CapabilityMintOutput {
     pub caveats: Vec<CaveatSummaryView>,
     /// Holder Ed25519 signature — always rendered as `[REDACTED:sig]` via
     /// the redaction layer (SEC-13). RFC-0011 §Subcommand Taxonomy row
-    /// `capability mint` names this `holder_sig`.
+    /// `capability mint` names this `issuer_sig`.
     #[schemars(with = "String")]
-    pub holder_sig: RedactedHex,
+    pub issuer_sig: RedactedHex,
 }
 
 /// `octo capability attenuate` payload.
@@ -406,7 +406,7 @@ pub fn mint(
             capability_id: PREVIEW_CAP_ID.to_string(),
             body_hash,
             caveats: views,
-            holder_sig: RedactedHex(Vec::new()),
+            issuer_sig: RedactedHex(Vec::new()),
         };
         return OutputEnvelope::redacted("octo.capability.mint.v1", output)
             .render(cli.output.json, cli.output.no_color)
@@ -472,7 +472,7 @@ pub fn mint(
                 capability_id: hex::encode(token.macaroon.id),
                 body_hash,
                 caveats: views,
-                holder_sig: RedactedHex(token.holder_sig.to_bytes().to_vec()),
+                issuer_sig: RedactedHex(token.issuer_sig.to_bytes().to_vec()),
             };
             return OutputEnvelope::new("octo.capability.mint.v1", output)
                 .render(cli.output.json, cli.output.no_color)
@@ -524,7 +524,7 @@ pub fn mint(
             capability_id: hex::encode(token.macaroon.id),
             body_hash,
             caveats: views,
-            holder_sig: RedactedHex(token.holder_sig.to_bytes().to_vec()),
+            issuer_sig: RedactedHex(token.issuer_sig.to_bytes().to_vec()),
         };
         OutputEnvelope::new("octo.capability.mint.v1", output)
             .render(cli.output.json, cli.output.no_color)
@@ -1552,14 +1552,14 @@ mod tests {
         );
     }
 
-    /// `holder_sig` must never reach stdout in any form.
+    /// `issuer_sig` must never reach stdout in any form.
     #[test]
-    fn mint_output_redacts_holder_sig() {
+    fn mint_output_redacts_issuer_sig() {
         let output = CapabilityMintOutput {
             capability_id: "ab".repeat(32),
             body_hash: Hex32(caveat_body_hash(&[Caveat::Before(1)])),
             caveats: caveat_views(&[Caveat::Before(1)]),
-            holder_sig: RedactedHex(vec![0xde; 64]),
+            issuer_sig: RedactedHex(vec![0xde; 64]),
         };
         let json = serde_json::to_string(&output).expect("serializes");
         assert!(json.contains("[REDACTED:sig]"), "{json}");

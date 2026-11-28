@@ -70,7 +70,18 @@ impl DidRegistry for InMemoryDidRegistry {
         Ok(guard.get(canonical_hash).cloned().filter(|d| !d.revoked))
     }
 
-    fn revoke(&self, canonical_hash: &[u8; 32]) -> Result<(), DidRegistryError> {
+    fn revoke(
+        &self,
+        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
+    ) -> Result<(), DidRegistryError> {
+        // A5 (RFC-0873 Rule F7), on the revoke path too: the canonical hash
+        // MUST be the mint of the key. RFC-0975 Rule P3 makes the key part
+        // of the revoke call, so the binding is discharged where the record
+        // is stored and not only in the handler above it.
+        if !crate::registry::hash_key_pair_is_consistent(canonical_hash, public_key) {
+            return Err(DidRegistryError::HashMismatch);
+        }
         let mut guard = self.inner.write();
         match guard.get_mut(canonical_hash) {
             Some(existing) => {
@@ -174,7 +185,7 @@ mod tests {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(3);
         r.register(&h, sample_doc(3)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(3)).unwrap();
         // Revoked → indistinguishable from unknown.
         assert_eq!(r.resolve(&h).unwrap(), None);
     }
@@ -182,7 +193,7 @@ mod tests {
     #[test]
     fn revoke_unknown_errors() {
         let r = InMemoryDidRegistry::default();
-        let err = r.revoke(&sample_hash(42)).unwrap_err();
+        let err = r.revoke(&sample_hash(42), &sample_key(42)).unwrap_err();
         assert_eq!(err, DidRegistryError::UnknownDid);
     }
 
@@ -191,7 +202,7 @@ mod tests {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(4);
         r.register(&h, sample_doc(4)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(4)).unwrap();
         let err = r.register(&h, sample_doc(4)).unwrap_err();
         assert_eq!(err, DidRegistryError::AlreadyRevoked);
     }
@@ -202,7 +213,7 @@ mod tests {
         r.register(&sample_hash(10), sample_doc(10)).unwrap();
         r.register(&sample_hash(11), sample_doc(11)).unwrap();
         r.register(&sample_hash(12), sample_doc(12)).unwrap();
-        r.revoke(&sample_hash(11)).unwrap();
+        r.revoke(&sample_hash(11), &sample_key(11)).unwrap();
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
         // Sorted by public_key (proxy for canonical_hash) ascending.
@@ -215,10 +226,10 @@ mod tests {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(5);
         r.register(&h, sample_doc(5)).unwrap();
-        r.revoke(&h).unwrap();
+        r.revoke(&h, &sample_key(5)).unwrap();
         // Second revoke: row IS still present (just marked revoked), so
         // idempotent semantics — no error.
-        r.revoke(&h)
+        r.revoke(&h, &sample_key(5))
             .expect("idempotent revoke of revoked DID must succeed");
     }
 }

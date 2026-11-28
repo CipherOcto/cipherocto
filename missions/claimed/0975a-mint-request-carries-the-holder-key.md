@@ -61,21 +61,21 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The mint request carries the holder's public key and a key-holder proof, and the
+- [x] The mint request carries the holder's public key and a key-holder proof, and the
       wallet **derives** the identity from that key. The wallet never stores the
       request's asserted `holder_did`, and the field survives only as a display echo.
-- [ ] The proof's context is the digest of the request it authorizes, and the proof
+- [x] The proof's context is the digest of the request it authorizes, and the proof
       does not verify for a different request.
-- [ ] A request whose asserted `holder_did` disagrees with the DID derived from the
+- [x] A request whose asserted `holder_did` disagrees with the DID derived from the
       supplied key is **refused**, and the diagnostic names both values. The refusal is
       **by key**: the canonical form and the signature form are accepted for the same
       key, and any other value is refused.
-- [ ] The capability token's `holder_pub` and `holder_sig` are renamed to `issuer_pub`
+- [x] The capability token's `holder_pub` and `holder_sig` are renamed to `issuer_pub`
       and `issuer_sig`, and the rename is **source-level**: the bytes do not move,
       because borsh serializes positionally.
-- [ ] The issuer binds the holder's **derived** DID in the caveat chain, so the token's
+- [x] The issuer binds the holder's **derived** DID in the caveat chain, so the token's
       chain commits to the holder's identity.
-- [ ] The token carries **no holder key**, and the consequence is stated in the code
+- [x] The token carries **no holder key**, and the consequence is stated in the code
       comment where a consumer might look for one: a later path that needs the holder
       carries the key itself.
 
@@ -97,6 +97,28 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+- The mint request is `crates/octo-wallet-node/src/handlers/mint.rs`: it carries
+  `holder_public_key: [u8; 32]` and `holder_proof`, and its `holder_did` is a
+  non-authoritative echo. The request's authorized body — the request without its
+  proof — is `MintRequestBody`, and the duplication between the two is guarded by a
+  test that asserts the wire form is the body followed by the proof.
+- The issue request is `crates/octo-capability-issuer-node/src/handlers/issue.rs`: the
+  same change, with `IssueRequestBody`.
+- The boundary derives the identity from the key, refuses an echo that does not name
+  it (the refusal names both values), verifies the proof, and stores the **derived**
+  DID — in the registry record, in the envelope's audience and in the spend ledger's
+  seed.
+- The token's rename is `crates/octo-cap-macaroon/src/token.rs`: `holder_pub` is
+  `issuer_pub`, `holder_sig` is `issuer_sig`, and the `HolderSignature` type is
+  `IssuerSignature` with it. The consequence — the token carries **no holder key** —
+  is stated in the field's own doc comment.
+- The issuer binds the holder's derived DID in the caveat chain it mints with, so
+  the chain commits to the holder's identity.
+- The gate's data: the two request fields become reviewed exemptions under RFC-0976
+  Rule G5, and the baseline shrinks by two.
 
 ## Pull Request
 

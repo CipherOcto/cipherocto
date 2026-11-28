@@ -14,7 +14,7 @@
 //! with the wallet's holder key** so the result is a verifiable token.
 //!
 //! Earlier revisions of this handler called `attenuate` (no signer),
-//! which sets `holder_sig_stale`. `verify_holder_sig` refuses a stale
+//! which sets `holder_sig_stale`. `verify_issuer_sig` refuses a stale
 //! token outright, so every capability this handler produced was one no
 //! verifier would accept — the wallet -> attenuate -> verify path did not
 //! exist. Mission `0957-phase2d` listed exactly that under "Blocks:
@@ -145,7 +145,7 @@ impl<'a> AttenuateHandler<'a> {
         // no-op (no parents to walk).
         //
         // `attenuate_with_signer`, not `attenuate`: the unsigned variant
-        // sets `holder_sig_stale`, and `verify_holder_sig` refuses any
+        // sets `holder_sig_stale`, and `verify_issuer_sig` refuses any
         // stale token outright. An unsigned attenuation therefore produced
         // a capability that no verifier in the workspace would accept —
         // which is the wallet -> attenuate -> verify path this handler
@@ -325,7 +325,7 @@ mod tests {
         // This was first recorded as a `0957-phase2d-1` follow-on that
         // was never filed; the gap is now filed as mission `0957-g`.
         // Assert `holder_pub` instead.
-        assert_eq!(attenuated.holder_pub, sample_identity().public_key_bytes());
+        assert_eq!(attenuated.issuer_pub, sample_identity().public_key_bytes());
     }
 
     /// TV3 — handler rejects an empty wire form (parse failure).
@@ -353,7 +353,7 @@ mod tests {
     /// unverifiable.
     ///
     /// Note *how* it failed, because it is not the obvious way. `attenuate`
-    /// sets `holder_sig_stale = true`, and `verify_holder_sig` short-circuits
+    /// sets `holder_sig_stale = true`, and `verify_issuer_sig` short-circuits
     /// on that flag — but `deserialize_wire` hardcodes `holder_sig_stale` to
     /// `false`, so the flag is erased by the wire round-trip and the stale
     /// branch never fires on a token that arrived over the wire. The signature
@@ -388,7 +388,7 @@ mod tests {
         .expect("deserialize");
 
         attenuated
-            .verify_holder_sig()
+            .verify_issuer_sig()
             .expect("an attenuated capability must verify, or the wallet path is a dead end");
     }
 
@@ -426,7 +426,7 @@ mod tests {
         )
         .expect("deserialize");
 
-        attenuated.verify_holder_sig().expect("must verify");
+        attenuated.verify_issuer_sig().expect("must verify");
         assert_eq!(
             attenuated.ask_binding().expect("single binding"),
             Some(ask),

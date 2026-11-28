@@ -206,10 +206,25 @@ pub trait DidRegistry: Send + Sync + 'static {
     /// Idempotent: revoking an already-revoked DID is a no-op (returns
     /// `Ok(())`). Revoking an unknown DID returns `Err(UnknownDid)`.
     ///
+    /// Revoke an identity.
+    ///
+    /// The **key** is taken as well as the hash, so the binding is
+    /// discharged at the boundary that **stores** the record and not only
+    /// in the handler above it (RFC-0975 Rule P3). The check is the same
+    /// A5 binding the register path carries (RFC-0873 Rule F7): the
+    /// canonical hash MUST be the mint of the key, so one key cannot be
+    /// revoked under another identity's spelling.
+    ///
     /// # Errors
+    /// - `DidRegistryError::HashMismatch` if the hash is not the mint of
+    ///   the key.
     /// - `DidRegistryError::UnknownDid` if no record exists.
     /// - `DidRegistryError::Storage` on underlying storage failure.
-    fn revoke(&self, canonical_hash: &[u8; 32]) -> Result<(), DidRegistryError>;
+    fn revoke(
+        &self,
+        canonical_hash: &[u8; 32],
+        public_key: &[u8; 32],
+    ) -> Result<(), DidRegistryError>;
 
     /// List all active (non-revoked) DID documents.
     ///

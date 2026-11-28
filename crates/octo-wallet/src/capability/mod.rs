@@ -60,7 +60,7 @@ pub use wire::{
 // `MintError::Hsm` variant is replaced by `MintError::Signer` (new
 // `CapabilitySigner` trait abstraction); callers mapping to `WalletError`
 // should update their error mapping.
-pub use octo_cap_macaroon::{CapabilityToken, HolderSignature, MintError};
+pub use octo_cap_macaroon::{CapabilityToken, IssuerSignature, MintError};
 
 #[cfg(test)]
 mod tests {
@@ -74,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn mint_and_verify_holder_sig() {
+    fn mint_and_verify_issuer_sig() {
         let mut holder = IdentityKey::generate().unwrap();
         holder.activate(1_700_000_000).expect("activate");
         let root_secret = [0x42; 32];
@@ -86,7 +86,7 @@ mod tests {
             &caveats,
         )
         .unwrap();
-        token.verify_holder_sig().unwrap();
+        token.verify_issuer_sig().unwrap();
     }
 
     #[test]
@@ -105,8 +105,8 @@ mod tests {
         let attenuated = token
             .attenuate_with_signer(Caveat::Model("gpt-4".to_owned()), &holder, &catalog)
             .unwrap();
-        assert_eq!(attenuated.holder_pub, token.holder_pub);
-        attenuated.verify_holder_sig().unwrap();
+        assert_eq!(attenuated.issuer_pub, token.issuer_pub);
+        attenuated.verify_issuer_sig().unwrap();
     }
 
     #[test]
@@ -126,6 +126,6 @@ mod tests {
             .attenuate(Caveat::Model("gpt-4".to_owned()), &catalog)
             .unwrap();
         // Without re-signing, holder sig is stale.
-        assert!(broken.verify_holder_sig().is_err());
+        assert!(broken.verify_issuer_sig().is_err());
     }
 }

@@ -805,7 +805,7 @@ fn ac9_public_input_mismatch_detected_under_slot_binding_drift() {
 // TV9: AC-4 Stage-2 verifier split round-trip
 //
 // After the structural split of cairo/src/lib.cairo::main into
-// verify_chain + verify_holder_sig + verify_inference_fold (with
+// verify_chain + verify_issuer_sig + verify_inference_fold (with
 // stage2_main as the composition), the canonical mint+verify
 // round-trip must still succeed end-to-end. The structural test
 // asserts the composition surface contracts:
@@ -923,7 +923,7 @@ fn tv1b_blake3_caveat_chain_round_trip() {
 //
 // AC-2 specifies an Ed25519 verifier wired into the production
 // Cairo circuit. Per the AC-2 deviation documented in mission
-// 0958-c, the production `verify_holder_sig` Cairo sub-circuit uses
+// 0958-c, the production `verify_issuer_sig` Cairo sub-circuit uses
 // a 4-felt sum commitment rather than computing RFC 8032 Ed25519
 // in-circuit; the actual RFC 8032 verification runs via STWO hints
 // at proof-generation time. TV9 is the off-circuit regression

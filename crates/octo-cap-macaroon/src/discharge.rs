@@ -1123,7 +1123,7 @@ mod tests {
         // and stamp `governance_algorithm_id()` on the result. That message is
         // not the one production signs: `CapabilityToken::holder_msg` commits
         // to `algorithm_id || root_id || caveat wire forms`, and
-        // `verify_holder_sig` rejects anything else — so every discharge test
+        // `verify_issuer_sig` rejects anything else — so every discharge test
         // below was exercising a token no production mint can produce, while
         // asserting only about discharges. Going through `mint` +
         // `attenuate_with_signer` makes divergence impossible rather than
@@ -1168,7 +1168,7 @@ mod tests {
             ],
         );
         token
-            .verify_holder_sig()
+            .verify_issuer_sig()
             .expect("fixture holder signature must verify under production holder_msg");
     }
 

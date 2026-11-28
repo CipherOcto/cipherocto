@@ -1224,7 +1224,23 @@ pub struct SettlementEnvelope {
     pub settlement_hash: [u8; 32],
     /// Asker DID.
     pub asker_did: AskerDid,
-    /// Holder DID.
+    /// The holder's DID — a **derived** value.
+    ///
+    /// The holder is written from the identity the holder's key derives
+    /// (RFC-0975 §Protocol Obligations, the settlement envelope row), and
+    /// **the settlement hash binds it**: the holder is part of the hash's
+    /// preimage, so an envelope that names a holder it cannot derive is
+    /// **detectable** rather than merely present.
+    ///
+    /// Before this, the envelope's hash excluded `holder_did`, so nothing
+    /// bound the holder to the settlement it named: a stored record could
+    /// name any holder and still verify. The envelope carries no signature
+    /// field of its own, so the hash **is** its integrity, and the hash now
+    /// covers the holder.
+    ///
+    /// The derivation chain is: the holder's key → the capability's
+    /// derived holder DID (bound in the capability's caveat chain, RFC-0975
+    /// §The key travels) → this field → this hash.
     pub holder_did: String,
     /// Resolved Ask model.
     pub model: ModelRef,
@@ -1265,13 +1281,24 @@ pub struct SettlementEnvelope {
 }
 
 impl SettlementEnvelope {
-    /// Compute settlement hash from canonical fields (v2.0 preimage).
+    /// Compute settlement hash from canonical fields (v2.1 preimage).
     ///
     /// v2.0 prepends the v1.0 preimage with the new
     /// `cost_vault_id` + `chain_id` Option-encoded bytes (1-byte
     /// presence tag + 32 bytes if Some). This breaks v1.0 hash
     /// replay — intentional (the v2.0 fields carry new attestation
     /// semantics).
+    ///
+    /// **v2.1 adds the holder to the preimage.** The envelope carries no
+    /// signature field of its own, so its hash **is** its integrity — and
+    /// until v2.1 the hash did not cover the holder, so nothing bound the
+    /// holder to the settlement it named. A record that named a holder it
+    /// could not derive was merely present; now it is **detectable**
+    /// (RFC-0975 §Protocol Obligations, the settlement envelope row).
+    ///
+    /// The stored envelopes' hashes are recomputed by the artifacts'
+    /// migration (mission `0975e`): the tree is pre-production, so there is
+    /// no stored data to carry across, and the change is a clean break.
     #[must_use]
     pub fn compute_settlement_hash(&self) -> [u8; 32] {
         let model_wire = self.model.to_wire();
@@ -1284,6 +1311,10 @@ impl SettlementEnvelope {
         msg.extend_from_slice(&self.ask_id);
         msg.extend_from_slice(&self.nonce);
         msg.extend_from_slice(&self.timestamp_unix.to_le_bytes());
+        // v2.1: the holder is in the preimage. The envelope has no
+        // signature of its own, so this is the only thing that binds the
+        // holder to the settlement it names.
+        msg.extend_from_slice(self.holder_did.as_bytes());
         // v2.0 Option<[u8; 32]> canonical encoding: 1-byte presence
         // tag (0x00 = None, 0x01 = Some) + 32 bytes if Some.
         match &self.cost_vault_id {
@@ -1863,6 +1894,51 @@ mod settlement_engine_tests {
     }
 
     #[test]
+    /// The settlement hash binds the holder.
+    ///
+    /// The envelope carries no signature field of its own, so its hash **is**
+    /// its integrity — and until the holder was in the preimage, nothing
+    /// bound the holder to the settlement it named. A record that named a
+    /// holder it could not derive was merely present; now it is
+    /// **detectable**.
+    #[test]
+    fn the_settlement_hash_binds_the_holder() {
+        let mut env = SettlementEnvelope {
+            settlement_hash: [0u8; 32],
+            asker_did: "did:cipherocto:asker-test".to_owned(),
+            holder_did: "did:octo:zHolderOne".to_owned(),
+            model: ModelRef::from("test/test-model/v1"),
+            axes_consumed: vec![],
+            ask_id: [0x11; 32],
+            nonce: [0x22; 32],
+            timestamp_unix: 1_700_000_000,
+            cost: octo_determin::Dqa::new(0, 0).expect("zero"),
+            cost_vault_id: None,
+            chain_id: None,
+        };
+        let first = env.compute_settlement_hash();
+        env.settlement_hash = first;
+
+        // The same envelope with a **different holder** hashes differently.
+        let mut other = env.clone();
+        other.holder_did = "did:octo:zHolderTwo".to_owned();
+        let second = other.compute_settlement_hash();
+        assert_ne!(
+            first, second,
+            "the hash must bind the holder: an envelope that names another holder must not \
+             hash the same"
+        );
+
+        // And the envelope's **bytes** change with it, so the two are
+        // distinguishable on the wire and not only in the hash.
+        let first_bytes = serde_json::to_vec(&env).expect("serializable");
+        let second_bytes = serde_json::to_vec(&other).expect("serializable");
+        assert_ne!(
+            first_bytes, second_bytes,
+            "the envelope's bytes must change with the holder"
+        );
+    }
+
     fn settlement_hash_deterministic() {
         // Same event → same hash (across calls; across two recomputations).
         let e = sample_event();

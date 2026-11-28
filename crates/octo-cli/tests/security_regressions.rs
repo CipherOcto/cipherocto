@@ -2470,9 +2470,9 @@ const AC11_DISPATCHED: &[&str] = &[
     // this scan now, not excused from it.
     "crates/octo-protocol/src",
     // Found by `ac11_every_crate_that_verifies_a_signature_is_scanned_or_explained`,
-    // not by a failing site. `verify_holder_sig` dispatches on the algorithm
+    // not by a failing site. `verify_issuer_sig` dispatches on the algorithm
     // recorded beside the signature and was never read by any gate — the crate
-    // was clean by review, not by construction. Its `HolderSignature` is the
+    // was clean by review, not by construction. Its `IssuerSignature` is the
     // reference instance of this pattern: `Vec<u8>` bytes, a slice-returning
     // `to_bytes`, and a constructor that checks the length against the
     // *registered algorithm's* `signature_len()` rather than a hardcoded 64.
@@ -3019,7 +3019,7 @@ fn the_two_algorithm_crates_stay_independent_and_additive() {
 #[test]
 fn no_capability_token_api_names_ed25519_dalek() {
     // RFC-0009 AC#11's requirement is stronger than "dispatch somewhere".
-    // While `CapabilityToken.holder_sig` was typed
+    // While `CapabilityToken.issuer_sig` was typed
     // `ed25519_dalek::Signature`, the type itself asserted Ed25519 and no
     // amount of dispatch elsewhere could make a non-Ed25519 holder
     // signature expressible — so the mission `0009-c4` could not write this
@@ -3045,8 +3045,8 @@ fn no_capability_token_api_names_ed25519_dalek() {
     // The dispatch must actually read the algorithm off the signature.
     let body = &token;
     assert!(
-        body.contains("verify_dispatch(") && body.contains("self.holder_sig.algorithm_id()"),
-        "AC-11: verify_holder_sig must dispatch on the signature's own \
+        body.contains("verify_dispatch(") && body.contains("self.issuer_sig.algorithm_id()"),
+        "AC-11: verify_issuer_sig must dispatch on the signature's own \
          algorithm, not on a hardcoded one."
     );
 }
@@ -3137,10 +3137,10 @@ fn ac11_pending_table_is_complete_for_every_crate_it_covers() {
 /// identical from outside. That is the failure this whole arc keeps meeting in
 /// new forms, one level up from the site it was last found at.
 ///
-/// It was live here. `octo-cap-macaroon` holds `verify_holder_sig`, which
+/// It was live here. `octo-cap-macaroon` holds `verify_issuer_sig`, which
 /// dispatches correctly on the algorithm recorded beside the signature, and
 /// which no gate had ever read. The crate turned out to be clean — its
-/// `HolderSignature` stores `Vec<u8>` and validates the length against the
+/// `IssuerSignature` stores `Vec<u8>` and validates the length against the
 /// *registered algorithm's* `signature_len()`, which is the best instance of
 /// this pattern in the workspace. It was clean by luck and by review, not by
 /// construction, and nothing would have said so.

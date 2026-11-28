@@ -99,13 +99,93 @@ pub struct RegisterResponse {
     pub chain_id: String,
 }
 
+/// The domain the revocation request's context digest is taken under.
+pub const REVOKE_REQUEST_DOMAIN: &[u8] = b"cipherocto/identity-revoke/v1";
+
+/// The purpose a revocation request's proof is made for.
+#[must_use]
+pub fn revoke_purpose() -> octo_ident::ProofPurpose {
+    octo_ident::ProofPurpose::derive("identity-revoke/v1")
+}
+
 /// Request payload for `IDENTITY_REVOKE`.
 ///
-/// Wire form: borsh `(canonical_did: String)`.
+/// Wire form: borsh `(canonical_did: String, revoker_public_key: [u8; 32],
+/// revoker_proof: ...)`. The request was a **tuple struct holding one
+/// string**, and the string named an identity the boundary could not check:
+/// the handler parsed its shape, submitted the hash to the coordinator and
+/// revoked it in the registry — and **no caller identity reached either
+/// call**, so any admitted envelope could revoke any DID. That was a live
+/// defect, not a design choice, and RFC-0975 Rule P3 closes it.
+///
+/// ## The key travels
+///
+/// The request now carries the revoking party's **public key** and a
+/// **key-holder proof** over this request (RFC-0975 Rule P1). The
+/// boundary derives the revoker's canonical DID from the key (RFC-0976
+/// B1), verifies the proof (RFC-0976 B3), and **refuses a revocation
+/// whose target is not that identity** (Rule P3).
+///
+/// RFC-0975 Rule P3 says the tree has **no other authority** that may
+/// revoke an identity: only the holder revokes its own identity. Adding
+/// one is a design decision this document does not make.
+///
+/// The `canonical_did` field is the target, and it is an echo of the
+/// revoker's key in the sense that matters: it must name that key, and a
+/// value that does not is refused (RFC-0976 Rule G5).
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
-pub struct RevokeRequest(pub String);
+pub struct RevokeRequest {
+    /// The identity to revoke — the target.
+    pub canonical_did: String,
+    /// The revoking party's public key. The identity is **derived** from
+    /// this, and the derivation happens inside the boundary.
+    pub revoker_public_key: [u8; 32],
+    /// The revoking party's key-holder proof over this request.
+    ///
+    /// It is **last** in the wire form on purpose: the request's authorized
+    /// body is the bytes before it, so "the request without its proof" is
+    /// a prefix of the wire form rather than an arithmetic exercise.
+    pub revoker_proof: octo_ident::IdentityProof,
+}
+
+/// The revocation request's fields that the revoker's proof authorizes.
+///
+/// This is the request **without** its proof. The proof is what authorizes
+/// the request, so a digest over the request *including* the proof would be
+/// circular.
+///
+/// The fields are listed twice — here and in [`RevokeRequest`] — and the
+/// duplication is guarded: `the_request_and_its_body_agree` asserts that
+/// the request's wire form is this body's bytes followed by the proof's, so
+/// a field added to one and forgotten in the other fails the build.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct RevokeRequestBody {
+    /// The identity to revoke.
+    pub canonical_did: String,
+    /// The revoking party's public key.
+    pub revoker_public_key: [u8; 32],
+}
 
 impl RevokeRequest {
+    /// The request's authorized body — the request without its proof.
+    #[must_use]
+    pub fn body(&self) -> RevokeRequestBody {
+        RevokeRequestBody {
+            canonical_did: self.canonical_did.clone(),
+            revoker_public_key: self.revoker_public_key,
+        }
+    }
+
+    /// The context a revoker's proof for this request must be made in.
+    ///
+    /// The digest is over the request's body (RFC-0976 §The context), so a
+    /// proof made for one revocation request does not verify for another.
+    #[must_use]
+    pub fn context(&self) -> octo_ident::ProofContext {
+        let body = borsh::to_vec(&self.body()).expect("the body's fields are borsh-encodable");
+        octo_ident::request_context(REVOKE_REQUEST_DOMAIN, &body)
+    }
+
     /// Decode from borsh wire form.
     ///
     /// # Errors
@@ -221,10 +301,11 @@ impl RegisterHandler {
         };
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
-        Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE)
-                .with_note(format!("registered {}", wire.as_str())),
+        Ok(HandlerOutput::response(
+            payload,
+            octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE,
         )
+        .with_note(format!("registered {}", wire.as_str())))
     }
 }
 
@@ -241,12 +322,21 @@ pub struct RevokeHandler {
 
 impl RevokeHandler {
     /// Construct a new `RevokeHandler`.
+    ///
+    /// The construction **installs** what the handler needs to verify a
+    /// revoker's proof: the protocol's proof purpose (RFC-0976's registry
+    /// refuses an unregistered purpose) and the signature algorithms this
+    /// deployment supports (RFC-0009's registry fails closed on an
+    /// unregistered algorithm). A handler that could not verify a proof
+    /// would be a handler that revokes an identity it cannot check.
     #[must_use]
     pub fn new(
         registry: Arc<dyn DidRegistry>,
         coordinator: Option<Arc<dyn DidWriteCoordinator>>,
         chain_id: ChainId,
     ) -> Self {
+        octo_ident::register_proof_purpose(revoke_purpose());
+        let _ = octo_algo_ed25519::install();
         Self {
             registry,
             coordinator,
@@ -266,10 +356,55 @@ impl RevokeHandler {
     /// - `IdentityResolveError::Storage` if the local registry call
     ///   fails.
     pub async fn handle(&self, req: &RevokeRequest) -> Result<HandlerOutput, IdentityResolveError> {
-        let wire = octo_ident::CanonicalCodec::parse(&req.0, false)
+        let wire = octo_ident::CanonicalCodec::parse(&req.canonical_did, false)
             .map_err(|e| IdentityResolveError::InvalidDid(e.to_string()))?;
         let raw = octo_ident::CanonicalCodec::wire_to_raw(&wire)
             .map_err(|e| IdentityResolveError::InvalidDid(e.to_string()))?;
+
+        // ---- The revoker's identity is derived, never asserted ----
+        //
+        // RFC-0975 Rule P3: a revocation names its actor. Before this, no
+        // caller identity reached either the coordinator or the registry, so
+        // any admitted envelope could revoke any DID. The request now
+        // carries the revoking party's key and a proof of possession, and
+        // the boundary refuses a revocation whose target is not the
+        // identity that key derives.
+
+        // 1. Derive (RFC-0976 B1).
+        let derived = octo_ident::DerivedIdentity::from_public_key(req.revoker_public_key);
+        let derived_did = derived.did().clone();
+
+        // 2. The target must be the derived identity. **Only the holder
+        //    revokes its own identity** (RFC-0975 Rule P3); the tree has no
+        //    other authority that may revoke one.
+        //
+        //    The refusal names **both** values, because the operator
+        //    reading it has to see which identity was claimed and which
+        //    identity was proved.
+        if derived_did.as_str() != wire.as_str() {
+            return Err(IdentityResolveError::AuthorizationFailed(format!(
+                "the revocation names {}, but the revoking party's key derives {}; only the \
+                 holder may revoke its own identity",
+                wire.as_str(),
+                derived_did
+            )));
+        }
+
+        // 3. Verify the revoker's proof (RFC-0976 B3). The body is
+        //    recomputed here, so a caller cannot supply the bytes that are
+        //    verified.
+        let context = req.context();
+        let authenticated = octo_ident::resolve_actor(
+            req.revoker_public_key,
+            &revoke_purpose(),
+            &context,
+            &req.revoker_proof,
+        )
+        .map_err(|e| {
+            IdentityResolveError::AuthorizationFailed(format!("revoker proof did not verify: {e}"))
+        })?;
+        // The authenticated identity's DID **is** the derived one.
+        debug_assert_eq!(authenticated.did().as_str(), derived_did.as_str());
 
         let coordinator = self.coordinator.as_ref().ok_or_else(|| {
             IdentityResolveError::CoordinatorUnavailable(
@@ -282,8 +417,11 @@ impl RevokeHandler {
             .await
             .map_err(|e| IdentityResolveError::Coordinator(format!("{e:?}")))?;
 
+        // The registry's write path takes the key too, so the binding is
+        // discharged at the boundary that **stores** the record and not
+        // only in the handler (RFC-0975 Rule P3).
         self.registry
-            .revoke(&raw.hash)
+            .revoke(&raw.hash, &req.revoker_public_key)
             .map_err(IdentityResolveError::from)?;
 
         let response = RevokeResponse {
@@ -292,10 +430,11 @@ impl RevokeHandler {
         };
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
-        Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_REVOKE_RESPONSE)
-                .with_note(format!("revoked {}", wire.as_str())),
+        Ok(HandlerOutput::response(
+            payload,
+            octo_protocol::payload_kind::IDENTITY_REVOKE_RESPONSE,
         )
+        .with_note(format!("revoked {}", wire.as_str())))
     }
 }
 
@@ -314,6 +453,57 @@ mod tests {
         wire.as_str().to_owned()
     }
 
+    /// The revoker's signing key — a fixed seed, so the fixture is the
+    /// same on every run.
+    fn revoker_signing_key() -> octo_wallet::ed25519_dalek::SigningKey {
+        use octo_wallet::ed25519_dalek::SigningKey;
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x31);
+        }
+        SigningKey::from_bytes(&seed)
+    }
+
+    /// The revoker's public key.
+    fn revoker_key() -> [u8; 32] {
+        revoker_signing_key().verifying_key().to_bytes()
+    }
+
+    /// The revoker's canonical DID — the identity the key derives.
+    fn revoker_canonical_did() -> String {
+        octo_ident::did_forms::canonical_did_from_key(&revoker_key()).to_string()
+    }
+
+    /// A revocation request whose proof verifies.
+    fn signed_revoke_request(canonical_did: String) -> RevokeRequest {
+        use octo_wallet::ed25519_dalek::Signer;
+        let revoker_public_key = revoker_key();
+        let body = RevokeRequestBody {
+            canonical_did: canonical_did.clone(),
+            revoker_public_key,
+        };
+        let context = octo_ident::request_context(
+            REVOKE_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &revoke_purpose(),
+            &context,
+            &octo_ident::DerivedIdentity::from_public_key(revoker_public_key),
+            algorithm,
+        );
+        let signature = revoker_signing_key().sign(&to_sign).to_bytes().to_vec();
+        RevokeRequest {
+            canonical_did,
+            revoker_public_key,
+            revoker_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
     #[test]
     fn register_request_borsh_round_trip() {
         let req = RegisterRequest {
@@ -328,10 +518,81 @@ mod tests {
 
     #[test]
     fn revoke_request_borsh_round_trip() {
-        let req = RevokeRequest(sample_did());
+        let req = signed_revoke_request(sample_did());
         let bytes = req.to_borsh().unwrap();
         let back = RevokeRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
+    }
+
+    /// The request and its authorized body must agree.
+    ///
+    /// The body is the request without its proof, and the two are listed
+    /// separately — the duplication is guarded here. A field added to one
+    /// and forgotten in the other would make the proof authorize a request
+    /// nobody sent.
+    #[test]
+    fn the_request_and_its_body_agree() {
+        let req = signed_revoke_request(revoker_canonical_did());
+        let body_bytes = borsh::to_vec(&req.body()).expect("borsh");
+        let proof_bytes = borsh::to_vec(&req.revoker_proof).expect("borsh");
+        let wire = req.to_borsh().expect("borsh");
+        assert_eq!(
+            wire,
+            [body_bytes.clone(), proof_bytes].concat(),
+            "the wire form must be the body followed by the proof"
+        );
+    }
+
+    /// A caller that does not hold the target's key cannot revoke it.
+    ///
+    /// This is the live defect the gate's tuple-struct support surfaced:
+    /// before this, no caller identity reached either the coordinator or
+    /// the registry, so any admitted envelope could revoke any DID.
+    ///
+    /// The test is **mutation-checked**: it fails if the boundary's
+    /// comparison is removed, because the request would then proceed and
+    /// the refusal would not be there to assert on.
+    #[tokio::test]
+    async fn a_caller_that_does_not_hold_the_targets_key_cannot_revoke_it() {
+        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        let handler = RevokeHandler::new(
+            registry,
+            None,
+            ChainId::new("test-chain").expect("static test literal"),
+        );
+        // The target is somebody else's identity; the revoker's key is the
+        // revoker's own.
+        let other_key = [0x77u8; 32];
+        let other_did = octo_ident::did_forms::canonical_did_from_key(&other_key).to_string();
+        let req = signed_revoke_request(other_did.clone());
+        let err = handler.handle(&req).await.unwrap_err();
+        let IdentityResolveError::AuthorizationFailed(msg) = err else {
+            panic!("a revocation of another identity must be refused: {err:?}");
+        };
+        assert!(
+            msg.contains(&other_did) && msg.contains(&revoker_canonical_did()),
+            "the refusal must name both values: {msg}"
+        );
+    }
+
+    /// A proof made for one revocation request does not verify for another.
+    #[tokio::test]
+    async fn a_proof_made_for_another_request_does_not_verify() {
+        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        let handler = RevokeHandler::new(
+            registry,
+            None,
+            ChainId::new("test-chain").expect("static test literal"),
+        );
+        // The same revoker and the same proof bytes, a different target.
+        let mut other = signed_revoke_request(revoker_canonical_did());
+        other.canonical_did =
+            octo_ident::did_forms::canonical_did_from_key(&[0x78u8; 32]).to_string();
+        let err = handler.handle(&other).await.unwrap_err();
+        assert!(
+            matches!(err, IdentityResolveError::AuthorizationFailed(_)),
+            "a proof for another request must not verify: {err:?}"
+        );
     }
 
     #[tokio::test]
@@ -364,7 +625,9 @@ mod tests {
             None,
             ChainId::new("test-chain").expect("static test literal"),
         );
-        let req = RevokeRequest(sample_did());
+        // The revoker's own identity: the actor check passes, so the
+        // refusal that follows is the missing coordinator's.
+        let req = signed_revoke_request(revoker_canonical_did());
         let err = handler.handle(&req).await.unwrap_err();
         assert!(matches!(
             err,
@@ -397,7 +660,7 @@ mod tests {
             None,
             ChainId::new("test-chain").expect("static test literal"),
         );
-        let req = RevokeRequest("did:octo:bad".to_owned());
+        let req = signed_revoke_request("did:octo:bad".to_owned());
         let err = handler.handle(&req).await.unwrap_err();
         assert!(matches!(err, IdentityResolveError::InvalidDid(_)));
     }

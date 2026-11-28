@@ -400,7 +400,7 @@ pub fn capability_to_policy_object(cap: &CapabilityToken) -> PolicyObject {
 ///
 /// This is the canonical entry point for envelope-side verification.
 /// It runs:
-/// 1. `verify_holder_sig` — Ed25519 over `canonical_ser(root_id || caveats)`.
+/// 1. `verify_issuer_sig` — Ed25519 over `canonical_ser(root_id || caveats)`.
 /// 2. `redeem_capability` — subgraph check against the policy catalog.
 ///
 /// # Errors
@@ -414,7 +414,7 @@ pub fn redeem_capability_token(
     cap: &CapabilityToken,
     catalog: &dyn PolicyCatalog,
 ) -> Result<(), RedemptionError> {
-    cap.verify_holder_sig()
+    cap.verify_issuer_sig()
         .map_err(|e| RedemptionError::HolderSig(e.to_string()))?;
     redeem_capability(cap, catalog)
 }
@@ -429,7 +429,7 @@ pub fn redeem_capability_token_with(
     catalog: &dyn PolicyCatalog,
     evaluators: &CaveatEvaluatorRegistry,
 ) -> Result<(), RedemptionError> {
-    cap.verify_holder_sig()
+    cap.verify_issuer_sig()
         .map_err(|e| RedemptionError::HolderSig(e.to_string()))?;
     redeem_capability_with(cap, catalog, evaluators)
 }

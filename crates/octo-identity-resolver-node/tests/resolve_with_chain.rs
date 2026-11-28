@@ -81,7 +81,7 @@ impl DidRegistry for MultiChainMockRegistry {
             .cloned())
     }
 
-    fn revoke(&self, _: &[u8; 32]) -> Result<(), DidRegistryError> {
+    fn revoke(&self, _: &[u8; 32], _: &[u8; 32]) -> Result<(), DidRegistryError> {
         Err(DidRegistryError::UnknownDid)
     }
 

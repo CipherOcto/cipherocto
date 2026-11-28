@@ -72,7 +72,7 @@ pub struct WireV2 {
 /// delimits the remainder, so "first 16 bytes, then the rest" is
 /// unambiguous rather than a guess.
 ///
-/// `HolderSignature::new` then checks the signature against the algorithm it
+/// `IssuerSignature::new` then checks the signature against the algorithm it
 /// names, wherever that algorithm is registered — a stronger check than a
 /// fixed total ever was, because a correctly-sized signature under the wrong
 /// algorithm no longer passes. An algorithm this deployment has not registered
@@ -93,9 +93,9 @@ pub fn serialize_wire(token: &CapabilityToken) -> Result<String, WireError> {
     let macaroon_bytes =
         json_canon::to_vec(&token.macaroon).map_err(|e| WireError::Serialize(e.clone()))?;
     let mut sig_segment =
-        Vec::with_capacity(ALGORITHM_PREFIX_LEN + token.holder_sig.to_bytes().len());
-    sig_segment.extend_from_slice(token.holder_sig.algorithm_id().as_bytes());
-    sig_segment.extend_from_slice(token.holder_sig.to_bytes());
+        Vec::with_capacity(ALGORITHM_PREFIX_LEN + token.issuer_sig.to_bytes().len());
+    sig_segment.extend_from_slice(token.issuer_sig.algorithm_id().as_bytes());
+    sig_segment.extend_from_slice(token.issuer_sig.to_bytes());
     let discharges_bytes =
         json_canon::to_vec(&token.discharges).map_err(|e| WireError::Serialize(e.clone()))?;
 
@@ -227,7 +227,7 @@ fn parse_wire_to_token(
     // forged. `HolderRecord` carries `holder_pub` but no algorithm, so there
     // was no out-of-band source this could have read instead (mission
     // `0009-e5`).
-    let holder_sig = crate::token::HolderSignature::new(algorithm_id, sig_bytes)
+    let issuer_sig = crate::token::IssuerSignature::new(algorithm_id, sig_bytes)
         .map_err(|e| WireError::Parse(format!("sig: {e}")))?;
 
     let macaroon: crate::macaroon::Macaroon = json_canon::from_slice(&macaroon_bytes)
@@ -248,11 +248,11 @@ fn parse_wire_to_token(
     Ok(ParsedWire {
         token: CapabilityToken {
             macaroon,
-            holder_pub: holder_pub.to_vec(),
+            issuer_pub: holder_pub.to_vec(),
             holder_did: holder_did.into(),
-            holder_sig,
+            issuer_sig,
             discharges,
-            holder_sig_stale: false,
+            issuer_sig_stale: false,
         },
         proof_bundle,
     })
@@ -406,15 +406,15 @@ mod tests {
         let macaroon = crate::macaroon::Macaroon::mint(&[0x33; 32]).unwrap();
         let token = crate::token::CapabilityToken {
             macaroon,
-            holder_pub: vec![0xCC; 32],
+            issuer_pub: vec![0xCC; 32],
             holder_did: octo_ident::test_helpers::sample_did(2),
-            holder_sig: crate::token::HolderSignature::new(
+            issuer_sig: crate::token::IssuerSignature::new(
                 crate::governance_signature::governance_algorithm_id(),
                 &[0u8; 64],
             )
             .expect("64-byte signature"),
             discharges: vec![],
-            holder_sig_stale: false,
+            issuer_sig_stale: false,
         };
         let wire = serialize_wire(&token).unwrap();
         let hash = compute_cap_root_hash_from_wire(&wire).unwrap();
@@ -427,15 +427,15 @@ mod tests {
         let macaroon = crate::macaroon::Macaroon::mint(&[0x33; 32]).unwrap();
         let token = crate::token::CapabilityToken {
             macaroon: macaroon.clone(),
-            holder_pub: vec![0xCC; 32],
+            issuer_pub: vec![0xCC; 32],
             holder_did: octo_ident::test_helpers::sample_did(2),
-            holder_sig: crate::token::HolderSignature::new(
+            issuer_sig: crate::token::IssuerSignature::new(
                 crate::governance_signature::governance_algorithm_id(),
                 &[0u8; 64],
             )
             .expect("64-byte signature"),
             discharges: vec![],
-            holder_sig_stale: false,
+            issuer_sig_stale: false,
         };
         let wire = serialize_wire(&token).unwrap();
         let hash_from_wire = compute_cap_root_hash_from_wire(&wire).unwrap();
@@ -491,13 +491,13 @@ mod tests {
         let back = deserialize_wire(
             &wire,
             octo_ident::test_helpers::sample_did(2),
-            &token.holder_pub,
+            &token.issuer_pub,
         )
         .unwrap();
         assert_eq!(back.macaroon.root_id, token.macaroon.root_id);
         assert_eq!(back.macaroon.caveats, token.macaroon.caveats);
         assert_eq!(back.holder_did, token.holder_did);
-        assert_eq!(back.holder_pub, token.holder_pub);
+        assert_eq!(back.issuer_pub, token.issuer_pub);
     }
 
     #[test]
@@ -522,7 +522,7 @@ mod tests {
         let back = deserialize_wire(
             &wire_v2,
             octo_ident::test_helpers::sample_did(2),
-            &token.holder_pub,
+            &token.issuer_pub,
         )
         .unwrap();
         assert_eq!(back.macaroon.root_id, token.macaroon.root_id);
@@ -575,12 +575,12 @@ mod tests {
         let token = signed_token(&signer);
 
         assert_eq!(
-            token.holder_sig.algorithm_id(),
+            token.issuer_sig.algorithm_id(),
             signer.algorithm_id(),
             "the token must record the signer's algorithm, not a mint-site constant"
         );
         token
-            .verify_holder_sig()
+            .verify_issuer_sig()
             .expect("a truthful claim verifies");
     }
 
@@ -594,12 +594,12 @@ mod tests {
         let token = signed_token(&signer);
 
         assert_eq!(
-            token.holder_sig.algorithm_id(),
+            token.issuer_sig.algorithm_id(),
             exotic,
             "mint must not second-guess the signer"
         );
         assert!(
-            token.verify_holder_sig().is_err(),
+            token.verify_issuer_sig().is_err(),
             "a claim naming an unregistered algorithm must not verify"
         );
     }
@@ -611,16 +611,16 @@ mod tests {
 
         let wire = serialize_wire(&token).expect("serialize");
         let back =
-            deserialize_wire(&wire, "did:octo:zCapHolder", &token.holder_pub).expect("deserialize");
+            deserialize_wire(&wire, "did:octo:zCapHolder", &token.issuer_pub).expect("deserialize");
 
         assert_eq!(
-            back.holder_sig.algorithm_id(),
-            token.holder_sig.algorithm_id(),
+            back.issuer_sig.algorithm_id(),
+            token.issuer_sig.algorithm_id(),
             "the wire must not re-stamp the algorithm it was handed"
         );
         assert_eq!(
-            back.holder_sig.to_bytes(),
-            token.holder_sig.to_bytes(),
+            back.issuer_sig.to_bytes(),
+            token.issuer_sig.to_bytes(),
             "and must not disturb the signature bytes"
         );
     }
@@ -637,15 +637,15 @@ mod tests {
 
         let wire = serialize_wire(&token).expect("serialize");
         let back =
-            deserialize_wire(&wire, "did:octo:zCapHolder", &token.holder_pub).expect("deserialize");
+            deserialize_wire(&wire, "did:octo:zCapHolder", &token.issuer_pub).expect("deserialize");
 
         assert_eq!(
-            back.holder_sig.algorithm_id(),
+            back.issuer_sig.algorithm_id(),
             exotic,
             "the wire must preserve a non-Ed25519 algorithm"
         );
         assert_ne!(
-            back.holder_sig.algorithm_id(),
+            back.issuer_sig.algorithm_id(),
             crate::governance_signature::governance_algorithm_id(),
             "explicitly: this must not have been silently rewritten as Ed25519"
         );

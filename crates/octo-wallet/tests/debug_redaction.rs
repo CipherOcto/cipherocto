@@ -253,7 +253,7 @@ fn capability_token_debug_does_not_leak_holder_sig_or_chain() {
     // And the property the marker was standing in for, asserted directly.
     // Pinning the marker string alone only tests that a literal is present,
     // which any implementation could satisfy while printing the signature.
-    let sig_hex = hex::encode(token.holder_sig.to_bytes());
+    let sig_hex = hex::encode(token.issuer_sig.to_bytes());
     assert!(
         !out.contains(&sig_hex),
         "CapabilityToken Debug must not print the holder signature hex; got: {out}"
@@ -281,7 +281,7 @@ fn private_witness_debug_does_not_leak_root_secret_or_holder_sig() {
         // carries the algorithm; the witness carries bytes.
         holder_sig: ed25519_dalek::Signature::from_bytes(
             &token
-                .holder_sig
+                .issuer_sig
                 .to_bytes()
                 .try_into()
                 .expect("an Ed25519 holder signature is 64 bytes"),

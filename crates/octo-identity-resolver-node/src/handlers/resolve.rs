@@ -112,10 +112,11 @@ impl ResolveHandler {
         };
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
-        Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::IDENTITY_RESOLVE_RESPONSE)
-                .with_note(format!("resolved {}", wire.as_str())),
+        Ok(HandlerOutput::response(
+            payload,
+            octo_protocol::payload_kind::IDENTITY_RESOLVE_RESPONSE,
         )
+        .with_note(format!("resolved {}", wire.as_str())))
     }
 }
 

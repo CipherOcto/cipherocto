@@ -33,8 +33,8 @@ use octo_wallet::identity::IdentityKey;
 
 use crate::handlers::{
     AttenuateHandler, AttenuateRequest, HandlerOutput, MintHandler, MintRequest,
-    PaidQueryVerifyHandler, PaidQueryVerifyRequest, ResolveDIDHandler, ResolveDIDRequest,
-    SignHandler, SignRequest,
+    PaidQueryVerifyHandler, PaidQueryVerifyRequest, ResolveDIDHandler,
+    ResolveDIDRequest, SignHandler, SignRequest,
 };
 use crate::is_wallet_payload_kind;
 
@@ -582,6 +582,7 @@ impl octo_protocol::node::SpecializedNode for WalletNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handlers::MintRequestBody;
     use octo_ident::DidCodec;
     use octo_protocol::envelope::VERSION_TAG_V2;
     use octo_protocol::recipient::RecipientRef;
@@ -828,15 +829,47 @@ mod tests {
         cfg.holder_registry = registry.clone();
         let node = routed(cfg);
 
-        let pk = id.public_key_bytes_array().expect("32-byte key");
-        let holder_did = <octo_ident::CanonicalCodec as octo_ident::DidCodec>::raw_to_wire(
-            &octo_ident::CanonicalCodec::mint(&pk),
-        )
-        .expect("wire form");
-        let req = MintRequest {
-            holder_did: holder_did.as_str().to_owned(),
+        // The holder's key travels and the holder proves possession of it
+        // (RFC-0975 Rule P1); the wallet derives the identity from the key.
+        let holder = {
+            let mut seed = [0u8; 32];
+            for (i, b) in seed.iter_mut().enumerate() {
+                *b = (i as u8).wrapping_add(0x51);
+            }
+            let mut holder = octo_wallet::identity::IdentityKey::from_seed(seed);
+            holder.activate(1_700_000_000).expect("designated → active");
+            holder
+        };
+        let holder_public_key = holder.public_key_bytes_array().expect("32-byte key");
+        let holder_did =
+            octo_ident::did_forms::signature_did_from_key(&holder_public_key).to_string();
+        let body = MintRequestBody {
+            holder_public_key,
+            holder_did: holder_did.clone(),
             capability: [0xab; 32],
             payment_caveat: None,
+        };
+        let context = octo_ident::request_context(
+            crate::handlers::mint::MINT_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let algorithm = holder.algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &crate::handlers::mint::mint_purpose(),
+            &context,
+            &octo_ident::DerivedIdentity::from_public_key(holder_public_key),
+            algorithm,
+        );
+        let signature = holder.sign(&to_sign).expect("the holder signs");
+        let req = MintRequest {
+            holder_public_key,
+            holder_did,
+            capability: [0xab; 32],
+            payment_caveat: None,
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
         };
         let envelope = envelope_for(
             octo_protocol::payload_kind::WALLET_MINT_CAPABILITY,

@@ -63,16 +63,16 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The revocation request carries the revoking party's public key and a key-holder
+- [x] The revocation request carries the revoking party's public key and a key-holder
       proof over the request body.
-- [ ] The boundary derives the identity from that key and **refuses** a revocation
+- [x] The boundary derives the identity from that key and **refuses** a revocation
       whose target is not the derived identity. The refusal names both values.
-- [ ] A caller that does not hold the target's key **cannot** revoke it. A test asserts
+- [x] A caller that does not hold the target's key **cannot** revoke it. A test asserts
       this, and the test is mutation-checked: a boundary that skips the comparison must
       turn it red.
-- [ ] The registry's write path takes the key, so the binding is discharged at the
+- [x] The registry's write path takes the key, so the binding is discharged at the
       boundary that stores the record rather than only in the handler.
-- [ ] The **baseline entry** for this site is removed when the migration lands, and
+- [x] The **baseline entry** for this site is removed when the migration lands, and
       the gate's stale-entry check is what forces that removal — the entry cannot
       outlive the finding.
 
@@ -93,6 +93,24 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+- The revocation request is
+  `crates/octo-identity-resolver-node/src/handlers/registration.rs`: it was a tuple
+  struct holding one string, and it is now a named struct carrying the target, the
+  revoking party's key and the revoking party's proof. `RevokeRequestBody` is the
+  request without its proof, and a test guards the duplication.
+- The boundary derives the revoker's identity from the key, **refuses** a revocation
+  whose target is not that identity — the refusal names both values — and verifies
+  the proof before anything is submitted to the coordinator or the registry.
+- The registry's write path takes the key: `DidRegistry::revoke` now takes the
+  public key beside the hash and carries the A5 binding check (RFC-0873 Rule F7), so
+  the binding is discharged where the record is stored.
+- The gate's data: the old tuple-struct baseline entry is removed — the gate's
+  stale-entry check is what forces the removal — and the target's field becomes a
+  reviewed exemption under RFC-0976 Rule G5. The amnesty record that covered the
+  tuple-struct finding goes with it, because the finding it covered is gone.
 
 ## Pull Request
 

@@ -1,14 +1,15 @@
 # RFC-0975 (Networking): The Key Travels — the protocols that carry the holder's key
 
-> **Status:** **Accepted (v0.6)** (promoted 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **protocol half** of the identity-derivation work: it changes the payloads that carry a holder's identity, the artifacts that store it, and the migrations that move the tree's existing sites. The **substrate half** — the derived identity, the key-holder proof and the gate — is RFC-0976, which this document requires.
+> **Status:** **Accepted (v0.7)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **protocol half** of the identity-derivation work: it changes the payloads that carry a holder's identity, the artifacts that store it, and the migrations that move the tree's existing sites. The **substrate half** — the derived identity, the key-holder proof and the gate — is RFC-0976, which this document requires.
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review Process.
 
 ## Status
 
-**Accepted (v0.6) — promoted 2026-11-28.** **The amendment set is stated once, in the table below**, and every
-amendment carries its replacement text — the house convention RFC-0874 set for itself
-when it amended RFC-0873.
+**Accepted (v0.7) — promoted 2026-11-28, amended in place 2026-11-28.** **The amendment
+set is stated once, in the table below**, and every amendment carries its replacement
+text — the house convention RFC-0874 set for itself when it amended RFC-0873. This
+document's **own** amendment set is stated once too, in §Status below that table.
 
 | amended document                           | what is amended                                                             | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,6 +31,25 @@ does not change it.
 
 Where this document and RFC-0873 differ, this document governs **the derivation of an
 identity** and RFC-0873 governs everything else about identity forms.
+
+### This document's own amendment — v0.7
+
+**Amendment v0.7 (2026-11-28, in place while Accepted).** The compatibility section's
+first bullet is amended. It said the requests' `holder_did` field is "**gone** — not
+deprecated, not echoed, not retained", which contradicted this document's own
+obligations table, its own implementation phases, and the replacement text this
+document states for RFC-0957 §Mint — all three of which make the asserted field a
+**non-authoritative echo** (RFC-0976 Rule G5). A document that contradicts itself
+cannot be an oracle, and the contradiction is resolved in favour of the three
+statements that carry the rule's own citation.
+
+| site                             | what is amended                | the replacement                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| §Compatibility, the first bullet | the fate of the asserted field | The mint request's and the issue request's asserted `holder_did` survives **only as a non-authoritative echo** (RFC-0976 Rule G5): the receiver derives the identity from the key, refuses a value that does not name that key, and stores nothing asserted. The paid-query payload has no holder field to echo: its caller-supplied hint is replaced by the holder's key and proof. |
+
+No other site is amended. The bullet's substance — a clean break, no window, no
+dual-write period, no dated retirement, the payload kinds keeping their ids and the V2
+precedent — is unchanged, and so is every other bullet.
 
 **This document is half of a pair, and the split is deliberate.** The devil's advocate
 in the second review round made the case that the two halves — the type discipline and
@@ -537,12 +557,16 @@ and shapes the design around a problem the tree does not have. The house rule is
 `docs/BLUEPRINT.md` §Compatibility ("Clean breaks").
 
 - **The request's shape changes, and the old shape is deleted with it.** The mint
-  request and the paid-query payload carry the holder's key and the holder's proof,
-  and their `holder_did` field is **gone** — not deprecated, not echoed, not
-  retained. The payload kinds keep their ids: a payload kind identifies a **message
-  type**, and the mint request is still the mint request. The tree's own precedent is
-  the capability bundle's V2 envelope, which was introduced and whose V1 was deleted
-  in the same effort.
+  request, the issue request and the paid-query payload carry the holder's key and
+  the holder's proof. The mint request's and the issue request's asserted `holder_did`
+  field survives **only as a non-authoritative echo** (RFC-0976 Rule G5): the receiver
+  derives the identity from the key, refuses a value that does not name that key, and
+  stores nothing asserted — the stored identity is always the derived one. The
+  paid-query payload has no holder field to echo: its caller-supplied hint is replaced
+  by the holder's key and proof. The payload kinds keep their ids: a payload kind
+  identifies a **message type**, and the mint request is still the mint request. The
+  tree's own precedent is the capability bundle's V2 envelope, which was introduced and
+  whose V1 was deleted in the same effort.
 - **The codec's constraint is still real, and it is why the shape is not extended.**
   The payloads are **borsh**, and borsh cannot extend a struct in place:
   `BorshDeserialize::try_from_slice` rejects a buffer it has not fully consumed
@@ -807,6 +831,7 @@ RFC-0873, RFC-0862 and RFC-0957, in the replacement text this document states on
 | 0.4     | 2026-11-27 | **The compatibility window is withdrawn — the tree is pre-production.** There is no deployment, no testnet, no generated DID and no stored DID, so nothing is owed a compatibility guarantee. v0.3 had specified a one-release window with a dated retirement, a dual-write risk, a per-boundary relaxation table and a rollback analysis — the right answers to a deployment question, asked before the deployment exists. §Compatibility is rewritten as a **clean break**: the request's shape changes and the old shape is deleted with it, the payload kinds keep their ids (a kind identifies a message type), Rule G1 holds on every path with no marking path on the write side, and the `0975i` window-retirement phase is deleted. What replaces the window is **forward-engineering guidance** — the rollout mechanism (a new kind id, the kind being the version), the dual-write hazard and the row-count guard that catches it, and the rollback question a version field would answer — written down so the deployment scenario is solved when it arrives, and implemented by the RFC that faces it. The artifact phase is conditioned on the first data that needs it. The house rule is `docs/BLUEPRINT.md` §Compatibility ("Clean breaks") and `CLAUDE.md` §The Tree Is Pre-Production — No Backwards Compatibility.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.5     | 2026-11-27 | **Split in two, and the protocol half is what remains here.** The devil's advocate's second-round case — that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy — is **taken**, and this document is now the protocol half alone. The substrate half — the derived identity, the authenticated identity, the key-holder proof, the canonical body, the unverified marker and the gate — is **RFC-0976**, which this document requires, and it is the half that lands first. The rules are redistributed: RFC-0976 owns G1 to G9 (the identity substrate's rules, including the by-key echo test and the gate's append-restriction), and this document owns P1 (the key travels), P2 (an asserted value travels only as a non-authoritative echo) and P3 (a revocation names its actor). The amendment set is redistributed with them: RFC-0976 amends RFC-0873 §A1.1 and its non-32-byte-key audit row, and this document keeps Rule F5, Rule F8, §Data Migration Mechanism item 5, RFC-0862's convention and RFC-0957's mint request. The test vectors are redistributed: TV-0975-1 and -2 stay here, and the substrate's seven become TV-0976-1 to -7. The phases are renumbered `0975a` to `0975f`, and RFC-0976's are `0976a` to `0976c`. Nothing in the design changed in this revision — the split moved text between two documents and took the maintainer's decision that the bundle was too big.                                                                                                                                                                                                                                                                                                          |
 | 0.6     | 2026-11-28 | **Promoted to Accepted.** Two rounds of adversarial review completed and recorded in `docs/review/`: round 1 (three lenses) and round 2 (two lenses). Round 2's most consequential finding was that this document had specified a compatibility window for a fleet that does not exist — the tree is pre-production — so the window was withdrawn and the change became a clean break; its second finding was a live defect the gate could not see, because the gate read named fields only and the revocation request is a tuple struct. The devil's advocate's case produced the split: the substrate half is **RFC-0976**, which this document requires, and the ledger's re-key-by-capability-id is recorded as a serious competing design the ledger phase must evaluate. Promoted on the maintainer's instruction; **one** maintainer approval is recorded here, and the second approval the house process asks for is outstanding and is to be recorded by the organisation account. Status header updated; file moved via `git mv` to `rfcs/accepted/networking/`. The six phases became missions `0975a` to `0975f`, all claimed, and the phase table above names them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 0.7     | 2026-11-28 | **Amended in place while Accepted.** The compatibility section's first bullet is amended: it said the requests' asserted `holder_did` field is "gone — not deprecated, not echoed, not retained", which contradicted this document's own obligations table, its own implementation phases and the replacement text this document states for RFC-0957 §Mint, all three of which make the asserted field a **non-authoritative echo** (RFC-0976 Rule G5). A document that contradicts itself cannot be an oracle, and the contradiction is resolved in favour of the three statements that carry the rule's own citation. The bullet's substance — a clean break, no window, no dual-write period, no dated retirement, the payload kinds keeping their ids and the V2 precedent — is unchanged, and so is every other bullet. The amendment set is stated once, in §Status, with the replacement text.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Related RFCs
 

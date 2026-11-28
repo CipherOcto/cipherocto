@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(token.holder_did, "did:octo:zMintLive");
         assert_eq!(token.macaroon.caveats, initial);
         assert!(
-            !token.holder_sig_stale,
+            !token.issuer_sig_stale,
             "mint must produce a fresh, signed token"
         );
     }
@@ -204,7 +204,7 @@ mod tests {
         };
         assert_eq!(child.macaroon.caveats, expected);
         assert!(
-            !child.holder_sig_stale,
+            !child.issuer_sig_stale,
             "attenuate_with_signer path must resign, not mark stale"
         );
         // Sanity: parent is unchanged (attenuate is non-mutating).

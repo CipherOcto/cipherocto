@@ -69,7 +69,7 @@ fuzz_target!(|data: &[u8]| {
         Ok(t) => t,
         Err(_) => return,
     };
-    if token.verify_holder_sig().is_err() {
+    if token.verify_issuer_sig().is_err() {
         return;
     }
     if token.macaroon.verify_signature(&root_secret).is_err() {
@@ -116,10 +116,10 @@ fuzz_target!(|data: &[u8]| {
             ed25519_dalek::Signature::from_bytes(&arr)
         };
         if let Ok(sig) = bad_sig {
-            bad_token.holder_sig = sig;
+            bad_token.issuer_sig = sig;
             assert!(
-                bad_token.verify_holder_sig().is_err(),
-                "tampered holder_sig must fail verify_holder_sig"
+                bad_token.verify_issuer_sig().is_err(),
+                "tampered holder_sig must fail verify_issuer_sig"
             );
         }
     }

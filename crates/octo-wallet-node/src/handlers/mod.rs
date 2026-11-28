@@ -27,7 +27,7 @@ pub mod sign;
 pub use octo_protocol::HandlerOutput;
 
 pub use attenuate::{AttenuateHandler, AttenuateRequest};
-pub use mint::{MintHandler, MintRequest};
+pub use mint::{MintHandler, MintRequest, MintRequestBody};
 pub use paid_query::{PaidQueryVerifyHandler, PaidQueryVerifyRequest};
 pub use resolve::{ResolveDIDHandler, ResolveDIDRequest};
 pub use sign::{SignHandler, SignRequest};

@@ -810,6 +810,7 @@ impl octo_protocol::node::SpecializedNode for IdentityResolverNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handlers::RevokeRequestBody;
     use octo_protocol::envelope::VERSION_TAG_V2;
     use octo_protocol::recipient::RecipientRef;
 
@@ -992,12 +993,59 @@ mod tests {
         );
     }
 
+
+    /// The revoker's signing key — a fixed seed, so the fixture is the same
+    /// on every run.
+    fn revoker_signing_key() -> octo_wallet::ed25519_dalek::SigningKey {
+        use octo_wallet::ed25519_dalek::SigningKey;
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x31);
+        }
+        SigningKey::from_bytes(&seed)
+    }
+
+    /// A revocation request whose proof verifies.
+    ///
+    /// The revoker's key derives the target's DID, so the boundary's actor
+    /// check passes and the request reaches the coordinator.
+    fn signed_revoke_request() -> RevokeRequest {
+        use octo_wallet::ed25519_dalek::Signer;
+        let revoker_public_key = revoker_signing_key().verifying_key().to_bytes();
+        let canonical_did =
+            octo_ident::did_forms::canonical_did_from_key(&revoker_public_key).to_string();
+        let body = RevokeRequestBody {
+            canonical_did: canonical_did.clone(),
+            revoker_public_key,
+        };
+        let context = octo_ident::request_context(
+            crate::handlers::registration::REVOKE_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &crate::handlers::registration::revoke_purpose(),
+            &context,
+            &octo_ident::DerivedIdentity::from_public_key(revoker_public_key),
+            algorithm,
+        );
+        let signature = revoker_signing_key().sign(&to_sign).to_bytes().to_vec();
+        RevokeRequest {
+            canonical_did,
+            revoker_public_key,
+            revoker_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
     #[tokio::test]
     async fn envelope_revoke_refuses_without_a_coordinator() {
         let node = resolver_node();
         let pk = [0x53u8; 32];
         seed_registry(&node, &pk);
-        let req = RevokeRequest(did_for(&pk));
+        let req = signed_revoke_request();
         let err = node
             .handle_envelope(&envelope_for(
                 octo_protocol::payload_kind::IDENTITY_REVOKE,

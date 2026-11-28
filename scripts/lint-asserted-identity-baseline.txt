@@ -14,8 +14,5 @@
 # (file, finding, mission, reason, reviewer, reviewed_on) admits it in
 # scripts/lint-asserted-identity-exemptions.toml.
 crates/octo-cap-zk/src/lib.rs	PublicInputs::holder_did	String	0975e
-crates/octo-capability-issuer-node/src/handlers/issue.rs	IssueRequest::holder_did	String	0975a
-crates/octo-identity-resolver-node/src/handlers/registration.rs	RevokeRequest::<tuple field>	String	0975c
-crates/octo-wallet-node/src/handlers/mint.rs	MintRequest::holder_did	String	0975a
 crates/quota-router-core/src/zk_verify/mod.rs	PublicInputs::holder_did	String	0975e
-crates/quota-router-storage/src/ask.rs	SettlementEnvelope::holder_did	String	0975d
+crates/quota-router-storage/src/ask.rs	SettlementEnvelope::holder_did	String	0975e

@@ -32,7 +32,7 @@ pub use chain::{
 };
 pub use registration::{
     RegisterHandler, RegisterRequest, RegisterResponse, RevokeHandler, RevokeRequest,
-    RevokeResponse,
+    RevokeRequestBody, RevokeResponse,
 };
 pub use resolve::{ResolveHandler, ResolveRequest, ResolveResponse};
 pub use resolve_with_chain::{
@@ -64,6 +64,17 @@ pub enum IdentityResolveError {
     /// Borsh (de)serialization failure.
     #[error("serialization error: {0}")]
     Serialization(String),
+
+    /// The request's actor could not be established, or the actor is not
+    /// the party the request acts for.
+    ///
+    /// RFC-0975 Rule P3: a revocation names its actor. The request carries
+    /// the revoking party's key and a key-holder proof, and the boundary
+    /// refuses a revocation whose target is not the identity that key
+    /// derives — so this error is what a caller that does not hold the
+    /// target's key gets.
+    #[error("authorization failed: {0}")]
+    AuthorizationFailed(String),
 
     /// Underlying registry storage failure (tunneled from
     /// `DidRegistryError::Storage`). Treated as authorization-class
@@ -161,6 +172,9 @@ impl From<IdentityResolveError> for ProtocolError {
             IdentityResolveError::InvalidDid(msg) => ProtocolError::InvalidDid(msg),
             IdentityResolveError::Serialization(msg) => ProtocolError::SerializationError(msg),
             IdentityResolveError::Storage(msg) => ProtocolError::AuthorizationFailed(msg),
+            IdentityResolveError::AuthorizationFailed(msg) => {
+                ProtocolError::AuthorizationFailed(msg)
+            }
             // Coordinator failures share the "cannot authenticate the
             // request to write" security class with storage failures.
             // The write was NOT applied; the caller MUST NOT retry

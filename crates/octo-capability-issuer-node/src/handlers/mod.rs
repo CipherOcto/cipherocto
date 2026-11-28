@@ -27,7 +27,7 @@ pub mod revoke;
 /// instead of by four copies having stayed in step by luck.
 pub use octo_protocol::HandlerOutput;
 
-pub use issue::{IssueHandler, IssueRequest};
+pub use issue::{IssueHandler, IssueRequest, IssueRequestBody};
 pub use lookup::{CapabilityLookupHandler, CapabilityLookupRequest, CapabilityLookupResponse};
 pub use revoke::{RevokeHandler, RevokeRequest, RevokeResponse};
 

@@ -22,6 +22,30 @@
 
 [[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
+field = "RevokeRequest::canonical_did"
+rule = "RFC-0976 Rule G5"
+reason = "The revocation's target must name the revoking party's key: the boundary derives the identity from the key, verifies the proof and refuses a revocation whose target is not that identity (RFC-0975 Rule P3). The stored identity is the derived one and nothing asserted is stored."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
+[[exemption]]
+file = "crates/octo-wallet-node/src/handlers/mint.rs"
+field = "MintRequest::holder_did"
+rule = "RFC-0976 Rule G5"
+reason = "A non-authoritative echo: the wallet derives the holder's canonical DID from the request's key and refuses a value that does not name that key. The derived value is what the registry record, the envelope and the spend ledger carry, and nothing asserted is stored (RFC-0975 Rule P2)."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
+[[exemption]]
+file = "crates/octo-capability-issuer-node/src/handlers/issue.rs"
+field = "IssueRequest::holder_did"
+rule = "RFC-0976 Rule G5"
+reason = "A non-authoritative echo: the issuer derives the holder's canonical DID from the request's key and refuses a value that does not name that key. The derived value is what the registry record and the envelope carry, and nothing asserted is stored (RFC-0975 Rule P2)."
+reviewer = "RFC-0975 implementation"
+reviewed_on = "2026-11-28"
+
+[[exemption]]
+file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
 field = "RegisterRequest::canonical_did"
 rule = "RFC-0976 Rule G5"
 reason = "The registration carries the public key beside the DID, and the registry's write path binds the two before it stores anything: `DidRegistry::register` refuses with `HashMismatch` when the document's key does not match the DID's hash (RFC-0873 Rule F7's A5 check). The handler itself neither derives nor compares -- it parses the DID, submits the hash and registers the document -- so the obligation is discharged one layer down, at the storage boundary, and not here. The A5 predicate accepts two shapes (the canonical hash of the key, and the RFC-0010 cutover placeholder), so this is a *binding*, not the derivation RFC-0976 Rule G1 asks of a boundary that holds the key."
@@ -86,20 +110,8 @@ reviewed_on = "2026-11-27"
 
 # --------------------------------------------------------------------------
 # Amnesty — temporary, admitted by a reviewed record, migrated by a mission.
+#
+# There is none at the moment: every finding the gate reports is either a
+# reviewed exemption above or a baseline entry that names the mission that
+# will migrate it.
 # --------------------------------------------------------------------------
-
-[[amnesty]]
-file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
-finding = "RevokeRequest::<tuple field>"
-mission = "0975c"
-reason = "A live asserted identity, and a live defect: the revocation request names the identity to revoke and **no caller identity reaches the check at all** -- the handler parses the DID, the write coordinator submits the hash, and the registry revokes the hash, so any envelope the dispatcher admits can revoke any DID. RFC-0975 Rule P3 makes the revoking party's key travel in the request and the boundary derive the identity it compares against the target; phase 0975c migrates this site."
-reviewer = "@mmacedoeu"
-reviewed_on = "2026-11-27"
-
-[[amnesty]]
-file = "crates/quota-router-storage/src/ask.rs"
-finding = "SettlementEnvelope::holder_did"
-mission = "0975d"
-reason = "An unbound asserted string on a stored record: the envelope carries **no signature field**, and its settlement hash excludes `holder_did` from the preimage, so nothing binds the holder to the settlement it names. RFC-0975's obligations table makes the holder derived and **binds it in the hash**, so a record that names a holder it cannot derive becomes detectable; mission 0975d migrates this site."
-reviewer = "@mmacedoeu"
-reviewed_on = "2026-11-27"

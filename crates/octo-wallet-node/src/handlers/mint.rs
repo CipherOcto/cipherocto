@@ -20,7 +20,6 @@ use octo_cap_macaroon::{
     BundleV2Error, CapabilityBundleV2, CapabilityBundleV2Envelope, CapabilityTokenV2,
 };
 use octo_ident::DidCodec;
-use octo_ident::WireDid;
 use octo_paid_query::SpendLedger;
 use octo_protocol::ProtocolError;
 use octo_wallet::capability::CapabilityToken;
@@ -30,15 +29,52 @@ use super::{
     did_error_to_protocol, wallet_error_to_protocol, wire_error_to_protocol, HandlerOutput,
 };
 
+/// The domain the mint request's context digest is taken under.
+///
+/// The domain separates this request's digest from every other digest in
+/// the tree: a proof made for one request must not verify in another
+/// (RFC-0976 Rule G4).
+pub const MINT_REQUEST_DOMAIN: &[u8] = b"cipherocto/wallet-mint/v1";
+
+/// The purpose a mint request's holder proof is made for.
+///
+/// A proof is valid for exactly one purpose **and** one context, and the
+/// purpose is what says the proof was made to mint a capability rather than
+/// to drain a balance or to revoke an identity.
+#[must_use]
+pub fn mint_purpose() -> octo_ident::ProofPurpose {
+    octo_ident::ProofPurpose::derive("wallet-mint/v1")
+}
+
 /// Request payload for `WALLET_MINT_CAPABILITY`.
 ///
 /// Wire form: borsh via `MintRequest::to_borsh` / `from_borsh`
 /// (mission 0862-c9 RETIRED → borsh re-introduction: Layer A
 /// `BorshSerialize`/`BorshDeserialize` impls on `Dqa` shipped
 /// upstream in the determin additive change).
+///
+/// ## The key travels
+///
+/// The request carries the holder's **public key** and the holder's
+/// **key-holder proof** over this request (RFC-0975 Rule P1). The wallet
+/// derives the holder's canonical DID from the key (RFC-0976 B1) and
+/// verifies the proof before it stores, compares or acts on the derived
+/// identity (RFC-0976 B3).
+///
+/// The `holder_did` field is a **non-authoritative echo** (RFC-0976 Rule
+/// G5): it is a display field, the receiver refuses a value that does not
+/// name the key, and **nothing asserted is stored** — the stored identity
+/// is always the derived one. The refusal is **by key**: the canonical form
+/// and the signature form are two spellings of one key and both are
+/// accepted for it.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct MintRequest {
-    /// Canonical DID of the holder (`did:octo:z<base58btc>`).
+    /// The holder's public key. The identity is **derived** from this, and
+    /// the derivation happens inside the boundary.
+    pub holder_public_key: [u8; 32],
+    /// The asserted holder DID — a **non-authoritative echo**
+    /// (RFC-0976 Rule G5). It is refused when it does not name the key
+    /// above, and it is never stored as an identity.
     pub holder_did: String,
     /// 32-byte capability root secret (random nonce per mint).
     pub capability: [u8; 32],
@@ -49,9 +85,58 @@ pub struct MintRequest {
     /// `None`, the minted token has no initial caveats (caveats
     /// travel in subsequent attenuation envelope calls).
     pub payment_caveat: Option<octo_cap_macaroon::PaymentCaveat>,
+    /// The holder's key-holder proof over this request.
+    ///
+    /// It is **last** in the wire form on purpose: the request's authorized
+    /// body is the bytes before it, so "the request without its proof" is a
+    /// prefix of the wire form rather than an arithmetic exercise.
+    pub holder_proof: octo_ident::IdentityProof,
+}
+
+/// The mint request's fields that the holder's proof authorizes.
+///
+/// This is the request **without** its proof. The proof is what authorizes
+/// the request, so a digest over the request *including* the proof would be
+/// circular.
+///
+/// The fields are listed twice — here and in [`MintRequest`] — and the
+/// duplication is guarded: `the_request_and_its_body_agree` asserts that
+/// the request's wire form is this body's bytes followed by the proof's, so
+/// a field added to one and forgotten in the other fails the build.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct MintRequestBody {
+    /// The holder's public key.
+    pub holder_public_key: [u8; 32],
+    /// The asserted holder DID — the echo.
+    pub holder_did: String,
+    /// The capability root secret.
+    pub capability: [u8; 32],
+    /// The optional initial payment caveat.
+    pub payment_caveat: Option<octo_cap_macaroon::PaymentCaveat>,
 }
 
 impl MintRequest {
+    /// The request's authorized body — the request without its proof.
+    #[must_use]
+    pub fn body(&self) -> MintRequestBody {
+        MintRequestBody {
+            holder_public_key: self.holder_public_key,
+            holder_did: self.holder_did.clone(),
+            capability: self.capability,
+            payment_caveat: self.payment_caveat.clone(),
+        }
+    }
+
+    /// The context a holder's proof for this request must be made in.
+    ///
+    /// The digest is over the request's body (RFC-0976 §The context), so a
+    /// proof made for one mint request does not verify for another.
+    #[must_use]
+    pub fn context(&self) -> octo_ident::ProofContext {
+        let body = borsh::to_vec(&self.body()).expect("the body's fields are borsh-encodable");
+        octo_ident::request_context(MINT_REQUEST_DOMAIN, &body)
+    }
+
     /// Decode from borsh wire form.
     /// # Errors
     /// Returns `borsh::io_err` if borsh decode fails.
@@ -65,6 +150,25 @@ impl MintRequest {
     pub fn to_borsh(&self) -> Result<Vec<u8>, std::io::Error> {
         borsh::to_vec(self)
     }
+}
+
+/// Install what the mint path needs to verify a holder's proof.
+///
+/// The **purpose** is this protocol's own (RFC-0976's registry refuses an
+/// unregistered purpose, and the purpose is what says the proof was made
+/// to mint a capability rather than to drain a balance or to revoke an
+/// identity). The **algorithms** are the signature algorithms this
+/// deployment supports; RFC-0009's registry fails closed on an algorithm it
+/// does not know, so the ones this path verifies under are installed here
+/// rather than being assumed.
+///
+/// Both are idempotent: the purpose registry is a set, and the algorithm
+/// registry swallows a repeat install.
+fn install_verification_requirements() {
+    octo_ident::register_proof_purpose(mint_purpose());
+    // The install is what puts Ed25519 in the process-wide registry the
+    // verification dispatches through.
+    let _ = octo_algo_ed25519::install();
 }
 
 /// `WALLET_MINT_CAPABILITY` handler implementation.
@@ -90,11 +194,19 @@ pub struct MintHandler<'a> {
 impl<'a> MintHandler<'a> {
     /// Construct a new `MintHandler` bound to the given identity key and
     /// holder registry. No spend ledger (tests + non-paid deployments).
+    ///
+    /// The construction **installs** what the handler needs to verify a
+    /// holder's proof: the protocol's proof purpose (RFC-0976's registry
+    /// refuses an unregistered purpose) and the signature algorithms this
+    /// deployment supports (RFC-0009's registry fails closed on an
+    /// unregistered algorithm). A handler that could not verify a proof
+    /// would be a handler that accepts a mint it cannot check.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         identity: &'a IdentityKey,
         registry: &'a dyn octo_cap_macaroon::holder_registry::HolderRegistry,
     ) -> Self {
+        install_verification_requirements();
         Self {
             identity,
             registry,
@@ -111,6 +223,7 @@ impl<'a> MintHandler<'a> {
         registry: &'a dyn octo_cap_macaroon::holder_registry::HolderRegistry,
         spend_ledger: Arc<dyn SpendLedger>,
     ) -> Self {
+        install_verification_requirements();
         Self {
             identity,
             registry,
@@ -126,20 +239,86 @@ impl<'a> MintHandler<'a> {
     /// canonical DID shape. Returns `ProtocolError::AuthorizationFailed`
     /// on macaroon mint failure or wire-form serialization failure.
     pub fn handle(&self, req: &MintRequest) -> Result<HandlerOutput, ProtocolError> {
-        // Validate holder_did shape via canonical codec; reject bare
-        // legacy form (RFC-0010 F4 + 0010-d mission).
+        // ---- The holder's identity is derived, never asserted ----
+        //
+        // RFC-0975 Rule P1 and RFC-0976 Rule G1: the boundary derives the
+        // canonical DID from the key the request carries, and it verifies
+        // the holder's proof of possession before the derived identity is
+        // stored, compared or acted on.
+
+        // 0. The echo's **shape** — a DID-shaped check, not a form check.
+        //    The canonical form and the signature form are syntactically
+        //    identical, so this rejects the retired hex spelling and the
+        //    strings that are not DIDs at all, and says nothing about
+        //    which form this is (RFC-0010 F4).
         octo_ident::CanonicalCodec::parse(&req.holder_did, false).map_err(did_error_to_protocol)?;
 
+        // 1. Derive (RFC-0976 B1). The DID is computed from the key; the
+        //    request cannot supply one.
+        let derived = octo_ident::DerivedIdentity::from_public_key(req.holder_public_key);
+        let derived_did = derived.did().clone();
+
+        // 2. The echo must name the key (RFC-0976 Rule G5 / RFC-0975
+        //    Rule P2). The refusal is **by key**: the canonical form and
+        //    the signature form are two spellings of one key and both are
+        //    accepted for it; the legacy hex spelling, a scoped DID and a
+        //    string that is not a DID are not.
+        //
+        //    The diagnostic names **both** values, because the operator
+        //    reading it has to be able to see which spelling was wrong.
+        if !octo_ident::echo_names_this_key(&req.holder_did, &req.holder_public_key) {
+            return Err(ProtocolError::AuthorizationFailed(format!(
+                "the mint request's holder_did {} does not name the supplied holder key, whose \
+                 canonical DID is {}",
+                req.holder_did, derived_did
+            )));
+        }
+
+        // 3. Verify the holder's proof (RFC-0976 B3). The body is
+        //    recomputed here from the purpose, the context and the
+        //    identity, so a caller cannot supply the bytes that are
+        //    verified.
+        let context = req.context();
+        let authenticated = octo_ident::resolve_actor(
+            req.holder_public_key,
+            &mint_purpose(),
+            &context,
+            &req.holder_proof,
+        )
+        .map_err(|e| {
+            ProtocolError::AuthorizationFailed(format!("holder proof did not verify: {e}"))
+        })?;
+        // The authenticated identity's DID **is** the derived one; taking
+        // it from the authenticated value rather than from the derivation
+        // keeps the two from ever being different values in the code.
+        let holder_did = authenticated.did().clone();
+
+        // The caveat chain **binds the holder's derived DID**. The token's
+        // own holder field is not covered by the issuer's signature and does
+        // not need to be — the issuer did not choose it and the holder did
+        // not sign for it — but the chain is the issuer's own commitment,
+        // and a chain that commits to the holder's identity means a token
+        // cannot be re-pointed at another holder without breaking it
+        // (RFC-0975 §Protocol Obligations, the capability token row).
+        //
+        // The DID in the caveat is the **derived** one, never the request's
+        // echo.
+        let audience = Caveat::Audience(holder_did.to_string());
         let token = match req.payment_caveat.as_ref() {
             Some(p) => CapabilityToken::mint(
                 &req.capability,
                 self.identity,
-                &req.holder_did,
-                &[Caveat::Payment(p.clone())],
+                holder_did.as_str(),
+                &[audience, Caveat::Payment(p.clone())],
             )
             .map_err(wallet_error_to_protocol)?,
-            None => CapabilityToken::mint(&req.capability, self.identity, &req.holder_did, &[])
-                .map_err(wallet_error_to_protocol)?,
+            None => CapabilityToken::mint(
+                &req.capability,
+                self.identity,
+                holder_did.as_str(),
+                &[audience],
+            )
+            .map_err(wallet_error_to_protocol)?,
         };
 
         // Real macaroon wire form (RFC-0957 §Wire Format): 3 base64url-no-pad
@@ -187,7 +366,7 @@ impl<'a> MintHandler<'a> {
                 &self.identity.public_key_bytes_array().ok_or_else(|| {
                     ProtocolError::AuthorizationFailed("issuer key is not 32 bytes".to_owned())
                 })?,
-                &req.holder_did,
+                holder_did.as_str(),
                 None,
                 // `ttl_millis_unix = 0` is the TV14 contract for
                 // "active, no TTL expiry", matching the unbounded
@@ -212,7 +391,7 @@ impl<'a> MintHandler<'a> {
         let token_v2 = CapabilityTokenV2 {
             chain_depth: 0,
             chain_parent: [0u8; 32],
-            audience_did: req.holder_did.clone(),
+            audience_did: holder_did.to_string(),
             channel_id: token.macaroon.root_id,
             expires_at_unix_secs: u64::MAX, // macaroon substrate lacks expiry field; root TTL lives in caveat
             issuer_did: issuer_did.to_string(),
@@ -234,7 +413,7 @@ impl<'a> MintHandler<'a> {
         let note = if let (Some(p), Some(ledger)) =
             (req.payment_caveat.as_ref(), self.spend_ledger.as_ref())
         {
-            let holder_did = WireDid::new(req.holder_did.clone());
+            let holder_did = holder_did.clone();
             // Derive a stable MacaroonId from the capability root
             // (capability_id = BLAKE3 keyed-hash per RFC-0957 §3.4).
             let macaroon_id = token.macaroon.root_id;
@@ -243,12 +422,12 @@ impl<'a> MintHandler<'a> {
                 .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))?;
             format!(
                 "minted for {} (payment caveat budget={:?} seeded to spend ledger; v2 envelope {} bytes)",
-                req.holder_did, p.budget, v2_envelope_bytes.len()
+                holder_did, p.budget, v2_envelope_bytes.len()
             )
         } else {
             format!(
                 "minted for {} (v2 envelope {} bytes)",
-                req.holder_did,
+                holder_did,
                 v2_envelope_bytes.len()
             )
         };
@@ -283,11 +462,91 @@ mod tests {
         id
     }
 
-    fn sample_did() -> String {
-        let id = sample_identity();
-        let pk = id.public_key_bytes();
-        let encoded = bs58::encode(&pk).into_string();
-        format!("did:octo:z{encoded}")
+
+    /// A holder identity — an **active** wallet identity, because a proof
+    /// is a signature and a designated identity cannot sign.
+    fn sample_holder() -> octo_wallet::identity::IdentityKey {
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x40);
+        }
+        let mut id = octo_wallet::identity::IdentityKey::from_seed(seed);
+        id.activate(1_700_000_000).expect("designated → active");
+        id
+    }
+
+    /// The holder's public key.
+    fn sample_holder_key() -> [u8; 32] {
+        sample_holder()
+            .public_key_bytes_array()
+            .expect("a 32-byte holder key")
+    }
+
+    /// The holder's DID — the **signature form**, which is one of the two
+    /// spellings RFC-0873 §A1 defines and both of which name the key.
+    fn sample_holder_did() -> String {
+        octo_ident::did_forms::signature_did_from_key(&sample_holder_key()).to_string()
+    }
+
+    /// The holder's **canonical** DID — what the boundary stores.
+    ///
+    /// The stored identity is the canonical form **derived from the key**,
+    /// whatever spelling the request's echo used. The echo is a display
+    /// field (RFC-0976 Rule G5); the canonical form is the identity.
+    fn sample_holder_canonical_did() -> String {
+        octo_ident::did_forms::canonical_did_from_key(&sample_holder_key()).to_string()
+    }
+
+    /// A request whose holder's proof verifies.
+    ///
+    /// The proof is made over the request's own body (RFC-0976 §The
+    /// context), so the request and the proof are built together: a proof
+    /// for a different request would not verify, which is the property the
+    /// handler is there to enforce.
+    fn signed_request(
+        capability: [u8; 32],
+        payment_caveat: Option<octo_cap_macaroon::PaymentCaveat>,
+    ) -> MintRequest {
+        let holder = sample_holder();
+        let holder_public_key = holder
+            .public_key_bytes_array()
+            .expect("a 32-byte holder key");
+        let holder_did = sample_holder_did();
+        let body = MintRequestBody {
+            holder_public_key,
+            holder_did: holder_did.clone(),
+            capability,
+            payment_caveat: payment_caveat.clone(),
+        };
+        let context = octo_ident::request_context(
+            MINT_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let identity =
+            octo_ident::DerivedIdentity::from_public_key(holder_public_key);
+        let algorithm = holder.algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &mint_purpose(),
+            &context,
+            &identity,
+            algorithm,
+        );
+        let signature = holder.sign(&to_sign).expect("the holder signs");
+        MintRequest {
+            holder_public_key,
+            holder_did,
+            capability,
+            payment_caveat,
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
+    /// The ordinary request: a signed one, with no payment caveat.
+    fn sample_request() -> MintRequest {
+        signed_request([0xab; 32], None)
     }
 
     /// Real in-memory registry, matching the fixture the wallet node's own tests
@@ -319,11 +578,7 @@ mod tests {
 
     #[test]
     fn mint_request_wire_round_trip() {
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let bytes = req.to_borsh().unwrap();
         let back = MintRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
@@ -342,11 +597,7 @@ mod tests {
             "gpt-4",
             u64::MAX,
         );
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: Some(p.clone()),
-        };
+        let req = signed_request([0xab; 32], Some(p.clone()));
         let bytes = req.to_borsh().unwrap();
         let back = MintRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
@@ -358,11 +609,8 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: "did:octo:bad".into(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let mut req = sample_request();
+        req.holder_did = "did:octo:bad".into();
         let err = handler.handle(&req).unwrap_err();
         assert!(matches!(err, ProtocolError::InvalidDid(_)));
     }
@@ -384,11 +632,7 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         // Payload kind is unchanged.
@@ -407,11 +651,7 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         assert_eq!(env.bundle.token_v2.chain_depth, 0, "root mint = depth 0");
@@ -422,6 +662,157 @@ mod tests {
         assert!(env.bundle.token_v2.chain_depth <= MAX_CHAIN_DEPTH);
     }
 
+    /// The request and its authorized body must agree.
+    ///
+    /// The body is the request without its proof, and the two are listed
+    /// separately — the duplication is guarded here. A field added to one
+    /// and forgotten in the other would make the proof authorize a request
+    /// nobody sent.
+    #[test]
+    fn the_request_and_its_body_agree() {
+        let req = sample_request();
+        let body_bytes = borsh::to_vec(&req.body()).expect("borsh");
+        let proof_bytes = borsh::to_vec(&req.holder_proof).expect("borsh");
+        let wire = req.to_borsh().expect("borsh");
+        assert_eq!(
+            wire,
+            [body_bytes.clone(), proof_bytes].concat(),
+            "the wire form must be the body followed by the proof"
+        );
+        assert!(
+            wire.starts_with(&body_bytes),
+            "the authorized body must be a prefix of the wire form"
+        );
+    }
+
+    /// A proof made for one mint request does not verify for another.
+    ///
+    /// The context is the digest of the request the proof authorizes
+    /// (RFC-0976 §The context), so a proof is valid for exactly one
+    /// request. Without that, a holder's proof could be lifted out of one
+    /// mint and replayed into another.
+    #[test]
+    fn a_proof_made_for_another_request_does_not_verify() {
+        let id = sample_identity();
+        let reg = sample_registry();
+        let handler = MintHandler::new(&id, &*reg);
+
+        // A request with a different capability root: the same holder, the
+        // same proof bytes, a different request.
+        let mut other = sample_request();
+        other.capability = [0xcd; 32];
+        let err = handler.handle(&other).unwrap_err();
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(ref msg) if msg.contains("holder proof")),
+            "a proof for another request must not verify: {err:?}"
+        );
+    }
+
+    /// An echo that does not name the supplied key is refused, and the
+    /// diagnostic names **both** values.
+    ///
+    /// The refusal is **by key** (RFC-0976 Rule G5): the canonical form
+    /// and the signature form are two spellings of one key and both are
+    /// accepted for it, while the retired hex spelling, a scoped DID and a
+    /// string that is not a DID are not.
+    #[test]
+    fn an_echo_that_does_not_name_the_key_is_refused() {
+        let id = sample_identity();
+        let reg = sample_registry();
+        let handler = MintHandler::new(&id, &*reg);
+
+        // The canonical form of a *different* key.
+        let mut req = sample_request();
+        let mut other_key = [0u8; 32];
+        for (i, b) in other_key.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x77);
+        }
+        req.holder_did = octo_ident::did_forms::canonical_did_from_key(&other_key).to_string();
+        let err = handler.handle(&req).unwrap_err();
+        let ProtocolError::AuthorizationFailed(msg) = err else {
+            panic!("a mismatched echo must be refused: {err:?}");
+        };
+        assert!(
+            msg.contains(&req.holder_did) && msg.contains(&sample_holder_canonical_did()),
+            "the diagnostic must name both values: {msg}"
+        );
+
+        // A scoped DID is a DID with a fragment; it names something else.
+        let mut scoped = sample_request();
+        scoped.holder_did = format!("{}#key-1", sample_holder_canonical_did());
+        assert!(
+            handler.handle(&scoped).is_err(),
+            "a scoped DID does not name the key"
+        );
+    }
+
+    /// The signature form of the holder's key is accepted for it.
+    ///
+    /// The two forms are byte-indistinguishable in shape and the tree
+    /// compares **by key**, so a request that echoes the signature form of
+    /// the holder's key is a request that names the key (RFC-0873 §A2).
+    #[test]
+    fn the_signature_form_of_the_holder_key_is_accepted() {
+        let id = sample_identity();
+        let reg = sample_registry();
+        let handler = MintHandler::new(&id, &*reg);
+        let mut req = sample_request();
+        req.holder_did = sample_holder_did();
+        // The proof was made over a body whose echo was the signature form
+        // already (the helper builds it that way), so this request verifies.
+        let out = handler.handle(&req).expect("the signature form names the key");
+        let env = envelope_from(&out);
+        assert_eq!(
+            env.bundle.token_v2.audience_did,
+            sample_holder_canonical_did(),
+            "the stored identity is the derived canonical form either way"
+        );
+    }
+
+    /// The token's chain binds the holder's derived DID.
+    ///
+    /// The issuer's signature does not cover the token's **holder field** —
+    /// the issuer did not choose it and the holder did not sign for it —
+    /// but the caveat chain is the issuer's own commitment, and the
+    /// caveats are in the issuer's signed message. So the chain commits to
+    /// the holder's identity, and the holder's identity cannot be
+    /// re-pointed without breaking the capability.
+    ///
+    /// The caveat carries the **derived** DID, never the request's echo.
+    #[test]
+    fn the_caveat_chain_binds_the_derived_holder_did() {
+        let id = sample_identity();
+        let derived = sample_holder_canonical_did();
+
+        // The token the handler mints with: its caveats carry the holder's
+        // derived DID, and the issuer's signature covers the caveats.
+        let token = CapabilityToken::mint(
+            &[0xab; 32],
+            &id,
+            &derived,
+            &[Caveat::Audience(derived.clone())],
+        )
+        .expect("mint");
+        assert!(
+            token
+                .macaroon
+                .caveats
+                .iter()
+                .any(|c| matches!(c, Caveat::Audience(d) if d == &derived)),
+            "the chain must carry the holder's derived DID: {:?}",
+            token.macaroon.caveats
+        );
+        token.verify_issuer_sig().expect("the issuer's signature covers the caveats");
+
+        // And the mint path's envelope names the same derived DID.
+        let reg = sample_registry();
+        let handler = MintHandler::new(&id, &*reg);
+        let req = sample_request();
+        let out = handler.handle(&req).unwrap();
+        let env = envelope_from(&out);
+        assert_eq!(env.bundle.token_v2.audience_did, derived);
+    }
+
     /// TV3 — envelope `audience_did` matches the request's `holder_did`;
     /// `issuer_did` is the RFC-0873 canonical DID of the minting
     /// identity's public key.
@@ -430,14 +821,16 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
-        assert_eq!(env.bundle.token_v2.audience_did, req.holder_did);
+        // The envelope names the holder's **canonical derived** DID, not
+        // the request's echo: the echo is a display field (RFC-0976 Rule
+        // G5) and the stored identity is derived.
+        assert_eq!(
+            env.bundle.token_v2.audience_did,
+            sample_holder_canonical_did()
+        );
         let expected_issuer_did = octo_ident::did_forms::canonical_did_from_key(
             &id.public_key_bytes_array().expect("32-byte issuer key"),
         );
@@ -454,11 +847,7 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out_a = handler.handle(&req).unwrap();
         let out_b = handler.handle(&req).unwrap();
         let env_a = envelope_from(&out_a);
@@ -483,11 +872,8 @@ mod tests {
         let handler = MintHandler::new(&id, &*reg);
         // Bare form (no `did:octo:` prefix) must fail canonical-codec
         // validation per RFC-0010 F4.
-        let req = MintRequest {
-            holder_did: "not-a-did-at-all".into(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let mut req = sample_request();
+        req.holder_did = "not-a-did-at-all".into();
         let err = handler.handle(&req).unwrap_err();
         assert!(
             matches!(err, ProtocolError::InvalidDid(_)),
@@ -511,18 +897,14 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         let record = octo_cap_macaroon::holder_record::HolderRecord::canonical_de(
             &env.bundle.holder_record_bytes,
         )
         .expect("holder_record_bytes must decode with the canonical_de its docs name");
-        assert_eq!(record.holder_did, sample_did());
+        assert_eq!(record.holder_did, sample_holder_canonical_did());
         assert_eq!(
             record.kind,
             octo_cap_macaroon::holder_kind::HolderKind::V1,
@@ -540,11 +922,7 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         let record = octo_cap_macaroon::holder_record::HolderRecord::canonical_de(
@@ -561,7 +939,7 @@ mod tests {
             found.canonical_ser().unwrap(),
             env.bundle.holder_record_bytes
         );
-        assert_eq!(found.holder_did, sample_did());
+        assert_eq!(found.holder_did, sample_holder_canonical_did());
     }
 
     /// TV7 — `discharge_macaroon_bytes` is empty for a root mint (no
@@ -572,11 +950,7 @@ mod tests {
         let id = sample_identity();
         let reg = sample_registry();
         let handler = MintHandler::new(&id, &*reg);
-        let req = MintRequest {
-            holder_did: sample_did(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         assert!(
@@ -595,8 +969,9 @@ mod tests {
     fn handle_with_ledger_seeds_payment_caveat_budget() {
         use octo_ident::WireDid;
         let id = sample_identity();
-        let holder_did_str = sample_did();
-        let holder_did = WireDid::new(holder_did_str.clone());
+        // The ledger is keyed by the **derived** canonical DID, so the
+        // balance is found under that spelling and not under the echo's.
+        let holder_did = WireDid::new(sample_holder_canonical_did());
         let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
         let reg = sample_registry();
         let handler = MintHandler::with_ledger(&id, &*reg, ledger.clone());
@@ -605,11 +980,7 @@ mod tests {
             "gpt-4",
             u64::MAX,
         );
-        let req = MintRequest {
-            holder_did: holder_did_str.clone(),
-            capability: [0xab; 32],
-            payment_caveat: Some(payment.clone()),
-        };
+        let req = signed_request([0xab; 32], Some(payment.clone()));
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         // Ledger was seeded with caveat.budget keyed by channel_id.
@@ -629,16 +1000,13 @@ mod tests {
     fn handle_without_payment_caveat_does_not_seed_ledger() {
         use octo_ident::WireDid;
         let id = sample_identity();
-        let holder_did_str = sample_did();
-        let holder_did = WireDid::new(holder_did_str.clone());
+        // The ledger is keyed by the **derived** canonical DID, so the
+        // balance is found under that spelling and not under the echo's.
+        let holder_did = WireDid::new(sample_holder_canonical_did());
         let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
         let reg = sample_registry();
         let handler = MintHandler::with_ledger(&id, &*reg, ledger.clone());
-        let req = MintRequest {
-            holder_did: holder_did_str.clone(),
-            capability: [0xab; 32],
-            payment_caveat: None,
-        };
+        let req = sample_request();
         let out = handler.handle(&req).unwrap();
         let env = envelope_from(&out);
         // No payment caveat → no ledger seed → balance is `None`.

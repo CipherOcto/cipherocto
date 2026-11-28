@@ -1,12 +1,12 @@
 # RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from a string
 
-> **Status:** **Accepted (v0.3)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
+> **Status:** **Accepted (v0.4)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review Process.
 
 ## Status
 
-**Accepted (v0.3) — promoted 2026-11-28, amended in place 2026-11-28.** The amendment set is
+**Accepted (v0.4) — promoted 2026-11-28, amended in place 2026-11-28.** The amendment set is
 stated once, in the table below**, and every
 amendment carries its replacement text — the house convention RFC-0874 set for itself
 when it amended RFC-0873.
@@ -995,6 +995,7 @@ Accepted (BLUEPRINT §Mission Lifecycle), and this RFC is Accepted. The phase id
 | `0976a` | `missions/claimed/0976a-derived-identity-and-key-holder-proof.md` | Claimed |
 | `0976b` | `missions/claimed/0976b-asserted-identity-gate.md`                | Claimed |
 | `0976c` | `missions/claimed/0976c-unverified-identity-marker.md`            | Claimed |
+| `0976d` | `missions/claimed/0976d-rfc-0873-amendments.md`                   | Claimed |
 
 ### Phase 1 — the primitive
 
@@ -1019,6 +1020,17 @@ TV-0976-5. **The phase lands with the first data that needs it**: there is no st
 DID today, so the marker is implemented and inert, and the classification it applies is
 decided now so that the first data is handled by a rule rather than by an
 improvisation.
+
+### Phase 4 — the amendments
+
+Phase `0976d`: this document's amendment set is applied to RFC-0873. The two sites
+§Status names — §A1.1, which still named the retired hex form as the fallback DID
+for a key that is not 32 bytes wide, and the non-32-byte-key row of the Implicit
+Assumptions Audit — carry the replacement text this document states once. The
+amended `CapabilitySigner::did()` contract is stated here, in §Data Structures, and
+RFC-0873 refers to it rather than repeating it. **The code landed first**: phase
+`0976a` returned `Option<WireDid>` and retired the fallback, and this phase brings
+the published text onto it.
 
 **The protocols are not this document's phases.** The payloads that carry the key, the
 ledger's write and drain APIs, the capability token, the revocation request and the
@@ -1101,6 +1113,7 @@ re-scoped on its own.
 | 0.1     | 2026-11-27 | Initial draft. The **substrate half** of the identity-derivation work, split from RFC-0975 after the devil's advocate's second-round case that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy. Defines the derived identity (key + computed DID, with no `from_did`), the authenticated identity (derived + verified proof), the key-holder proof over a DCS body that binds the purpose, the request digest and the identity, the unverified marker, and the gate that fails the build with a reviewed exception list and a shrinking baseline. Amends RFC-0873 §A1.1 — the fallback DID is retired and `CapabilitySigner::did()` returns `Option<WireDid>` — and the non-32-byte-key row of RFC-0873's Implicit Assumptions Audit. No other RFC is amended: Rule F5, Rule F8 and §Data Migration Mechanism are RFC-0975's. The proof carries no epoch, because the tree has no authority epoch for an identity and the only `Epoch` it has is clock-derived; the context is the digest of the request the proof authorizes, so a proof is valid for exactly one request. The gate's scope is derived from the workspace manifest, the baseline may only shrink, and the tree's four string-carrying identity types are named rather than claimed to be one. |
 | 0.2     | 2026-11-28 | **Promoted to Accepted.** The **substrate half** of the identity-derivation work, split from RFC-0975 after the devil's advocate's second-round case that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy. It carries the derived identity, the authenticated identity, the key-holder proof over its DCS body, the canonical body, the unverified marker, the `Option<WireDid>` amendment that retires RFC-0873's fallback DID, the gate, and the substrate's rules G1 to G9. Promoted on the maintainer's instruction; **one** maintainer approval is recorded here, and the second approval the house process asks for is outstanding and is to be recorded by the organisation account. Status header updated; file moved via `git mv` to `rfcs/accepted/networking/`. The three phases became missions `0976a` to `0976c`, all claimed, and the phase table above names them.                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3     | 2026-11-28 | **Amended in place while Accepted.** The canonical body's purpose field is amended: it was published as `dcs_serialize_string(purpose)`, which contradicted RFC-0009 §Domain separation — a 16-byte identifier's signable form is its **raw bytes**, not its 36-character textual form — and which did not compile against the type this document itself declares, since a `ProofPurpose` is not a `&str`. The implementation landed the raw form; the published text is brought into line, because the text is the oracle. The replacement is `dcs_serialize_bytes(purpose.as_bytes())`, and TV-0976-6 pins the amended body byte-exactly. No other site is amended: the body's structure, the domain prefix, the algorithm binding, the three bindings, the absence of an epoch and the absence of a timestamp are unchanged. The amendment set is stated once, in §Status, with the replacement text.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 0.4     | 2026-11-28 | **The amendment set is applied, and the fourth phase is named.** The two sites this document's §Status names in RFC-0873 carry the replacement text: §A1.1 loses the fallback DID and states that a key that is not 32 bytes wide has no canonical DID and none is fabricated, and the non-32-byte-key row of the Implicit Assumptions Audit states the residual rather than closing it. The amended `CapabilitySigner::did()` contract is stated here, in §Data Structures, and RFC-0873 refers to it. The phase table gains `0976d`, the mission that applies it. RFC-0873 is amended to v1.12 for this. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## Related RFCs
 

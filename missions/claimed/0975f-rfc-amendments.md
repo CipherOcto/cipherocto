@@ -178,9 +178,10 @@ or the two copies will drift.
 **What was deliberately left alone.**
 
 - **RFC-0873 §A1.1 and the non-32-byte-key audit row.** These are **RFC-0976's**
-  amendment, and RFC-0976 states them once in its own §Status. They are **still
-  unapplied** — RFC-0873 carries no mention of RFC-0976 — and that gap is recorded
-  here rather than silently closed by a mission that does not own it.
+  amendment, and RFC-0976 states them once in its own §Status. They were **still
+  unapplied** when this mission landed, and the gap is recorded here rather than
+  silently closed by a mission that does not own it. **They are applied now**, by
+  mission `0976d-rfc-0873-amendments`, which took the claim on 2026-11-28.
 - **RFC-0874.** Not amended: it governs how the DID forms are _discriminated_, and
   RFC-0975 changes what a boundary is _given_.
 - **RFC-0009.** Not amended: the algorithm registry is used, not changed.

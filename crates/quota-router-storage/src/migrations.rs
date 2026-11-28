@@ -129,6 +129,11 @@ pub const BUILTIN_MIGRATIONS: &[octo_storage_core::_legacy_StaticMigration] = &[
         "create_did_migration_state",
         include_str!("../migrations/v022__create_did_migration_state.sql"),
     ),
+    octo_storage_core::_legacy_StaticMigration::new(
+        23,
+        "create_unverified_identity_markers",
+        include_str!("../migrations/v023__create_unverified_identity_markers.sql"),
+    ),
 ];
 
 /// Substrate-form reference slice. `&[&'static dyn Migration]` is what
@@ -156,6 +161,7 @@ pub(super) static BUILTIN_MIGRATION_CATALOG:
     &BUILTIN_MIGRATIONS[17],
     &BUILTIN_MIGRATIONS[18],
     &BUILTIN_MIGRATIONS[19],
+    &BUILTIN_MIGRATIONS[20],
 ];
 
 /// Migration errors.

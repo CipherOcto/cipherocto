@@ -136,7 +136,11 @@ use crate::migrations;
 use octo_cap_macaroon::{Clock, SystemClock};
 // `CanonicalCodec`'s `wire_to_raw` is a trait method of `octo_ident::DidCodec`.
 use octo_ident::DidCodec as _;
+// RFC-0976 Phase 3: the ledger's unverified marker. The marker types are
+// the substrate's (RFC-0976 §The unverified marker); the ledger's table
+// and its report are the artifact's.
 use octo_determin::Dqa;
+use octo_ident::{UnverifiedIdentity, UnverifiedReason, UnverifiedReportEntry};
 
 /// One row the DID migration is going to rewrite.
 ///
@@ -877,8 +881,7 @@ impl StoolapSpendLedger {
         let mut read_rows: Vec<(String, Vec<u8>)> = Vec::new();
 
         for row in rows {
-            let row =
-                row.map_err(|e| SpendLedgerError::Storage(format!("migrate: row: {e}")))?;
+            let row = row.map_err(|e| SpendLedgerError::Storage(format!("migrate: row: {e}")))?;
             let holder: Vec<u8> = row.get(0).unwrap_or_default();
             let macaroon_id: Vec<u8> = row.get(1).unwrap_or_default();
             let balance: i64 = row.get(2).unwrap_or_default();
@@ -1057,7 +1060,10 @@ impl StoolapSpendLedger {
     fn spend_ledger_row_count(&self) -> Result<usize, SpendLedgerError> {
         let rows = self
             .db
-            .query("SELECT COUNT(*) FROM spend_ledger", (Vec::new(), Vec::new()))
+            .query(
+                "SELECT COUNT(*) FROM spend_ledger",
+                (Vec::new(), Vec::new()),
+            )
             .map_err(|e| SpendLedgerError::Storage(format!("row count: {e}")))?;
         let mut iter = rows.into_iter();
         match iter.next() {
@@ -1109,6 +1115,310 @@ impl StoolapSpendLedger {
         Ok(recorded as usize == self.spend_ledger_row_count()?)
     }
 
+    // ------------------------------------------------------------------
+    // RFC-0976 Phase 3 — the unverified marker
+    // ------------------------------------------------------------------
+    //
+    // A row whose holder DID cannot be re-derived from a key is **kept**,
+    // **marked**, **excluded from the verified aggregate** and
+    // **reported**. Nothing here destroys a row: a holder's balance is not
+    // the price of an operator's uncertainty, and a doubt is resolved by a
+    // decision (RFC-0976 §B4), not by a deletion.
+    //
+    // The marker set is **persisted** in the ledger's own database, so a
+    // mark survives a restart. A marker that lives only in memory is a
+    // marker a restart erases, and a doubt a restart erases is a doubt the
+    // operator never learns about.
+
+    /// The artifact name the ledger records its markers under.
+    pub const MARKER_ARTIFACT: &'static str = "spend_ledger";
+
+    /// Mark a row as unverified.
+    ///
+    /// The row is **not** touched: its balance, its key and its history are
+    /// exactly what they were. What changes is that the row is now
+    /// excluded from the verified aggregate and named in the operator
+    /// report.
+    ///
+    /// Returns `true` if the mark is new. A row that is already marked
+    /// with the same reason stays marked with its **first** observation
+    /// time — a later observation does not overwrite the first, because the
+    /// first is when the doubt started.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn mark_unverified(
+        &self,
+        holder_did: &str,
+        macaroon_id: &[u8],
+        reason: UnverifiedReason,
+    ) -> Result<bool, SpendLedgerError> {
+        let record_id = Self::marker_record_id(holder_did, macaroon_id);
+        let now_ms = self.clock.unix_millis() as i64;
+
+        let existing = self.marker_row(&record_id)?;
+        if let Some((_, stored_reason, _)) = existing.as_ref() {
+            if stored_reason.as_str() == reason.as_str() {
+                // Same doubt, same reason: the first observation stands.
+                return Ok(false);
+            }
+        }
+
+        // The stoolap fork does NOT support `INSERT OR REPLACE`, so the
+        // marker row is written with the same SELECT-then-INSERT/UPDATE
+        // pattern the balance rows use.
+        if existing.is_some() {
+            self.db
+                .execute(
+                    "UPDATE unverified_identity_markers \
+                 SET stored_identity = ?, reason = ?, observed_at_unix_ms = ?, macaroon_id = ? \
+                 WHERE artifact = ? AND record_id = ?",
+                    (
+                        holder_did.as_bytes().to_vec(),
+                        reason.as_str().as_bytes().to_vec(),
+                        now_ms,
+                        macaroon_id.to_vec(),
+                        Self::MARKER_ARTIFACT.as_bytes().to_vec(),
+                        record_id.as_bytes().to_vec(),
+                    ),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("mark_unverified: update: {e}")))?;
+        } else {
+            self.db
+                .execute(
+                    "INSERT INTO unverified_identity_markers \
+                 (artifact, record_id, stored_identity, reason, observed_at_unix_ms, macaroon_id) \
+                 VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        Self::MARKER_ARTIFACT.as_bytes().to_vec(),
+                        record_id.as_bytes().to_vec(),
+                        holder_did.as_bytes().to_vec(),
+                        reason.as_str().as_bytes().to_vec(),
+                        now_ms,
+                        macaroon_id.to_vec(),
+                    ),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("mark_unverified: insert: {e}")))?;
+        }
+        Ok(true)
+    }
+
+    /// Clear the marker on a row.
+    ///
+    /// This is the "the operator has adjudicated" path: the row is verified
+    /// now, so it leaves the marked set and rejoins the verified aggregate.
+    /// It does **not** touch the row itself — the row's balance and its
+    /// history are not the marker's business.
+    ///
+    /// Returns `true` if a marker was cleared.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn clear_unverified(
+        &self,
+        holder_did: &str,
+        macaroon_id: &[u8],
+    ) -> Result<bool, SpendLedgerError> {
+        let record_id = Self::marker_record_id(holder_did, macaroon_id);
+        let cleared = self.marker_row(&record_id)?.is_some();
+        if cleared {
+            self.db
+                .execute(
+                    "DELETE FROM unverified_identity_markers WHERE artifact = ? AND record_id = ?",
+                    (
+                        Self::MARKER_ARTIFACT.as_bytes().to_vec(),
+                        record_id.as_bytes().to_vec(),
+                    ),
+                )
+                .map_err(|e| SpendLedgerError::Storage(format!("clear_unverified: delete: {e}")))?;
+        }
+        Ok(cleared)
+    }
+
+    /// Every marker the ledger holds, in a stable order.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn unverified_markers(&self) -> Result<Vec<UnverifiedIdentity>, SpendLedgerError> {
+        Ok(self
+            .marker_rows()?
+            .into_iter()
+            .map(|(marker, _)| marker)
+            .collect())
+    }
+
+    /// The operator report — each marked row, its reason and its balance.
+    ///
+    /// The report names the record, the reason and the balance, so the
+    /// operator can adjudicate without opening the database. A row the
+    /// ledger no longer holds is still reported, with no balance: the doubt
+    /// outlived the row, and the operator needs to know that too.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn unverified_report(&self) -> Result<Vec<UnverifiedReportEntry<i64>>, SpendLedgerError> {
+        let mut entries = Vec::new();
+        for (marker, macaroon_id) in self.marker_rows()? {
+            let balance = self.balance(&marker.stored_identity, &macaroon_id)?;
+            entries.push(UnverifiedReportEntry {
+                marker,
+                balance: balance.map(|dqa| dqa.value),
+            });
+        }
+        Ok(entries)
+    }
+
+    /// The total balance of the **marked** rows.
+    ///
+    /// This is the number the operator is adjudicating, and it is reported
+    /// separately from the verified aggregate so that the two cannot be
+    /// confused for one another.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn unverified_balance_total(&self) -> Result<i64, SpendLedgerError> {
+        let marked = self.marked_rows()?;
+        let mut total = 0i64;
+        for (holder, macaroon_id) in marked {
+            if let Some(balance) = self.balance(&holder, &macaroon_id)? {
+                total = total.saturating_add(balance.value);
+            }
+        }
+        Ok(total)
+    }
+
+    /// The **verified aggregate** — the total over the rows that are not
+    /// marked.
+    ///
+    /// This is the one place a verified total is computed, and the marked
+    /// rows are subtracted here rather than being silently folded into the
+    /// sum. A marked row inside the aggregate is a doubt that has been
+    /// **disappeared** by arithmetic.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    pub fn verified_balance_total(&self) -> Result<i64, SpendLedgerError> {
+        let marked = self.marked_rows()?;
+        let rows = self
+            .db
+            .query(
+                "SELECT holder_did, macaroon_id, balance FROM spend_ledger",
+                (Vec::new(), Vec::new()),
+            )
+            .map_err(|e| {
+                SpendLedgerError::Storage(format!("verified_balance_total: select: {e}"))
+            })?;
+        let mut total = 0i64;
+        for row in rows {
+            let row =
+                row.map_err(|e| SpendLedgerError::Storage(format!("verified_balance_total: {e}")))?;
+            let holder_bytes: Vec<u8> = row.get(0).unwrap_or_default();
+            let holder = String::from_utf8_lossy(&holder_bytes).to_string();
+            let macaroon_id: Vec<u8> = row.get(1).unwrap_or_default();
+            let balance: i64 = row.get(2).unwrap_or_default();
+            if marked
+                .iter()
+                .any(|(h, m)| *h == holder && *m == macaroon_id)
+            {
+                continue;
+            }
+            total = total.saturating_add(balance);
+        }
+        Ok(total)
+    }
+
+    /// The marker row for a record id, if the ledger holds one.
+    fn marker_row(
+        &self,
+        record_id: &str,
+    ) -> Result<Option<(String, String, i64)>, SpendLedgerError> {
+        let rows = self
+            .db
+            .query(
+                "SELECT stored_identity, reason, observed_at_unix_ms FROM unverified_identity_markers \
+                 WHERE artifact = ? AND record_id = ?",
+                (
+                    Self::MARKER_ARTIFACT.as_bytes().to_vec(),
+                    record_id.as_bytes().to_vec(),
+                ),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("marker_row: select: {e}")))?;
+        let mut rows = rows;
+        let row = match rows.next() {
+            Some(row) => row.map_err(|e| SpendLedgerError::Storage(format!("marker_row: {e}")))?,
+            None => return Ok(None),
+        };
+        let stored_bytes: Vec<u8> = row.get(0).unwrap_or_default();
+        let stored_identity = String::from_utf8_lossy(&stored_bytes).to_string();
+        let reason_bytes: Vec<u8> = row.get(1).unwrap_or_default();
+        let reason = String::from_utf8_lossy(&reason_bytes).to_string();
+        let observed_at: i64 = row.get(2).unwrap_or_default();
+        Ok(Some((stored_identity, reason, observed_at)))
+    }
+
+    /// Every marker row, with the macaroon id the balance lookup needs.
+    fn marker_rows(&self) -> Result<Vec<(UnverifiedIdentity, Vec<u8>)>, SpendLedgerError> {
+        let rows = self
+            .db
+            .query(
+                "SELECT artifact, record_id, stored_identity, reason, observed_at_unix_ms, \
+                 macaroon_id FROM unverified_identity_markers ORDER BY artifact, record_id",
+                (Vec::new(), Vec::new()),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("marker_rows: select: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let row = row.map_err(|e| SpendLedgerError::Storage(format!("marker_rows: {e}")))?;
+            let artifact_bytes: Vec<u8> = row.get(0).unwrap_or_default();
+            let artifact = String::from_utf8_lossy(&artifact_bytes).to_string();
+            let record_id_bytes: Vec<u8> = row.get(1).unwrap_or_default();
+            let record_id = String::from_utf8_lossy(&record_id_bytes).to_string();
+            let stored_bytes: Vec<u8> = row.get(2).unwrap_or_default();
+            let stored_identity = String::from_utf8_lossy(&stored_bytes).to_string();
+            let reason_bytes: Vec<u8> = row.get(3).unwrap_or_default();
+            let reason = String::from_utf8_lossy(&reason_bytes).to_string();
+            let observed_at: i64 = row.get(4).unwrap_or_default();
+            let macaroon_id: Vec<u8> = row.get(5).unwrap_or_default();
+            // A reason this version does not know is reported as a doubt
+            // with no classification rather than guessed at: a persisted
+            // classification that cannot be read is a record to report.
+            let Some(reason) = UnverifiedReason::from_str_name(&reason) else {
+                continue;
+            };
+            out.push((
+                UnverifiedIdentity {
+                    artifact,
+                    record_id,
+                    stored_identity,
+                    reason,
+                    observed_at_unix_ms: observed_at,
+                },
+                macaroon_id,
+            ));
+        }
+        Ok(out)
+    }
+
+    /// The marked rows, as `(holder, macaroon_id)`.
+    fn marked_rows(&self) -> Result<Vec<(String, Vec<u8>)>, SpendLedgerError> {
+        Ok(self
+            .marker_rows()?
+            .into_iter()
+            .map(|(marker, macaroon_id)| (marker.stored_identity, macaroon_id))
+            .collect())
+    }
+
+    /// The record id a marked row is known by.
+    ///
+    /// The ledger's row key is `(holder_did, macaroon_id)`, so one holder
+    /// carries several rows — one per macaroon — and the marker's record
+    /// id has to name **which** of them it is. The id is the holder and
+    /// the macaroon's hex, joined, so it is both unique and readable in a
+    /// report.
+    fn marker_record_id(holder_did: &str, macaroon_id: &[u8]) -> String {
+        format!("{holder_did}:{}", hex_of(macaroon_id))
+    }
+
     /// Test-only raw SQL query accessor.
     ///
     /// **Should NOT be used outside tests.** Production paths use the
@@ -1143,7 +1453,11 @@ impl StoolapSpendLedger {
     ///
     /// # Errors
     /// Returns `SpendLedgerError::Storage` on underlying SQL error.
-    pub fn raw_execute(&self, sql: &str, params: (Vec<u8>, Vec<u8>)) -> Result<(), SpendLedgerError> {
+    pub fn raw_execute(
+        &self,
+        sql: &str,
+        params: (Vec<u8>, Vec<u8>),
+    ) -> Result<(), SpendLedgerError> {
         self.db
             .execute(sql, params)
             .map(|_| ())

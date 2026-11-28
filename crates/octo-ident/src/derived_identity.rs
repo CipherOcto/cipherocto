@@ -23,8 +23,11 @@
 //!   cryptographic proofs) that binds the purpose, the context and the
 //!   identity, so a proof is valid for exactly one request and cannot be
 //!   replayed into another.
-//! - [`UnverifiedIdentity`] is the marker: a stored identity that no key can
-//!   re-derive is **kept**, **marked** and **reported**, never destroyed.
+//! - The **marker** — a stored identity that no key can re-derive is
+//!   **kept**, **marked** and **reported**, never destroyed — lives in
+//!   [`crate::unverified`], because it is a concern of its own: it is about
+//!   what an artifact does with a record it cannot verify, not about how an
+//!   identity is derived.
 //!
 //! The gate that keeps the tree from growing another one lives in
 //! `scripts/lint-asserted-identity.py`; its exception list and its
@@ -445,49 +448,6 @@ pub fn proof_purpose_is_registered(purpose: &ProofPurpose) -> bool {
         .is_registered(purpose)
 }
 
-/// A stored identity that no key can re-derive.
-///
-/// The row is **kept** — a balance is never destroyed by a doubt — but it
-/// is marked, excluded from verified aggregates, and reported.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnverifiedIdentity {
-    /// The artifact that holds the record.
-    pub artifact: String,
-    /// The record's identifier.
-    pub record_id: String,
-    /// The identity as it is stored.
-    pub stored_identity: String,
-    /// Why it is unverified.
-    pub reason: UnverifiedReason,
-    /// When it was observed.
-    pub observed_at_unix_ms: i64,
-}
-
-/// Why a stored identity is unverified.
-///
-/// The three reasons are distinguished because they are different problems
-/// with different remedies, and a single reason would hide the one that
-/// matters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnverifiedReason {
-    /// No key was available to re-derive the identity from.
-    NoKeyAvailable,
-    /// The key was available and the identity does not derive from it.
-    ContradictsItsKey,
-    /// The value is a retired spelling that the artifact has migrated past.
-    RetiredSpelling,
-}
-
-impl std::fmt::Display for UnverifiedReason {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NoKeyAvailable => f.write_str("no key available"),
-            Self::ContradictsItsKey => f.write_str("contradicts its key"),
-            Self::RetiredSpelling => f.write_str("retired spelling"),
-        }
-    }
-}
-
 /// Failure of an identity operation.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum IdentityError {
@@ -549,12 +509,26 @@ mod tests {
 
     #[test]
     fn the_derived_identity_has_no_constructor_from_a_did() {
-        // There is no `from_did` to call. The invariant is that the DID is
-        // computed, so a test cannot construct a contradicting identity.
-        // The check that matters is the type's shape, and the gate's rule
-        // is what keeps a second constructor from being added.
+        // The source is inspected **by name**. The invariant is that no
+        // constructor takes a DID, and a constructor that took one would be
+        // named `from_did` — so the name's absence is the check, and a
+        // second constructor under another name is caught by the gate's
+        // rule rather than by this test.
+        let source = include_str!("derived_identity.rs");
+        // The needle is assembled rather than written out, so that this
+        // test's own source does not contain it.
+        let needle = format!("fn from_{}", "did");
+        assert!(
+            !source.contains(&needle),
+            "DerivedIdentity must have no constructor that takes a DID"
+        );
+        // And the type's shape: the DID is computed from the key.
         let identity = DerivedIdentity::from_public_key(key());
-        assert_eq!(identity.did().as_str(), identity.did().as_str());
+        assert_eq!(
+            identity.did().as_str(),
+            canonical_did_from_key(&key()).as_str(),
+            "the DID is computed from the key, not carried into the type"
+        );
     }
 
     #[test]
@@ -564,8 +538,20 @@ mod tests {
         let signature = signature_did_from_key(&k);
         assert!(echo_names_this_key(canonical.as_str(), &k));
         assert!(echo_names_this_key(signature.as_str(), &k));
+        // The legacy hex spelling names the key, but it is not a DID form:
+        // it does not name the key **as an identity**, and accepting it
+        // would reopen the retired spelling RFC-0873 A1.1 retired.
+        let legacy_hex = format!(
+            "did:octo:{}",
+            k.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
+        assert!(!echo_names_this_key(&legacy_hex, &k));
+        // A scoped DID is a DID with a fragment; it names something else.
+        assert!(!echo_names_this_key(&format!("{}#key-1", canonical.as_str()), &k));
+        // A string that is not a DID at all.
         assert!(!echo_names_this_key("did:octo:zNOTAREALDID", &k));
         assert!(!echo_names_this_key("", &k));
+        assert!(!echo_names_this_key("not-a-did", &k));
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod rich_document;
 pub mod signable_prefix;
 pub mod signature_algorithm;
 pub mod test_helpers;
+pub mod unverified;
 pub mod write_coordinator;
 
 pub use chain::{
@@ -40,8 +41,7 @@ pub use chain::{
 pub use derived_identity::{
     echo_names_this_key, identity_proof_body, proof_purpose_is_registered, register_proof_purpose,
     AuthenticatedIdentity, DerivedIdentity, IdentityError, IdentityProof, ProofContext,
-    ProofPurpose, ProofPurposeRegistry, UnverifiedIdentity, UnverifiedReason,
-    IDENTITY_PROOF_DOMAIN,
+    ProofPurpose, ProofPurposeRegistry, IDENTITY_PROOF_DOMAIN,
 };
 pub use did_forms::{
     canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked,
@@ -67,6 +67,10 @@ pub use signature_algorithm::{
     bootstrap, bootstrap_additional, global, AlgorithmId, AlgorithmRegistry,
     AlgorithmRegistryError, BootstrapError, CircuitId, IdBytes, SignatureAlgorithm, SignatureError,
     VerificationMethodId, ZkSupport,
+};
+pub use unverified::{
+    verified_aggregate, UnverifiedIdentity, UnverifiedMarkerSet, UnverifiedReason,
+    UnverifiedReportEntry,
 };
 pub use write_coordinator::{canonical_hash, DidWriteCoordinator, DidWriteCoordinatorError};
 

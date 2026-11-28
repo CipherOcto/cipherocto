@@ -56,6 +56,19 @@ pub enum WalletError {
     #[error("signable prefix names a different key than this identity's")]
     KeyIdMismatch,
 
+    /// The key has **no** identity, so no DID can be derived for it.
+    ///
+    /// RFC-0976 Rule G3: the canonical DID is derived from a 32-byte key and
+    /// only from a 32-byte key, and a key of another width has **no** DID.
+    /// RFC-0873 A1.1's fallback — a hex spelling for a key with no canonical
+    /// form — is retired, so there is nothing to fabricate here and nothing to
+    /// compare against.
+    ///
+    /// This is a refusal, not a downgrade. A caller that needs the DID of a
+    /// key that has none is holding a key that is not an identity.
+    #[error("this key has no identity: its public key is not 32 bytes, so no canonical DID can be derived")]
+    NoIdentity,
+
     #[error("HSM error: {0}")]
     Hsm(#[from] HsmError),
 

@@ -98,7 +98,13 @@ impl EnvelopeSigner for WalletSignerAdapter {
     }
 
     fn did(&self) -> String {
-        self.identity.did().0
+        // A key of another width has **no** DID (RFC-0976 Rule G3), and a
+        // signer that reports one would report a value that was never an
+        // identity. There is nothing to fall back to.
+        self.identity
+            .did()
+            .map(|d| d.as_str().to_owned())
+            .unwrap_or_default()
     }
 }
 
@@ -2248,7 +2254,10 @@ mod tests {
         let adapter = WalletSignerAdapter::new(identity.clone());
         assert_eq!(
             adapter.did(),
-            identity.did().0,
+            identity
+                .did()
+                .map(|d| d.as_str().to_owned())
+                .unwrap_or_default(),
             "the signer must report the identity it wraps, not a derived label"
         );
     }

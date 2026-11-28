@@ -75,7 +75,7 @@ pub fn next_nonce_counter(operator_did: &Did) -> Result<u64, WalletError> {
 /// **re-key**, never a rewrite of a value the caller cannot read.
 fn canonical_counter_key(operator_did: &Did) -> Did {
     match octo_ident::did_forms::parse_identity_did(operator_did.as_str()) {
-        Ok(wire) => Did(wire.to_string()),
+        Ok(wire) => Did::new(wire.to_string()),
         Err(_) => operator_did.clone(),
     }
 }
@@ -115,7 +115,7 @@ mod tests {
     use super::*;
 
     fn did_for(name: &str) -> Did {
-        Did(name.to_string())
+        Did::new(name.to_string())
     }
 
     #[test]

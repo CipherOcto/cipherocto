@@ -185,7 +185,7 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     for record in &index.records {
         let mut record = record.clone();
         if let Some(canonical) = canonical_by_old.get(record.did.as_str()) {
-            record.did = Did(canonical.clone());
+            record.did = Did::new(canonical.clone());
         }
         records.push(record);
     }
@@ -203,7 +203,7 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     let active_did = index.active_did.as_ref().map(|did| {
         canonical_by_old
             .get(did.as_str())
-            .map_or_else(|| did.clone(), |canonical| Did(canonical.clone()))
+            .map_or_else(|| did.clone(), |canonical| Did::new(canonical.clone()))
     });
 
     // Each rotation event's successor names an identity. When that
@@ -218,7 +218,7 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
         for mut event in std::mem::take(&mut record.rotation_history) {
             match canonical_by_old.get(event.successor_did.as_str()) {
                 Some(canonical) => {
-                    event.successor_did = Did(canonical.clone());
+                    event.successor_did = Did::new(canonical.clone());
                     event.lookup_bearing = true;
                 }
                 None => {

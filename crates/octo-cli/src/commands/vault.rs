@@ -882,7 +882,7 @@ fn active_owner_did() -> Result<String, OctoCliError> {
     // `Locked` unconditionally under the unlock split.
     store
         .active_did()
-        .map(|d| d.0.clone())
+        .map(|d| d.as_str().to_owned())
         .ok_or(OctoCliError::NoActiveIdentity)
 }
 

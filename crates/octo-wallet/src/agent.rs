@@ -1220,7 +1220,7 @@ mod tests {
     #[test]
     fn a_re_registration_of_an_agent_whose_id_moved_is_refused() {
         let manifest = sample_manifest();
-        let holder = Did(manifest.holder_did.clone());
+        let holder = Did::new(manifest.holder_did.clone());
         let mut state = AgentRegistryState {
             records: BTreeMap::new(),
             wallet_root: None,
@@ -1243,7 +1243,7 @@ mod tests {
 
         // The same manifest id under a **different** holder is a
         // different agent: it is registered.
-        let other_holder = Did("did:octo:zOther".to_owned());
+        let other_holder = Did::new("did:octo:zOther".to_owned());
         let second =
             register_into_state(&mut state, &manifest, &other_holder).expect("a second agent");
         assert_ne!(first, second, "a different holder is a different agent");

@@ -719,12 +719,13 @@ impl IdentityKey {
     /// record named one issuer two ways (RFC-0873 Rule F6.1). Both now
     /// return the same string.
     ///
-    /// A key that is **not 32 bytes** has no identity form at all
-    /// (RFC-0873 A1.1): the canonical codec derives its payload from a
-    /// 32-byte key, so there is nothing to hash. Such a key keeps the
-    /// legacy hex spelling, and a caller MUST treat that value as
-    /// unverified (RFC-0873 Rule F8) — the same fallback the
-    /// `CapabilitySigner::did()` default makes, so the two still agree.
+    /// A key that is **not 32 bytes** has **no** identity form at all
+    /// (RFC-0976 Rule G3, which retires RFC-0873 A1.1's fallback): the
+    /// canonical codec derives its payload from a 32-byte key, so there is
+    /// nothing to hash. Such a key has no DID, and this method reports
+    /// `None` — it does not fabricate a spelling for it. "No identity" is a
+    /// state the type can express, and a caller MUST treat it as a mismatch
+    /// rather than as an empty comparison (RFC-0873 Rule F8).
     ///
     /// The switch moved the wallet's recorded DIDs, so it moved with it the
     /// migration that rewrites them: the wallet index moves to version 2,
@@ -733,13 +734,10 @@ impl IdentityKey {
     /// change (RFC-0873 Rules F5 to F11, and §Data Migration Mechanism).
     /// That migration is mission `0873b`.
     #[must_use]
-    pub fn did(&self) -> crate::identity_record::Did {
-        crate::identity_record::Did(match <[u8; 32]>::try_from(self.public_key.as_slice()) {
-            Ok(key) => octo_ident::did_forms::canonical_did_from_key(&key).to_string(),
-            // RFC-0873 A1.1: no identity form exists for a non-32-byte key.
-            // The caller MUST treat this value as unverified (Rule F8).
-            Err(_) => format!("did:octo:{}", hex::encode(&self.public_key)),
-        })
+    pub fn did(&self) -> Option<crate::identity_record::Did> {
+        <[u8; 32]>::try_from(self.public_key.as_slice())
+            .ok()
+            .map(|key| octo_ident::did_forms::canonical_did_from_key(&key))
     }
 
     /// Ed25519 signature over `msg`, with **no** signable prefix.
@@ -1157,16 +1155,17 @@ impl octo_cap_macaroon::CapabilitySigner for IdentityKey {
     /// one implementation. A default that happened to agree today is an
     /// agreement waiting to be broken by a change to either side.
     fn did(&self) -> Option<octo_ident::WireDid> {
-        // The wallet's own `IdentityKey::did()` is the wallet's `Did`
-        // wrapper — a string with no derivation invariant. RFC-0976 Rule G2
-        // retires that wrapper, and this impl is where it goes: the trait
-        // reports the substrate's canonical `WireDid`.
+        // The wallet's own `IdentityKey::did()` **is** the substrate's
+        // `WireDid` — RFC-0976 Rule G2 retires the wallet's local wrapper, and
+        // this impl is where it goes.
         //
         // The value is the same DID the inherent method returns (RFC-0873
         // Rule F6.1): the two must not be able to drift apart again, and
         // the only way to guarantee that is for there to be one
-        // implementation.
-        Some(octo_ident::WireDid::new(IdentityKey::did(self).0))
+        // implementation. A key of another width has no DID at all
+        // (RFC-0976 Rule G3), and the inherent method reports that as
+        // `None` — the trait must not paper over it.
+        IdentityKey::did(self)
     }
 }
 

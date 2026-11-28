@@ -80,42 +80,22 @@ mod serde_lifecycle_state {
     }
 }
 
-/// The canonical DID. Newtype wrapper for `String`.
+/// The canonical DID — **the substrate's** wire form.
 ///
-/// The wrapped string is the canonical wire form `did:octo:z<base58btc>` —
-/// the RFC-0010 canonical codec's encoding of the key's hash. Validation
-/// against `octo_ident::CanonicalCodec` is intentionally NOT done
-/// here — the CLI decides whether to accept legacy forms based on its own
-/// policy. The substrate just carries the bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Did(pub String);
-
-impl Did {
-    /// Borrow the inner DID string.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for Did {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl From<String> for Did {
-    fn from(s: String) -> Self {
-        Self(s)
-    }
-}
-
-impl From<&str> for Did {
-    fn from(s: &str) -> Self {
-        Self(s.to_owned())
-    }
-}
+/// **This is not a wrapper.** RFC-0976 Rule G2 retires the wallet's local
+/// `Did::new(String)` wrapper — a string with no derivation invariant, which could
+/// hold anything and said nothing about the key it was minted from — and
+/// replaces it with the substrate's `octo_ident::WireDid`. The name is kept
+/// as an alias so the wallet's call sites read the way they did; the **type**
+/// is the substrate's, and there is no second identity type in the tree.
+///
+/// The wire form is `did:octo:z<base58btc>` — the RFC-0010 canonical codec's
+/// encoding of the key's hash. Validation against `octo_ident::CanonicalCodec`
+/// is intentionally NOT done here: the CLI decides whether to accept legacy
+/// forms based on its own policy, and a DID that is meant to be *derived*
+/// comes from `octo_ident::did_forms::canonical_did_from_key`, not from a
+/// string.
+pub type Did = octo_ident::WireDid;
 
 /// Identity record (Layer B `[ADD]` — exposed by `identity_record`).
 ///

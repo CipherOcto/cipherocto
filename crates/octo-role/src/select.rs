@@ -359,7 +359,7 @@ pub fn select_with_chain_id(
     //    (RFC-0011-d §7.4). Inside the envelope-build tx this guarantees
     //    every role-binding gets a unique monotonic nonce. Surfaces
     //    `WalletError::NonceUnderflow` if the counter saturates.
-    let nonce = octo_wallet::next_nonce_counter(&Did(operator_did.clone())).map_err(|e| {
+    let nonce = octo_wallet::next_nonce_counter(&Did::new(operator_did.clone())).map_err(|e| {
         RoleError::SigningFailed {
             reason: format!("nonce counter: {e}"),
         }
@@ -1047,13 +1047,13 @@ mod tests {
         let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 
-        let n_pre = octo_wallet::next_nonce_counter(&Did(did.clone())).unwrap();
+        let n_pre = octo_wallet::next_nonce_counter(&Did::new(did.clone())).unwrap();
         let b1 =
             select_with_chain_id("provider", &did, &signer, &default_chain_id(), &store).unwrap();
-        let n_mid = octo_wallet::next_nonce_counter(&Did(did.clone())).unwrap();
+        let n_mid = octo_wallet::next_nonce_counter(&Did::new(did.clone())).unwrap();
         let b2 =
             select_with_chain_id("storage", &did, &signer, &default_chain_id(), &store).unwrap();
-        let n_after = octo_wallet::next_nonce_counter(&Did(did.clone())).unwrap();
+        let n_after = octo_wallet::next_nonce_counter(&Did::new(did.clone())).unwrap();
 
         // The nonce embedded in each binding must be strictly less
         // than the next counter value fetched post-call. Sequence:

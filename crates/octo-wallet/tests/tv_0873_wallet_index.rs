@@ -544,7 +544,7 @@ fn a_legacy_did_still_selects_the_identity_it_names() {
     let mut store = WalletStore::open_at(&tmp.0).expect("open migrates");
 
     store
-        .select(&Did(legacy_did(&KEY_A)))
+        .select(&Did::new(legacy_did(&KEY_A)))
         .expect("the legacy spelling selects the identity it names");
 
     let index = store_index(&tmp.0);
@@ -607,8 +607,8 @@ fn tv_0873_06_a_legacy_did_in_the_index_still_binds() {
 
     // The legacy spelling resolves — through the recorded mapping — to
     // the same identity the canonical spelling names.
-    let legacy = Did(legacy_did(&KEY_A));
-    let canonical = Did(canonical_did(&KEY_A));
+    let legacy = Did::new(legacy_did(&KEY_A));
+    let canonical = Did::new(canonical_did(&KEY_A));
 
     let by_legacy = store
         .identity_record(&legacy)

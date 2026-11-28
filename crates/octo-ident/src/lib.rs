@@ -33,19 +33,19 @@ pub mod signature_algorithm;
 pub mod test_helpers;
 pub mod write_coordinator;
 
-pub use derived_identity::{
-    echo_names_this_key, identity_proof_body, proof_purpose_is_registered,
-    register_proof_purpose, AuthenticatedIdentity, DerivedIdentity, IdentityError,
-    IdentityProof, ProofContext, ProofPurpose, ProofPurposeRegistry, UnverifiedIdentity,
-    UnverifiedReason, IDENTITY_PROOF_DOMAIN,
-};
-pub use did_forms::{
-    canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked, legacy_hex_did_to_key,
-    parse_identity_did, signature_did_from_key,
-};
 pub use chain::{
     ChainId, ChainNamespace, ChainNamespaceError, NamespaceVariant, CIPHEROCTO_MAINNET,
     CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
+};
+pub use derived_identity::{
+    echo_names_this_key, identity_proof_body, proof_purpose_is_registered, register_proof_purpose,
+    AuthenticatedIdentity, DerivedIdentity, IdentityError, IdentityProof, ProofContext,
+    ProofPurpose, ProofPurposeRegistry, UnverifiedIdentity, UnverifiedReason,
+    IDENTITY_PROOF_DOMAIN,
+};
+pub use did_forms::{
+    canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked,
+    legacy_hex_did_to_key, parse_identity_did, signature_did_from_key,
 };
 pub use in_memory_did_registry::InMemoryDidRegistry;
 pub use registry::{DidDocument, DidRegistry, DidRegistryError};
@@ -182,6 +182,52 @@ impl WireDid {
     }
 }
 
+/// Wrap a wire string.
+///
+/// This is the tree's established construction path for a wire DID
+/// (`octo_ident::WireDid::new`), and it performs **no** shape validation:
+/// the caller is responsible for it. It is a convenience, not a second
+/// derivation — the derivation is `octo_ident::did_forms::canonical_did_from_key`
+/// and `signature_did_from_key`, and a DID that is meant to be *derived*
+/// comes from those, not from a string.
+impl From<String> for WireDid {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+/// Wrap a wire string borrowed from a `&str`.
+impl From<&str> for WireDid {
+    fn from(s: &str) -> Self {
+        Self(s.to_owned())
+    }
+}
+
+/// Serde for [`WireDid`].
+///
+/// The form is the **transparent string**: the wire form is a string, and
+/// the tree's persisted documents already hold it as one. This is what lets
+/// RFC-0976 Rule G2 replace the wallet's local `Did(String)` wrapper with
+/// the substrate's `WireDid` without changing a byte of a persisted
+/// document.
+#[cfg(feature = "serde")]
+mod wire_did_serde {
+    use super::WireDid;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    impl Serialize for WireDid {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.serialize_str(&self.0)
+        }
+    }
+
+    impl<'de> Deserialize<'de> for WireDid {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            String::deserialize(deserializer).map(WireDid)
+        }
+    }
+}
+
 /// Legacy wire form: `did:octo:b<base32-no-pad of 52 bytes>` (62 chars).
 ///
 /// Used during the 6-month dual-parse window that opens at Mission 0010-a ship
@@ -237,7 +283,9 @@ pub enum DidError {
     HashPartMismatch,
 
     /// The deprecation window has closed and the legacy form is no longer accepted.
-    #[error("legacy DID form post-deprecation-window; mint a canonical DID via CanonicalCodec::mint")]
+    #[error(
+        "legacy DID form post-deprecation-window; mint a canonical DID via CanonicalCodec::mint"
+    )]
     LegacyFormExpired,
 }
 

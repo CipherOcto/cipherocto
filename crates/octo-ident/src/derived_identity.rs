@@ -36,9 +36,7 @@ use std::sync::{OnceLock, RwLock};
 use uuid::Uuid;
 
 use crate::did_forms::{canonical_did_from_key, signature_did_from_key};
-use crate::signature_algorithm::{
-    AlgorithmId, AlgorithmRegistryError, IdBytes, SignatureError,
-};
+use crate::signature_algorithm::{AlgorithmId, AlgorithmRegistryError, IdBytes, SignatureError};
 use crate::WireDid;
 use octo_determin::dcs::{dcs_serialize_bytes, dcs_serialize_string, dcs_serialize_struct};
 
@@ -219,7 +217,10 @@ impl std::fmt::Debug for IdentityProof {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IdentityProof")
             .field("algorithm", &self.algorithm)
-            .field("signature", &format_args!("<{} bytes>", self.signature.len()))
+            .field(
+                "signature",
+                &format_args!("<{} bytes>", self.signature.len()),
+            )
             .finish()
     }
 }
@@ -332,13 +333,19 @@ pub fn identity_proof_body(
         // that the textual form is not the signable one — a body that
         // signed the textual form would be signing a different byte
         // string from the one RFC-0009's own prefix commits to.
-        (0, dcs_serialize_bytes(purpose.as_bytes()).unwrap_or_default()),
+        (
+            0,
+            dcs_serialize_bytes(purpose.as_bytes()).unwrap_or_default(),
+        ),
         (1, dcs_serialize_bytes(context.digest()).unwrap_or_default()),
         (
             2,
             dcs_serialize_string(identity.did().as_str()).unwrap_or_default(),
         ),
-        (3, dcs_serialize_bytes(identity.public_key()).unwrap_or_default()),
+        (
+            3,
+            dcs_serialize_bytes(identity.public_key()).unwrap_or_default(),
+        ),
     ];
     let borrowed: Vec<(u32, &[u8])> = fields
         .iter()
@@ -570,7 +577,9 @@ mod tests {
         let body = identity_proof_body(&purpose, &context, &identity, algorithm);
 
         assert!(body.starts_with(IDENTITY_PROOF_DOMAIN));
-        assert!(body.windows(IDENTITY_PROOF_DOMAIN.len()).any(|w| w == IDENTITY_PROOF_DOMAIN));
+        assert!(body
+            .windows(IDENTITY_PROOF_DOMAIN.len())
+            .any(|w| w == IDENTITY_PROOF_DOMAIN));
         // The purpose, the context digest and the DID are all in the body.
         assert!(body
             .windows(context.digest().len())

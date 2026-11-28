@@ -166,7 +166,12 @@ async-trait = "0.1"
 
 # Mission 0010-d: AudienceId::from_str calls `CanonicalCodec::parse` to
 # validate canonical DID shape at the wallet boundary (RFC-0010 F4).
-octo-ident = { path = "../octo-ident" }
+#
+# The `serde` feature is required by RFC-0976 Rule G2: the wallet's local
+# `Did(String)` wrapper is retired in favour of the substrate's `WireDid`,
+# and `IdentityRecord` persists that type. The feature adds the transparent
+# string serde for `WireDid`, so a persisted document's bytes do not change.
+octo-ident = { path = "../octo-ident", features = ["serde"] }
 
 # Mission 0009-c: the Ed25519 `SignatureAlgorithm` implementation, so
 # `IdentityKey::verify` dispatches through `AlgorithmRegistry` instead of

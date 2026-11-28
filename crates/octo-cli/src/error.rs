@@ -5020,7 +5020,7 @@ mod tests {
     /// CLI enum from RFC-0011-b days.
     #[test]
     fn tv_x_30_identity_not_found_maps_to_exit_4_no_new_slot() {
-        let did = octo_wallet::Did("did:octo:0xaa".to_string());
+        let did = octo_wallet::Did::new("did:octo:0xaa".to_string());
         let e: OctoCliError = octo_wallet::WalletError::IdentityNotFound(did).into();
         match &e {
             OctoCliError::IdentityNotFound(s) => {
@@ -5133,7 +5133,7 @@ mod tests {
             // from the impl's or-pattern left all 553 tests green.
             octo_wallet::WalletError::RotationEventMissing,
             octo_wallet::WalletError::SuccessorKeyMismatch {
-                did: octo_wallet::Did("did:octo:mismatched-successor".to_owned()),
+                did: octo_wallet::Did::new("did:octo:mismatched-successor".to_owned()),
             },
         ];
         let case_count = cases.len();

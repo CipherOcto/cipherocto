@@ -690,7 +690,7 @@ pub fn whoami(cli: &Octo) -> Result<(), OctoCliError> {
         )))
     })?;
     let output = WhoamiOutput {
-        did: record.did.0.clone(),
+        did: record.did.as_str().to_owned(),
         pubkey_hex: hex::encode(record.pubkey_bytes),
         lifecycle_state: format!("{:?}", record.lifecycle),
         hsm_slot: record.hsm_slot,
@@ -710,7 +710,7 @@ pub fn show(did_arg: Option<&str>, cli: &Octo) -> Result<(), OctoCliError> {
     block_auditor(cli, "identity show")?;
     let store = octo_wallet::WalletStore::open().map_err(map_wallet_open_error)?;
     let did = match did_arg {
-        Some(s) => octo_wallet::Did(s.to_string()),
+        Some(s) => octo_wallet::Did::new(s.to_string()),
         // Metadata read: the active DID is a store index field, not a
         // key. `try_active_identity` is the signing primitive and
         // returns `Locked` unconditionally under the unlock split.
@@ -720,9 +720,9 @@ pub fn show(did_arg: Option<&str>, cli: &Octo) -> Result<(), OctoCliError> {
             .ok_or(OctoCliError::NoActiveIdentity)?,
     };
     let record = octo_wallet::identity_record_fn(&store, &did)
-        .map_err(|_| OctoCliError::IdentityNotFound(did.0.clone()))?;
+        .map_err(|_| OctoCliError::IdentityNotFound(did.as_str().to_owned()))?;
     let output = IdentityShowOutput {
-        did: record.did.0.clone(),
+        did: record.did.as_str().to_owned(),
         pubkey_hex: hex::encode(record.pubkey_bytes),
         lifecycle_state: format!("{:?}", record.lifecycle),
         rotation_history: record
@@ -732,7 +732,7 @@ pub fn show(did_arg: Option<&str>, cli: &Octo) -> Result<(), OctoCliError> {
                 rotation_id: hex::encode(e.rotation_id),
                 started_at: unix_to_rfc3339(e.started_at_unix),
                 grace_expires_at: unix_to_rfc3339(e.grace_expires_at_unix),
-                successor_did: e.successor_did.0,
+                successor_did: e.successor_did.as_str().to_owned(),
                 signature_proof: RedactedHex(e.signature_proof.to_vec()),
             })
             .collect(),
@@ -807,7 +807,11 @@ pub fn rotate(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCliError> {
     // successor. A `--dry-run` preview is the only case where the
     // placeholder is truthful, and it is rendered from the same
     // capture below so the two paths cannot drift.
-    let new_did = successor.did().0.clone();
+    let new_did = successor
+        .did()
+        .expect("the successor seed is 32 bytes wide, so it has an identity")
+        .as_str()
+        .to_owned();
     // Pastejacking preview, printed AFTER the successor DID is known
     // so it can report the real value. It used to print
     // `new_did_placeholder=pending` on every run - including the
@@ -817,7 +821,8 @@ pub fn rotate(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCliError> {
     // rotation preview it never performed.
     eprintln!(
         "would rotate: old_did={}, new_did={}, grace=24h",
-        old_did.0, new_did
+        old_did.as_str(),
+        new_did
     );
     let now = chrono::Utc::now().timestamp().max(0) as u64;
     let proof = if cli.mode.dry_run {
@@ -864,7 +869,7 @@ pub fn rotate(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCliError> {
     };
     let output = IdentityRotateOutput {
         new_did,
-        old_did: old_did.0,
+        old_did: old_did.as_str().to_owned(),
         grace_expires_at,
         signature_proof: RedactedHex(proof.to_vec()),
     };
@@ -918,7 +923,7 @@ pub fn revoke(reason: &str, passphrase_stdin: bool, cli: &Octo) -> Result<(), Oc
     };
     eprintln!(
         "would revoke: did={}, reason={}",
-        did.0,
+        did.as_str(),
         redact_string(reason)
     );
 
@@ -955,7 +960,7 @@ pub fn revoke(reason: &str, passphrase_stdin: bool, cli: &Octo) -> Result<(), Oc
     // operator must keep their own copy - the wallet retains nothing.
     let _ = reason;
     let output = IdentityRevokeOutput {
-        did: did.0,
+        did: did.as_str().to_owned(),
         revoked_at,
         terminal: true,
     };
@@ -1192,15 +1197,15 @@ pub fn register(
             )))
         })?;
         let lifecycle_now = record.lifecycle;
-        let active_did_now: Option<String> = store.active_did().map(|d| d.0.clone());
+        let active_did_now: Option<String> = store.active_did().map(|d| d.as_str().to_owned());
         // `active_now` is the substrate's post-condition, not the flag
         // that was passed. `register` promotes the new record only when
         // the wallet had no active identity, so echoing `activate` told
         // the operator the pointer had moved when on a populated wallet
         // it had not. Read the pointer back instead.
-        let active_now = active_did_now.as_deref() == Some(did.0.as_str());
+        let active_now = active_did_now.as_deref() == Some(did.as_str());
         (
-            did.0,
+            did.as_str().to_owned(),
             hex::encode(key_pubkey),
             format!("{lifecycle_now:?}"),
             active_now,
@@ -1280,7 +1285,7 @@ pub fn select(did: &str, cli: &Octo) -> Result<(), OctoCliError> {
     // Pastejacking defense: echo the canonical payload BEFORE any
     // substrate mutation.
     eprintln!("would select: did={did}");
-    let parsed = octo_wallet::Did(did.to_string());
+    let parsed = octo_wallet::Did::new(did.to_string());
     // Both envelope fields are resolved from the substrate, never
     // hard-coded. The previous revision computed `previous` and
     // `record` inside the `!dry_run` arm, discarded both with `let
@@ -1297,12 +1302,12 @@ pub fn select(did: &str, cli: &Octo) -> Result<(), OctoCliError> {
         let mut store = octo_wallet::WalletStore::open().map_err(map_wallet_open_error)?;
         // Capture the previous active pointer for the output envelope
         // BEFORE mutating the store.
-        previous_active_did = store.active_did().map(|d| d.0.clone());
+        previous_active_did = store.active_did().map(|d| d.as_str().to_owned());
         store.select(&parsed).map_err(OctoCliError::from)?;
         // Look up the just-selected record for the lifecycle label.
         let record = store.identity_record(&parsed).map_err(|e| match e {
             octo_wallet::WalletError::IdentityNotFound(_) => {
-                OctoCliError::IdentityNotFound(parsed.0.clone())
+                OctoCliError::IdentityNotFound(parsed.as_str().to_owned())
             }
             other => OctoCliError::Internal(sanitize_substrate_error(&other.to_string())),
         })?;
@@ -1317,7 +1322,7 @@ pub fn select(did: &str, cli: &Octo) -> Result<(), OctoCliError> {
         lifecycle_state = "<not-read: dry-run>".to_string();
     }
     let output = IdentitySelectOutput {
-        did: parsed.0,
+        did: parsed.as_str().to_owned(),
         previous_active_did,
         lifecycle_state,
     };
@@ -1361,16 +1366,16 @@ pub fn list(cli: &Octo) -> Result<(), OctoCliError> {
     // asymmetry here is what makes `redacted: false` a fact rather
     // than an inconsistency a consumer has to discover.
     let store = octo_wallet::WalletStore::open().map_err(map_wallet_open_error)?;
-    let active_did = store.active_did().map(|d| d.0.clone());
+    let active_did = store.active_did().map(|d| d.as_str().to_owned());
     let records = store.list_records();
     let rows: Vec<IdentityListRow> = records
         .iter()
         .map(|r| IdentityListRow {
-            did: r.did.0.clone(),
+            did: r.did.as_str().to_owned(),
             pubkey_hex: hex::encode(&r.pubkey_bytes),
             lifecycle_state: format!("{:?}", r.lifecycle),
             registered_at: unix_to_rfc3339(r.registered_at_unix),
-            active: active_did.as_deref() == Some(r.did.0.as_str()),
+            active: active_did.as_deref() == Some(r.did.as_str()),
         })
         .collect();
     let total = rows.len();
@@ -1429,7 +1434,7 @@ pub fn rotate_complete(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCli
         // completed rotation - after which the successor is the active
         // identity - told the operator nothing about which DID is now
         // active.
-        let old_did = unlocked.did().0.clone();
+        let old_did = unlocked.did().as_str().to_owned();
         unlocked
             .complete_rotation(now)
             .map_err(OctoCliError::from)?;
@@ -1440,11 +1445,14 @@ pub fn rotate_complete(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCli
         // absent pointer to `""`, which is the empty-DID shape R5 was
         // chartered to eliminate - a blank field in a success envelope
         // is worse than a refusal, because it looks like data.
-        let new_did = store.active_did().map(|d| d.0.clone()).ok_or_else(|| {
-            OctoCliError::Internal(
-                "rotation completed but the store reports no active identity".to_owned(),
-            )
-        })?;
+        let new_did = store
+            .active_did()
+            .map(|d| d.as_str().to_owned())
+            .ok_or_else(|| {
+                OctoCliError::Internal(
+                    "rotation completed but the store reports no active identity".to_owned(),
+                )
+            })?;
         if new_did == old_did {
             return Err(OctoCliError::Internal(
                 "rotation completed but the active identity did not change".to_owned(),
@@ -1539,10 +1547,10 @@ pub fn rotate_abort(
         // are the thing to read first.
         let aborted_at_unix = chrono::Utc::now().timestamp().max(0) as u64;
         unlocked.abort_rotation().map_err(OctoCliError::from)?;
-        let handle_did = unlocked.did().0.clone();
+        let handle_did = unlocked.did().as_str().to_owned();
         let restored_did = store
             .active_did()
-            .map(|d| d.0.clone())
+            .map(|d| d.as_str().to_owned())
             .filter(|d| *d == handle_did)
             .ok_or_else(|| {
                 OctoCliError::Internal(
@@ -1617,7 +1625,7 @@ pub fn unlock(passphrase_stdin: bool, cli: &Octo) -> Result<(), OctoCliError> {
     // `unlock`; the store's `active_did()` could in principle be
     // different (an interleaving select call), but per substrate
     // contract the handle's DID is what was just unlocked.
-    let did = unlocked.did().0.clone();
+    let did = unlocked.did().as_str().to_owned();
     let pubkey_hex = hex::encode(unlocked.active_identity().public_key_bytes());
     // The handle is dropped at the end of this scope; the seed
     // buffer is zeroized on drop (Zeroizing<Vec<u8>>) and the
@@ -2975,7 +2983,7 @@ pub(crate) mod tests {
         let reg = fn_body_code(src, "pub fn register(", "pub fn select(");
         // The whole committed-arm sequence in ONE needle. Each
         // conjunct separately is defeatable by shadowing - a later
-        // `let did = Did(String::new())` satisfies `let did = store`
+        // `let did = Did::new(String::new())` satisfies `let did = store`
         // and the destructure while discarding the substrate return,
         // and the envelope then reports an empty DID that the
         // `active_now` comparison also matches, self-consistently
@@ -3039,7 +3047,7 @@ pub(crate) mod tests {
                 panic!("the committed arm must build a facts tuple from the substrate: {reg}")
             });
         assert!(
-            tuple.contains("did.0,") && tuple.contains("hex::encode(key_pubkey)"),
+            tuple.contains("did.as_str().to_owned(),") && tuple.contains("hex::encode(key_pubkey)"),
             "the committed arm's tuple must carry the substrate DID and pubkey, not empty \
              strings: {tuple}"
         );
@@ -3069,8 +3077,8 @@ pub(crate) mod tests {
              pinning only the `hex::encode` conjunct lets a constant through: {reg}"
         );
         assert!(
-            reg.contains("store.active_did().map(|d| d.0.clone()) == Some(did.0.as_str())")
-                || reg.contains("active_did_now.as_deref() == Some(did.0.as_str())"),
+            reg.contains("store.active_did().map(|d| d.as_str().to_owned()) == Some(did.as_str())")
+                || reg.contains("active_did_now.as_deref() == Some(did.as_str())"),
             "active_now must be the pointer read back from the store, compared to the new \
              DID - not the activate flag echoed: {reg}"
         );
@@ -3093,7 +3101,7 @@ pub(crate) mod tests {
         // successor promoted, so BOTH DIDs are knowable.
         let complete = fn_body_code(src, "pub fn rotate_complete(", "pub fn rotate_abort(");
         assert!(
-            complete.contains("let old_did = unlocked.did().0.clone()")
+            complete.contains("let old_did = unlocked.did().as_str().to_owned()")
                 && complete.contains(".active_did()")
                 && complete.contains("let new_did = store"),
             "rotate-complete must read the predecessor from the handle and the successor \
@@ -3139,7 +3147,7 @@ pub(crate) mod tests {
         // rotate-abort: abort restores THIS handle's record to Active.
         let abort = fn_body_code(src, "pub fn rotate_abort(", "pub fn is_dev_mode(");
         // The BINDING alone is not enough: a mutation that keeps
-        // `let restored_did = unlocked.did().0.clone();` and then
+        // `let restored_did = unlocked.did().as_str().to_owned();` and then
         // returns `String::new()` as the arm's tail is a dead store -
         // the value is computed and discarded - and passed an
         // existence check. So the assertion pins the tail: the
@@ -3147,7 +3155,7 @@ pub(crate) mod tests {
         assert!(
             abort.contains(
                 "unlocked.abort_rotation().map_err(OctoCliError::from)?;\n        \
-                 let handle_did = unlocked.did().0.clone();"
+                 let handle_did = unlocked.did().as_str().to_owned();"
             ) && abort.contains("let (restored_did, aborted_at_unix) = abort_facts")
                 && abort.contains("restored_did,"),
             "the committed arm must RETURN the restored DID, and the store read must come \
@@ -3200,7 +3208,7 @@ pub(crate) mod tests {
     /// `tv_x_c_39` and its predecessors are source assertions, and a
     /// source assertion cannot tell a substrate-derived value from a
     /// placeholder when both are just expressions. Two reviewer
-    /// mutations exploited exactly that: `let did = Did(String::new())`
+    /// mutations exploited exactly that: `let did = Did::new(String::new())`
     /// shadowing the substrate return, and
     /// `let restored_did = String::new()` keeping the correct tail.
     /// Every additional needle closed one and left the next open.
@@ -3254,8 +3262,8 @@ pub(crate) mod tests {
             .expect("record for the active DID");
 
         assert_eq!(
-            active.0,
-            store.identity_record(active).expect("record").did.0,
+            *active,
+            store.identity_record(active).expect("record").did,
             "the promoted identity must be the one the pointer names"
         );
         // The DID is derived from the 32-byte seed, so the record's
@@ -3265,9 +3273,9 @@ pub(crate) mod tests {
         // is well-formed - the substrate side - and the register
         // envelope side is covered by tv_x_c_39's data-flow pins.
         assert!(
-            !record.did.0.is_empty() && record.did.0.starts_with("did:octo:"),
+            !record.did.as_str().is_empty() && record.did.as_str().starts_with("did:octo:"),
             "the persisted DID must be a canonical DID, got {:?}",
-            record.did.0
+            record.did.as_str()
         );
         assert_eq!(
             record.lifecycle,
@@ -3372,8 +3380,8 @@ pub(crate) mod tests {
                 .unlock("correct-horse-battery-staple", &mut seed_out)
                 .expect("unlock the in-flight rotation");
             assert_eq!(
-                unlocked.did().0,
-                predecessor.0,
+                *unlocked.did(),
+                predecessor,
                 "unlock must hand back the predecessor that begin_rotation left Rotating"
             );
             unlocked.abort_rotation().expect("abort_rotation");
@@ -3574,7 +3582,7 @@ pub(crate) mod tests {
         // that a reader would assume makes the value unknown.
         let body = fn_body_code(src, "pub fn rotate(", "pub fn revoke(");
         let derive = body
-            .find("let new_did = successor.did().0.clone();")
+            .find("let new_did = successor")
             .expect("rotate must derive new_did from the successor key");
         let dry_branch = body
             .find("let proof = if cli.mode.dry_run {")
@@ -4389,7 +4397,7 @@ pub(crate) mod tests {
         // existing exit-4 variant via the From<WalletError> impl —
         // no new slot, per mission AC-2.
         assert!(
-            body.contains("IdentityNotFound(parsed.0.clone())"),
+            body.contains("IdentityNotFound(parsed.as_str().to_owned())"),
             "select must surface substrate IdentityNotFound at the existing slot-4 variant: {body}"
         );
     }
@@ -4732,7 +4740,7 @@ pub(crate) mod tests {
             "rotate must not emit the pending placeholder as its new_did: {body}"
         );
         let capture = body
-            .find("let new_did = successor.did()")
+            .find("let new_did = successor")
             .expect("rotate must capture the successor DID before begin_rotation consumes it");
         let consumed = body
             .find("begin_rotation(")
@@ -5054,7 +5062,7 @@ pub(crate) mod tests {
         register(label, &pass_file, true, Some(&seed_file), &cli).expect("seed the store");
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen");
-        let did = store.active_did().expect("active DID").0.clone();
+        let did = store.active_did().expect("active DID").as_str().to_owned();
         drop(store);
         (home, dir, root, did)
     }
@@ -5133,9 +5141,9 @@ pub(crate) mod tests {
         let dids: Vec<String> = store
             .list_records()
             .iter()
-            .map(|r| r.did.0.clone())
+            .map(|r| r.did.as_str().to_owned())
             .collect();
-        let before = store.active_did().expect("active DID").0.clone();
+        let before = store.active_did().expect("active DID").as_str().to_owned();
         assert_eq!(
             dids.len(),
             2,
@@ -5161,7 +5169,7 @@ pub(crate) mod tests {
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen after dry-run");
         assert_eq!(
-            store.active_did().expect("active DID").0,
+            store.active_did().expect("active DID").as_str(),
             before,
             "a dry-run select must not move the active pointer. The pointer moved, so the guard \
              was crossed and the preview changed which identity the wallet signs with"
@@ -5190,7 +5198,7 @@ pub(crate) mod tests {
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen");
         let record = store
-            .identity_record(&octo_wallet::Did(did.clone()))
+            .identity_record(&octo_wallet::Did::new(did.clone()))
             .expect("record");
         assert_eq!(
             record.lifecycle,
@@ -5233,7 +5241,7 @@ pub(crate) mod tests {
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen");
         let record = store
-            .identity_record(&octo_wallet::Did(did.clone()))
+            .identity_record(&octo_wallet::Did::new(did.clone()))
             .expect("record");
         assert_eq!(
             record.lifecycle,
@@ -5276,7 +5284,7 @@ pub(crate) mod tests {
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen");
         let record = store
-            .identity_record(&octo_wallet::Did(did.clone()))
+            .identity_record(&octo_wallet::Did::new(did.clone()))
             .expect("record");
         assert_eq!(
             record.lifecycle,
@@ -5335,7 +5343,7 @@ pub(crate) mod tests {
 
         let store = octo_wallet::WalletStore::open_at(&root).expect("reopen");
         let record = store
-            .identity_record(&octo_wallet::Did(did.clone()))
+            .identity_record(&octo_wallet::Did::new(did.clone()))
             .expect("record");
         assert_eq!(
             record.lifecycle,
@@ -5351,7 +5359,10 @@ pub(crate) mod tests {
         // inferred. Asserting its absence says which mutation this
         // catches, which a record count alone would not.
         let successor = octo_wallet::IdentityKey::from_seed([1u8; 32]);
-        let successor_did = octo_wallet::Did(successor.did().0.clone());
+        let successor_did = successor
+            .did()
+            .expect("the successor seed is 32 bytes wide, so it has an identity")
+            .clone();
         assert!(
             store.identity_record(&successor_did).is_err(),
             "a dry-run rotate must not append the successor record. The successor is derived from \
@@ -6049,16 +6060,16 @@ pub(crate) mod tests {
 
         // The DID must be read from the unlocked handle, in the
         // specific shape that surfaces the substrate's claimed DID
-        // (not a fabricated `Did(String::new())`).
+        // (not a fabricated `Did::new(String::new())`).
         assert!(
             body.contains("unlocked.did()"),
             "DID must be derived from `unlocked.did()`, not a placeholder. Body: {body}"
         );
-        // Belt-and-braces: a `Did(String::new())` or `String::new()`
+        // Belt-and-braces: a `Did::new(String::new())` or `String::new()`
         // for the DID is the placeholder shape R18 and the pastejacking
         // class warn about.
         assert!(
-            !body.contains("String::new()") && !body.contains("Did(String::new"),
+            !body.contains("String::new()") && !body.contains("Did::new(String::new"),
             "DID must not be a placeholder String::new() — it must be derived from the \
              unlocked handle. Body: {body}"
         );

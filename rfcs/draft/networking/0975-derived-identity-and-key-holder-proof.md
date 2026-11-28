@@ -6,21 +6,21 @@
 
 ## Status
 
-Draft (v0.3). **The amendment set is stated once, in the table below**, and every
+Draft (v0.4). **The amendment set is stated once, in the table below**, and every
 amendment carries its replacement text — the house convention RFC-0874 set for itself
 when it amended RFC-0873.
 
-| amended document                                              | what is amended                                                             | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| RFC-0873 §A1.1                                                | the fallback DID for a key that is not 32 bytes wide                        | _A key that is not 32 bytes wide has no canonical DID, and none is fabricated. A signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8)._ The `CapabilitySigner::did()` contract is amended with it — see §Data Structures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| RFC-0873 Rule F5                                              | the deferral of the paid-query path's holder derivation                     | _A consumer that needs a public key obtains it from the signer or key holder that owns it… A spend-ledger row's holder DID is the canonical DID **derived from the holder's key**, and the holder's key is carried by the paid-query payload and proven by a key-holder proof (RFC-0975 Rule G1)._ The deferral sentence is **removed**: RFC-0975 defines it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| RFC-0873 Rule F8                                              | the case a boundary cannot distinguish                                      | _…in that case the parser MUST accept it and MUST report a shape-agnostic mismatch. A boundary that cannot distinguish the accepted value from another form MUST obtain the identity form from the key holder (Rule F5) instead: it receives the key, derives the DID, and verifies the holder's proof of possession (RFC-0975 Rule G1)._ The rule's _instruction_ is unchanged; what changes is that the mechanism now exists.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| RFC-0873 §Future Work FW-4                                    | the deferral itself                                                         | **Closed** by this document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| RFC-0873 §Future Work FW-1                                    | the wire-format tag                                                         | **Closed as not needed** by this document — see §Alternatives Considered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| RFC-0873 §Data Migration Mechanism, item 5                    | a row the migration cannot canonicalize                                     | _…a row it cannot canonicalize is **marked** and the migration continues: the record is kept, marked unverified, excluded from verified aggregates, and reported (RFC-0975 Rule G7). The migration aborts as a whole only on a row it cannot **read**._ The abort-on-any-row rule is what this document replaces, because a doubt about one row must not strand every other row's migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| RFC-0873 §Implicit Assumptions Audit, the non-32-byte-key row | the residual for a key of another width                                     | The residual is **stated, not closed**: an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| RFC-0862 §No-DID-validation convention                        | the spend ledger's holder column, and the migration's abort-on-any-row rule | _The holder DID is **derived** from the holder's key, which the paid-query payload carries, and the holder's proof of possession is verified before the row is written. During the compatibility window the ledger accepts a holder it cannot derive, marks it, and reports it (RFC-0975 Rule G7) — it does not refuse it, because refusing would strand a prepaid balance mid-rollout._ The **abort-as-a-whole** rule (RFC-0862 v2.0.14, and TV-0862-14c/-14d with it) is **replaced** by the replacement text this document states once, in the RFC-0873 §Data Migration Mechanism row above: a row the migration cannot canonicalize is **marked** and the migration continues, and the migration aborts as a whole only on a row it cannot **read**. A doubt about one row's spelling must not strand every other row's migration, and it must not cost a holder a balance |
-| RFC-0957 §Mint                                                | the mint request's holder                                                   | The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key. The request's `holder_did` becomes a non-authoritative echo (RFC-0975 Rule G5).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| amended document                                              | what is amended                                                             | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0873 §A1.1                                                | the fallback DID for a key that is not 32 bytes wide                        | _A key that is not 32 bytes wide has no canonical DID, and none is fabricated. A signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8)._ The `CapabilitySigner::did()` contract is amended with it — see §Data Structures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| RFC-0873 Rule F5                                              | the deferral of the paid-query path's holder derivation                     | _A consumer that needs a public key obtains it from the signer or key holder that owns it… A spend-ledger row's holder DID is the canonical DID **derived from the holder's key**, and the holder's key is carried by the paid-query payload and proven by a key-holder proof (RFC-0975 Rule G1)._ The deferral sentence is **removed**: RFC-0975 defines it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| RFC-0873 Rule F8                                              | the case a boundary cannot distinguish                                      | _…in that case the parser MUST accept it and MUST report a shape-agnostic mismatch. A boundary that cannot distinguish the accepted value from another form MUST obtain the identity form from the key holder (Rule F5) instead: it receives the key, derives the DID, and verifies the holder's proof of possession (RFC-0975 Rule G1)._ The rule's _instruction_ is unchanged; what changes is that the mechanism now exists.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| RFC-0873 §Future Work FW-4                                    | the deferral itself                                                         | **Closed** by this document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| RFC-0873 §Future Work FW-1                                    | the wire-format tag                                                         | **Closed as not needed** by this document — see §Alternatives Considered.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| RFC-0873 §Data Migration Mechanism, item 5                    | a row the migration cannot canonicalize                                     | _…a row it cannot canonicalize is **marked** and the migration continues: the record is kept, marked unverified, excluded from verified aggregates, and reported (RFC-0975 Rule G7). The migration aborts as a whole only on a row it cannot **read**._ The abort-on-any-row rule is what this document replaces, because a doubt about one row must not strand every other row's migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| RFC-0873 §Implicit Assumptions Audit, the non-32-byte-key row | the residual for a key of another width                                     | The residual is **stated, not closed**: an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| RFC-0862 §No-DID-validation convention                        | the spend ledger's holder column, and the migration's abort-on-any-row rule | _The holder DID is **derived** from the holder's key, which the paid-query payload carries, and the holder's proof of possession is verified before the row is written. The write path **refuses** a holder it cannot derive. The marking of Rule G7 applies to a **stored row** the migration cannot canonicalize, not to a row the write path was asked to file: a doubt about a stored row's spelling must not cost a holder a balance, and a doubt about a request is a request that is refused._ The **abort-as-a-whole** rule (RFC-0862 v2.0.14, and TV-0862-14c/-14d with it) is **replaced** by the replacement text this document states once, in the RFC-0873 §Data Migration Mechanism row above: a row the migration cannot canonicalize is **marked** and the migration continues, and the migration aborts as a whole only on a row it cannot **read**. A doubt about one row's spelling must not strand every other row's migration, and it must not cost a holder a balance |
+| RFC-0957 §Mint                                                | the mint request's holder                                                   | The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key. The request's `holder_did` becomes a non-authoritative echo (RFC-0975 Rule G5).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 **No other RFC is amended.** RFC-0874 is **not** amended: it governs how the DID forms
 are _discriminated_, and this document changes what a boundary is _given_, not what it
@@ -70,6 +70,13 @@ The result is that a boundary either **holds the key** and derives the identity,
 **holds no key** and treats the value as unverified and says so. There is no third
 state in which a boundary stores an identity it cannot verify, and no protocol in which
 that state is expressible.
+
+The tree is **pre-production** — no deployment, no testnet, no generated DID, no stored
+DID, and nothing to be compatible with — so the change is a **clean break**: the
+payload's shape changes and the old shape is deleted with it, with no window, no
+dual-write period and no deprecation schedule. What the production scenario will need
+is written down as **guidance** in §Compatibility, and implemented by the RFC that
+faces it.
 
 ## Dependencies
 
@@ -530,8 +537,10 @@ identity is the request that must show it holds the key.
 or the signature DID — the two are byte-indistinguishable, and a holder whose
 capability was minted under the signature spelling names the same key in a different
 spelling. A string comparison would refuse that holder as "disagreeing" when the two
-values name one key, which would break the compatibility window on exactly the holders
-the window exists to rescue. The test is therefore:
+values name one key, and the refusal would be a refusal of the **wrong thing**: the
+holder did nothing wrong, the spelling did. A refusal that cannot be told apart from
+an attack is a refusal that trains the operator to ignore refusals. The test is
+therefore:
 
 ```
 echo_names_this_key(echo, key) -> bool:
@@ -781,7 +790,7 @@ exactly what they were.
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Operator trust** — the adjudicator resolves an unverified record honestly                                                                                                                   | B4, Rule G7                      | a holder's balance is written off that it was owed                                                                                                                | **accepted risk** — the adjudication record is audited, and the operator is the same trust domain as every other operator action in the tree; closure deadline: the audit trail ships with the adjudication mission                                                                                                                                                                                                         |
 | **Identity stability** — a holder's key is stable, so the identity derived from it is stable                                                                                                  | B1, Rule G1                      | a key rotation changes the identity, and every artifact keyed by the old identity needs the RFC-0873 migration                                                    | the tree's rotation events already name a successor; the derivation follows the key, so the rotation path is the one place the identity legitimately moves                                                                                                                                                                                                                                                                  |
-| **Upgrade safety** — not every node carries the key in the same release                                                                                                                       | the mint and paid-query payloads | a mixed-version network has nodes that cannot derive, and nodes that can                                                                                          | the compatibility window: the new fields travel under a **new payload kind** — the codec cannot extend a struct in place — so an old node refuses the new kind cleanly and a new node serves both for one release. The window's end is a **named date** and an acceptance criterion, and the ledger's row-count guard detects a row written under the old path                                                              |
+| **Deployment safety** — there is no fleet to be compatible with                                                                                                                               | the mint and paid-query payloads | a mixed-version network has nodes that cannot derive, and nodes that can                                                                                          | **not assumed** — the tree is pre-production: there is no deployment, no testnet, no generated DID and no stored DID, so there is no mixed-version network to survive. The payloads break cleanly, and the guidance for the deployment scenario is written down in §Compatibility rather than implemented                                                                                                                   |
 | **Time source** — no operation depends on wall-clock time                                                                                                                                     | B3, the proof body               | a proof's validity would expire on a skewed clock, or never expire                                                                                                | **not assumed** — the proof binds its context, not a timestamp; the only timestamp in the design is the marker's observation time, which is informational                                                                                                                                                                                                                                                                   |
 | **Network partition** — the key travels with the request                                                                                                                                      | the mint and paid-query payloads | a partition strands the request, but no state is split by it                                                                                                      | **not assumed** — the protocols are request/response and hold no cross-partition state                                                                                                                                                                                                                                                                                                                                      |
 | **Configuration** — the gate's exemption list is kept honest                                                                                                                                  | Rule G8                          | the gate passes because the exemptions grew, and the pattern returns                                                                                              | every exemption carries a reviewer and a date; an exemption without a reviewer is a finding                                                                                                                                                                                                                                                                                                                                 |
@@ -1011,98 +1020,91 @@ affected.
 
 ## Compatibility
 
-- **The request's shape changes under a NEW payload kind, not by adding a field.** The
-  protocol payloads are **borsh**, and borsh cannot extend a struct in place:
+**There is no compatibility burden, and this RFC states a clean break.** The tree is
+**pre-production**: there is no deployment, no testnet, no generated DID, no stored
+DID, and no artifact that holds an identity a deployment depends on. Nothing is owed a
+compatibility guarantee, and this document specifies **no window, no dual-write
+period, no dated retirement and no rollback analysis** — those are the right answers
+to a deployment question, and answering it before the deployment exists buys nothing
+and shapes the design around a problem the tree does not have. The house rule is
+`docs/BLUEPRINT.md` §Compatibility ("Clean breaks").
+
+- **The request's shape changes, and the old shape is deleted with it.** The mint
+  request and the paid-query payload carry the holder's key and the holder's proof,
+  and their `holder_did` field is **gone** — not deprecated, not echoed, not
+  retained. The payload kinds keep their ids: a payload kind identifies a **message
+  type**, and the mint request is still the mint request. The tree's own precedent is
+  the capability bundle's V2 envelope, which was introduced and whose V1 was deleted
+  in the same effort.
+- **The codec's constraint is still real, and it is why the shape is not extended.**
+  The payloads are **borsh**, and borsh cannot extend a struct in place:
   `BorshDeserialize::try_from_slice` rejects a buffer it has not fully consumed
-  ("Not all bytes read"), so an old node decoding a payload with an extra field
-  **fails the whole decode** rather than ignoring the new field, and a new node
-  decoding an old payload fails on the missing field (borsh has no default for a
-  missing field). "Additive" is therefore false on this codec, and the window is
-  designed as a **new payload kind** — the dispatcher routes on the kind, so an old
-  node refuses the new kind cleanly and a new node serves both.
-- **The mint request** carries `holder_public_key` and the holder's proof in the new
-  kind, `WALLET_MINT_CAPABILITY_V2` (RFC-allocated UUID
-  `0x0009:0002:0000:0000:0000:0000:0000:000a`, with its response at
-  `0x0009:0002:0000:0000:0000:0000:0000:000b`). The old kind's `holder_did` field
-  stays as it is until the old kind is retired; it is not deprecated in place, because
-  the codec cannot carry both shapes in one struct.
-- **The paid-query payload** follows the same rule: `PAID_QUERY_VERIFY_V2` (RFC-
-  allocated UUID `0x0009:0006:0000:0000:0000:0000:0000:0003`, with its response at
-  `0x0009:0006:0000:0000:0000:0000:0000:0004`) carries the holder's key and proof, and
-  the old kind keeps working until the fleet is drained.
-- **The ledger's behaviour during the window.** The current behaviour is not "marking":
-  RFC-0862 v2.0.13 made the ledger **refuse** a holder DID the vocabulary does not
-  read, and v2.0.14 made the migration **abort as a whole** on a row it cannot
-  canonicalize. The window is therefore the other way round from what it first looked:
-  for the duration of the window the ledger writes the holder it is given and **marks**
-  what it cannot derive (Rule G7), rather than refusing it, because refusing a holder
-  that the _old_ payload path still produces would strand a prepaid balance in the
-  middle of a rollout. Once the window closes, the ledger's write API takes an
-  authenticated identity and the marking path is removed.
-- **What each boundary does while the window is open.** The relaxation is per
-  boundary, because the two boundaries have different failure modes, and a rule that
-  does not say which boundary it applies to leaves the implementer to choose — and the
-  two choices have opposite security properties:
-
-  | Boundary                               | the old kind arrives                                                                       | the new kind arrives                                          |
-  | -------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-  | the wallet boundary (mint, paid-query) | refused with `IdentityError::NoKeySupplied` — the wallet cannot derive, so it cannot write | derived, proof verified, the identity written                 |
-  | the ledger write                       | the holder is written as given and **marked** if it cannot be derived (Rule G7)            | the holder is written from the derived identity, never marked |
-  | the ledger drain                       | refused — a drain is a read-modify-write, and a charge decided by spelling is the defect   | the drain takes the derived identity                          |
-
-  Rule G1 therefore holds on every path except the ledger's **marked** write during
-  the window, and a marked row is excluded from verified aggregates (Rule G7) and
-  surfaced to the operator with the balance it holds. The relaxation is a rollout
-  accommodation with a name and an end date, not a second rule.
-
-- **The dual-write risk in the window is named, not waved.** For the duration of the
-  window a holder can in principle be written under two spellings — the one the old
-  path produces and the one the new path derives — which RFC-0873 Rule F9 forbids.
-  The window is therefore **one release**, and the release that opens it is the
-  release that closes it: the removal of the old kinds is an **acceptance criterion**
-  of the phases that open the window, so the window cannot outlive them.
-- **The window has a named end.** The old kinds — `WALLET_MINT_CAPABILITY` and
-  `PAID_QUERY_VERIFY` — are retired **no later than 2027-03-01**. The date is an
-  acceptance criterion of the phases that open the window, and it is a **gate
-  criterion** too: the gate fails when the date has passed and the old kind is still
-  live in the tree. A window whose end is "when convenient" is a window that does
-  not end, so the end is a date and a check.
-- **What polices the window.** The ledger's one-shot migration is not the policeman: it
-  runs once, and a state row records that it ran. The two-spellings **detection** is
-  part of that migration, so it re-runs only when the ledger's **row count changes** —
-  and a dual-write _adds_ a row, so the count changes and the detection re-runs at the
-  next open. The window is therefore policed by the count guard rather than by a
-  schedule, and the statement is exact: a dual-write that **replaces** a row without
-  changing the count is not detected, which is the residual this RFC records rather
-  than hides.
-- **A rollback re-opens the old path, and the RFC says so.** The wire carries no
-  version field — the payload kind **is** the version — so a node rolled back to the
-  old release understands the old kind again and writes rows keyed by an asserted
-  spelling. The bound is therefore on the **deployment** and on the artifact, not on
-  the code: the old kind's path is retired in the same release that removes the new
-  node's support for it, so there is no release in which both are live by accident,
-  and a rollback that does write such a row is caught by the **count guard** at the
-  next open — the row is migrated if it derives and marked if it does not (Rule G7).
-  The blast radius is stated exactly: a rollback re-opens the split for the rows it
-  writes, and it loses no money, because a doubtful row is marked and surfaced rather
-  than destroyed.
+  ("Not all bytes read"), so a decoder given a payload with an extra field **fails
+  the whole decode** rather than ignoring the new field, and a decoder given an old
+  payload fails on the missing field (borsh has no default for a missing field). The
+  lesson for the future is recorded below; today it only means that a shape change is
+  a shape change.
+- **The ledger refuses a holder it cannot derive, with no marking path.** Rule G1
+  holds on every path: the write API and the drain API both take an authenticated
+  identity, and a request that carries no key is refused with
+  `IdentityError::NoKeySupplied`. There is no window in which the ledger accepts a
+  holder it was given and marks it — the marking path in Rule G7 exists for a
+  **stored row** whose identity cannot be derived, which is a migration question and
+  not a write-path question.
 - **The capability token** keeps its **wire shape** — the rename of `holder_pub` to
   `issuer_pub` is a source-level rename, and borsh serializes positionally, so the
   bytes do not move — but its **contents** do: the issuer derives the holder's DID
   from the request's key and binds it in the caveat chain, so the token's bytes change
   with the derivation, and the token's issuer envelope keeps the signature form (Rule
-  G6). A token minted under the old path holds an asserted holder, so it is one of
-  the artifacts the migration classifies: rewritten where it derives, marked where it
-  does not (B5).
+  G6).
 - **The attestation** keeps its wire shape for the same reason.
 - **The spend ledger's schema** does not change; the marker is a new table. RFC-0862's
   §No-DID-validation convention is amended to say that the holder column is written from
   a derived identity, and that an unverifiable row is marked rather than kept silently.
 - **The stored artifacts** are migrated by the RFC-0873 mechanism, with the
-  classification this RFC adds (B5): rewrite what derives, mark what does not.
+  classification this RFC adds (B5): rewrite what derives, mark what does not. There
+  is nothing to migrate today — the migration lands with the first data that needs it,
+  and its classification is decided now so that the first data is handled by a rule and
+  not by an improvisation.
 - **The gate** fails the build for any new asserted identity field. The existing tree's
   asserted fields are the gate's first finding set, and each is either migrated by the
   missions or exempted with a reason.
+
+### Forward-engineering guidance — what the production scenario will need
+
+This is the part the pre-production period is for. It is **guidance, not an
+obligation**: no phase below depends on it, and nothing in the tree implements it
+yet. It is written down so that the deployment scenario is a solved problem when it
+arrives, and so that the design does not preclude the answer.
+
+1. **The rollout mechanism will be the payload kind.** A payload kind identifies a
+   message type; under a fleet, a **shape change gets a new kind id** — the kind is
+   the version — and the old kind is retired after the fleet moves. A node that does
+   not implement a kind refuses it (the dispatcher fails closed on an unknown
+   discriminator), so a new kind is refused cleanly by an old node, which is the
+   property a rollout needs. The kinds allocated for the new shapes here
+   (`WALLET_MINT_CAPABILITY` and `PAID_QUERY_VERIFY`) are the ids the tree will
+   carry until the next shape change, and that change will allocate new ones.
+2. **The dual-write hazard is real and is already named.** If a rollout ever carries
+   two shapes at once, a holder can be written under two spellings — the one the old
+   path produces and the one the new path derives — which RFC-0873 Rule F9 forbids.
+   The tree's artifact already has the mechanism to catch it: the spend ledger's
+   migration is guarded by the **row count**, so a row written under the old path
+   changes the count and the two-spellings detection re-runs at the next open. A
+   rollout that must tolerate two shapes will lean on that guard, and it will be
+   stated in the RFC that introduces the window.
+3. **A rollback is invisible to the wire.** The wire carries no version field, so a
+   node rolled back to an older release understands the older shape again. When a
+   fleet exists, the answer will be either a **minimum version rule** at the boundary
+   or a **shape-version field** in the payload — and the second is the cheaper one to
+   add later, because a field added later is additive on a codec that tolerates it
+   only if the shape version sits where borsh can read it without breaking the rest
+   of the payload. That is a question for the RFC that faces it, and it is not
+   answered here.
+4. **Nothing else in this document needs a window.** The derivation, the proof, the
+   marker and the gate are all **clean-break** changes: they either hold or they do
+   not, and a node that has not migrated simply refuses to serve the path it has not
+   migrated.
 
 ## Test Vectors
 
@@ -1217,17 +1219,17 @@ refusal.
 Phase `0975e`: the registries' write paths take the key; the unverified marker is
 persisted and reported; the ledger's convention is amended. Acceptance: TV-0975-7.
 
+**The phase lands with the first data that needs it.** There is no stored DID and no
+artifact holding an identity today, so the marker has nothing to mark and the
+migration has nothing to migrate: the mechanism is implemented and inert, and the
+classification it applies (B5) is decided now so that the first data is handled by a
+rule rather than by an improvisation. The phase is claimed when there is a reason to
+claim it.
+
 ### Phase 5 — the amendments
 
 Phase `0975f`: the amendments this RFC implies, applied as in-place amendments to
 RFC-0873, RFC-0874 and RFC-0862, and the amendment of RFC-0957's mint request.
-
-### Phase 6 — the window's end
-
-Phase `0975i`: the old payload kinds — `WALLET_MINT_CAPABILITY` and
-`PAID_QUERY_VERIFY` — are retired, and the gate's window check fails if they are
-still live after **2027-03-01**. The phase cannot be closed with the old kinds
-served, so the window cannot outlive the phases that opened it.
 
 ## Future Work
 
@@ -1261,12 +1263,11 @@ served, so the window cannot outlive the phases that opened it.
   the delegation instead of the holder's live signature. That is a capability design
   of its own, and it belongs in its own RFC; this document names the gap rather than
   filling it.
-- **A version field on the wire.** The compatibility window is policed by the payload
-  kind — the kind _is_ the version — and by the deployment's discipline, because a
-  rollback is invisible to the wire. A field that states the protocol version would let
-  a node refuse a request it does not implement, and would make the rollback's
-  blast radius a decision the code makes rather than a decision the operator makes.
-  The cost is a field in every envelope, and the tree has no such field today.
+- **A version field on the wire.** The wire carries no version field today, and the
+  payload kind is the version. When a fleet exists, a rollback is invisible to the
+  wire, and the answer will be either a minimum version rule at the boundary or a
+  shape-version field in the payload. The guidance is written down in §Compatibility;
+  the implementation belongs to the RFC that faces the deployment.
 - **Splitting this RFC in two.** The devil's advocate's case is that this document
   bundles two things of very different price: the **type discipline and the gate**,
   which are cheap and stop the pattern from returning, and the **key-travel design**,
@@ -1310,3 +1311,4 @@ load-bearing alone, and the RFC names both because the tree needs both.
 | 0.1     | 2026-11-27 | Initial draft. Defines the derived identity, the key-holder proof, the canonical body, the unverified marker and the gate; amends RFC-0873 §A1.1, Rule F5, Rule F8 and FW-4; amends RFC-0862's convention; closes RFC-0873 FW-1 as not needed, on the grounds that derivation removes the need to classify a spelling at all.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 0.2     | 2026-11-27 | **Adversarial review round 1 applied (four lenses).** The proof body is **DCS, not JSON** — RFC-0126 §JSON Allowed Contexts forbids JSON in cryptographic proofs, and the substrate's canonicalizer for signed bytes is the DCS primitive the signable-prefix module already calls by path. Possession is now a **precondition**: the derived identity and the authenticated identity are separate types, and a boundary that stores an identity MUST verify the proof (a public key is public, so a derived identity alone names anyone). The proof's algorithm is the substrate's **existing** typed discriminator and registry, not a second one. The echo's disagreement test is **by key**, so a holder whose capability was minted under the signature spelling is not refused. The amendment set is stated **once**, with replacement text, and it now includes RFC-0957's mint request and RFC-0873's migration mechanism. The signer trait's `did()` is amended to `Option<WireDid>`. The obligations table gains the capability token, the ledger's write API and the ZK public inputs. The gate's input-type suffixes gain `Inputs`, which is what finds the ZK path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3     | 2026-11-27 | **Adversarial review round 2 applied (two lenses: protocols and window; devil's advocate).** The compatibility plan is **corrected against the codec**: borsh cannot extend a struct in place, so the window is a **new payload kind** (`WALLET_MINT_CAPABILITY_V2`, `PAID_QUERY_VERIFY_V2`), not an additive field, and the old kinds retire **no later than 2027-03-01** — a named date and an acceptance criterion, with the per-boundary behaviour of the window stated in a table. Two new rules: **Rule G9**, a subject is not an actor (the lookup and query requests are exempt, and the rule says why), and **Rule G10**, a revocation names its actor — the gate's new tuple-struct support surfaced a **live defect**: no caller identity reaches the revoke path, so any admitted envelope can revoke any DID. Rule G8 gains the baseline's **append-restriction** (a new entry needs an amnesty record; a stale entry fails the build) and the gate's scope is derived from the workspace manifest. The obligations table gains the lookup and query requests, the revocation request, the settlement envelope, the vault's `owner_did` and the specialized node record's `holder_did`; the capability token's `holder_pub`/`holder_sig` are renamed to `issuer_pub`/`issuer_sig` with the consequence stated; the mint request's **requester** is named, and the third-party-mint regression it causes is recorded as an open item. The **ledger re-key-by-capability-id** alternative is recorded as a serious competing design that the ledger phase must evaluate, and the devil's advocate's four alternatives are answered in §Adversary Analysis, Decisions 7 and 8. Two exemption reasons that were **factually false** are corrected against the code. |
+| 0.4     | 2026-11-27 | **The compatibility window is withdrawn — the tree is pre-production.** There is no deployment, no testnet, no generated DID and no stored DID, so nothing is owed a compatibility guarantee. v0.3 had specified a one-release window with a dated retirement, a dual-write risk, a per-boundary relaxation table and a rollback analysis — the right answers to a deployment question, asked before the deployment exists. §Compatibility is rewritten as a **clean break**: the request's shape changes and the old shape is deleted with it, the payload kinds keep their ids (a kind identifies a message type), Rule G1 holds on every path with no marking path on the write side, and the `0975i` window-retirement phase is deleted. What replaces the window is **forward-engineering guidance** — the rollout mechanism (a new kind id, the kind being the version), the dual-write hazard and the row-count guard that catches it, and the rollback question a version field would answer — written down so the deployment scenario is solved when it arrives, and implemented by the RFC that faces it. The artifact phase is conditioned on the first data that needs it. The house rule is `docs/BLUEPRINT.md` §Compatibility ("Clean breaks") and `CLAUDE.md` §The Tree Is Pre-Production — No Backwards Compatibility.                                                                                                                                                                                                                                                                                                                                                                                                                                       |

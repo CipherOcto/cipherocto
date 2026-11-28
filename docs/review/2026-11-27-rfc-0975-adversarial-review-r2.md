@@ -4,8 +4,17 @@
 **Branch:** `next`
 **Status:** **CLOSED for two lenses** — 19 findings from the protocols lens, four
 alternatives from the devil's advocate, and five findings from the parent pass that
-neither lens raised. The RFC is at **v0.3**; the gate is at the state its own rule
+neither lens raised. The RFC is at **v0.4**; the gate is at the state its own rule
 describes.
+
+> **Amendment, after the record was written.** The RFC's compatibility **window is
+> withdrawn** (v0.4): the tree is pre-production — no deployment, no testnet, no
+> generated DID, no stored DID — so nothing is owed a compatibility guarantee, and a
+> dated retirement, a dual-write period and a rollback analysis are the right answers
+> to a deployment question asked before the deployment exists. The findings below
+> stand as findings; the dispositions for R2-2 and R2-3 are **superseded by §7**, and
+> the window's mechanics live on as forward-engineering guidance rather than as
+> obligations.
 
 **Scope.** This repository — the CipherOcto substrate on branch `next` — and the RFC
 under review is `rfcs/draft/networking/0975-derived-identity-and-key-holder-proof.md`.
@@ -325,3 +334,63 @@ mechanism, or RFC-0009's algorithm registry. The amendment set is still stated o
 in one table, with replacement text, and it grew by one row's worth of content — the
 RFC-0862 convention's abort-on-any-row rule, which is replaced by the same text the
 RFC-0873 row states, so the two documents cannot drift apart.
+
+---
+
+## 7. Addendum — the window is withdrawn (RFC v0.4)
+
+The record was written against a window: a one-release dual-shape period, a dated
+retirement of the old payload kinds, a per-boundary relaxation table, a dual-write
+risk with a named end, and a rollback analysis. **All of it is withdrawn**, on a fact
+this round did not have in front of it: **the tree is pre-production.** There is no
+deployment, no testnet, no generated DID, no stored DID, and no artifact holding an
+identity. Nothing is owed a compatibility guarantee.
+
+The correction is not that the round's findings were wrong. They were right, and most
+of them are still right. What changed is the question they were answering.
+
+**What the findings actually established, and what survives them.**
+
+- The borsh constraint (R2-1) is a fact about the codec and it survives untouched:
+  borsh cannot extend a struct in place. It was the premise of the window — the
+  reason a new payload kind seemed necessary — and with no fleet there is no old node
+  to fail the decode, so the lesson becomes a **forward-engineering note** rather than
+  a mechanism: when a deployment exists, a shape change under a fleet gets a **new
+  kind id**, and the kind is the version.
+- The named date (R2-2) was the right instinct applied to a fleet that does not
+  exist. It is withdrawn with the window. §Compatibility now carries the four things
+  an RFC does instead: break cleanly, keep the wire discipline, record the guidance,
+  and do not answer a deployment question early.
+- The rollback analysis (R2-3) was the round's most careful piece of work, and it is
+  now a **guidance paragraph**: a rollback is invisible to the wire, so the production
+  answer will be a minimum version rule or a shape-version field, and the RFC that
+  faces it will say which.
+- The per-boundary relaxation table (R2-4) is withdrawn with the relaxation. Rule G1
+  now holds on **every** path, including the ledger's write path: a request with no
+  key is refused, and Rule G7's marking applies to a **stored row** the migration
+  cannot canonicalize — a doubt about a stored row's spelling must not cost a holder
+  a balance, and a doubt about a request is a request that is refused.
+- The ledger's drain API (R2-5), the mint requester (R2-7), the token's rename
+  (R2-8), the drain wiring (R2-9), the gate's blindness (R2-10, P-1), the false
+  exemption reasons (R2-11, P-2), the baseline's append-restriction (R2-12), the
+  gate's heuristic (R2-13), the exemption key (R2-14), the obligations table (R2-15),
+  the epoch (R2-16), the performance table (R2-17), the token migration (R2-18) and
+  the identity-type claim (R2-19) are **unaffected**. They were never about
+  compatibility.
+
+**The rule that came out of it.** `docs/BLUEPRINT.md` §Compatibility and §Consistency
+Checklist now carry a **"Clean breaks"** row, and `CLAUDE.md` carries §The Tree Is
+Pre-Production — No Backwards Compatibility, so the next RFC author meets the fact
+before they design the window. The tree's own precedent was already there: the
+capability bundle's V2 envelope was introduced and its V1 was deleted in the same
+effort. The round reviewed a window that the tree's practice had never needed.
+
+**What this round should have caught.** The lens was asked to review the RFC's
+protocols and its window, and it reviewed the window as a **mechanism to be
+corrected** — a missing date, a missing detection, a missing boundary rule — rather
+than as a **question to be asked**. The finding that mattered most in this round was
+not in either lens report: it came from the parent pass, and it was a _live defect_
+the gate could not see. A review that had opened with "does this fleet exist?" would
+have found it earlier and would not have spent its best effort on a retirement date.
+That is the lesson the pre-production period is for, and it is written down where the
+next round will meet it.

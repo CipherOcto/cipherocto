@@ -274,15 +274,16 @@ jobs:
       #
       # RFC-0873 Rule F8 says such a boundary MUST obtain the identity form
       # from the key holder, and RFC-0873 FW-4 deferred the mechanism to the
-      # RFC that changes the payload. RFC-0975 is that RFC: the identity is
-      # DERIVED from a key, never asserted.
+      # RFC that changes the payload. RFC-0976 (the substrate half) makes the
+      # identity DERIVED from a key and never asserted, and RFC-0975 (the
+      # protocol half) carries that key in the payloads.
       #
       # This gate is the enforcement. A protocol schema that carries a DID as
       # a string on an INPUT type is a place where the sender asserts an
       # identity the receiver cannot check. The gate fails on any such field
       # that is not in the reviewed exemption list.
       #
-      # It is BASELINED: its backlog is the six sites RFC-0975's missions
+      # It is BASELINED: its backlog is the six sites RFC-0975's phases
       # migrate — the issuer node's issue request, the wallet node's mint
       # request, the resolver node's revocation request, the settlement
       # envelope's holder and the ZK public inputs — so it fails only on NEW

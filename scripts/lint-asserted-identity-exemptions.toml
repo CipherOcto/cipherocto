@@ -23,35 +23,35 @@
 [[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
 field = "RegisterRequest::canonical_did"
-reason = "The registration carries the public key beside the DID, and the registry's write path binds the two before it stores anything: `DidRegistry::register` refuses with `HashMismatch` when the document's key does not match the DID's hash (RFC-0873 Rule F7's A5 check). The handler itself neither derives nor compares -- it parses the DID, submits the hash and registers the document -- so the obligation is discharged one layer down, at the storage boundary, and not here. The A5 predicate accepts two shapes (the canonical hash of the key, and the RFC-0010 cutover placeholder), so this is a *binding*, not the derivation Rule G1 asks of a boundary that holds the key."
+reason = "The registration carries the public key beside the DID, and the registry's write path binds the two before it stores anything: `DidRegistry::register` refuses with `HashMismatch` when the document's key does not match the DID's hash (RFC-0873 Rule F7's A5 check). The handler itself neither derives nor compares -- it parses the DID, submits the hash and registers the document -- so the obligation is discharged one layer down, at the storage boundary, and not here. The A5 predicate accepts two shapes (the canonical hash of the key, and the RFC-0010 cutover placeholder), so this is a *binding*, not the derivation RFC-0976 Rule G1 asks of a boundary that holds the key."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-protocol/src/envelope.rs"
 field = "NodeEnvelope::from_did"
-reason = "RFC-0975 Rule G6 keeps the signature form in an envelope's `from_did` and `signer_did` fields: an envelope is a signed artifact and cannot be re-signed, and the signer is compared against the identity *derived from the signer's key*, never by string equality. This is the one exception the RFCs sanction in the envelope itself."
+reason = "RFC-0976 Rule G6 keeps the signature form in an envelope's `from_did` and `signer_did` fields: an envelope is a signed artifact and cannot be re-signed, and the signer is compared against the identity *derived from the signer's key*, never by string equality. This is the one exception the RFCs sanction in the envelope itself."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/resolve.rs"
 field = "ResolveRequest::<tuple field>"
-reason = "A **subject**, not an actor (RFC-0975 Rule G9): the string names the DID being looked up. The caller's own identity is established by the envelope's signature and the handler never sees it; the subject is resolved against the *stored* key in the registry and the answer is derived from that record, not from the request. A lookup is what a name is for, so this field is not an assertion of the caller's identity."
+reason = "A **subject**, not an actor (RFC-0976 Rule G9): the string names the DID being looked up. The caller's own identity is established by the envelope's signature and the handler never sees it; the subject is resolved against the *stored* key in the registry and the answer is derived from that record, not from the request. A lookup is what a name is for, so this field is not an assertion of the caller's identity."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-reputation-anchor-node/src/handlers/query.rs"
 field = "QueryAnchorRequest::<tuple field>"
-reason = "A **subject**, not an actor (RFC-0975 Rule G9): the string names the DID whose reputation is asked for -- a claim *about* the subject. The caller's identity comes from the envelope's signature, and the subject is never used as the actor's identity."
+reason = "A **subject**, not an actor (RFC-0976 Rule G9): the string names the DID whose reputation is asked for -- a claim *about* the subject. The caller's identity comes from the envelope's signature, and the subject is never used as the actor's identity."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-wallet-node/src/handlers/resolve.rs"
 field = "ResolveDIDRequest::<tuple field>"
-reason = "A **subject**, not an actor (RFC-0975 Rule G9), and this one is already derived-identity in shape: the handler derives its own DID from its own key and refuses any query that is not that derived value, then answers with its own key. The string is the name the caller asks about, never a claim about the caller."
+reason = "A **subject**, not an actor (RFC-0976 Rule G9), and this one is already derived-identity in shape: the handler derives its own DID from its own key and refuses any query that is not that derived value, then answers with its own key. The string is the name the caller asks about, never a claim about the caller."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
@@ -83,7 +83,7 @@ reviewed_on = "2026-11-27"
 [[amnesty]]
 file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
 finding = "RevokeRequest::<tuple field>"
-reason = "A live asserted identity, and a live defect: the revocation request names the identity to revoke and **no caller identity reaches the check at all** -- the handler parses the DID, the write coordinator submits the hash, and the registry revokes the hash, so any envelope the dispatcher admits can revoke any DID. RFC-0975 Rule G10 makes the revoking party's key travel in the request and the boundary derive the identity it compares against the target; mission 0975g migrates this site."
+reason = "A live asserted identity, and a live defect: the revocation request names the identity to revoke and **no caller identity reaches the check at all** -- the handler parses the DID, the write coordinator submits the hash, and the registry revokes the hash, so any envelope the dispatcher admits can revoke any DID. RFC-0975 Rule P3 makes the revoking party's key travel in the request and the boundary derive the identity it compares against the target; phase 0975c migrates this site."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 

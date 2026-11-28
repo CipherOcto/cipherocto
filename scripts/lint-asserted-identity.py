@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lint protocol schemas that carry an **asserted** identity string.
 
-RFC-0975 §Rules (Rule G1) says an identity is derived, never asserted: a
+RFC-0976 §Rules (Rule G1) says an identity is derived, never asserted: a
 protocol carries an actor's public key, and the boundary derives the
 canonical DID from it. RFC-0873 Rule F5 stated the same requirement in
 prose, and the tree grew the pattern anyway — which is what a convention
@@ -19,10 +19,10 @@ Two mechanisms, deliberately distinct:
 
 - The **exemption list** (`scripts/lint-asserted-identity-exemptions.toml`)
   holds the *permanent* exceptions — the cases the RFCs permit, each with a
-  reason and a reviewer. RFC-0975 Rule G6 is the only one the RFCs
+  reason and a reviewer. RFC-0976 Rule G6 is the only one the RFCs
   sanction: an envelope's signature-form signer field is a signed artifact
-  and cannot be re-signed. Rule G9 sanctions the second class: a DID carried
-  as a **subject** — the target of a lookup — is not an assertion of the
+  and cannot be re-signed. RFC-0976 Rule G9 sanctions the second class: a DID
+  carried as a **subject** — the target of a lookup — is not an assertion of the
   caller's identity.
 - The **baseline** (`scripts/lint-asserted-identity-baseline.txt`) holds
   the tree's *current* inventory — the sites RFC-0975's missions migrate.
@@ -94,7 +94,7 @@ STRING_TYPES = (
 # `DidRegistry` and every other type that merely starts with the letters.
 #
 # `WireDid` is the substrate's canonical wire form (octo-ident); `Did` is the
-# wallet's local wrapper that RFC-0975 Rule G2 retires; `HolderDid` and
+# wallet's local wrapper that RFC-0976 Rule G2 retires; `HolderDid` and
 # `OwnerDid` are the network and vault record wrappers.
 WRAPPER_TYPES = (
     "WireDid",
@@ -107,7 +107,7 @@ WRAPPER_TYPES = (
 # convention; the rest are the names a DID takes when the field is not called
 # a DID — a vault's **owner**, a record's **holder** or **principal**. A name
 # is a signal, not a proof, so a field on this list that turns out to be a
-# subject is exempted with a reason (RFC-0975 Rule G9).
+# subject is exempted with a reason (RFC-0976 Rule G9).
 #
 # `subject` is **not** on this list: in the tree's own vocabulary a subject is
 # "a claim about the subject" (the reputation anchor's error text), but a
@@ -484,10 +484,10 @@ def main() -> int:
         for k in new:
             print(f"  {k}")
         print(
-            "\nRFC-0975 Rule G1: an identity is derived, never asserted. A protocol\n"
+            "\nRFC-0976 Rule G1: an identity is derived, never asserted. A protocol\n"
             "input carries the actor's public key and the boundary derives the\n"
             "canonical DID from it. If this field is the permanent exception\n"
-            "RFC-0975 Rule G6 sanctions, add it to the exemption list with a\n"
+            "RFC-0976 Rule G6 sanctions, add it to the exemption list with a\n"
             "reason and a reviewer; if it is a site a mission will migrate, add\n"
             "an amnesty record (file, finding, reason, reviewer, reviewed_on) and\n"
             "re-run with --write-baseline.\n"

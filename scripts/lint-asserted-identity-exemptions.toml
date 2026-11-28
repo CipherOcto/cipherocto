@@ -1,45 +1,95 @@
-# Exemptions for the asserted-identity gate (scripts/lint-asserted-identity.py).
+# Exemptions and amnesty records for the asserted-identity gate
+# (scripts/lint-asserted-identity.py).
 #
-# An exemption is a **permanent** exception: a place where an identity
-# string is asserted, and the RFCs sanction it. Every entry carries a
-# reason and a reviewer. An exemption without a reviewer is a finding, and
-# the gate reports it.
+# An **exemption** is a *permanent* exception: a place where an identity
+# string is asserted, and the RFCs sanction it. Every entry carries a reason
+# and a reviewer. An exemption without a reviewer is a finding, and the gate
+# reports it.
 #
-# The tree's *current* inventory — the sites RFC-0975's missions migrate —
-# is not here. It is in scripts/lint-asserted-identity-baseline.txt, which
-# shrinks as the migrations land.
+# An **amnesty** is the temporary form: a finding that the gate reports and
+# that a mission will migrate. It carries the same discipline — a reason, a
+# reviewer and a review date — because a baseline entry that nobody reviewed
+# is a hole with a list in front of it. An amnesty is what lets the baseline
+# grow; the baseline may otherwise only shrink.
+#
+# The key of an exemption is (file, `Struct::field`) — the struct matters,
+# because a file can hold an input type and a record that both carry a DID,
+# and only one of them is an assertion.
+
+# --------------------------------------------------------------------------
+# Exemptions — permanent, sanctioned by an RFC.
+# --------------------------------------------------------------------------
 
 [[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
-field = "canonical_did"
-reason = "The registration carries the public key beside the DID, and the receiver derives the identity from that key and refuses a disagreement (RFC-0873 Rule F7's A5 check). The field is therefore an echo whose equality with the derived value is verified before it is stored — RFC-0975 Rule G5's echo rule, satisfied in substance."
+field = "RegisterRequest::canonical_did"
+reason = "The registration carries the public key beside the DID, and the registry's write path binds the two before it stores anything: `DidRegistry::register` refuses with `HashMismatch` when the document's key does not match the DID's hash (RFC-0873 Rule F7's A5 check). The handler itself neither derives nor compares -- it parses the DID, submits the hash and registers the document -- so the obligation is discharged one layer down, at the storage boundary, and not here. The A5 predicate accepts two shapes (the canonical hash of the key, and the RFC-0010 cutover placeholder), so this is a *binding*, not the derivation Rule G1 asks of a boundary that holds the key."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-protocol/src/envelope.rs"
+field = "NodeEnvelope::from_did"
+reason = "RFC-0975 Rule G6 keeps the signature form in an envelope's `from_did` and `signer_did` fields: an envelope is a signed artifact and cannot be re-signed, and the signer is compared against the identity *derived from the signer's key*, never by string equality. This is the one exception the RFCs sanction in the envelope itself."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-identity-resolver-node/src/handlers/resolve.rs"
+field = "ResolveRequest::<tuple field>"
+reason = "A **subject**, not an actor (RFC-0975 Rule G9): the string names the DID being looked up. The caller's own identity is established by the envelope's signature and the handler never sees it; the subject is resolved against the *stored* key in the registry and the answer is derived from that record, not from the request. A lookup is what a name is for, so this field is not an assertion of the caller's identity."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-reputation-anchor-node/src/handlers/query.rs"
+field = "QueryAnchorRequest::<tuple field>"
+reason = "A **subject**, not an actor (RFC-0975 Rule G9): the string names the DID whose reputation is asked for -- a claim *about* the subject. The caller's identity comes from the envelope's signature, and the subject is never used as the actor's identity."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-wallet-node/src/handlers/resolve.rs"
+field = "ResolveDIDRequest::<tuple field>"
+reason = "A **subject**, not an actor (RFC-0975 Rule G9), and this one is already derived-identity in shape: the handler derives its own DID from its own key and refuses any query that is not that derived value, then answers with its own key. The string is the name the caller asks about, never a claim about the caller."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-reputation/src/bin/reputation-parity.rs"
-field = "did"
+field = "TripleInput::did"
 reason = "A local diagnostic tool's input, not a protocol schema. The tool compares identity forms against each other; it does not establish an identity, and nothing it reads is stored as one."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-wallet/src/capability/market_delivery.rs"
-field = "buyer_did"
+field = "DealSettledPayload::buyer_did"
 reason = "The buyer and the seller are subjects the settling party names in a market record; the settling party's own authorization is the capability it presents. This is the peer-table case: a named subject is not an identity the naming party can verify, and RFC-0975 transfers that responsibility explicitly."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
 file = "crates/octo-wallet/src/capability/market_delivery.rs"
-field = "seller_did"
+field = "DealSettledPayload::seller_did"
 reason = "The buyer and the seller are subjects the settling party names in a market record; the settling party's own authorization is the capability it presents. This is the peer-table case: a named subject is not an identity the naming party can verify, and RFC-0975 transfers that responsibility explicitly."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
-[[exemption]]
+# --------------------------------------------------------------------------
+# Amnesty — temporary, admitted by a reviewed record, migrated by a mission.
+# --------------------------------------------------------------------------
+
+[[amnesty]]
+file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
+finding = "RevokeRequest::<tuple field>"
+reason = "A live asserted identity, and a live defect: the revocation request names the identity to revoke and **no caller identity reaches the check at all** -- the handler parses the DID, the write coordinator submits the hash, and the registry revokes the hash, so any envelope the dispatcher admits can revoke any DID. RFC-0975 Rule G10 makes the revoking party's key travel in the request and the boundary derive the identity it compares against the target; mission 0975g migrates this site."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[amnesty]]
 file = "crates/quota-router-storage/src/ask.rs"
-field = "holder_did"
-reason = "A stored settlement envelope, not a wire input. The holder DID is derived upstream by the capability path, and the envelope is a signed artifact that cannot be re-signed, so it is the case RFC-0975 Rule G6 keeps the signature form for."
+finding = "SettlementEnvelope::holder_did"
+reason = "An unbound asserted string on a stored record: the envelope carries **no signature field**, and its settlement hash excludes `holder_did` from the preimage, so nothing binds the holder to the settlement it names. RFC-0975's obligations table makes the holder derived and **binds it in the hash**, so a record that names a holder it cannot derive becomes detectable; mission 0975h migrates this site."
 reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"

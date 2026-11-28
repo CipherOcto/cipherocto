@@ -21,18 +21,26 @@ Two mechanisms, deliberately distinct:
   holds the *permanent* exceptions — the cases the RFCs permit, each with a
   reason and a reviewer. RFC-0975 Rule G6 is the only one the RFCs
   sanction: an envelope's signature-form signer field is a signed artifact
-  and cannot be re-signed.
+  and cannot be re-signed. Rule G9 sanctions the second class: a DID carried
+  as a **subject** — the target of a lookup — is not an assertion of the
+  caller's identity.
 - The **baseline** (`scripts/lint-asserted-identity-baseline.txt`) holds
   the tree's *current* inventory — the sites RFC-0975's missions migrate.
   It shrinks as the migrations land, and it is what makes the gate green
-  today while failing on anything **new** from now on.
+  today while failing on anything **new** from now on. The baseline may
+  only **shrink**: a *new* entry needs an **amnesty record** — a reason, a
+  reviewer and a date — in the same file, and a **stale** entry (a finding
+  that has disappeared because its migration landed) **fails** the build.
 
 Scope:
-    crates/*/src/**/*.rs
+    every workspace member's `src` tree, resolved from the root manifest —
+    its `members` globs and its path dependencies.
 
-Integration tests live in `crates/*/tests/` and are not protocol schemas;
-a test fixture that asserts a DID is a fixture, not a wire format. The
-`octo-sync/` workspace member is outside `crates/` and is not scanned.
+Integration tests live in each member's `tests/` and are not protocol
+schemas; a test fixture that asserts a DID is a fixture, not a wire format.
+The scope is derived from the manifest rather than written out, so a new
+workspace member is scanned from the day it lands instead of the day
+somebody remembers to add it.
 
 Usage:
     lint-asserted-identity.py [--write-baseline] [--list-exemptions]
@@ -49,6 +57,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # A struct declaration, with its visibility and generics.
 STRUCT = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+# A **tuple** struct declaration: `pub struct RevokeRequest(pub String)`.
+# The named-field regex below cannot see a tuple struct's fields, so a
+# tuple struct that carries an asserted identity would be invisible to
+# the gate. The field names are positional there, so the type of the
+# first string-ish field is what names the identity.
+TUPLE_STRUCT = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)"
+)
 
 # A field declaration inside a struct.
 FIELD = re.compile(
@@ -71,6 +88,71 @@ STRING_TYPES = (
     "Box<str>",
 )
 
+# The tree's **own** string-carrying identity wrappers. A DID in one of these
+# is a DID in a `String`: the newtype adds a name, not an obligation. They are
+# matched **exactly**, because a prefix match on `Did` would also match
+# `DidRegistry` and every other type that merely starts with the letters.
+#
+# `WireDid` is the substrate's canonical wire form (octo-ident); `Did` is the
+# wallet's local wrapper that RFC-0975 Rule G2 retires; `HolderDid` and
+# `OwnerDid` are the network and vault record wrappers.
+WRAPPER_TYPES = (
+    "WireDid",
+    "Did",
+    "HolderDid",
+    "OwnerDid",
+)
+
+# The field names that name an identity. `did` and `*_did` are the substrate's
+# convention; the rest are the names a DID takes when the field is not called
+# a DID — a vault's **owner**, a record's **holder** or **principal**. A name
+# is a signal, not a proof, so a field on this list that turns out to be a
+# subject is exempted with a reason (RFC-0975 Rule G9).
+#
+# `subject` is **not** on this list: in the tree's own vocabulary a subject is
+# "a claim about the subject" (the reputation anchor's error text), but a
+# WhatsApp group's `subject` is a group title, and a name that matches both
+# is a name that cannot be a signal. A subject's DID is caught by the `_did`
+# convention instead.
+IDENTITY_NAMES = frozenset(
+    {
+        "did",
+        "identity",
+        "principal",
+        "owner",
+        "holder",
+        "audience",
+        "account",
+        "actor",
+        "owner_did",
+        "holder_did",
+        "principal_did",
+        "audience_did",
+        "actor_did",
+    }
+)
+
+
+def names_an_identity(name: str) -> bool:
+    """True when a field's name says it holds an identity."""
+    return name in IDENTITY_NAMES or name.endswith("_did")
+
+
+def is_identity_type(ftype: str) -> bool:
+    """True when a type carries an identity as text.
+
+    A `String` is one, and so is the tree's own string-carrying wrapper: the
+    newtype adds a name, not an obligation.
+    """
+    if ftype in WRAPPER_TYPES:
+        return True
+    if any(ftype.startswith(t) for t in STRING_TYPES):
+        return True
+    inner = ftype
+    while inner.startswith("Option<") and inner.endswith(">"):
+        inner = inner[len("Option<") : -1]
+    return inner in WRAPPER_TYPES
+
 # A type whose instances arrive from the outside. The name is the primary
 # signal; `Deserialize` is the confirmation, because a wire type is
 # deserialized.
@@ -86,28 +168,87 @@ INPUT_SUFFIXES = (
     "Args",
 )
 
-# A field that names an identity.
-DID_FIELD = re.compile(r"^(?:did|.*_did)$")
+# A field that names an identity — the name set is `IDENTITY_NAMES`.
+
+
+def workspace_members() -> list[Path]:
+    """Every workspace member's directory, in a stable order.
+
+    The gate's scope is **every workspace member's `src` tree**, not a
+    hand-written list of directories. A member that nobody thought about is a
+    member nobody scanned, and a gate whose scope is a hand-written list is a
+    gate with a hole in it that opens the next time a crate is added.
+
+    A member is a `members` glob of the root manifest, or a **path
+    dependency** of it — path dependencies are workspace members too.
+    """
+    import glob as globmod
+
+    root_manifest = ROOT / "Cargo.toml"
+    try:
+        import tomllib
+
+        with root_manifest.open("rb") as handle:
+            data = tomllib.load(handle)
+    except (OSError, ModuleNotFoundError):  # pragma: no cover - defensive
+        return []
+
+    workspace = data.get("workspace", {})
+    candidates: list[str] = []
+    for pattern in workspace.get("members", []):
+        candidates.extend(globmod.glob(str(ROOT / pattern)))
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        for dep in workspace.get(section, {}).values():
+            if isinstance(dep, dict) and "path" in dep:
+                candidates.append(str(ROOT / dep["path"]))
+    for dep in data.get("dependencies", {}).values():
+        if isinstance(dep, dict) and "path" in dep:
+            candidates.append(str(ROOT / dep["path"]))
+
+    out: list[Path] = []
+    for candidate in sorted(set(candidates)):
+        path = Path(candidate)
+        if (path / "Cargo.toml").exists():
+            out.append(path)
+    return out
 
 
 def crates() -> list[Path]:
-    """Every crate's `src` tree, in a stable order."""
+    """Every workspace member's `src` tree, in a stable order."""
     out: list[Path] = []
-    for crate in sorted((ROOT / "crates").iterdir()):
-        src = crate / "src"
+    for member in workspace_members():
+        src = member / "src"
         if src.is_dir():
             out.extend(sorted(src.rglob("*.rs")))
     return out
 
 
 def exemptions() -> tuple[dict[tuple[str, str], str], list[str]]:
-    """The reviewed exemption list, keyed by (file, field).
+    """The reviewed exemption list, keyed by (file, `Struct::field`).
 
     Returns the exemptions and the malformed ones. An exemption without a
     reason, a reviewer or a review date is **not** an exemption: RFC-0975
     says an exemption without a reviewer is a finding, and a gate that
     accepts one is a gate with a hole in it.
     """
+    return _entries("exemption")
+
+
+def amnesties() -> tuple[dict[str, str], list[str]]:
+    """The reviewed amnesty records, keyed by the finding they cover.
+
+    An **amnesty** is the only way to add a *new* finding to the baseline.
+    It carries the same discipline as an exemption — a reason, a reviewer and
+    a review date — because a baseline entry that nobody reviewed is a hole
+    with a list in front of it.
+    """
+    return _entries("amnesty", key_is_field=False)
+
+
+def _entries(
+    section: str, key_is_field: bool = True
+) -> tuple[dict[tuple[str, str] | str, str], list[str]]:
+    """Read one section of the reviewed exception file."""
     path = ROOT / "scripts" / "lint-asserted-identity-exemptions.toml"
     if not path.exists():
         return {}, []
@@ -117,19 +258,27 @@ def exemptions() -> tuple[dict[tuple[str, str], str], list[str]]:
         return {}, []
     with path.open("rb") as handle:
         data = tomllib.load(handle)
-    out: dict[tuple[str, str], str] = {}
+    out: dict[tuple[str, str] | str, str] = {}
     malformed: list[str] = []
-    for entry in data.get("exemption", []):
-        key = f"{entry.get('file', '?')} :: {entry.get('field', '?')}"
+    for entry in data.get(section, []):
+        if key_is_field:
+            key = f"{entry.get('file', '?')} :: {entry.get('field', '?')}"
+        else:
+            key = f"{entry.get('file', '?')} :: {entry.get('finding', '?')}"
         missing = [
             field
-            for field in ("file", "field", "reason", "reviewer", "reviewed_on")
+            for field in ("file", "reason", "reviewer", "reviewed_on")
             if not entry.get(field)
         ]
+        if not key_is_field and not entry.get("finding"):
+            missing.append("finding")
         if missing:
             malformed.append(f"{key} (missing {', '.join(missing)})")
             continue
-        out[(entry["file"], entry["field"])] = entry["reason"]
+        if key_is_field:
+            out[(entry["file"], entry["field"])] = entry["reason"]
+        else:
+            out[f"{entry['file']} :: {entry['finding']}"] = entry["reason"]
     return out, malformed
 
 
@@ -157,6 +306,30 @@ def scan(path: Path) -> list[tuple[str, str, str]]:
             match = DERIVE.search(line)
             if match:
                 derives.extend(match.group(1).split(","))
+                continue
+            tuple_match = TUPLE_STRUCT.match(line)
+            if tuple_match:
+                struct_name = tuple_match.group(1)
+                struct_is_input = (
+                    "Deserialize" in " ".join(derives)
+                    and struct_name.endswith(INPUT_SUFFIXES)
+                    and not struct_name.endswith("Response")
+                )
+                derives = []
+                in_struct = True
+                brace_depth = line.count("{") - line.count("}")
+                # A tuple struct's fields are positional: a string-ish
+                # field in one is an asserted identity whatever it is
+                # called, and the type is the only name it has.
+                if struct_is_input:
+                    for field_type in tuple_match.group(2).split(","):
+                        # A tuple field carries its own visibility:
+                        # `pub String` is a `String` field.
+                        field_type = field_type.strip()
+                        field_type = re.sub(r"^pub(?:\([^)]*\))?\s+", "", field_type)
+                        if is_identity_type(field_type):
+                            findings.append((struct_name, "<tuple field>", field_type))
+                            break
                 continue
             struct_match = STRUCT.match(line)
             if struct_match:
@@ -192,12 +365,26 @@ def scan(path: Path) -> list[tuple[str, str, str]]:
         if not field_match:
             continue
         name, ftype = field_match.group(1), field_match.group(2).strip()
-        if not DID_FIELD.match(name):
+        if not names_an_identity(name):
             continue
-        if not any(ftype.startswith(t) for t in STRING_TYPES):
+        if not is_identity_type(ftype):
             continue
         findings.append((struct_name, name, ftype))
     return findings
+
+
+def finding_key(line: str) -> str:
+    """The `(file, Struct::field)` key of a baseline line.
+
+    A baseline line is `<file>\\t<Struct>::<field>\\t<type>`. The type is
+    redundant — the type is a property of the site, not of the finding — so
+    the key is the file and the field, and a change of type does not
+    re-open an admitted site.
+    """
+    parts = line.split("\t")
+    if len(parts) < 2:
+        return line.strip()
+    return f"{parts[0]} :: {parts[1]}"
 
 
 def main() -> int:
@@ -207,11 +394,13 @@ def main() -> int:
     args = ap.parse_args()
 
     exempt, malformed = exemptions()
+    pardon, pardon_malformed = amnesties()
+    malformed.extend(pardon_malformed)
     findings: list[str] = []
     for path in crates():
         rel = str(path.relative_to(ROOT))
         for struct_name, field, ftype in scan(path):
-            if (rel, field) in exempt:
+            if (rel, f"{struct_name}::{field}") in exempt:
                 continue
             findings.append(f"{rel}\t{struct_name}::{field}\t{ftype}")
 
@@ -225,15 +414,20 @@ def main() -> int:
         }
 
     finding_set = set(findings)
-    new = sorted(finding_set - baseline)
+    finding_keys = {finding_key(k) for k in finding_set}
+    # A finding is **admitted** when the baseline already lists it, or when
+    # an amnesty record covers it. Anything else is new.
+    new = sorted(k for k in finding_set if k not in baseline and finding_key(k) not in pardon)
     stale = sorted(baseline - finding_set)
+    stale_pardon = sorted(set(pardon) - finding_keys)
 
-    print(f"crate source files scanned: {len(crates())}")
+    print(f"workspace member source files scanned: {len(crates())}")
     print(f"asserted identity field(s) on an input type: {len(finding_set)}")
     print(f"exempted: {len(exempt)} field(s)")
     if malformed:
         print(f"malformed exemption(s): {len(malformed)}")
-    print(f"baselined: {len(finding_set) - len(new)} of {len(finding_set)} finding(s)")
+    print(f"baselined: {len(finding_set & baseline)} of {len(finding_set)} finding(s)")
+    print(f"amnesty record(s): {len(pardon)}")
     print(f"stale baseline entries: {len(stale)}")
 
     if args.list_exemptions:
@@ -242,22 +436,39 @@ def main() -> int:
             print(f"  {file} :: {field}")
             if reason:
                 print(f"      {reason}")
+        print("\namnesty record(s):\n")
+        for key, reason in sorted(pardon.items()):
+            print(f"  {key}")
+            if reason:
+                print(f"      {reason}")
         return 0
 
     if args.write_baseline:
+        if new:
+            print("\nREFUSING to widen the baseline. These findings are new, and a new\n"
+                  "baseline entry needs an amnesty record — a reason, a reviewer and a\n"
+                  "review date — in scripts/lint-asserted-identity-exemptions.toml:\n")
+            for k in new:
+                print(f"  {k}")
+            print()
+            return 1
+        keep = sorted(k for k in finding_set if k in baseline or finding_key(k) in pardon)
         baseline_path.write_text(
             "# Baseline of asserted identity strings on protocol input types.\n"
             "# One entry per finding: <file>\\t<Struct>::<field>\\t<type>.\n"
             "#\n"
             "# These are the sites RFC-0975's missions migrate. The baseline\n"
             "# shrinks as they land: a finding that disappears is a stale entry\n"
-            "# and the baseline must be rewritten. A finding that APPEARS is a\n"
-            "# new asserted identity, and it fails the build.\n"
-            + "\n".join(sorted(finding_set))
-            + ("\n" if finding_set else ""),
+            "# and the baseline must be rewritten -- a stale entry FAILS the build.\n"
+            "# The baseline may only shrink: a finding that APPEARS is a new\n"
+            "# asserted identity, and it fails the build unless an amnesty record\n"
+            "# (file, finding, reason, reviewer, reviewed_on) admits it in\n"
+            "# scripts/lint-asserted-identity-exemptions.toml.\n"
+            + "\n".join(keep)
+            + ("\n" if keep else ""),
             encoding="utf-8",
         )
-        print(f"baseline written: {len(finding_set)} finding(s)")
+        print(f"baseline written: {len(keep)} finding(s)")
         return 0
 
     if malformed:
@@ -277,12 +488,25 @@ def main() -> int:
             "input carries the actor's public key and the boundary derives the\n"
             "canonical DID from it. If this field is the permanent exception\n"
             "RFC-0975 Rule G6 sanctions, add it to the exemption list with a\n"
-            "reason and a reviewer.\n"
+            "reason and a reviewer; if it is a site a mission will migrate, add\n"
+            "an amnesty record (file, finding, reason, reviewer, reviewed_on) and\n"
+            "re-run with --write-baseline.\n"
         )
         return 1
 
     if stale:
-        print("  -> stale baseline entries; shrink with --write-baseline")
+        print("\nSTALE baseline entries — a migration landed, so the baseline must shrink:\n")
+        for k in stale:
+            print(f"  {k}")
+        print("\n  -> shrink with --write-baseline\n")
+        return 1
+
+    if stale_pardon:
+        print("\nSTALE amnesty record(s) — the finding they covered is gone:\n")
+        for k in stale_pardon:
+            print(f"  {k}")
+        print()
+        return 1
 
     print("\nno new asserted identity strings.")
     return 0

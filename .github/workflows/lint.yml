@@ -282,10 +282,16 @@ jobs:
       # identity the receiver cannot check. The gate fails on any such field
       # that is not in the reviewed exemption list.
       #
-      # It is BASELINED: its backlog is the two sites RFC-0975's missions
-      # migrate — the issuer node's issue request and the wallet node's mint
-      # request — so it fails only on NEW breakage, and the baseline shrinks
-      # as the migrations land.
+      # It is BASELINED: its backlog is the six sites RFC-0975's missions
+      # migrate — the issuer node's issue request, the wallet node's mint
+      # request, the resolver node's revocation request, the settlement
+      # envelope's holder and the ZK public inputs — so it fails only on NEW
+      # breakage, and the baseline shrinks as the migrations land.
+      #
+      # The baseline may only SHRINK. A new finding needs an amnesty record
+      # (a reason, a reviewer and a date) in the exception file, and a stale
+      # entry — a finding that disappeared because its migration landed —
+      # FAILS the build.
       - name: Lint asserted identity strings on protocol input types
         run: python3 scripts/lint-asserted-identity.py
 

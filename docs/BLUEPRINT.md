@@ -683,7 +683,29 @@ Omit this section only if the RFC has no economic implications.
 
 ## Compatibility
 
-Backward/forward compatibility guarantees.
+**The tree is pre-production.** There is no deployment, no testnet, no generated DID, no
+stored DID, and no artifact in the tree that holds an identity. Nothing is owed a
+compatibility guarantee, and an RFC states **a clean break**: the shape changes, the
+old shape is deleted in the same change, and **no window, no dual-write period and no
+deprecation schedule** are specified for a fleet that does not exist.
+
+What an RFC **must** do instead:
+
+- **Break cleanly.** Change the shape and delete the old shape in the same change. The
+  tree's own precedent is the capability bundle's V2 envelope, which was introduced
+  and whose V1 was deleted in the same effort.
+- **Keep the wire discipline.** A payload kind identifies a message type. When a
+  deployment exists and a shape must change under a fleet, the shape change gets a
+  **new kind id** — the kind is the version — and the rollout is chosen then, by the
+  RFC that introduces it.
+- **Record the forward-engineering guidance.** When a design has to work in the
+  production scenario, the RFC writes down **what the mechanism will be, what it will
+  cost, and what would have to be true for it to be safe** — as guidance, not as an
+  obligation. The production scenario should be a solved problem when it arrives.
+- **Not specify a window for a fleet that does not exist.** A dated retirement, a
+  dual-write period and a rollback analysis are the right answers to a deployment
+  question. Answering it before the deployment exists buys nothing, and it shapes the
+  design around a problem the tree does not have.
 
 ## Test Vectors
 
@@ -749,9 +771,9 @@ Reference material.
 
 ---
 
-**Version:** 1.3
+**Version:** 1.4
 **Submission Date:** 2026-03-10
-**Last Updated:** 2026-06-15
+**Last Updated:** 2026-11-27
 **Changes:**
 
 - Added RFC ownership (Authors, Maintainers)
@@ -764,6 +786,7 @@ Reference material.
 - Added Version History
 - Updated lifecycle (Draft → Review → Accepted → Final)
 - Updated numbering architecture
+- **v1.4 (2026-11-27):** §Compatibility now states the tree's **pre-production** standing: there is no deployment, no testnet, no generated or stored DID, so an RFC states a **clean break** and specifies no window, dual-write period or deprecation schedule. The section carries the four things an RFC does instead (break cleanly, keep the wire discipline, record forward-engineering guidance, and do not answer a deployment question before the deployment exists), and the Cross-RFC Consistency Checklist gains the **Clean breaks** row. The RFC-0975 round-2 compatibility window is withdrawn under this rule.
 - **v1.3 (2026-06-15):** Added Roles and Authorities, Implicit Assumptions Audit, Adversary Analysis (5-Question Test), Lifecycle Requirements to the RFC template (mirrors `rfcs/draft/process/0000-template.md` v1.3). Added "Roles and Authorities" and "Implicit Assumptions Audit" to the Cross-RFC Consistency Checklist. Linked the Adversarial Review Process to the new Adversary Analysis section and the `adversarial-audit` skill. Introduced the "Nothing should be implied" rule as a cross-cutting principle (specification + validation layers).
 
 ```text
@@ -1050,18 +1073,19 @@ A finding that fails any of the 5 questions is incomplete and MUST be reworked b
 
 Before accepting any RFC that is part of a family:
 
-| Check                      | Description                                                                                                                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shared types**           | Types defined in multiple RFCs must be identical or explicitly extended                                                                                                                         |
-| **Token economics**        | RFCs touching participation/staking MUST reference the dual-stake model                                                                                                                         |
-| **Execution classes**      | Every RFC MUST include an RFC-0008 execution class mapping table                                                                                                                                |
-| **Dependency graph**       | Dependencies MUST form a DAG (no cycles)                                                                                                                                                        |
-| **Prerequisite alignment** | Mission prerequisites MUST match RFC "Requires" section                                                                                                                                         |
-| **Section references**     | Mission RFC section references MUST point to existing sections                                                                                                                                  |
-| **Roles and Authorities**  | RFCs that define or grant authority MUST include a Role/Authority Coverage Table; every role has a stable identifier, scope, and lifecycle                                                      |
-| **Implicit Assumptions**   | Every RFC MUST include an Implicit Assumptions Audit; entries with non-trivial blast radius MUST be tracked to closure                                                                          |
-| **Adversary Analysis**     | RFCs touching security-sensitive surfaces (see "Multi-Round Review" in the template) MUST include a 5-Question Adversary Test decision table; CRITICAL findings MUST be mitigated before Accept |
-| **Lifecycle Requirements** | RFCs defining stateful actors MUST include a state machine and transition table; transitions MUST be deterministic when consensus-critical                                                      |
+| Check                      | Description                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shared types**           | Types defined in multiple RFCs must be identical or explicitly extended                                                                                                                                                                                                                                                                                              |
+| **Token economics**        | RFCs touching participation/staking MUST reference the dual-stake model                                                                                                                                                                                                                                                                                              |
+| **Execution classes**      | Every RFC MUST include an RFC-0008 execution class mapping table                                                                                                                                                                                                                                                                                                     |
+| **Dependency graph**       | Dependencies MUST form a DAG (no cycles)                                                                                                                                                                                                                                                                                                                             |
+| **Prerequisite alignment** | Mission prerequisites MUST match RFC "Requires" section                                                                                                                                                                                                                                                                                                              |
+| **Section references**     | Mission RFC section references MUST point to existing sections                                                                                                                                                                                                                                                                                                       |
+| **Roles and Authorities**  | RFCs that define or grant authority MUST include a Role/Authority Coverage Table; every role has a stable identifier, scope, and lifecycle                                                                                                                                                                                                                           |
+| **Implicit Assumptions**   | Every RFC MUST include an Implicit Assumptions Audit; entries with non-trivial blast radius MUST be tracked to closure                                                                                                                                                                                                                                               |
+| **Adversary Analysis**     | RFCs touching security-sensitive surfaces (see "Multi-Round Review" in the template) MUST include a 5-Question Adversary Test decision table; CRITICAL findings MUST be mitigated before Accept                                                                                                                                                                      |
+| **Lifecycle Requirements** | RFCs defining stateful actors MUST include a state machine and transition table; transitions MUST be deterministic when consensus-critical                                                                                                                                                                                                                           |
+| **Clean breaks**           | RFCs MUST NOT specify a compatibility window, a dual-write period or a deprecation schedule for a fleet that does not exist. The tree is pre-production, so a shape change breaks cleanly and the old shape is deleted in the same change. A rollout mechanism, when the deployment arrives, is written as forward-engineering guidance in the RFC that will need it |
 
 ### Dependency Validation Rules
 

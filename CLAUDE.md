@@ -166,6 +166,36 @@ RFCs follow the process defined in `docs/BLUEPRINT.md`. Key stages:
 
 See §RFC Process above for the full lifecycle detail.
 
+## The Tree Is Pre-Production — No Backwards Compatibility
+
+**There is nothing in production, nothing in a testnet, and no data to be compatible
+with.** No DID has been generated, no DID has been stored, and no artifact in the tree
+holds an identity that a deployment depends on. The tree is in constant development,
+and nothing is owed a compatibility guarantee.
+
+**What this means for every RFC and every mission:**
+
+- **Break cleanly.** A wire shape changes and the old shape is **deleted in the same
+  change**. The tree's precedent is the capability bundle's V2 envelope: V2 was
+  introduced and V1 was deleted together, with no window and no dual-write period.
+- **Do not specify a window.** No compatibility window, no dual-write period, no
+  dated retirement, no rollback analysis — for a fleet that does not exist. Those are
+  the right answers to a deployment question; answering it before the deployment
+  exists buys nothing and shapes the design around a problem the tree does not have.
+- **Keep the wire discipline.** A payload kind identifies a message type. When a
+  deployment exists and a shape must change under a fleet, the shape change gets a
+  **new kind id** — the kind is the version — and the rollout is chosen then, by the
+  RFC that introduces it.
+- **Forward-engineer instead.** When a design has to work in the production scenario,
+  write down **what the mechanism will be, what it will cost, and what would have to
+  be true for it to be safe** — as guidance, not as an obligation. This period is the
+  exercise: the production scenario should be a solved problem when it arrives, and
+  the design should not preclude it.
+
+The house rule is `docs/BLUEPRINT.md` §Compatibility and §Consistency Checklist
+("Clean breaks"). RFC-0975's round-2 compatibility window was **withdrawn** under it
+— see that RFC's v0.4 version history row.
+
 ## Development Workflow
 
 ### Shell Command Guidelines

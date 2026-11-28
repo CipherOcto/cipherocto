@@ -1,12 +1,13 @@
 # RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from a string
 
-> **Status:** **Accepted (v0.2)** (promoted 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
+> **Status:** **Accepted (v0.3)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review Process.
 
 ## Status
 
-**Accepted (v0.2) — promoted 2026-11-28.** **The amendment set is stated once, in the table below**, and every
+**Accepted (v0.3) — promoted 2026-11-28, amended in place 2026-11-28.** The amendment set is
+stated once, in the table below**, and every
 amendment carries its replacement text — the house convention RFC-0874 set for itself
 when it amended RFC-0873.
 
@@ -24,6 +25,24 @@ document uses the algorithm registry RFC-0009 already defines, and does not chan
 
 Where this document and RFC-0873 differ, this document governs **the derivation of an
 identity** and RFC-0873 governs everything else about identity forms.
+
+### This document's own amendment — v0.3
+
+**Amendment v0.3 (2026-11-28, in place while Accepted).** The canonical body's purpose
+field is amended. It was first published as `dcs_serialize_string(purpose)`, which
+contradicted RFC-0009 §Domain separation — a 16-byte identifier's signable form is its raw
+bytes, not its textual form — and which did not compile against the type this document
+itself declares, since a `ProofPurpose` is not a `&str`. The implementation landed the raw
+form; the published text is brought into line, because the text is the oracle and a
+published body that contradicts it is the defect.
+
+| site                         | what is amended             | the replacement                                                                                                                   |
+| ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| §The canonical body, field 0 | the purpose's serialization | `dcs_serialize_bytes(purpose.as_bytes())` — the purpose's **raw 16 bytes**, never its textual form (RFC-0009 §Domain separation). |
+
+No other site is amended. The body's structure, the domain prefix, the algorithm binding,
+the three bindings, the absence of an epoch and the absence of a timestamp are unchanged,
+and the byte-exact body pinned by TV-0976-6 is the amended form.
 
 **This document is half of a pair, and the split is deliberate.** The devil's advocate
 in RFC-0975's second review round made the case that the two halves — the type
@@ -427,12 +446,26 @@ identity_proof_body(purpose, context, identity) =
     b"cipherocto/identity-proof/v1"
     ‖ algorithm_id.as_bytes()                       # the algorithm is IN the signed bytes
     ‖ dcs_serialize_struct(&[
-         (0, dcs_serialize_string(purpose)),        # field index, then value
+         (0, dcs_serialize_bytes(purpose.as_bytes())),  # field index, then value
          (1, dcs_serialize_bytes(context)),         # the digest of the request it authorizes
          (2, dcs_serialize_string(identity.did())),  # the DERIVED canonical DID
          (3, dcs_serialize_bytes(identity.public_key())),
       ])
 ```
+
+**The purpose signs as its raw 16 bytes, never its textual form.** `ProofPurpose` is
+`pub struct ProofPurpose(pub [u8; 16])` — the same shape as RFC-0009's `AlgorithmId`,
+`VerificationMethodId` and `CircuitId`, and under the same rule. RFC-0009
+§Domain separation is explicit that a 16-byte identifier's signable form is **the 16 raw
+bytes**, and that the 36-character hyphenated form is not the signable one: borsh encodes
+the raw form and serde the textual one, and an implementation that picks differently from
+its peers signs a different domain. The body therefore carries `purpose.as_bytes()`, not
+`purpose.to_string()` and not a `dcs_serialize_string` of a rendered form. This is
+**amendment v0.3** (see §Status): the body was first published with the purpose serialized
+as a string, which contradicted RFC-0009's rule and did not compile against the type this
+document itself declares — a `ProofPurpose` is not a `&str`. The replacement text is
+`dcs_serialize_bytes(purpose.as_bytes())`, and the byte-exact body is pinned by
+TV-0976-6.
 
 There is **no epoch field**. The body has three bindings — the purpose, the context and
 the identity — and the context is the digest of the request the proof authorizes,
@@ -1067,6 +1100,7 @@ re-scoped on its own.
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.1     | 2026-11-27 | Initial draft. The **substrate half** of the identity-derivation work, split from RFC-0975 after the devil's advocate's second-round case that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy. Defines the derived identity (key + computed DID, with no `from_did`), the authenticated identity (derived + verified proof), the key-holder proof over a DCS body that binds the purpose, the request digest and the identity, the unverified marker, and the gate that fails the build with a reviewed exception list and a shrinking baseline. Amends RFC-0873 §A1.1 — the fallback DID is retired and `CapabilitySigner::did()` returns `Option<WireDid>` — and the non-32-byte-key row of RFC-0873's Implicit Assumptions Audit. No other RFC is amended: Rule F5, Rule F8 and §Data Migration Mechanism are RFC-0975's. The proof carries no epoch, because the tree has no authority epoch for an identity and the only `Epoch` it has is clock-derived; the context is the digest of the request the proof authorizes, so a proof is valid for exactly one request. The gate's scope is derived from the workspace manifest, the baseline may only shrink, and the tree's four string-carrying identity types are named rather than claimed to be one. |
 | 0.2     | 2026-11-28 | **Promoted to Accepted.** The **substrate half** of the identity-derivation work, split from RFC-0975 after the devil's advocate's second-round case that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy. It carries the derived identity, the authenticated identity, the key-holder proof over its DCS body, the canonical body, the unverified marker, the `Option<WireDid>` amendment that retires RFC-0873's fallback DID, the gate, and the substrate's rules G1 to G9. Promoted on the maintainer's instruction; **one** maintainer approval is recorded here, and the second approval the house process asks for is outstanding and is to be recorded by the organisation account. Status header updated; file moved via `git mv` to `rfcs/accepted/networking/`. The three phases became missions `0976a` to `0976c`, all claimed, and the phase table above names them.                                                                                                                                                                                                                                                                                                                                                                             |
+| 0.3     | 2026-11-28 | **Amended in place while Accepted.** The canonical body's purpose field is amended: it was published as `dcs_serialize_string(purpose)`, which contradicted RFC-0009 §Domain separation — a 16-byte identifier's signable form is its **raw bytes**, not its 36-character textual form — and which did not compile against the type this document itself declares, since a `ProofPurpose` is not a `&str`. The implementation landed the raw form; the published text is brought into line, because the text is the oracle. The replacement is `dcs_serialize_bytes(purpose.as_bytes())`, and TV-0976-6 pins the amended body byte-exactly. No other site is amended: the body's structure, the domain prefix, the algorithm binding, the three bindings, the absence of an epoch and the absence of a timestamp are unchanged. The amendment set is stated once, in §Status, with the replacement text.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Related RFCs
 

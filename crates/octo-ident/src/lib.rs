@@ -22,6 +22,7 @@ use thiserror::Error;
 use borsh::{BorshDeserialize, BorshSerialize};
 
 pub mod chain;
+pub mod derived_identity;
 pub mod did_forms;
 pub mod in_memory_did_registry;
 pub mod registry;
@@ -32,6 +33,12 @@ pub mod signature_algorithm;
 pub mod test_helpers;
 pub mod write_coordinator;
 
+pub use derived_identity::{
+    echo_names_this_key, identity_proof_body, proof_purpose_is_registered,
+    register_proof_purpose, AuthenticatedIdentity, DerivedIdentity, IdentityError,
+    IdentityProof, ProofContext, ProofPurpose, ProofPurposeRegistry, UnverifiedIdentity,
+    UnverifiedReason, IDENTITY_PROOF_DOMAIN,
+};
 pub use did_forms::{
     canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked, legacy_hex_did_to_key,
     parse_identity_did, signature_did_from_key,

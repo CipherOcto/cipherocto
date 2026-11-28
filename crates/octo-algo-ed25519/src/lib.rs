@@ -40,6 +40,10 @@ use octo_ident::{
     SignatureAlgorithm, SignatureError, ZkSupport,
 };
 
+/// Test fixtures that **sign**, so a test can hold an authenticated
+/// identity it did not assert.
+pub mod test_helpers;
+
 /// Name this algorithm is derived from.
 ///
 /// **Changing this string changes the wire form.** Every DID document

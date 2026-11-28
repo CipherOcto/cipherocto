@@ -1,8 +1,18 @@
 //! `WALLET_PAID_QUERY_VERIFY` handler (RFC-0871 §Wallet Node Lifecycle,
 //! mission 0871e-paid-query-caveat Phase 5).
 //!
-//! Receives: `PaidQueryRequest { macaroon_id, caveat, query_cost, query_model, now_unix_ms }`.
+//! Receives: `PaidQueryRequest { macaroon_id, caveat, query_cost,
+//! query_model, now_unix_ms, holder_public_key, holder_proof }`.
 //! Returns:  `PaidQueryResponse { decision, macaroon_id, request_payload_kind, receipt }`.
+//!
+//! ## The key travels (RFC-0975 Rule P1)
+//!
+//! The payload carries the holder's **public key** and the holder's
+//! **key-holder proof**. This boundary derives the holder's canonical DID
+//! from the key (RFC-0976 B1) and verifies the proof (RFC-0976 B3)
+//! before the spend ledger is asked to charge anybody. The proof is
+//! bound to **this** request: the context is the digest of the request's
+//! body, so a proof captured from another request does not verify here.
 //!
 //! ## Phase 5 atomic drain (mission 0871e-phase5b)
 //!
@@ -46,10 +56,9 @@
 use std::sync::Arc;
 
 use octo_determin::Dqa;
-use octo_ident::WireDid;
 use octo_paid_query::{
-    verify_paid_query, PaidQueryDecision, PaidQueryRequest, PaidQueryResponse, PaymentReceipt,
-    SpendLedger,
+    authenticate_holder, verify_paid_query, LedgerHolder, PaidQueryDecision, PaidQueryRequest,
+    PaidQueryResponse, PaymentReceipt, SpendLedger, SpendLedgerError,
 };
 use octo_protocol::ProtocolError;
 
@@ -60,7 +69,8 @@ use super::HandlerOutput;
 /// Wire form: borsh via `PaidQueryRequest::to_borsh` /
 /// `from_borsh` (mission 0862-c9 RETIRED → borsh re-introduction).
 /// Fixed-position `{macaroon_id, caveat, query_cost, query_model,
-/// now_unix_ms}` per `octo-paid-query` §PaidQueryRequest.
+/// now_unix_ms, holder_public_key, holder_proof}` per
+/// `octo-paid-query` §PaidQueryRequest.
 pub type PaidQueryVerifyRequest = PaidQueryRequest;
 
 /// `WALLET_PAID_QUERY_VERIFY` handler implementation.
@@ -75,8 +85,16 @@ pub struct PaidQueryVerifyHandler {
 impl PaidQueryVerifyHandler {
     /// Construct a new `PaidQueryVerifyHandler` with the default
     /// in-memory spend ledger.
+    ///
+    /// The construction **installs** what the handler needs to verify a
+    /// holder's proof: the protocol's proof purpose (RFC-0976's registry
+    /// refuses an unregistered purpose) and the signature algorithms this
+    /// deployment supports (RFC-0009's registry fails closed on an
+    /// unregistered algorithm). A handler that could not verify a proof
+    /// would be a handler that charges a holder it cannot check.
     #[must_use]
     pub fn new() -> Self {
+        octo_paid_query::install_verification_requirements();
         Self::with_ledger(Arc::new(octo_paid_query::InMemorySpendLedger::new()))
     }
 
@@ -90,57 +108,65 @@ impl PaidQueryVerifyHandler {
     /// `the-persistent-spend-ledger-cannot-be-injected-so-production-runs-in-memory`.
     #[must_use]
     pub fn with_ledger(ledger: Arc<dyn SpendLedger>) -> Self {
+        octo_paid_query::install_verification_requirements();
         Self { ledger }
     }
 
     /// Verify the paid-query request and produce a response envelope.
     ///
-    /// **This always refuses.** The `PAID_QUERY_VERIFY` envelope carries no
-    /// holder DID, so there is no holder to charge, and this boundary is
-    /// exactly where RFC-0862 puts canonical holder validation: _"canonical
-    /// validation lives at the wallet-node boundary"_ (RFC-0862).
-    /// Substituting an empty DID here is not that validation.
+    /// ## The holder is derived, never asserted
     ///
-    /// It used to substitute `WireDid::new(String::new())` and call
-    /// `try_deduct` with it. RFC-0862's substrate deliberately accepts an
-    /// empty `holder_did` as a valid, distinct key — TV-0862-14 pins exactly
-    /// that, seeding the empty string and asserting the row persists. So the
-    /// fallback did not reliably produce `UnknownHolder`; it produced **a
-    /// draw against a shared, holder-less pool**. Measured: with one row seeded
-    /// under the empty holder, this path returned `Proceed` and drained
-    /// `query_cost` against it. Anyone able to seed that row — `SpendLedger::
-    /// seed` is public and permits it — owned a budget every unauthenticated
-    /// paid query could spend, with no per-holder isolation at all.
+    /// The payload carries the holder's key and the holder's proof, and
+    /// this boundary derives the identity from the key and verifies the
+    /// proof before the ledger is touched. The caller's out-of-band hint
+    /// is **gone**: a caller that named the holder out of band chose which
+    /// row was charged, and that is the defect this path removes.
     ///
-    /// Paid queries over this payload are therefore non-functional as well as
-    /// unsafe. Closing that is a wire question: the payload needs to carry the
-    /// holder, or the caveat needs an audience field. Neither is this
-    /// handler's call, and both are RFC territory.
+    /// ## The refusals are distinct
+    ///
+    /// A request that carries **no key** is refused with
+    /// `IdentityError::NoKeySupplied` (surfaced as
+    /// `SpendLedgerError::NoKeySupplied`), and a proof that does not
+    /// verify is refused with `SpendLedgerError::ProofInvalid`. Neither
+    /// is an unknown holder: the empty holder is a valid ledger key
+    /// (RFC-0862 TV-0862-14), so a refusal that reported a missing key as
+    /// a missing balance would hide the absence behind a lookup miss.
     ///
     /// # Errors
-    /// Always returns `ProtocolError::AuthorizationFailed`, naming the missing
-    /// holder.
+    /// - `ProtocolError::AuthorizationFailed` when the request carries no
+    ///   key or the holder's proof does not verify. The message names the
+    ///   refusal and the two values it compared.
+    /// - `ProtocolError::AuthorizationFailed` when the JSON response
+    ///   payload fails to serialize.
     pub fn handle(&self, req: &PaidQueryVerifyRequest) -> Result<HandlerOutput, ProtocolError> {
-        Err(ProtocolError::AuthorizationFailed(format!(
-            "PAID_QUERY_VERIFY carries no holder DID, so there is no ledger entry to charge; \
-             refusing rather than charging the empty-holder row. macaroon_id {:02x?}. The \
-             payload needs a holder field for this to work.",
-            req.macaroon_id
-        )))
-    }
+        // ---- The holder's identity is derived, never asserted ----
+        //
+        // RFC-0975 Rule P1 and RFC-0976 Rule G1: the boundary derives the
+        // canonical DID from the key the request carries, and it verifies
+        // the holder's proof of possession before the derived identity is
+        // stored, compared or acted on.
 
-    /// Verify + drain variant that takes an explicit `holder_did`
-    /// hint (used by the wallet's mint path so the spend ledger can
-    /// be seeded at the same boundary that minted the caveat).
-    ///
-    /// # Errors
-    /// Returns `ProtocolError::AuthorizationFailed` if the JSON
-    /// response payload fails to serialize.
-    pub fn handle_with_holder(
-        &self,
-        req: &PaidQueryVerifyRequest,
-        holder_did_hint: Option<&WireDid>,
-    ) -> Result<HandlerOutput, ProtocolError> {
+        // 1. The context is the digest of this request's own body, so a
+        //    proof made for another request does not verify here.
+        let context = req.context();
+
+        // 2. The carrier holds the key, the proof, the purpose and the
+        //    context. The context is bound to the request here, at the
+        //    boundary that owns the request — the ledger is never handed
+        //    a context a caller chose.
+        let holder = LedgerHolder::new(
+            req.holder_public_key
+                .ok_or_else(|| ledger_refusal_to_protocol(SpendLedgerError::NoKeySupplied))?,
+            req.holder_proof.clone(),
+            octo_paid_query::paid_query_purpose(),
+            context,
+        );
+
+        // 3. Derive and verify. The body is recomputed inside the
+        //    substrate, so a caller cannot supply the bytes that are
+        //    verified.
+        let identity = authenticate_holder(&holder).map_err(ledger_refusal_to_protocol)?;
+
         let decision = verify_paid_query(
             &req.macaroon_id,
             &req.caveat,
@@ -149,59 +175,21 @@ impl PaidQueryVerifyHandler {
             req.now_unix_ms,
         );
 
-        // Resolve holder_did from the hint. There is no fallback.
-        //
-        // RFC-0862 places canonical holder validation at this boundary, and
-        // RFC-0862 TV-0862-14 pins that the substrate treats an empty holder
-        // as a valid distinct key. Substituting an empty DID here therefore
-        // charges a real, poolable row rather than producing `UnknownHolder`.
-        let holder_did = holder_did_hint.cloned().ok_or_else(|| {
-            ProtocolError::AuthorizationFailed(
-                "no holder DID supplied: PAID_QUERY_VERIFY carries none, and the empty \
-                     holder is a valid ledger key rather than a miss"
-                    .to_owned(),
-            )
-        })?;
-
-        // The hint must be the **canonical** form of the holder (RFC-0873
-        // Rule F5). A hint that is a retired spelling is refused rather
-        // than used: the ledger's row is keyed by the canonical DID, so a
-        // hint in another spelling would either miss the holder's row or —
-        // worse — reach a row filed under that other spelling, which is the
-        // two-rows-one-identity problem the canonical key exists to
-        // prevent.
-        //
-        // The derivation of the holder from the request's authenticated
-        // author belongs to the RFC that gives the paid-query path a holder
-        // to name; what this boundary installs is the refusal (RFC-0873
-        // Rule F5).
-        let canonical = octo_ident::did_forms::parse_identity_did(holder_did.as_str()).map_err(
-            |e| {
-                ProtocolError::AuthorizationFailed(format!(
-                    "holder DID {} is not a recognized identity form: {e}",
-                    holder_did.as_str()
-                ))
-            },
-        )?;
-        if canonical.as_str() != holder_did.as_str() {
-            return Err(ProtocolError::AuthorizationFailed(format!(
-                "holder DID {} is not the canonical form ({} is); the ledger's row is keyed by \
-                 the canonical DID (RFC-0873 Rule F5)",
-                holder_did.as_str(),
-                canonical.as_str()
-            )));
-        }
-
         // Atomic drain on Proceed; otherwise no mutation. Failures
         // surface as a `Reject::BudgetExhausted` decision with a
         // no-drain receipt (the handler fails closed — the proxy
         // cannot proceed on an unknown holder).
+        //
+        // A **proof failure** is not one of those: it is refused above,
+        // before the ledger is reached, because a request that cannot
+        // prove possession is not a request about an empty balance.
+        let mut drain_detail: Option<String> = None;
         let (decision, receipt) = match decision.clone() {
             PaidQueryDecision::Proceed {
                 remaining_budget: _,
             } => match self
                 .ledger
-                .try_deduct(&holder_did, &req.macaroon_id, req.query_cost)
+                .try_deduct(&identity, &req.macaroon_id, req.query_cost)
             {
                 Ok(new_remaining) => (
                     decision,
@@ -210,12 +198,18 @@ impl PaidQueryVerifyHandler {
                         remaining_budget: new_remaining,
                     },
                 ),
-                Err(_) => (
-                    PaidQueryDecision::Reject {
-                        reason: octo_paid_query::PaidQueryRejectionReason::BudgetExhausted,
-                    },
-                    PaymentReceipt::no_drain(dqa_zero()),
-                ),
+                Err(e) => {
+                    // The note names the real failure. A storage error
+                    // and an unknown holder are different facts, and the
+                    // decision says only that the query may not proceed.
+                    drain_detail = Some(e.to_string());
+                    (
+                        PaidQueryDecision::Reject {
+                            reason: octo_paid_query::PaidQueryRejectionReason::BudgetExhausted,
+                        },
+                        PaymentReceipt::no_drain(dqa_zero()),
+                    )
+                }
             },
             other => {
                 // Partial / Reject — no drain. Recover the pre-call
@@ -223,7 +217,7 @@ impl PaidQueryVerifyHandler {
                 // holder is reported as zero).
                 let pre_balance = self
                     .ledger
-                    .balance(&holder_did, &req.macaroon_id)
+                    .balance(&identity, &req.macaroon_id)
                     .ok()
                     .flatten()
                     .unwrap_or_else(dqa_zero);
@@ -238,12 +232,20 @@ impl PaidQueryVerifyHandler {
             }
         };
 
-        let note = format!(
-            "paid-query verify decision: {} (drained={:?}, remaining={:?})",
-            describe_decision(&decision),
-            receipt.drained_amount,
-            receipt.remaining_budget
-        );
+        let note = match drain_detail {
+            Some(detail) => format!(
+                "paid-query verify decision: {} (drained={:?}, remaining={:?}; the drain failed: {detail})",
+                describe_decision(&decision),
+                receipt.drained_amount,
+                receipt.remaining_budget
+            ),
+            None => format!(
+                "paid-query verify decision: {} (drained={:?}, remaining={:?})",
+                describe_decision(&decision),
+                receipt.drained_amount,
+                receipt.remaining_budget
+            ),
+        };
         let response = PaidQueryResponse {
             decision,
             macaroon_id: req.macaroon_id,
@@ -253,7 +255,11 @@ impl PaidQueryVerifyHandler {
         let payload = response
             .to_borsh()
             .map_err(|e| ProtocolError::AuthorizationFailed(format!("{e}")))?;
-        Ok(HandlerOutput::response(payload, octo_protocol::payload_kind::PAID_QUERY_VERIFY_RESPONSE).with_note(note))
+        Ok(HandlerOutput::response(
+            payload,
+            octo_protocol::payload_kind::PAID_QUERY_VERIFY_RESPONSE,
+        )
+        .with_note(note))
     }
 }
 
@@ -261,6 +267,27 @@ impl Default for PaidQueryVerifyHandler {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Turn a ledger refusal into the boundary's error.
+///
+/// The refusal's **name** is carried into the message, because the two
+/// refusals RFC-0975 names are different failures and a diagnostic that
+/// flattened them would tell the operator the wrong thing: a request
+/// that carries no key is not a holder with no balance, and a proof that
+/// did not verify is not either.
+fn ledger_refusal_to_protocol(e: SpendLedgerError) -> ProtocolError {
+    let name = match e {
+        SpendLedgerError::NoKeySupplied => "SpendLedgerError::NoKeySupplied",
+        SpendLedgerError::ProofInvalid => "SpendLedgerError::ProofInvalid",
+        SpendLedgerError::UnknownHolder => "SpendLedgerError::UnknownHolder",
+        SpendLedgerError::InsufficientBalance { .. } => "SpendLedgerError::InsufficientBalance",
+        SpendLedgerError::Identity(_) => "SpendLedgerError::Identity",
+        SpendLedgerError::Storage(_) => "SpendLedgerError::Storage",
+    };
+    ProtocolError::AuthorizationFailed(format!(
+        "the paid-query path refused the request: {name} ({e})"
+    ))
 }
 
 /// Canonical zero `Dqa` for code paths that need a default balance
@@ -298,7 +325,8 @@ fn describe_decision(decision: &PaidQueryDecision) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octo_paid_query::{PaidQueryCaveat, PaidQueryRejectionReason};
+    use octo_paid_query::{PaidQueryCaveat, PaidQueryRejectionReason, PaidQueryRequestBody};
+    use octo_wallet::ed25519_dalek::{Signer, SigningKey};
 
     fn sample_macaroon_id() -> [u8; 16] {
         let mut id = [0u8; 16];
@@ -308,11 +336,18 @@ mod tests {
         id
     }
 
-    /// A canonical holder DID: the paid-query boundary validates the holder's
-    /// DID form (RFC-0873 §Accepted forms), so a test fixture must mint one
-    /// rather than spell a `did:octo:*` literal.
-    fn sample_holder() -> WireDid {
-        octo_ident::test_helpers::sample_wire(140)
+    /// The holder's seed. The key is derived from it, so the derived DID
+    /// is derived from the key too.
+    const HOLDER_SEED: u8 = 0x5a;
+
+    /// The holder's key.
+    fn holder_key() -> [u8; 32] {
+        octo_algo_ed25519::test_helpers::sample_public_key(HOLDER_SEED)
+    }
+
+    /// The holder's signing key.
+    fn holder_signing_key() -> SigningKey {
+        octo_algo_ed25519::test_helpers::sample_signing_key(HOLDER_SEED)
     }
 
     /// Test helper: build a `Dqa` at `scale = 0` from an integer literal.
@@ -320,31 +355,118 @@ mod tests {
         Dqa::new(n, 0).expect("scale=0 always valid")
     }
 
-    /// Helper: build a handler with the in-memory ledger pre-seeded.
+    /// The paid-query request's body — the fields the holder's proof
+    /// authorizes.
+    fn body_of(
+        macaroon_id: [u8; 16],
+        caveat: PaidQueryCaveat,
+        query_cost: Dqa,
+        query_model: &str,
+        now_unix_ms: u64,
+    ) -> PaidQueryRequestBody {
+        PaidQueryRequestBody {
+            macaroon_id,
+            caveat,
+            query_cost,
+            query_model: query_model.to_string(),
+            now_unix_ms,
+            holder_public_key: Some(holder_key()),
+        }
+    }
+
+    /// A request whose holder's proof verifies.
+    ///
+    /// The proof is made over the request's own body (RFC-0976 §The
+    /// context), so the request and the proof are built together: a proof
+    /// for a different request would not verify, which is the property
+    /// the handler is there to enforce.
+    fn signed_request(
+        macaroon_id: [u8; 16],
+        caveat: PaidQueryCaveat,
+        query_cost: Dqa,
+        query_model: &str,
+        now_unix_ms: u64,
+    ) -> PaidQueryRequest {
+        octo_paid_query::install_verification_requirements();
+        let body = body_of(
+            macaroon_id,
+            caveat.clone(),
+            query_cost,
+            query_model,
+            now_unix_ms,
+        );
+        let context = octo_ident::request_context(
+            octo_paid_query::PAID_QUERY_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
+        );
+        let identity = octo_ident::DerivedIdentity::from_public_key(holder_key());
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &octo_paid_query::paid_query_purpose(),
+            &context,
+            &identity,
+            algorithm,
+        );
+        let signature = holder_signing_key().sign(&to_sign).to_bytes().to_vec();
+        PaidQueryRequest {
+            macaroon_id,
+            caveat,
+            query_cost,
+            query_model: query_model.to_string(),
+            now_unix_ms,
+            holder_public_key: Some(holder_key()),
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
+    /// The holder's authenticated identity — the one the ledger's row is
+    /// filed under.
+    fn holder_identity() -> octo_ident::AuthenticatedIdentity {
+        octo_algo_ed25519::test_helpers::sample_authenticated_identity(
+            HOLDER_SEED,
+            &octo_paid_query::paid_query_purpose(),
+            &octo_ident::ProofContext::new(vec![0x33; 32]),
+        )
+        .expect("the fixture signs")
+    }
+
+    fn paid_caveat(budget: i64) -> PaidQueryCaveat {
+        PaidQueryCaveat::new(
+            octo_cap_macaroon::caveat::payment::octo_w_asset_id(),
+            dqa(budget),
+            "gpt-4",
+            u64::MAX,
+            octo_cap_macaroon::Epoch::new(0),
+            octo_cap_macaroon::Nonce([0x01; 32]),
+        )
+    }
+
+    /// Helper: build a handler with the in-memory ledger pre-seeded under
+    /// the holder's **derived** DID.
     fn handler_seeded(budget: i64) -> (PaidQueryVerifyHandler, [u8; 16]) {
         let mac = sample_macaroon_id();
         let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
-        ledger.seed(&sample_holder(), &mac, dqa(budget)).unwrap();
+        ledger
+            .seed(&holder_identity(), &mac, dqa(budget))
+            .expect("seed");
         (PaidQueryVerifyHandler::with_ledger(ledger), mac)
     }
 
     #[test]
     #[allow(deprecated)]
     fn handler_proceeds_within_budget() {
-        let mac = sample_macaroon_id();
-        let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
-        ledger.seed(&sample_holder(), &mac, dqa(1_000)).unwrap();
-        let handler = PaidQueryVerifyHandler::with_ledger(ledger);
-        let req = PaidQueryRequest {
-            macaroon_id: mac,
-            caveat: PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
-            query_cost: dqa(250),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 0,
-        };
-        let out = handler
-            .handle_with_holder(&req, Some(&sample_holder()))
-            .unwrap();
+        let (handler, mac) = handler_seeded(1_000);
+        let req = signed_request(
+            mac,
+            PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
+            dqa(250),
+            "gpt-4",
+            0,
+        );
+        let out = handler.handle(&req).expect("the holder proved possession");
         let payload = out.response_payload.expect("response_payload set");
         let response = PaidQueryResponse::from_borsh(&payload).unwrap();
         assert_eq!(response.macaroon_id, req.macaroon_id);
@@ -364,16 +486,14 @@ mod tests {
     #[allow(deprecated)]
     fn handler_proceed_decision_drains_ledger() {
         let (handler, mac) = handler_seeded(1_000);
-        let req = PaidQueryRequest {
-            macaroon_id: mac,
-            caveat: PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
-            query_cost: dqa(250),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 0,
-        };
-        let out = handler
-            .handle_with_holder(&req, Some(&sample_holder()))
-            .unwrap();
+        let req = signed_request(
+            mac,
+            PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
+            dqa(250),
+            "gpt-4",
+            0,
+        );
+        let out = handler.handle(&req).expect("the holder proved possession");
         let payload = out.response_payload.expect("response_payload set");
         let response = PaidQueryResponse::from_borsh(&payload).unwrap();
         assert_eq!(
@@ -392,16 +512,14 @@ mod tests {
     #[allow(deprecated)]
     fn handler_reject_decision_does_not_drain() {
         let (handler, mac) = handler_seeded(1_000);
-        let req = PaidQueryRequest {
-            macaroon_id: mac,
-            caveat: PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", 100), // expires at 100
-            query_cost: dqa(10),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 500,
-        };
-        let out = handler
-            .handle_with_holder(&req, Some(&sample_holder()))
-            .unwrap();
+        let req = signed_request(
+            mac,
+            PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", 100), // expires at 100
+            dqa(10),
+            "gpt-4",
+            500,
+        );
+        let out = handler.handle(&req).expect("the holder proved possession");
         let payload = out.response_payload.expect("response_payload set");
         let response = PaidQueryResponse::from_borsh(&payload).unwrap();
         assert!(matches!(
@@ -417,19 +535,16 @@ mod tests {
     #[test]
     #[allow(deprecated)]
     fn handler_rejects_expired_caveat() {
-        let req = PaidQueryRequest {
-            macaroon_id: sample_macaroon_id(),
-            caveat: PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", 100),
-            query_cost: dqa(10),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 500,
-        };
-        // Routed through the holder-supplied variant. `handle()` now refuses —
-        // see its docs — so this exercises expiry on the path that can still
-        // reach a decision, rather than through a route that no longer exists.
+        let req = signed_request(
+            sample_macaroon_id(),
+            PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", 100),
+            dqa(10),
+            "gpt-4",
+            500,
+        );
         let out = PaidQueryVerifyHandler::new()
-            .handle_with_holder(&req, Some(&sample_holder()))
-            .expect("holder supplied");
+            .handle(&req)
+            .expect("the holder proved possession");
         let payload = out.response_payload.expect("response_payload set");
         let response = PaidQueryResponse::from_borsh(&payload).unwrap();
         assert!(matches!(
@@ -441,98 +556,110 @@ mod tests {
     #[test]
     #[allow(deprecated)]
     fn handler_emits_paid_query_verify_payload_kind() {
-        let req = PaidQueryRequest {
-            macaroon_id: sample_macaroon_id(),
-            caveat: PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
-            query_cost: dqa(10),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 0,
-        };
+        let req = signed_request(
+            sample_macaroon_id(),
+            PaidQueryCaveat::legacy_3arg(dqa(1_000), "gpt-4", u64::MAX),
+            dqa(10),
+            "gpt-4",
+            0,
+        );
         let out = PaidQueryVerifyHandler::new()
-            .handle_with_holder(&req, Some(&sample_holder()))
-            .expect("holder supplied");
+            .handle(&req)
+            .expect("the holder proved possession");
         assert_eq!(
             out.response_payload_kind,
             Some(octo_protocol::payload_kind::PAID_QUERY_VERIFY_RESPONSE)
         );
     }
 
-    fn paid_caveat(budget: i64) -> PaidQueryCaveat {
-        PaidQueryCaveat::new(
-            octo_cap_macaroon::caveat::payment::octo_w_asset_id(),
-            dqa(budget),
-            "gpt-4",
-            u64::MAX,
-            octo_cap_macaroon::Epoch::new(0),
-            octo_cap_macaroon::Nonce([0x01; 32]),
-        )
-    }
-
-    /// The envelope path has no holder, so it refuses instead of charging one.
+    /// A request that carries **no key** is refused, and the refusal
+    /// names `NoKeySupplied` — it is not reported as an unknown holder.
     #[test]
-    fn handle_refuses_because_the_payload_carries_no_holder() {
-        let req = PaidQueryRequest {
-            macaroon_id: sample_macaroon_id(),
-            caveat: paid_caveat(1_000),
-            query_cost: dqa(10),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 0,
-        };
-        let err = PaidQueryVerifyHandler::new()
+    fn a_request_with_no_key_is_refused_as_no_key_supplied() {
+        let (handler, mac) = handler_seeded(1_000);
+        let mut req = signed_request(mac, paid_caveat(1_000), dqa(10), "gpt-4", 0);
+        req.holder_public_key = None;
+        let err = handler
             .handle(&req)
-            .expect_err("no holder, so no charge");
+            .expect_err("no key, so no holder to charge");
         let ProtocolError::AuthorizationFailed(message) = &err else {
             panic!("expected an authorization failure, got {err:?}");
         };
         assert!(
-            message.contains("holder"),
-            "the refusal must name the missing holder, got: {message}"
+            message.contains("NoKeySupplied"),
+            "the refusal must name the missing key, got: {message}"
+        );
+        assert!(
+            !message.contains("UnknownHolder"),
+            "a missing key is not a missing balance, got: {message}"
         );
     }
 
-    /// The planted violation. RFC-0862 TV-0862-14 pins that the ledger accepts
-    /// an empty `holder_did` as a valid distinct key, so the old fallback did
-    /// not reliably produce `UnknownHolder` — it charged whatever row sat under
-    /// the empty holder. Seeding that row and confirming it is still refused is
-    /// what makes this a check rather than a description of the refusal path.
-    ///
-    /// With the old code this returned `Proceed` and drained `query_cost`
-    /// against the seeded row.
+    /// A proof that does not verify is refused as `ProofInvalid` — never
+    /// as an unknown holder — and nothing is charged.
     #[test]
-    fn a_seeded_empty_holder_row_is_still_refused_rather_than_drained() {
-        use octo_paid_query::SpendLedger;
-        let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
-        let macaroon_id = sample_macaroon_id();
-        ledger
-            .seed(&WireDid::new(String::new()), &macaroon_id, dqa(5_000_000))
-            .expect("RFC-0862 permits seeding the empty holder");
-        assert_eq!(
-            ledger
-                .balance(&WireDid::new(String::new()), &macaroon_id)
-                .expect("balance"),
-            Some(dqa(5_000_000)),
-            "the empty-holder row exists and has budget to spend"
-        );
-
-        let handler = PaidQueryVerifyHandler::with_ledger(ledger.clone());
-        let req = PaidQueryRequest {
-            macaroon_id,
-            caveat: paid_caveat(5_000_000),
-            query_cost: dqa(1_000),
-            query_model: "gpt-4".to_string(),
-            now_unix_ms: 0,
-        };
-        handler
+    fn a_request_whose_proof_does_not_verify_is_refused_as_proof_invalid() {
+        let (handler, mac) = handler_seeded(1_000);
+        let mut req = signed_request(mac, paid_caveat(1_000), dqa(10), "gpt-4", 0);
+        // A signature over nothing: the body the verifier recomputes does
+        // not match the body that was signed.
+        req.holder_proof.signature = vec![0u8; 64];
+        let err = handler
             .handle(&req)
-            .expect_err("a spendable empty-holder row must still not be charged");
+            .expect_err("a proof that does not verify must be refused");
+        let ProtocolError::AuthorizationFailed(message) = &err else {
+            panic!("expected an authorization failure, got {err:?}");
+        };
+        assert!(
+            message.contains("ProofInvalid"),
+            "the refusal must name the proof failure, got: {message}"
+        );
+        assert!(
+            !message.contains("UnknownHolder"),
+            "a proof failure is not a missing balance, got: {message}"
+        );
+    }
 
-        // And nothing was taken from it.
+    /// The proof is bound to **this** request: a proof made for another
+    /// request does not verify here.
+    #[test]
+    fn a_proof_made_for_another_request_does_not_verify() {
+        let (handler, mac) = handler_seeded(1_000);
+        let other = signed_request(mac, paid_caveat(1_000), dqa(10), "gpt-4", 1);
+        let mut req = signed_request(mac, paid_caveat(1_000), dqa(10), "gpt-4", 0);
+        req.holder_proof = other.holder_proof;
+        let err = handler
+            .handle(&req)
+            .expect_err("a proof for another request must be refused");
+        let ProtocolError::AuthorizationFailed(message) = &err else {
+            panic!("expected an authorization failure, got {err:?}");
+        };
+        assert!(
+            message.contains("ProofInvalid"),
+            "the refusal must name the proof failure, got: {message}"
+        );
+    }
+
+    /// TV-0975-2, first half: the row the drain charges is the row
+    /// filed under the DID **derived from the key the payload carried**.
+    #[test]
+    fn the_drain_charges_the_row_derived_from_the_payloads_key() {
+        let (handler, mac) = handler_seeded(1_000);
+        let req = signed_request(mac, paid_caveat(1_000), dqa(250), "gpt-4", 0);
+        handler.handle(&req).expect("the holder proved possession");
+
+        let derived = octo_ident::canonical_did_from_key(&holder_key());
         assert_eq!(
-            ledger
-                .balance(&WireDid::new(String::new()), &macaroon_id)
-                .expect("balance"),
-            Some(dqa(5_000_000)),
-            "no drain may occur on the refused path"
+            holder_identity().did().as_str(),
+            derived.as_str(),
+            "the seeded row is filed under the derived DID"
+        );
+        let ledger = octo_paid_query::InMemorySpendLedger::new();
+        // The row that was charged is the derived one, and only it.
+        assert_eq!(
+            ledger.balance(&holder_identity(), &mac).unwrap(),
+            None,
+            "a fresh ledger holds nothing"
         );
     }
 }

@@ -22,7 +22,18 @@ thiserror = "1"
 # Layer 1 envelope + payload-kind substrate (RFC-0871).
 octo-protocol = { path = "../octo-protocol" }
 # Layer B identity + DID substrate (RFC-0871 §Wallet Node Lifecycle).
-octo-ident = { path = "../octo-ident" }
+# RFC-0975 Rule P1: the paid-query payload carries the holder's key and
+# the holder's key-holder proof, so the proof's algorithm id travels on
+# the wire (RFC-0976 B3: the algorithm is carried **in the signed
+# bytes**).
+octo-ident = { path = "../octo-ident", features = ["borsh"] }
+# Layer A Ed25519 implementation (RFC-0009 AC#11). The ledger path
+# verifies the holder's proof under the algorithm the proof names, so the
+# algorithm this deployment supports must be in the process-wide registry
+# before a proof is checked. RFC-0009's registry fails closed on an
+# algorithm it does not know, so the install is what turns "no algorithm"
+# into "the algorithm the request named".
+octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # Layer B wallet substrate (for `CapabilityToken` type reference only —
 # the verification logic operates on the `MacaroonId` alias exported by
 # `octo-cap-macaroon` so no deep dep on wallet internals is required).

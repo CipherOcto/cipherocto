@@ -74,7 +74,7 @@ use std::sync::Arc;
 use borsh::{BorshDeserialize, BorshSerialize};
 use octo_cap_macaroon::MacaroonId;
 use octo_determin::{dqa_cmp, dqa_sub, Dqa};
-use octo_ident::WireDid;
+use octo_ident::{AuthenticatedIdentity, IdentityProof};
 use octo_protocol::PayloadKindId;
 use thiserror::Error;
 
@@ -224,18 +224,22 @@ impl RateLimitBudget {
     /// when the wallet provisions a capability — the caveat's budget
     /// is registered as the holder's prepaid balance.
     ///
+    /// The holder is an **authenticated identity**: the row's key is the
+    /// DID derived from the key the holder proved it holds, so the row
+    /// cannot be filed under a spelling (RFC-0975 Rule P1).
+    ///
     /// # Errors
     /// Returns `PaidQueryError::UnknownHolder` if the backend storage
     /// fails (storage errors are mapped to `UnknownHolder` so the
     /// handler fails closed).
     pub fn seed(
         &self,
-        holder_did: &WireDid,
+        holder: &AuthenticatedIdentity,
         macaroon_id: &MacaroonId,
         budget: Dqa,
     ) -> Result<(), PaidQueryError> {
         self.ledger
-            .seed(holder_did, macaroon_id, budget)
+            .seed(holder, macaroon_id, budget)
             .map_err(Into::into)
     }
 
@@ -251,12 +255,12 @@ impl RateLimitBudget {
     /// - `PaidQueryError::InsufficientBalance` if balance < cost.
     pub fn try_deduct(
         &self,
-        holder_did: &WireDid,
+        holder: &AuthenticatedIdentity,
         macaroon_id: &MacaroonId,
         cost: Dqa,
     ) -> Result<Dqa, PaidQueryError> {
         self.ledger
-            .try_deduct(holder_did, macaroon_id, cost)
+            .try_deduct(holder, macaroon_id, cost)
             .map_err(Into::into)
     }
 
@@ -267,12 +271,10 @@ impl RateLimitBudget {
     /// failure (fail closed).
     pub fn balance(
         &self,
-        holder_did: &WireDid,
+        holder: &AuthenticatedIdentity,
         macaroon_id: &MacaroonId,
     ) -> Result<Option<Dqa>, PaidQueryError> {
-        self.ledger
-            .balance(holder_did, macaroon_id)
-            .map_err(Into::into)
+        self.ledger.balance(holder, macaroon_id).map_err(Into::into)
     }
 }
 
@@ -376,10 +378,42 @@ pub enum PaidQueryError {
         /// Proposed cost (Dqa).
         cost: Dqa,
     },
+    /// The request carried **no key**, so no holder could be derived.
+    ///
+    /// RFC-0975 §Error Handling names this refusal
+    /// (`IdentityError::NoKeySupplied`). It is **not** an unknown holder:
+    /// the two are different failures.
+    #[error("no key supplied: the request carries no holder key")]
+    NoKeySupplied,
+    /// The holder's proof did not verify.
+    ///
+    /// RFC-0975 §Error Handling names this refusal
+    /// (`SpendLedgerError::ProofInvalid`). It MUST NOT be reported as an
+    /// unknown holder: a mapping that turns every failure into a lookup
+    /// miss hides the attack behind a miss.
+    #[error("the holder's proof did not verify")]
+    ProofInvalid,
+    /// Another identity failure — an algorithm this process does not
+    /// implement, or a purpose that is not registered. The identity
+    /// error's own message is carried so the operator sees which.
+    #[error("identity error: {0}")]
+    Identity(String),
+    /// The ledger's storage failed.
+    ///
+    /// A storage failure used to be reported as `UnknownHolder`, which
+    /// told the caller the holder was unknown when the truth was that the
+    /// ledger could not be read. The two are different facts and the
+    /// caller decides differently on them.
+    #[error("spend-ledger storage error: {0}")]
+    Storage(String),
 }
 
+pub mod holder;
 pub mod ledger;
-pub use ledger::{InMemorySpendLedger, SpendLedger, SpendLedgerError};
+pub use holder::{
+    install_verification_requirements, paid_query_purpose, LedgerHolder, PAID_QUERY_REQUEST_DOMAIN,
+};
+pub use ledger::{authenticate_holder, InMemorySpendLedger, SpendLedger, SpendLedgerError};
 
 /// Re-export the wallet `CapabilityToken` type so downstream crates
 /// (wallet-node handler) can refer to the full capability substrate
@@ -399,7 +433,18 @@ pub use octo_wallet::CapabilityKey;
 /// `PaidQueryRequest::from_borsh`.
 ///
 /// Borsh schema is fixed-position (struct-of-fields); order MUST be
-/// `macaroon_id, caveat, query_cost, query_model, now_unix_ms`.
+/// `macaroon_id, caveat, query_cost, query_model, now_unix_ms,
+/// holder_public_key, holder_proof`.
+///
+/// ## The key travels (RFC-0975 Rule P1)
+///
+/// The payload carries the holder's **public key** and the holder's
+/// **key-holder proof**. The wallet derives the holder's canonical DID
+/// from the key (RFC-0976 B1) and verifies the proof (RFC-0976 B3)
+/// before the spend ledger is asked to charge anybody. The proof is
+/// **last** in the wire form on purpose: the request's authorized body
+/// is the bytes before it, so "the request without its proof" is a
+/// prefix of the wire form rather than an arithmetic exercise.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct PaidQueryRequest {
     /// Macaroon identifier of the capability being verified.
@@ -412,9 +457,67 @@ pub struct PaidQueryRequest {
     pub query_model: String,
     /// Current time (unix milliseconds) for expiry check.
     pub now_unix_ms: u64,
+    /// The holder's public key — `None` when the request carries none.
+    ///
+    /// The identity is **derived** from this key inside the boundary; the
+    /// request cannot supply an identity, only the key the identity is
+    /// derived from.
+    pub holder_public_key: Option<[u8; 32]>,
+    /// The holder's key-holder proof over this request.
+    ///
+    /// Possession is a precondition, not a call (RFC-0975 Rule P1), so
+    /// the proof is a **required** field: a request without one does not
+    /// decode. The proof is last so that the request's authorized body is
+    /// a prefix of the wire form.
+    pub holder_proof: IdentityProof,
+}
+
+/// The paid-query request's fields that the holder's proof authorizes.
+///
+/// This is the request **without** its proof. The proof is what
+/// authorizes the request, so a digest over the request *including* the
+/// proof would be circular.
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct PaidQueryRequestBody {
+    /// Macaroon identifier of the capability being verified.
+    pub macaroon_id: MacaroonId,
+    /// Caveat composition being asserted.
+    pub caveat: PaidQueryCaveat,
+    /// Proposed query cost (Dqa).
+    pub query_cost: Dqa,
+    /// Proposed model identifier.
+    pub query_model: String,
+    /// Current time (unix milliseconds) for expiry check.
+    pub now_unix_ms: u64,
+    /// The holder's public key — `None` when the request carries none.
+    pub holder_public_key: Option<[u8; 32]>,
 }
 
 impl PaidQueryRequest {
+    /// The request's authorized body — the request without its proof.
+    #[must_use]
+    pub fn body(&self) -> PaidQueryRequestBody {
+        PaidQueryRequestBody {
+            macaroon_id: self.macaroon_id,
+            caveat: self.caveat.clone(),
+            query_cost: self.query_cost,
+            query_model: self.query_model.clone(),
+            now_unix_ms: self.now_unix_ms,
+            holder_public_key: self.holder_public_key,
+        }
+    }
+
+    /// The context a holder's proof for this request must be made in.
+    ///
+    /// The digest is over the request's body (RFC-0976 §The context), so
+    /// a proof made for one paid-query request does not verify for
+    /// another.
+    #[must_use]
+    pub fn context(&self) -> octo_ident::ProofContext {
+        let body = borsh::to_vec(&self.body()).expect("the body's fields are borsh-encodable");
+        octo_ident::request_context(PAID_QUERY_REQUEST_DOMAIN, &body)
+    }
+
     /// Decode from borsh wire form.
     /// # Errors
     /// Returns `borsh::io_err` if borsh decode fails.
@@ -519,8 +622,29 @@ mod tests {
         id
     }
 
-    fn sample_holder() -> WireDid {
-        WireDid::new("did:octo:zTestHolderPaidQuery".to_string())
+    /// The purpose the ledger fixtures sign under.
+    fn fixture_purpose() -> octo_ident::ProofPurpose {
+        octo_ident::ProofPurpose::derive("paid-query-test/v1")
+    }
+
+    /// The context the ledger fixtures sign under.
+    fn fixture_context() -> octo_ident::ProofContext {
+        octo_ident::ProofContext::new(vec![0x11; 32])
+    }
+
+    /// A holder whose possession has been **proved**.
+    ///
+    /// The ledger's APIs take an authenticated identity, and an
+    /// authenticated identity cannot be asserted — it is only produced by
+    /// a verification that succeeded. The fixture signs, so the identity
+    /// it returns is one the substrate verified.
+    fn sample_holder() -> AuthenticatedIdentity {
+        octo_algo_ed25519::test_helpers::sample_authenticated_identity(
+            21,
+            &fixture_purpose(),
+            &fixture_context(),
+        )
+        .expect("the fixture signs")
     }
 
     /// Test helper: build a `Dqa` at `scale = 0` from an integer literal.
@@ -695,8 +819,13 @@ mod tests {
     #[test]
     fn rate_limit_budget_isolation_between_holders() {
         let b = RateLimitBudget::new();
-        let h1 = WireDid::new("did:octo:zHolder1".to_string());
-        let h2 = WireDid::new("did:octo:zHolder2".to_string());
+        let h1 = sample_holder();
+        let h2 = octo_algo_ed25519::test_helpers::sample_authenticated_identity(
+            22,
+            &fixture_purpose(),
+            &fixture_context(),
+        )
+        .expect("the fixture signs");
         let mac = sample_macaroon_id();
         b.seed(&h1, &mac, dqa(100)).unwrap();
         b.seed(&h2, &mac, dqa(200)).unwrap();
@@ -733,10 +862,69 @@ mod tests {
             query_cost: Dqa::new(123_456, 0).expect("scale=0"),
             query_model: "gpt-4".to_owned(),
             now_unix_ms: 1_700_000_000_000,
+            holder_public_key: Some(octo_algo_ed25519::test_helpers::sample_public_key(9)),
+            holder_proof: IdentityProof {
+                algorithm: octo_algo_ed25519::ed25519_algorithm_id(),
+                signature: vec![0u8; 64],
+            },
         };
         let bytes = req.to_borsh().expect("encode");
         let back = PaidQueryRequest::from_borsh(&bytes).expect("decode");
         assert_eq!(back, req);
+    }
+
+    /// The proof is **last** in the wire form, so "the request without
+    /// its proof" is a **prefix** of the wire form. That is what lets the
+    /// context be the digest of the body without the body being a second
+    /// encoding of the request.
+    #[test]
+    fn the_requests_body_is_a_prefix_of_its_wire_form() {
+        let req = PaidQueryRequest {
+            macaroon_id: [0x42u8; 16],
+            caveat: fresh_caveat(1_000_000, "gpt-4", u64::MAX),
+            query_cost: Dqa::new(123_456, 0).expect("scale=0"),
+            query_model: "gpt-4".to_owned(),
+            now_unix_ms: 1_700_000_000_000,
+            holder_public_key: Some(octo_algo_ed25519::test_helpers::sample_public_key(9)),
+            holder_proof: IdentityProof {
+                algorithm: octo_algo_ed25519::ed25519_algorithm_id(),
+                signature: vec![0u8; 64],
+            },
+        };
+        let body = borsh::to_vec(&req.body()).expect("the body is borsh-encodable");
+        let wire = req.to_borsh().expect("encode");
+        assert!(
+            wire.starts_with(&body),
+            "the request's wire form must begin with the bytes of its body"
+        );
+        assert!(
+            wire.len() > body.len(),
+            "the proof must add bytes to the wire form"
+        );
+    }
+
+    /// The context is the digest of the body — so a request that differs
+    /// in any field has a different context, and a proof made for one
+    /// request does not verify for another.
+    #[test]
+    fn the_context_changes_when_the_request_changes() {
+        let base = PaidQueryRequest {
+            macaroon_id: [0x42u8; 16],
+            caveat: fresh_caveat(1_000_000, "gpt-4", u64::MAX),
+            query_cost: Dqa::new(123_456, 0).expect("scale=0"),
+            query_model: "gpt-4".to_owned(),
+            now_unix_ms: 1_700_000_000_000,
+            holder_public_key: Some(octo_algo_ed25519::test_helpers::sample_public_key(9)),
+            holder_proof: IdentityProof {
+                algorithm: octo_algo_ed25519::ed25519_algorithm_id(),
+                signature: vec![0u8; 64],
+            },
+        };
+        let other = PaidQueryRequest {
+            query_cost: Dqa::new(123_457, 0).expect("scale=0"),
+            ..base.clone()
+        };
+        assert_ne!(base.context().digest(), other.context().digest());
     }
 
     #[test]

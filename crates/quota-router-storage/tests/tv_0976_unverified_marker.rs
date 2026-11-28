@@ -30,10 +30,31 @@ const KEY: [u8; 32] = [0x5A; 32];
 /// A deterministic macaroon id.
 const MACAROON_ID: [u8; 16] = [0x3C; 16];
 
+/// The holder's **public key** — the one this seed derives.
+///
+/// The ledger's APIs take an authenticated identity, and an identity can
+/// only be produced by a verification that succeeded, so the fixture
+/// holds the key material rather than a made-up public key.
+fn holder_public_key() -> [u8; 32] {
+    octo_algo_ed25519::test_helpers::sample_public_key_for_seed(KEY)
+}
+
+/// The row's key — the DID derived from the holder's public key.
 fn canonical_holder() -> String {
-    octo_ident::did_forms::canonical_did_from_key(&KEY)
+    octo_ident::did_forms::canonical_did_from_key(&holder_public_key())
         .as_str()
         .to_owned()
+}
+
+/// The holder's **authenticated** identity — the one the row is filed
+/// under.
+fn canonical_holder_identity() -> octo_ident::AuthenticatedIdentity {
+    octo_algo_ed25519::test_helpers::sample_authenticated_identity_for_seed(
+        KEY,
+        &octo_ident::ProofPurpose::derive("unverified-marker-test/v1"),
+        &octo_ident::ProofContext::new(vec![0x22; 32]),
+    )
+    .expect("the fixture signs")
 }
 
 fn dqa(n: i64) -> Dqa {
@@ -44,7 +65,7 @@ fn dqa(n: i64) -> Dqa {
 fn seeded_ledger() -> StoolapSpendLedger {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
     ledger
-        .seed(&canonical_holder(), &MACAROON_ID, dqa(777))
+        .seed(&canonical_holder_identity(), &MACAROON_ID, dqa(777))
         .expect("seed");
     ledger
 }
@@ -74,7 +95,7 @@ fn tv_0976_5a_a_marked_row_is_kept_reported_and_excluded() {
     // Kept: the row is still there and still holds its balance.
     assert_eq!(
         ledger
-            .balance(&canonical_holder(), &MACAROON_ID)
+            .balance(&canonical_holder_identity(), &MACAROON_ID)
             .expect("balance read"),
         Some(dqa(777)),
         "a doubt about a spelling is not a licence to destroy a balance"
@@ -116,7 +137,7 @@ fn tv_0976_5b_the_marker_survives_a_reopen() {
     {
         let ledger = StoolapSpendLedger::open_path(&dsn).expect("open_path");
         ledger
-            .seed(&canonical_holder(), &MACAROON_ID, dqa(777))
+            .seed(&canonical_holder_identity(), &MACAROON_ID, dqa(777))
             .expect("seed");
         assert!(ledger
             .mark_unverified(
@@ -151,7 +172,7 @@ fn tv_0976_5b_the_marker_survives_a_reopen() {
 
     assert_eq!(
         ledger
-            .balance(&canonical_holder(), &MACAROON_ID)
+            .balance(&canonical_holder_identity(), &MACAROON_ID)
             .expect("balance read"),
         Some(dqa(777)),
         "the marked row still holds its balance after the reopen"
@@ -217,7 +238,7 @@ fn tv_0976_5d_no_path_destroys_a_marked_row() {
     );
     assert_eq!(
         ledger
-            .balance(&canonical_holder(), &MACAROON_ID)
+            .balance(&canonical_holder_identity(), &MACAROON_ID)
             .expect("balance read"),
         Some(dqa(777)),
         "clearing a marker does not touch the row"

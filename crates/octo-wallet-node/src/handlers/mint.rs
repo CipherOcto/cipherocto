@@ -413,12 +413,16 @@ impl<'a> MintHandler<'a> {
         let note = if let (Some(p), Some(ledger)) =
             (req.payment_caveat.as_ref(), self.spend_ledger.as_ref())
         {
-            let holder_did = holder_did.clone();
             // Derive a stable MacaroonId from the capability root
             // (capability_id = BLAKE3 keyed-hash per RFC-0957 §3.4).
             let macaroon_id = token.macaroon.root_id;
+            // The ledger's write API takes an **authenticated identity**:
+            // the row's key is the DID derived from the holder's key, so
+            // the row cannot be filed under a spelling (RFC-0975 Rule P1).
+            // The identity authenticated here is the holder's, proved
+            // against this mint request.
             ledger
-                .seed(&holder_did, &macaroon_id, p.budget)
+                .seed(&authenticated, &macaroon_id, p.budget)
                 .map_err(|e| ProtocolError::AuthorizationFailed(e.to_string()))?;
             format!(
                 "minted for {} (payment caveat budget={:?} seeded to spend ledger; v2 envelope {} bytes)",
@@ -462,7 +466,6 @@ mod tests {
         id
     }
 
-
     /// A holder identity — an **active** wallet identity, because a proof
     /// is a signature and a designated identity cannot sign.
     fn sample_holder() -> octo_wallet::identity::IdentityKey {
@@ -497,6 +500,45 @@ mod tests {
         octo_ident::did_forms::canonical_did_from_key(&sample_holder_key()).to_string()
     }
 
+    /// The holder's seed bytes — the same bytes `sample_holder` uses.
+    fn sample_holder_seed() -> [u8; 32] {
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_add(0x40);
+        }
+        seed
+    }
+
+    /// The holder's **authenticated** identity — the one the spend
+    /// ledger's row is filed under.
+    ///
+    /// The ledger's APIs take an authenticated identity, and one cannot
+    /// be asserted: it is only produced by a verification that succeeded.
+    /// The fixture signs, so the identity it returns is one the substrate
+    /// verified.
+    fn sample_holder_identity() -> octo_ident::AuthenticatedIdentity {
+        use octo_wallet::ed25519_dalek::{Signer, SigningKey};
+        // The registry is process-wide and this fixture may run before any
+        // handler is constructed, so the algorithm is installed here: a
+        // fixture that signed under an empty registry would verify against
+        // nothing.
+        let _ = octo_algo_ed25519::install();
+        octo_ident::register_proof_purpose(mint_purpose());
+        let signing = SigningKey::from_bytes(&sample_holder_seed());
+        let identity = octo_ident::DerivedIdentity::from_public_key(sample_holder_key());
+        let context = octo_ident::ProofContext::new(vec![0x77; 32]);
+        let algorithm = sample_holder().algorithm_id();
+        let to_sign =
+            octo_ident::identity_proof_body(&mint_purpose(), &context, &identity, algorithm);
+        let proof = octo_ident::IdentityProof {
+            algorithm,
+            signature: signing.sign(&to_sign).to_bytes().to_vec(),
+        };
+        identity
+            .authenticate(mint_purpose(), &context, &proof)
+            .expect("the fixture signs")
+    }
+
     /// A request whose holder's proof verifies.
     ///
     /// The proof is made over the request's own body (RFC-0976 §The
@@ -522,15 +564,10 @@ mod tests {
             MINT_REQUEST_DOMAIN,
             &borsh::to_vec(&body).expect("the body is borsh-encodable"),
         );
-        let identity =
-            octo_ident::DerivedIdentity::from_public_key(holder_public_key);
+        let identity = octo_ident::DerivedIdentity::from_public_key(holder_public_key);
         let algorithm = holder.algorithm_id();
-        let to_sign = octo_ident::identity_proof_body(
-            &mint_purpose(),
-            &context,
-            &identity,
-            algorithm,
-        );
+        let to_sign =
+            octo_ident::identity_proof_body(&mint_purpose(), &context, &identity, algorithm);
         let signature = holder.sign(&to_sign).expect("the holder signs");
         MintRequest {
             holder_public_key,
@@ -760,7 +797,9 @@ mod tests {
         req.holder_did = sample_holder_did();
         // The proof was made over a body whose echo was the signature form
         // already (the helper builds it that way), so this request verifies.
-        let out = handler.handle(&req).expect("the signature form names the key");
+        let out = handler
+            .handle(&req)
+            .expect("the signature form names the key");
         let env = envelope_from(&out);
         assert_eq!(
             env.bundle.token_v2.audience_did,
@@ -802,7 +841,9 @@ mod tests {
             "the chain must carry the holder's derived DID: {:?}",
             token.macaroon.caveats
         );
-        token.verify_issuer_sig().expect("the issuer's signature covers the caveats");
+        token
+            .verify_issuer_sig()
+            .expect("the issuer's signature covers the caveats");
 
         // And the mint path's envelope names the same derived DID.
         let reg = sample_registry();
@@ -834,7 +875,10 @@ mod tests {
         let expected_issuer_did = octo_ident::did_forms::canonical_did_from_key(
             &id.public_key_bytes_array().expect("32-byte issuer key"),
         );
-        assert_eq!(env.bundle.token_v2.issuer_did, expected_issuer_did.to_string());
+        assert_eq!(
+            env.bundle.token_v2.issuer_did,
+            expected_issuer_did.to_string()
+        );
     }
 
     /// TV4 — envelope `channel_id` is 16 bytes (the macaroon root_id,
@@ -967,11 +1011,10 @@ mod tests {
     #[test]
     #[allow(deprecated)]
     fn handle_with_ledger_seeds_payment_caveat_budget() {
-        use octo_ident::WireDid;
         let id = sample_identity();
         // The ledger is keyed by the **derived** canonical DID, so the
         // balance is found under that spelling and not under the echo's.
-        let holder_did = WireDid::new(sample_holder_canonical_did());
+        let holder = sample_holder_identity();
         let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
         let reg = sample_registry();
         let handler = MintHandler::with_ledger(&id, &*reg, ledger.clone());
@@ -986,7 +1029,7 @@ mod tests {
         // Ledger was seeded with caveat.budget keyed by channel_id.
         assert_eq!(
             ledger
-                .balance(&holder_did, &env.bundle.token_v2.channel_id)
+                .balance(&holder, &env.bundle.token_v2.channel_id)
                 .unwrap(),
             Some(payment.budget),
             "mint with payment caveat must seed the spend ledger"
@@ -998,11 +1041,10 @@ mod tests {
     /// the canonical wire form).
     #[test]
     fn handle_without_payment_caveat_does_not_seed_ledger() {
-        use octo_ident::WireDid;
         let id = sample_identity();
         // The ledger is keyed by the **derived** canonical DID, so the
         // balance is found under that spelling and not under the echo's.
-        let holder_did = WireDid::new(sample_holder_canonical_did());
+        let holder = sample_holder_identity();
         let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
         let reg = sample_registry();
         let handler = MintHandler::with_ledger(&id, &*reg, ledger.clone());
@@ -1012,7 +1054,7 @@ mod tests {
         // No payment caveat → no ledger seed → balance is `None`.
         assert_eq!(
             ledger
-                .balance(&holder_did, &env.bundle.token_v2.channel_id)
+                .balance(&holder, &env.bundle.token_v2.channel_id)
                 .unwrap(),
             None,
             "mint without payment caveat must NOT seed the spend ledger"

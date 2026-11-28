@@ -33,8 +33,8 @@ use octo_wallet::identity::IdentityKey;
 
 use crate::handlers::{
     AttenuateHandler, AttenuateRequest, HandlerOutput, MintHandler, MintRequest,
-    PaidQueryVerifyHandler, PaidQueryVerifyRequest, ResolveDIDHandler,
-    ResolveDIDRequest, SignHandler, SignRequest,
+    PaidQueryVerifyHandler, PaidQueryVerifyRequest, ResolveDIDHandler, ResolveDIDRequest,
+    SignHandler, SignRequest,
 };
 use crate::is_wallet_payload_kind;
 
@@ -120,7 +120,9 @@ pub enum WalletNodeError {
     /// The injected dispatcher does not carry this node's own node id
     /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
     /// dispatcher MUST carry that node's own node id).
-    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    #[error(
+        "the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)"
+    )]
     DispatcherNodeIdMismatch,
     /// `start()` called when payload-kind service is misconfigured.
     #[error("payload kind {0:?} not a wallet payload kind")]
@@ -348,15 +350,26 @@ impl WalletNode {
             k if k == octo_paid_query::PAID_QUERY_VERIFY => {
                 let req = PaidQueryVerifyRequest::from_borsh(&envelope.payload)
                     .map_err(|e| ProtocolError::AuthorizationFailed(format!("{e}")))?;
-                // `new()` installs the IN-MEMORY spend ledger. The persistent backend
-                // this path is documented as wanting cannot be injected today:
-                // StoolapSpendLedger does not implement SpendLedger, and its crate
-                // does not depend on octo-paid-query. Consequence is fail-closed — a
-                // seeded prepaid balance does not survive a restart, so every paid
-                // query errors until the wallet re-seeds.
+                // The **drain path is wired**: the handler uses the node's
+                // configured spend ledger, so the balance the mint seeded
+                // is the balance this path charges (RFC-0975 TV-0975-2).
+                //
+                // When no ledger is configured the handler falls back to
+                // its own in-memory one, which holds nothing — so the
+                // path fails closed with `UnknownHolder` rather than
+                // charging a row nobody seeded. `new()` installs the
+                // IN-MEMORY spend ledger; the persistent backend this
+                // path is documented as wanting cannot be injected today:
+                // StoolapSpendLedger does not implement SpendLedger, and
+                // its crate does not depend on octo-paid-query.
                 // See mission
                 // `the-persistent-spend-ledger-cannot-be-injected-so-production-runs-in-memory`.
-                PaidQueryVerifyHandler::new().handle(&req)
+                match self.config.spend_ledger.as_ref() {
+                    Some(ledger) => {
+                        PaidQueryVerifyHandler::with_ledger(ledger.clone()).handle(&req)
+                    }
+                    None => PaidQueryVerifyHandler::new().handle(&req),
+                }
             }
             _ => Err(ProtocolError::AuthorizationFailed(format!(
                 "unsupported payload kind: {:?}",
@@ -1014,24 +1027,114 @@ mod tests {
     }
 
     /// `PAID_QUERY_VERIFY` reaches the paid-query handler through the envelope,
-    /// which refuses because the payload carries no holder.
+    /// and the **drain path is wired**: the handler charges the node's
+    /// configured spend ledger, and the row it charges is the one filed
+    /// under the DID derived from the key the payload carried.
     ///
     /// The kind is reached through `octo_paid_query::PAID_QUERY_VERIFY` rather
     /// than `octo_protocol::payload_kind::`, so a guard matching on the
     /// `payload_kind::` prefix never saw it and never required coverage.
     ///
-    /// This test previously asserted the kind was routed and the decision was
-    /// not `Proceed`. The refusal is now unconditional and happens at the
-    /// handler, so the assertion is that the envelope path refuses and names
-    /// the missing holder — which also keeps it distinct from the
-    /// unsupported-kind arm, which returns the same error variant.
+    /// This is RFC-0975 TV-0975-2's second half — "the row's balance is
+    /// spendable by a presentation of the same capability" — measured at
+    /// the production boundary rather than at the handler. A vector that
+    /// asserts a property of a path nobody calls asserts nothing, and
+    /// this path is called by the dispatcher.
     #[test]
-    fn envelope_paid_query_verify_is_refused_because_the_payload_has_no_holder() {
+    fn envelope_paid_query_verify_drains_the_configured_ledger() {
+        use octo_paid_query::SpendLedger;
+
+        let id = Arc::new(sample_identity());
+        let ledger = Arc::new(octo_paid_query::InMemorySpendLedger::new());
+        let holder = sample_paid_query_holder_identity();
+        let macaroon_id = [0x77; 16];
+        ledger
+            .seed(
+                &holder,
+                &macaroon_id,
+                octo_determin::Dqa::new(1_000_000, 0).expect("scale=0 valid"),
+            )
+            .expect("seed the prepaid balance");
+
+        let mut config = config_with(id);
+        config.spend_ledger = Some(ledger.clone());
+        let node = WalletNode::new(config).expect("wallet node");
+
+        let req = sample_paid_query_request(macaroon_id);
+        let envelope = envelope_for(octo_paid_query::PAID_QUERY_VERIFY, req.to_borsh().unwrap());
+
+        let out = node
+            .handle_envelope(&envelope)
+            .expect("the holder proved possession, so the drain runs");
+        let payload = out.response_payload.expect("response_payload set");
+        let response = octo_paid_query::PaidQueryResponse::from_borsh(&payload).expect("decode");
+        assert!(
+            matches!(
+                response.decision,
+                octo_paid_query::PaidQueryDecision::Proceed { .. }
+            ),
+            "the drain must proceed, got {:?}",
+            response.decision
+        );
+        assert_eq!(
+            response.receipt.drained_amount,
+            octo_determin::Dqa::new(1_000, 0).expect("scale=0 valid"),
+            "the receipt must report what was charged"
+        );
+        // And the balance really moved, under the derived DID.
+        assert_eq!(
+            ledger.balance(&holder, &macaroon_id).expect("balance"),
+            Some(octo_determin::Dqa::new(999_000, 0).expect("scale=0 valid")),
+            "the seeded row is the row that was charged"
+        );
+    }
+
+    /// A payload that carries **no key** is refused by the envelope path,
+    /// and the refusal names the missing key rather than the unsupported
+    /// kind — which returns the same error variant.
+    #[test]
+    fn envelope_paid_query_verify_is_refused_because_the_payload_carries_no_key() {
         let id = Arc::new(sample_identity());
         let node = WalletNode::new(config_with(id)).expect("wallet node");
 
-        let req = PaidQueryVerifyRequest {
-            macaroon_id: [0x77; 16],
+        let mut req = sample_paid_query_request([0x77; 16]);
+        req.holder_public_key = None;
+        let envelope = envelope_for(octo_paid_query::PAID_QUERY_VERIFY, req.to_borsh().unwrap());
+
+        let err = node
+            .handle_envelope(&envelope)
+            .expect_err("no key in the payload, so no charge");
+        let ProtocolError::AuthorizationFailed(message) = &err else {
+            panic!("expected an authorization failure, got {err:?}");
+        };
+        assert!(
+            message.contains("NoKeySupplied"),
+            "the refusal must name the missing key, not the unsupported kind, got: {message}"
+        );
+    }
+
+    /// The holder's **authenticated** identity for the paid-query path —
+    /// the one the spend ledger's row is filed under.
+    fn sample_paid_query_holder_identity() -> octo_ident::AuthenticatedIdentity {
+        octo_paid_query::install_verification_requirements();
+        octo_algo_ed25519::test_helpers::sample_authenticated_identity(
+            0x5a,
+            &octo_paid_query::paid_query_purpose(),
+            &octo_ident::ProofContext::new(vec![0x33; 32]),
+        )
+        .expect("the fixture signs")
+    }
+
+    /// A paid-query request whose holder's proof verifies.
+    ///
+    /// The proof is made over the request's own body, so the request and
+    /// the proof are built together.
+    fn sample_paid_query_request(macaroon_id: [u8; 16]) -> PaidQueryVerifyRequest {
+        use octo_wallet::ed25519_dalek::{Signer, SigningKey};
+        octo_paid_query::install_verification_requirements();
+        let public_key = octo_algo_ed25519::test_helpers::sample_public_key(0x5a);
+        let body = octo_paid_query::PaidQueryRequestBody {
+            macaroon_id,
             caveat: octo_cap_macaroon::PaymentCaveat::new(
                 octo_cap_macaroon::caveat::payment::octo_w_asset_id(),
                 octo_determin::Dqa::new(1_000_000, 0).expect("scale=0 valid"),
@@ -1043,19 +1146,35 @@ mod tests {
             query_cost: octo_determin::Dqa::new(1_000, 0).expect("scale=0 valid"),
             query_model: "gpt-4".to_owned(),
             now_unix_ms: 1_700_000_000_000,
+            holder_public_key: Some(public_key),
         };
-        let envelope = envelope_for(octo_paid_query::PAID_QUERY_VERIFY, req.to_borsh().unwrap());
-
-        let err = node
-            .handle_envelope(&envelope)
-            .expect_err("no holder in the payload, so no charge");
-        let ProtocolError::AuthorizationFailed(message) = &err else {
-            panic!("expected an authorization failure, got {err:?}");
-        };
-        assert!(
-            message.contains("holder"),
-            "the refusal must name the missing holder, not the unsupported kind, got: {message}"
+        let context = octo_ident::request_context(
+            octo_paid_query::PAID_QUERY_REQUEST_DOMAIN,
+            &borsh::to_vec(&body).expect("the body is borsh-encodable"),
         );
+        let identity = octo_ident::DerivedIdentity::from_public_key(public_key);
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let to_sign = octo_ident::identity_proof_body(
+            &octo_paid_query::paid_query_purpose(),
+            &context,
+            &identity,
+            algorithm,
+        );
+        let signing = SigningKey::from_bytes(
+            &octo_algo_ed25519::test_helpers::sample_signing_key(0x5a).to_bytes(),
+        );
+        PaidQueryVerifyRequest {
+            macaroon_id,
+            caveat: body.caveat.clone(),
+            query_cost: body.query_cost,
+            query_model: body.query_model.clone(),
+            now_unix_ms: body.now_unix_ms,
+            holder_public_key: Some(public_key),
+            holder_proof: octo_ident::IdentityProof {
+                algorithm,
+                signature: signing.sign(&to_sign).to_bytes().to_vec(),
+            },
+        }
     }
 
     /// The announce the wallet broadcasts must carry an HMAC that

@@ -537,6 +537,22 @@ pub enum IdentityError {
         /// The width that was supplied.
         got: usize,
     },
+    /// The request carried **no key**, so there is no identity to derive.
+    ///
+    /// A distinct fact from a failed verification: the request named no
+    /// holder at all. RFC-0975 §Error Handling names this refusal
+    /// explicitly, and it is **not** an unknown holder — the two are
+    /// different failures, and a boundary that reported a missing key as a
+    /// missing balance would hide the absence behind a lookup miss.
+    #[error("no key supplied: the request carries no holder key")]
+    NoKeySupplied,
+    /// The request carried **no proof**, so possession was never shown.
+    ///
+    /// RFC-0975 Rule P1: possession is a precondition, not a call. A
+    /// request that names a holder must show it holds the key, and a
+    /// public key is public — so the key alone names anyone.
+    #[error("no proof supplied: possession is a precondition, not a call")]
+    NoProofSupplied,
 }
 
 /// The signature failure this crate reports.

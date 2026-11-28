@@ -8020,6 +8020,7 @@ dependencies = [
  "blake3",
  "borsh",
  "hex",
+ "octo-algo-ed25519",
  "octo-cap-macaroon",
  "octo-determin",
  "octo-ident",

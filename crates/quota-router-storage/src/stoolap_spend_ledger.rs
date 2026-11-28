@@ -525,14 +525,15 @@ impl StoolapSpendLedger {
     ///   lock poisoning.
     pub fn seed(
         &self,
-        holder_did: &str,
+        holder: &octo_ident::AuthenticatedIdentity,
         macaroon_id: &[u8],
         budget: Dqa,
     ) -> Result<(), SpendLedgerError> {
-        // The holder DID is the row's key, so it must be the canonical
-        // identity form (RFC-0873 Rule F8). Two spellings of one holder
-        // would be two rows and two balances.
-        Self::require_identity_holder(holder_did)?;
+        // The holder DID is the row's key, and it is **derived** from the
+        // holder's key (RFC-0975 Rule P1). The row's key therefore cannot
+        // be a spelling: the write path refuses a holder it cannot derive
+        // rather than a holder spelled differently.
+        let holder_did = Self::require_derived_holder(holder)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would lose precision on round-trip; surface
         // as a typed error per mission 0862-c4 (S6c Round 1 security
@@ -565,7 +566,7 @@ impl StoolapSpendLedger {
         // Stoolap-fork does NOT support `INSERT OR REPLACE` (parse
         // error at column 1). Use SELECT-then-INSERT/UPDATE pattern
         // instead.
-        let existing = self.balance(holder_did, macaroon_id)?;
+        let existing = self.balance_stored(&holder_did, macaroon_id)?;
         let budget_i64 = dqa_to_i64(budget)?;
         match existing {
             Some(_) => {
@@ -618,14 +619,14 @@ impl StoolapSpendLedger {
     /// - `SpendLedgerError::Storage` on underlying storage failure.
     pub fn try_deduct(
         &self,
-        holder_did: &str,
+        holder: &octo_ident::AuthenticatedIdentity,
         macaroon_id: &[u8],
         cost: Dqa,
     ) -> Result<Dqa, SpendLedgerError> {
-        // The same boundary as `seed`: a row keyed by a retired spelling
-        // is a row the holder cannot reach, so it is not a row the
-        // ledger may charge (RFC-0873 Rule F8).
-        Self::require_identity_holder(holder_did)?;
+        // The same boundary as `seed`: the drain charges the row keyed by
+        // the **derived** DID, and a holder the ledger cannot derive is
+        // not a holder it may charge (RFC-0975 Rule P1).
+        let holder_did = Self::require_derived_holder(holder)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would be normalized by `dqa_cmp`/`subtract`
         // and silently drain a fraction of the perceived cost — the
@@ -717,6 +718,25 @@ impl StoolapSpendLedger {
     /// Returns `SpendLedgerError::Storage` on underlying storage failure.
     pub fn balance(
         &self,
+        holder: &octo_ident::AuthenticatedIdentity,
+        macaroon_id: &[u8],
+    ) -> Result<Option<Dqa>, SpendLedgerError> {
+        let holder_did = Self::require_derived_holder(holder)?;
+        self.balance_stored(&holder_did, macaroon_id)
+    }
+
+    /// Read-only balance lookup for a **stored** row.
+    ///
+    /// The stored row's key is whatever the row says it is — which is
+    /// exactly the doubt the migration exists to settle (RFC-0976 Rule
+    /// G7). So this lookup takes the stored spelling, not a derived one:
+    /// the operator's report must be able to name the row it is
+    /// reporting, including a row whose key is not a canonical identity.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on underlying storage failure.
+    fn balance_stored(
+        &self,
         holder_did: &str,
         macaroon_id: &[u8],
     ) -> Result<Option<Dqa>, SpendLedgerError> {
@@ -766,6 +786,32 @@ impl StoolapSpendLedger {
                 holder_did: holder_did.to_owned(),
             }),
         }
+    }
+
+    /// The row's key: the DID **derived** from the holder's key.
+    ///
+    /// The identity carries both the key and the DID computed from it
+    /// (RFC-0976 B1), so this is a **self-consistency** check: the two
+    /// must be the same identity. It is the write path's answer to the
+    /// question the old string API could not answer — "is this the
+    /// canonical form?" — and the answer is now structural rather than a
+    /// comparison against a spelling.
+    ///
+    /// The refusal is `NonCanonicalHolder`, the error the ledger has
+    /// always used for "this value is not the row's key", so a caller
+    /// that matches on it still sees a typed refusal rather than a
+    /// silently filed row.
+    fn require_derived_holder(
+        holder: &octo_ident::AuthenticatedIdentity,
+    ) -> Result<String, SpendLedgerError> {
+        let did = holder.did().as_str();
+        let derived = octo_ident::did_forms::canonical_did_from_key(holder.public_key());
+        if derived.as_str() != did {
+            return Err(SpendLedgerError::NonCanonicalHolder {
+                holder_did: did.to_owned(),
+            });
+        }
+        Ok(did.to_owned())
     }
 
     /// The canonical DID of the key a `did:octo:z` value's payload would
@@ -1259,7 +1305,7 @@ impl StoolapSpendLedger {
     pub fn unverified_report(&self) -> Result<Vec<UnverifiedReportEntry<i64>>, SpendLedgerError> {
         let mut entries = Vec::new();
         for (marker, macaroon_id) in self.marker_rows()? {
-            let balance = self.balance(&marker.stored_identity, &macaroon_id)?;
+            let balance = self.balance_stored(&marker.stored_identity, &macaroon_id)?;
             entries.push(UnverifiedReportEntry {
                 marker,
                 balance: balance.map(|dqa| dqa.value),
@@ -1280,7 +1326,7 @@ impl StoolapSpendLedger {
         let marked = self.marked_rows()?;
         let mut total = 0i64;
         for (holder, macaroon_id) in marked {
-            if let Some(balance) = self.balance(&holder, &macaroon_id)? {
+            if let Some(balance) = self.balance_stored(&holder, &macaroon_id)? {
                 total = total.saturating_add(balance.value);
             }
         }
@@ -1514,12 +1560,26 @@ mod tests {
     /// holder must be in the canonical identity form. The old fixture was
     /// a made-up string that no key mints, and the boundary now refuses
     /// it — which is the boundary doing its job.
-    fn sample_holder() -> String {
+    /// The holder's **seed** — the fixture's key material.
+    fn sample_holder_seed() -> [u8; 32] {
         let mut key = [0u8; 32];
         key[0] = 0x5a;
-        octo_ident::did_forms::canonical_did_from_key(&key)
-            .as_str()
-            .to_owned()
+        key
+    }
+
+    /// The holder's **authenticated** identity.
+    ///
+    /// The ledger's APIs take an authenticated identity, and one cannot
+    /// be asserted: it is only produced by a verification that succeeded.
+    /// The fixture signs, so the identity it returns is one the substrate
+    /// verified.
+    fn sample_holder() -> octo_ident::AuthenticatedIdentity {
+        octo_algo_ed25519::test_helpers::sample_authenticated_identity_for_seed(
+            sample_holder_seed(),
+            &octo_ident::ProofPurpose::derive("stoolap-spend-ledger-test/v1"),
+            &octo_ident::ProofContext::new(vec![0x33; 32]),
+        )
+        .expect("the fixture signs")
     }
 
     fn sample_macaroon_id() -> [u8; 16] {

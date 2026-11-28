@@ -102,8 +102,8 @@ background requests	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-co
 balance history: projectionevent (substrate-side; cli	rfcs/accepted/process/0011-e-vault-operations.md:587
 base url alias	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1179
 binding domain	rfcs/accepted/process/0010-canonical-did-codec.md:854
-bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:190
-bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2225
+bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:224
+bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2289
 bootstrap orchestrator	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:17
 budget computation procedure	rfcs/final/economics/0909-deterministic-quota-accounting.md:1736
 budget computation procedure	rfcs/final/economics/0909-deterministic-quota-accounting.md:435
@@ -170,7 +170,7 @@ cross-rfc harmonization (2026-08-24	rfcs/accepted/process/0206-v34-value-transfe
 crypto agility	rfcs/accepted/economics/0957-capability-token-format.md:883
 d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:427
 d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:674
-data structures:caproothash	rfcs/accepted/economics/0957-a1-holder-registry.md:707
+data structures:caproothash	rfcs/accepted/economics/0957-a1-holder-registry.md:718
 data structures:destinationnoncestore	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1242
 data structures:destinationnoncestore (3-arg	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:965
 data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:344
@@ -255,12 +255,12 @@ fw2 + §fw4	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:143
 fw3 + §s5	rfcs/accepted/process/0014-v3-settlement-substrate-amendment.md:562
 fw6 + ac-11 + ac-12	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:307
 g5 "gateway federation: 1000+	rfcs/accepted/networking/0851p-a-network-bootstrap.md:63
-gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:1036
-gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:998
-gossip heartbeat	rfcs/accepted/economics/0957-a1-holder-registry.md:1028
+gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:1009
+gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:1047
+gossip heartbeat	rfcs/accepted/economics/0957-a1-holder-registry.md:1039
 gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:955
 gossip heartbeat	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:415
-gossip heartbeat + partition recovery	rfcs/accepted/economics/0957-a1-holder-registry.md:1066
+gossip heartbeat + partition recovery	rfcs/accepted/economics/0957-a1-holder-registry.md:1077
 gossip heartbeat + retry	rfcs/accepted/economics/0959-a1-market-delivery.md:985
 gossip payload	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1418
 hex32 +	rfcs/accepted/process/0011-a-audit-subcommands.md:834
@@ -305,7 +305,7 @@ migration" → "rfc-0206	rfcs/accepted/process/0010-v17-chain-id-registration-au
 mission lifecycle's	rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:1128
 model list	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1177
 motivation + §implementation phases task 1 ("variant	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:391
-motivation 4	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:1969
+motivation 4	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2033
 multi-mission decomposition	rfcs/accepted/process/0011-a-audit-subcommands.md:791
 multi-mission decomposition	rfcs/accepted/process/0011-a-audit-subcommands.md:854
 multi-mission decomposition	rfcs/accepted/process/0011-d-role-provisioning.md:1543
@@ -333,7 +333,7 @@ nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:834
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:990
 nonce store gc	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1048
 notactive (substrate-faithful	rfcs/accepted/process/0015-wallet-agent-operations.md:336
-out-of-scope +	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2018
+out-of-scope +	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2082
 output envelope) only	rfcs/accepted/process/0011-e-vault-operations.md:602
 output envelope: outputenvelope<t>	rfcs/accepted/process/0011-e-vault-operations.md:318
 output envelope: vaultbalanceoutput	rfcs/accepted/process/0011-e-vault-operations.md:339
@@ -352,8 +352,8 @@ phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:96
 phantom types + rfc-0959-a1 §algorithms:phantomcallsite + rfc-0969 §algorithms:phantomcallsite	rfcs/accepted/economics/0959-a1-market-delivery.md:897
 phantom types:identitykey	rfcs/accepted/economics/0957-a1-holder-registry.md:80
 phantom types:identitykey + rfc-0959-a1 §algorithms:phantomcallsite (r60-n4	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
-platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:185
-platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2221
+platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:219
+platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2285
 platformadapter receiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:55
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:90
@@ -396,12 +396,12 @@ rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-even
 rfc-0962 §4	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1439
 role token economics	rfcs/accepted/process/0011-d-role-provisioning.md:1662
 role/authority egress module	rfcs/accepted/economics/0957-capability-token-format.md:1134
-roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1380
-roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:129
+roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1392
+roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:163
 roles /	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 roles marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:997
-roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1376
-roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1374
+roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1388
+roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1386
 roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1255
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:630
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:634
@@ -467,14 +467,14 @@ settlementevent + §settlementreceipt	rfcs/accepted/economics/0959-a1-market-del
 shared session	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1185
 signature coverage	rfcs/accepted/networking/0855p-d2-sub-dc-delegation-lifecycle.md:337
 snapshot ttl	rfcs/accepted/process/0011-g-governance-subcommands.md:440
-sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:191
-sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2226
+sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:225
+sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2290
 specification + rfc-0901	rfcs/accepted/networking/0870-distributed-quota-router-network.md:350
 specification + rfc-0970 §phase 4	rfcs/accepted/networking/0870-distributed-quota-router-network.md:349
 specification / §data structure / §security / §test vectors	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:13
 specification > mpc	rfcs/accepted/process/0009-identity-evolution-v12.md:1386
 specification envelope type added cgsb + §data structure (cgsb	rfcs/accepted/networking/0855p-d1-subgroup-creation-and-state.md:5
-specification nor	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2082
+specification nor	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2146
 specification §adversary analysis (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:332
 specification §algorithms	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:369
 specification §chain integrity	rfcs/accepted/process/0012-audit-substrate.md:81
@@ -484,7 +484,7 @@ specification §cross-rfc consistency checklist (compatibility + implicit assump
 specification §data structures	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:367
 specification §data structures	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:539
 specification §data structures	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:604
-specification §diddocument	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:1516
+specification §diddocument	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:1580
 specification §dynamic loading flow	rfcs/accepted/networking/0863-general-purpose-network-integration.md:340
 specification §error	rfcs/accepted/process/0013-governance-substrate.md:190
 specification §error	rfcs/accepted/process/0013-governance-substrate.md:512
@@ -498,7 +498,7 @@ specification §proposal	rfcs/accepted/process/0013-governance-substrate.md:80
 specification §reservation	rfcs/accepted/process/0014-settlement-substrate.md:558
 specification §rfc-0008 execution class mapping	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:309
 specification §security considerations (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:313
-specification §substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:590
+specification §substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:624
 specification §substrate	rfcs/accepted/process/0010-canonical-did-codec.md:1016
 specification §substrate	rfcs/accepted/process/0010-canonical-did-codec.md:840
 specification §tally helpers	rfcs/accepted/process/0013-governance-substrate.md:84
@@ -508,7 +508,7 @@ specification §trait	rfcs/accepted/process/0014-settlement-substrate.md:88
 specification) +	rfcs/accepted/process/0011-a-audit-subcommands.md:691
 spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:19
 spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:193
-spendledger substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2252
+spendledger substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2316
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-j-oct-cli-network-phase-2.md:297
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-k-oct-cli-network-phase-3.md:252
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-l-oct-cli-network-phase-4.md:265

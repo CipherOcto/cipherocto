@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (in-place amendment to RFC-0957; promoted 2026-08-02)
+**Accepted (v1.3)** (in-place amendment to RFC-0957; promoted 2026-08-02, amended in place 2026-11-28)
 
 > **Note:** This is an **in-place amendment** to RFC-0957. It does NOT renumber. The wire format, macaroon chain, Ed25519 holder signature, and discharge protocol remain unchanged. The original RFC-0957 §Adversary Analysis (findings A1-A5) is preserved by reference (see RFC-0957 §Adversary Analysis for A1-A5; this amendment adds A6-A8 covering the HolderRegistry surface — R8-N13 fix). The amendment adds the `HolderRecord` struct + `HolderRegistry` trait + `CapabilityCatalog` extensions + `StoolapHolderRegistry` reference impl + new `HolderKind` enum. The `CapabilityToken::mint` signature is amended to the canonical 4-arg persistence-free form `mint(root_secret, holder, holder_did, initial_caveats)` (R6-C3 fix removes the `catalog` and `Option<&mut Transaction>` parameters and the post-write hook entirely) to break the double-insert contradiction with `mint_dual`.
 
@@ -564,6 +564,11 @@ pub struct VerifyContext {
 
 #### `mint()` Signature (AMENDED)
 
+**Amended by RFC-0975 (2026-11-28).** The mint request carries the holder's
+public key and a key-holder proof; the issuer derives the holder's canonical DID
+from the key. The request's `holder_did` becomes a non-authoritative echo
+(RFC-0976 Rule G5).
+
 ```rust
 /// Per RFC-0957-A1 §Algorithms. AMENDED from RFC-0957 §Algorithms.
 /// PERSISTENCE-FREE: this function does NO writes. It returns the
@@ -578,6 +583,12 @@ pub fn mint(
     initial_caveats: Vec<Caveat>,
 ) -> Result<Self, MintError>
 ```
+
+The `holder_did` parameter is the **derived** value: the issuer derives the
+holder's canonical DID from the holder's key and passes that DID. The asserted
+`holder_did` a request carries is a **non-authoritative echo** (RFC-0976 Rule
+G5): the receiver derives the identity from the key, refuses a value that does
+not name that key, and stores nothing asserted.
 
 The mint body is purely cryptographic; no I/O:
 
@@ -1296,6 +1307,7 @@ The mint signature amendment (drop to the canonical 4-arg persistence-free signa
 | 1.1        | 2026-08-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Round 2: 4-kind enum; mint signature amendment to 4-arg persistence-free; 4 CapabilityCatalog methods (R7-N2 dropped stoolap()); revoked_at_millis_unix; lookup_by_ask + insert_dual; UNIQUE constraint; Debug redaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 2026-08-02 | **Promoted to Accepted.** Multi-round adversarial review R28-R64 converged (R64: no new findings after R63 cite correction); 2 maintainer approvals (@mmacedoeu + @cipherocto) completed; no blocking objections. Status header updated; file moved via `git mv` from `rfcs/draft/economics/` to `rfcs/accepted/economics/`. Cross-RFC anchors verified: DeliveryError variants at 0959-A1; `deliver_at_settlement` function-def, call-site; `pure_forward_legacy_payload` MaxHopDepthExceeded site at 0970; phantom types `IdentityKey::from_public_bytes` / `DestinationNonceStore` / `root_secret_for_root_secret_hash` all DEFERRED; all security-bearing structs have manual redacting Debug impls (MarketDeliveryEnvelopePreimage, EnvelopeId, DealSettled, DealSettledPayload, BearerCapsule, MarketDeliveryEnvelope). |
 | 1.2        | 2026-08-08                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **Capability as Authorization cross-reference.** Added cross-reference to RFC-0871. The `CapabilityToken` defined here (RFC-0957 macaroon) IS one of the `Authorization` mechanisms in RFC-0871's `NodeEnvelope` (`Authorization::Capability(token)`). Macaroon attenuation invariant (§3.5) holds across the envelope boundary: a node receiving `Authorization::Capability(token)` enforces the same caveat constraints the issuer encoded at mint. The `HolderRegistry` substrate is the canonical lookup for `token.holder_did` resolution during envelope authorization verification. See `docs/research/2026-08-08-specialized-node-protocol-research.md` for the design lineage. No wire-format change to RFC-0957 macaroon; additive cross-reference only. |
+| 1.3        | 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **RFC-0975's amendment is applied to §Mint.** The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key, and the request's `holder_did` becomes a non-authoritative echo (RFC-0976 Rule G5). The `mint()` signature keeps its shape — `mint(root_secret, holder, holder_did, initial_caveats)` — but the `holder_did` it is given is the **derived** DID. In-place amendment.                                                                                                                                                                                                                                                                                                            |
 
 ## Related RFCs
 

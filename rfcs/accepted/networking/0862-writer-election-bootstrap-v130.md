@@ -1,6 +1,6 @@
 # RFC-0862 v1.4.0 — Writer Election + Bootstrap Integration (concrete impl amendment)
 
-**Status:** Accepted (2026-08-18) — **v2.0.14** amendment corrects the v2.0.13 eviction: the ledger's open path **rewrites** a row filed under a non-canonical spelling onto the canonical key and records the old-to-new mapping, instead of deleting the row (RFC-0873 Rule F9 and §Data Migration Mechanism). **v2.0.13** moved the holder DID's canonical validation into the spend ledger's own boundary (RFC-0873 Rules F8 and F9): `seed` and `try_deduct` refuse a holder DID that is not the canonical identity form. TV-0862-14 is amended accordingly (v2.0.12 added Lock-file hardening (mission 0862-c11) + Test vector coverage gap closure (mission 0862-c11-tv-coverage-gap) + Adjacent-substrate u128→Dqa (mission 0105-x); Status header synced with §Version History v2.0.12 row per M37 corpus-wide sync check (prior header read v1.4.0; VH row added 2026-08-18 with follow-on missions 0862-c11 + 0862-c11-tv-coverage-gap + 0105-x landing without corresponding Status header refresh)).
+**Status:** Accepted (2026-08-18) — **v2.0.16** amendment applies RFC-0975: the spend ledger's holder DID is **derived** from the holder's key, the write path **refuses** a holder it cannot derive, and the abort-as-a-whole migration rule is **replaced** by RFC-0975's marking rule (RFC-0976 Rule G7). **v2.0.14** amendment corrects the v2.0.13 eviction: the ledger's open path **rewrites** a row filed under a non-canonical spelling onto the canonical key and records the old-to-new mapping, instead of deleting the row (RFC-0873 Rule F9 and §Data Migration Mechanism). **v2.0.13** moved the holder DID's canonical validation into the spend ledger's own boundary (RFC-0873 Rules F8 and F9): `seed` and `try_deduct` refuse a holder DID that is not the canonical identity form. TV-0862-14 is amended accordingly (v2.0.12 added Lock-file hardening (mission 0862-c11) + Test vector coverage gap closure (mission 0862-c11-tv-coverage-gap) + Adjacent-substrate u128→Dqa (mission 0105-x); Status header synced with §Version History v2.0.12 row per M37 corpus-wide sync check (prior header read v1.4.0; VH row added 2026-08-18 with follow-on missions 0862-c11 + 0862-c11-tv-coverage-gap + 0105-x landing without corresponding Status header refresh)).
 
 > **v2.0.13 amendment (2026-11-27):** this version **changes an accepted
 > RFC's published text**, and the change is stated here rather than
@@ -73,6 +73,40 @@
 > retired spelling no longer names a row, and the mapping names where the
 > row went. **TV-0862-14c** (new) pins the abort: a row that cannot be
 > canonicalized leaves the ledger exactly as it was.
+
+> **v2.0.16 amendment (2026-11-28):** this version **changes an accepted
+> RFC's published text**, and the change is stated here rather than buried in a
+> commit message.
+>
+> **What changed.** §No-DID-validation convention is amended by RFC-0975: the
+> spend ledger's holder DID is **derived** from the holder's key, which the
+> paid-query payload carries, and the holder's proof of possession is verified
+> before the row is written; the write path **refuses** a holder it cannot
+> derive. The **abort-as-a-whole** rule (RFC-0862 v2.0.14, and TV-0862-14c and
+> TV-0862-14d with it) is **replaced**: a stored row the migration cannot
+> canonicalize is **marked** and the migration continues (RFC-0976 Rule G7).
+>
+> **Why.** A doubt about one row's spelling must not strand every other row's
+> migration, and it must not cost a holder a balance. The row is a prepaid
+> balance; aborting the whole migration over one doubtful row left every other
+> holder's balance unmigrated, and marking the doubtful row keeps it reachable.
+> The two cases are different and the convention now says so: the marking of
+> RFC-0976 Rule G7 applies to a **stored row** the migration cannot canonicalize,
+> not to a row the write path was asked to file — a doubt about a stored row's
+> spelling must not cost a holder a balance, and a doubt about a request is a
+> request that is refused.
+>
+> **What did not change.** The layer discipline, and the boundary's place. The
+> canonical codec is Layer A (`octo-ident`) and the ledger already depended on
+> it; the refusal is still on the **write** path, and the migration still
+> **rewrites** the rows it can canonicalize and records the old-to-new mapping
+> (RFC-0873 §Data Migration Mechanism, item 4).
+>
+> **TV-0862-14 is amended.** It now pins that the write path files the
+> **derived** DID and takes no spelling from the caller; **TV-0862-14c** and
+> **TV-0862-14d** are amended from pinning an abort to pinning that a doubtful
+> row is **marked** and the migration continues, and **TV-0862-14f** and
+> **TV-0862-14g** are amended the same way.
 
 > **Promotion note (2026-08-11):** Promoted from `rfcs/draft/networking/0862-writer-election-bootstrap-v120.md` → `rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md` (filename renamed per AC#13). Multi-round adversarial review completed; convergence reached at R19 (zero NEW findings, confirmed at R20). Round-by-round fix history lives in this file's git log.
 
@@ -1187,7 +1221,7 @@ the file-backed path matching the in-memory path per TV-0862-08)
   mission 0862-c3 AC-1).
 
 **No-DID-validation convention (RFC-0862 v2.0.7 + mission 0862-c6;
-amended in v2.0.13):**
+amended in v2.0.13 and in v2.0.16):**
 `StoolapSpendLedger` performs NO `CanonicalCodec` / DID-format /
 `did:octo:` prefix check on the `holder_did` field — **as of v2.0.7**.
 The substrate accepted any `&str` shape (empty string, non-`did:octo:`
@@ -1203,6 +1237,19 @@ a holder DID that is not in it. The two are one rule at two ends of the
 same path, and the ledger's refusal is what makes the derivation
 enforceable: a boundary that derives a value nobody checks is a
 convention, not a rule.
+
+**The amendment in v2.0.16 — RFC-0975.** The holder DID is **derived** from
+the holder's key, which the paid-query payload carries, and the holder's proof
+of possession is verified before the row is written. The write path **refuses**
+a holder it cannot derive. The marking of RFC-0976 Rule G7 applies to a
+**stored row** the migration cannot canonicalize, not to a row the write path
+was asked to file: a doubt about a stored row's spelling must not cost a
+holder a balance, and a doubt about a request is a request that is refused.
+The **abort-as-a-whole** rule (RFC-0862 v2.0.14, and TV-0862-14c/-14d with it)
+is **replaced** by the replacement text RFC-0975 states once, in the RFC-0873
+§Data Migration Mechanism row of its §Status amendment table. A doubt about
+one row's spelling must not strand every other row's migration, and it must
+not cost a holder a balance.
 
 The amendment moves the rejection without moving the layer. The canonical
 codec is Layer A (`octo-ident`), the ledger already depended on it (the
@@ -1225,45 +1272,62 @@ only the canonical form, and TV-0862-14b (new) pins that the open path
 **rewrites** a row filed under a non-canonical spelling onto the canonical
 key — **amended in v2.0.14**, which replaced the eviction it originally
 pinned — and TV-0862-14c (new) pins that a row the migration cannot
-canonicalize aborts the migration as a whole and leaves the ledger
+canonicalize **aborts the migration as a whole** and leaves the ledger
 untouched — **amended in v2.0.15**, which pins that the aborted
 migration writes **no mapping row** either, and that a good row in the
-same ledger is left under its pre-migration spelling; and
-TV-0862-14d (new) pins that two rows that would land on one key abort
-the migration, TV-0862-14e (new) pins that one holder with two macaroons
-produces two **distinct** mappings, TV-0862-14f (new) pins that a legacy
-row whose canonical key is **already taken** aborts the migration, and
-TV-0862-14g (new) pins that two **spellings of one identity** — the
-signature form and the canonical form of one key — abort the migration
-and name both spellings. The reserved test
+same ledger is left under its pre-migration spelling — and **amended in
+v2.0.16**, which replaces the abort with RFC-0975's marking rule: the
+doubtful row is **kept and marked**, the migration continues, and the
+ledger is not left unmigrated over one doubtful row; TV-0862-14d is
+amended the same way (two rows that would land on one key are both
+**marked**, and the migration continues), TV-0862-14e (new) pins that one
+holder with two macaroons produces two **distinct** mappings,
+TV-0862-14f is amended so that a legacy row whose canonical key is
+**already taken** is marked rather than fatal, and TV-0862-14g is amended
+so that two **spellings of one identity** — the signature form and the
+canonical form of one key — are both **marked** and both named. The reserved test
 prefix option (e.g. `did:octo:test:`) is a separate RFC-0010 amendment —
 out of scope for RFC-0862 v2.x follow-ons. The other TV-0862 vectors are
 unchanged in substance; their fixture holders are now real canonical DIDs
 minted from a fixed key, one key per vector.
 
-**What the refusal proves, and what it does not (amended in v2.0.15).**
+**What the refusal proves, and what it does not (amended in v2.0.15 and
+in v2.0.16).**
 The refusal is a **vocabulary** refusal: it rejects the spellings the
 identity vocabulary can tell apart — the retired hex and base32
 spellings, a scoped DID, a string that is not a DID. It does **not**
 prove that the accepted value is the *canonical* form: the canonical form
 and the signature form are byte-indistinguishable (RFC-0873 A2,
-RFC-0874 TV-0874-11), and this boundary holds no key from which the
-canonical form could be derived. The canonicalization is therefore the
-**caller's** duty (RFC-0873 Rule F5), and the amendment states that
-rather than claiming a proof the code does not have.
+RFC-0874 TV-0874-11), and a boundary that holds only the string holds no
+key from which the canonical form could be derived. The canonicalization
+is therefore the **caller's** duty (RFC-0873 Rule F5), and the amendment
+states that rather than claiming a proof the code does not have.
+
+As of **v2.0.16** the ledger's write path is no longer such a boundary: it
+takes an **authenticated identity**, derives the holder's canonical DID from
+the key it carries, and **refuses** a holder it cannot derive — so the write
+path proves the canonicality by derivation instead of by inspection (RFC-0975
+Rule P1). What is left of the vocabulary refusal describes a boundary that
+holds only a string, and it is still true of one.
 
 The **two-spellings** case — one identity holding two balances under two
 spellings — is detectable where the byte-level indistinguishability does
 not block it: the signature form is **invertible** (its payload is the
 key), so a row's canonical sibling is computable from the row's bytes,
 and a ledger that also holds a row under that sibling is one identity
-with two balances. The migration detects that and **aborts as a whole**,
+with two balances. The migration detects that and **marks** both rows —
+**amended in v2.0.16**, which replaces the abort with the marking rule —
 naming both spellings, because merging two balances is not the
-migration's decision to make. A **lone** signature-form row is
+migration's decision to make, and because stranding every other holder's
+balance over one doubtful pair is not either. A **lone** signature-form row is
 indistinguishable from a canonical one and cannot be detected at all;
 closing that residual belongs to the mint protocol, which must carry the
 holder's public key so the identity form can be derived from the key
-holder — the open item the RFC-0872 family review round 3 records.
+holder — **delivered by RFC-0975**: the mint request and the capability
+issue request carry the holder's key and a key-holder proof, so a row the
+write path files is derived from the key rather than asserted. The residual
+that remains is the **legacy** row, and the migration's answer to it is the
+marking rule (RFC-0976 Rule G7).
 
 **The migration is one-shot per artifact (amended in v2.0.15).** The
 migration records its completion in the `did_migration_state` table
@@ -2263,6 +2327,7 @@ cargo doc --workspace --no-deps --manifest-path octo-transport/Cargo.toml
 | 2.0.13  | 2026-11-27 | Draft (follow-on 0873c)                                            | §No-DID-validation convention (amended on v2.0.12) + TV-0862-14 (amended). RFC-0873 Rule F8 places the rejection at the boundary that holds the value, and Rule F9 makes the primary key's DID **migrated, never dual-written**; RFC-0873's own data-migration table names this table. `StoolapSpendLedger::seed` and `::try_deduct` now refuse a holder DID that is not the canonical identity form (`SpendLedgerError::NonCanonicalHolder`), and `open_path` evicts any row filed under a non-canonical spelling (`evict_non_canonical_rows`). The layer discipline is unchanged: the canonical codec is Layer A (`octo-ident`) and the ledger already depended on it. TV-0862-14 is amended to pin the refusal and **TV-0862-14b** (new) pins the eviction; the remaining TV-0862 vectors keep their substance, and their fixture holders move from a made-up `did:octo:zTV0862NN` string to a real canonical DID minted from a fixed key. Closes mission 0873c (AC-9, AC-11, AC-13 for this table).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 2.0.14  | 2026-11-27 | Draft (follow-on 0873c)                                            | §No-DID-validation convention (amended on v2.0.13) + TV-0862-14b (amended) + TV-0862-14c (new). The v2.0.13 eviction is replaced by a **rewrite**: `open_path` now migrates a row filed under a non-canonical holder spelling onto the canonical key — a delete and an insert under the new key, carrying the macaroon id, the balance and the timestamp with it — and records the old-to-new mapping in the new `did_migration_map` table (RFC-0873 §Data Migration Mechanism, item 4). A row the migration cannot canonicalize aborts the migration **as a whole**: nothing is written, the ledger stays readable in its pre-migration form, and the reason is reported on the ledger (`StoolapSpendLedger::migration_abort`). The eviction contradicted the RFC it was written to satisfy — §Data Migration Mechanism says a migration rewrites the affected rows and records the mapping — and its literal consequence was the destruction of a prepaid balance. TV-0862-14b now pins that the balance survives the rewrite, the retired spelling no longer names a row, and the mapping names where the row went; TV-0862-14c pins the abort. The boundary is unchanged: `seed` and `try_deduct` still refuse a non-canonical holder DID. Closes mission 0873c (AC-9, AC-11, AC-13 for this table), as corrected by the RFC-0872 family review round 2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 2.0.15  | 2026-11-27 | Draft (follow-on 0873 round 3)                                    | §No-DID-validation convention (amended on v2.0.15): the boundary refusal is a **vocabulary** refusal, not a canonicality proof, because the canonical form and the signature form are byte-indistinguishable (RFC-0873 A2) and this boundary holds no key to derive one from — the canonicalization is the caller's duty (RFC-0873 Rule F5). The convention also records the **two-spellings detection** (the signature form is invertible, so a row's canonical sibling is computable, and a ledger holding both spellings is one identity with two balances, which the migration refuses to merge) and the **one-shot migration** (migration `v022` records the completion in the same transaction as the rewrite, guarded by the row count, so a late-arriving row is still migrated and an aborted migration is retried). TV-0862-14 (amended), TV-0862-14b (amended), TV-0862-14c (amended), TV-0862-14d (new), TV-0862-14e (new), TV-0862-14f (new), TV-0862-14g (new). A **lone** signature-form row is indistinguishable from a canonical one and cannot be detected at this boundary; closing that residual belongs to the mint protocol, which must carry the holder's public key — the open item the RFC-0872 family review round 3 records. |
+| 2.0.16  | 2026-11-28 | Draft (follow-on 0975f)                                            | §No-DID-validation convention (amended on v2.0.16) + TV-0862-14 (amended) + TV-0862-14c (amended) + TV-0862-14d (amended) + TV-0862-14f (amended) + TV-0862-14g (amended). RFC-0975's amendment set is applied: the spend ledger's holder DID is **derived** from the holder's key, which the paid-query payload carries, and the holder's proof of possession is verified before the row is written; the write path **refuses** a holder it cannot derive. The **abort-as-a-whole** rule (v2.0.14, and TV-0862-14c/-14d with it) is **replaced**: a stored row the migration cannot canonicalize is **marked** and the migration continues (RFC-0976 Rule G7), and the replacement text is stated once, in RFC-0873 §Data Migration Mechanism as RFC-0975 amends it. TV-0862-14 now pins that the write path files the derived DID and takes no spelling from the caller; TV-0862-14c, TV-0862-14d, TV-0862-14f and TV-0862-14g now pin that a doubtful row is marked and the migration continues. Closes mission 0975f.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Review Process
 

@@ -1,14 +1,15 @@
 # RFC-0873 (Networking): DID String Forms — One Identity Form and a Migration
 
-> **Status:** Accepted (2026-11-15) — converged after 4-round adversarial review (R1–R4). All required BLUEPRINT §RFC Process sections present (§Roles and Authorities with a Role/Authority Coverage Table, §Specification, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Implicit Assumptions Audit, §Security Considerations, §Adversary Analysis ADV-1–ADV-7 with a Multi-Round Review, §Compatibility, §Test Vectors TV-0873-1–TV-0873-9, §Alternatives Considered, §Implementation Phases 1–4, §Future Work, §Version History, §Related RFCs).
+> **Status:** **Accepted (v1.11)** (promoted 2026-11-15, amended in place 2026-11-28) — converged after 4-round adversarial review (R1–R4). All required BLUEPRINT §RFC Process sections present (§Roles and Authorities with a Role/Authority Coverage Table, §Specification, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Implicit Assumptions Audit, §Security Considerations, §Adversary Analysis ADV-1–ADV-7 with a Multi-Round Review, §Compatibility, §Test Vectors TV-0873-1–TV-0873-9, §Alternatives Considered, §Implementation Phases 1–4, §Future Work, §Version History, §Related RFCs).
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §RFC Process. RFC-0873 converged in R1–R4 (2026-11-15); review artifacts under `docs/reviews/`.
 
 ## Status
 
-Accepted (2026-11-15) — promoted from Draft after 4-round adversarial review
-per BLUEPRINT §RFC Process. 76 findings across rounds 1–4, all closed; the
-round-4 re-read produced no CRITICAL finding. Cross-RFC Consistency Checklist
+**Accepted (v1.11) — promoted 2026-11-15, amended in place 2026-11-28.**
+Promoted from Draft after 4-round adversarial review per BLUEPRINT §RFC
+Process. 76 findings across rounds 1–4, all closed; the round-4 re-read
+produced no CRITICAL finding. Cross-RFC Consistency Checklist
 verified: shared types (the DID string-form vocabulary in `octo-ident` is the
 only new type surface, and it collides with no existing RFC's type), token
 economics (not applicable — this RFC grants no authority, consumes no stake,
@@ -401,7 +402,7 @@ changes.
 | domain-coordinator binding (`domain_coordinator_id`, `binding_hash`)                                | value + **content address**                                                                | marked hex                                                                                                                          | under Rule F5 the operator key is taken from the signer, so `domain_coordinator_id` and `binding_hash` are recomputed; where the operator DID names a different key from the signer, the stored coordinator id changes from the operator's key to the signer's key and the old-to-new mapping is recorded (Rule F10) | **yes** — `binding_hash`                                                                                            |
 | mesh peer table (`peers.toml`)                                                                      | value + **lookup key**                                                                     | whatever the canonical codec accepts — the canonical form or the signature form                                                     | rewrite on load — `peer_did` is canonicalized and the record re-keyed (Rule F11); the boundary stores the canonical form                                                                                                                                                                                             | no                                                                                                                  |
 | mesh RPC receipt log (`rpc-receipts.log`)                                                           | **not a DID store** — the correlation record carries no DID                                | n/a                                                                                                                                 | none                                                                                                                                                                                                                                                                                                                 | no                                                                                                                  |
-| stoolap `spend_ledger.holder_did` (`quota-router-storage`)                                          | **primary key**                                                                            | canonical where the wallet's mint path derives it                                                                                   | **boundary rejection** of a holder DID the identity vocabulary does not read as an identity form (Rule F8) — the check proves the **vocabulary**, not the canonicality, because the canonical form and the signature form are byte-indistinguishable (A2) and this boundary holds no key to derive one from; the migration **rewrites** a non-canonical row onto the canonical key and records the old-to-new mapping (Rule F9, §Data Migration Mechanism); a row it cannot canonicalize aborts the migration as a whole and the ledger is left unmigrated; and the migration **detects the two-spellings case** — the signature form is invertible, so a row's canonical sibling is computable, and a ledger that also holds a row under that sibling is one identity with two balances, which the migration refuses to merge                                                                                                                                                                                          | no                                                                                                                  |
+| stoolap `spend_ledger.holder_did` (`quota-router-storage`)                                          | **primary key**                                                                            | canonical where the wallet's mint path derives it                                                                                   | **boundary rejection** of a holder DID the identity vocabulary does not read as an identity form (Rule F8) — the check proves the **vocabulary**, not the canonicality, because the canonical form and the signature form are byte-indistinguishable (A2); the write path holds the holder's **key**, so it derives the holder's canonical DID from that key rather than checking a spelling, and verifies the holder's proof of possession before the row is written (RFC-0975 Rule P1); the migration **rewrites** a non-canonical row onto the canonical key and records the old-to-new mapping (Rule F9, §Data Migration Mechanism); a row it cannot canonicalize is **marked** and the migration continues (RFC-0976 Rule G7), and the migration aborts as a whole only on a row it cannot read; and the migration **detects the two-spellings case** — the signature form is invertible, so a row's canonical sibling is computable, and a ledger that also holds a row under that sibling is one identity with two balances, which the migration refuses to merge                                                                                                                                                                                          | no                                                                                                                  |
 | `vaults.owner_did`                                                                                  | **primary key**                                                                            | whatever a writer supplies                                                                                                          | **boundary rejection** (Rule F8); a rehash (Rule F10) when a writer exists                                                                                                                                                                                                                                           | **yes** — `vault_id`                                                                                                |
 | vault index (`vaults/vaults.jsonl`)                                                                 | value                                                                                      | unmarked hex                                                                                                                        | rewrite on read (Rule F4)                                                                                                                                                                                                                                                                                            | no                                                                                                                  |
 | ZK capability message root (the BLAKE3 message root over the public inputs, including `holder_did`) | **content address**                                                                        | producer-dependent                                                                                                                  | recomputed when the holder DID is canonicalized (Rule F10); the old-to-new mapping is recorded                                                                                                                                                                                                                       | **yes** — the message root                                                                                          |
@@ -572,13 +573,10 @@ stored successor DID — is made canonical (Rule F4) rather than exact.
   obtains it from the signer or key holder that owns it. It MUST NOT decode a
   key out of a DID, and it MUST NOT treat a canonical DID as key-bearing. The
   same rule binds a DID that is used as a **storage key**: a spend-ledger
-  row's holder DID MUST be the canonical DID of the holder whose capability is
-  presented, and a hint that is not that canonical DID MUST be refused rather
-  than used. This RFC does not specify how the holder is authenticated on the
-  paid-query path — the payload carries no holder today — so the derivation
-  requirement applies to any boundary that does hold the holder's key, and the
-  paid-query path's holder derivation is deferred to the RFC that changes that
-  payload (FW-4).
+  row's holder DID MUST be the canonical DID **derived from the holder's key**,
+  and the holder's key is carried by the paid-query payload and proven by a
+  key-holder proof (RFC-0975 Rule P1). A hint that is not that canonical DID
+  MUST be refused rather than used.
 - **Rule F6 — the substrate derives the DID.** A DID that a signer reports is
   derived by the substrate from the signer's key. A CLI MUST NOT assemble one
   from key bytes by string formatting.
@@ -603,10 +601,11 @@ stored successor DID — is made canonical (Rule F4) rather than exact.
   MUST report a shape-agnostic mismatch. A boundary that cannot distinguish
   the accepted value from another form MUST NOT store it in an identity
   field: it MUST obtain the identity form from the key holder (Rule F5)
-  instead. A boundary that holds only the string MUST treat the value as
-  unverified and MUST NOT record it as an identity. A shape it does own but
-  that it cannot canonicalize MUST be rejected with a diagnostic naming the
-  shape, not with a generic mismatch.
+  instead: it receives the key, derives the DID, and verifies the holder's
+  proof of possession (RFC-0975 Rule P1). A boundary that holds only the
+  string MUST treat the value as unverified and MUST NOT record it as an
+  identity. A shape it does own but that it cannot canonicalize MUST be
+  rejected with a diagnostic naming the shape, not with a generic mismatch.
 - **Rule F9 — a DID in a primary key is migrated, never dual-written.** A
   table whose DID column is part of the primary key MUST have its rows
   rewritten by a data migration. Dual-writing the two spellings is forbidden:
@@ -644,8 +643,10 @@ A DID migration MUST:
    carries `old_to_new`); for a SQL table, a `did_migration_map` row in the
    same schema. The mapping is written in the same transaction as the
    rewrite;
-5. abort the whole migration on any row it cannot canonicalize, leaving the
-   artifact unmigrated and readable in its pre-migration form.
+5. a row it cannot canonicalize is **marked** and the migration continues: the
+   record is kept, marked unverified, excluded from verified aggregates, and
+   reported (RFC-0976 Rule G7). The migration aborts as a whole only on a row
+   it cannot **read**.
 
 A migration MUST be idempotent: running it twice produces the same state,
 and running it on already-migrated state is a no-op.
@@ -657,7 +658,9 @@ stateDiagram-v2
     [*] --> Legacy
     Legacy --> Canonical : the artifact's migration runs
     Canonical --> Canonical : re-run (no-op)
-    Legacy --> Legacy : the migration aborts (a row cannot be canonicalized)
+    Legacy --> Legacy : the migration aborts (a row cannot be read)
+    Legacy --> Marked : a row cannot be canonicalized (the row is kept and marked)
+    Marked --> Marked : re-run (no-op)
 ```
 
 | From                                     | To                                          | Trigger                                  | Deterministic? | Side Effects                                                                                                                                                    | Signing Requirement                                                  |
@@ -760,7 +763,7 @@ value, not of format.
 | **Identity stability** — the RFC changes the DID string that names a key without changing the key                                                                                                                                                           | every rule                                           | a stored identity that is not rewritten keeps a retired spelling and becomes unreachable by canonical lookup                                                                                 | mitigated by A6 and by the inventory rewrite; residual: pruned rotation successors, which are marked non-lookup-bearing                                                                                                                           |
 | **Upgrade safety** — the code change (Phases 1–2) and the data migration (Phase 3) ship separately                                                                                                                                                          | §Implementation Phases                               | a mixed-version window in which a producer writes the canonical form while a store still holds the legacy form                                                                               | ACCEPTED RISK: the window is one-sided and fails closed — a lookup under the new spelling finds no legacy row rather than the wrong one; the deadline is the Phase 3 ship                                                                         |
 | **Operator trust** — the operator runs the migrations                                                                                                                                                                                                       | §Data Migration Mechanism                            | a skipped migration leaves an artifact in the legacy form, readable and consistent                                                                                                           | mitigated by the boundary rules, which reject legacy input once the migration ships                                                                                                                                                               |
-| **Platform trust** — the storage substrate applies a migration atomically where it can                                                                                                                                                                      | §Data Migration Mechanism                            | a partially applied migration                                                                                                                                                                | mitigated by the abort-on-any-row rule                                                                                                                                                                                                            |
+| **Platform trust** — the storage substrate applies a migration atomically where it can                                                                                                                                                                      | §Data Migration Mechanism                            | a partially applied migration                                                                                                                                                                | mitigated by the marking rule: a row that cannot be canonicalized is marked and the migration continues, and the migration aborts only on a row it cannot read                                                                                                                                                                                                            |
 | **Time source** — none of the derivations depend on a clock                                                                                                                                                                                                 | all algorithms                                       | none                                                                                                                                                                                         | verified                                                                                                                                                                                                                                          |
 | **Network partition** — none of the migrations require the network                                                                                                                                                                                          | §Data Migration Mechanism                            | none                                                                                                                                                                                         | verified                                                                                                                                                                                                                                          |
 | **Configuration** — the migrations are not behind a feature flag                                                                                                                                                                                            | §Implementation Phases                               | an operator cannot defer a migration that a boundary depends on                                                                                                                              | the boundary rules close the window per artifact, so a deferral is safe until the artifact's own migration ships                                                                                                                                  |
@@ -811,11 +814,11 @@ from a holder it has authenticated. A hint that names a different spelling of
 a holder's DID addresses a different row — the same row-splitting failure,
 reachable without any migration. Rule F5's "a key comes from the key" applies
 to the ledger key as much as to the role binding: the ledger's holder DID
-MUST be the canonical DID of the holder whose capability is presented, and a
-hint that is not that MUST be refused rather than used. Today the paid-query
-payload carries no holder at all, so the derivation requirement has no
-boundary to bind to yet; RFC-0873 states the requirement and defers the
-derivation to the RFC that gives the path a holder (FW-4).
+MUST be the canonical DID **derived from the holder's key**, and a hint that
+is not that MUST be refused rather than used. The deferral is over: the
+paid-query payload carries the holder's key and a key-holder proof (RFC-0975
+Rule P1), the wallet node derives the holder's canonical DID from that key,
+and the ledger's holder column is written from the derived identity.
 
 **The vault rehash is an availability failure, not a safety one.** A vault
 whose `vault_id` moved is unreachable under its old address. The migration
@@ -861,8 +864,8 @@ governance-vote duplication that Rule F11 closes.
 | One operator holding two bindings                             | HIGH   | Rule F11 (the binding store is re-keyed, not duplicated)                                                                                                   |
 | A role-binding nonce reissued after a spelling change         | LOW    | Rule F11 (the counter map is re-keyed on read; the counter is process-local and resets on every restart, so the reissue is routine, not spelling-specific) |
 | A legacy identity accepted after its artifact's window closed | LOW    | Rule F3 (the boundary rejects the retired form by name)                                                                                                    |
-| A caller-supplied holder spelling addressing another row      | MEDIUM | Rule F5 (a hint that disagrees with the presented holder is refused); the derivation is deferred to FW-4                                                   |
-| A migration that leaves an artifact half-written              | HIGH   | §Data Migration Mechanism (abort on any row; complete-or-abort)                                                                                            |
+| A caller-supplied holder spelling addressing another row      | MEDIUM | Rule F5 (a hint that disagrees with the presented holder is refused); the derivation is **delivered** — the paid-query payload carries the holder's key and a key-holder proof, and the ledger's holder DID is derived from that key (RFC-0975 Rule P1) |
+| A migration that leaves an artifact half-written              | HIGH   | §Data Migration Mechanism (a row it cannot canonicalize is **marked** and the migration continues; the migration aborts only on a row it cannot read; complete-or-abort)   |
 | A signature-form DID recorded as an identity                  | MEDIUM | Rule F8 (a boundary that cannot distinguish it MUST obtain the identity form from the key holder instead)                                                  |
 
 ## Adversary Analysis
@@ -873,7 +876,7 @@ governance-vote duplication that Rule F11 closes.
 | ---------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | ADV-1 — the speller          | supplies a legacy hex DID at a migrated boundary                 | get a legacy identity accepted after the window        | Rule F3: the boundary rejects the retired form by name                                                                                                 | none                                                                                                                                                                                                                     |
 | ADV-2 — the key-substituter  | supplies an operator DID for a key they do not hold              | pass the role-binding or attestation check             | Rule F5 + Rule F4: the comparison is between the signer's canonical DID and the canonicalized operator DID, and the signer's key is the one that signs | none                                                                                                                                                                                                                     |
-| ADV-3 — the splitter         | addresses the spend ledger under a second spelling of one holder | strand a prepaid balance, or spend one allowance twice | Rule F5: the ledger's holder DID is derived from the authenticated holder and a disagreeing hint is refused; Rule F9: the ledger is never dual-written | a row inserted directly into the table outside the API is out of scope; a **lone** signature-form row is indistinguishable from a canonical one and cannot be detected, which is why the mint protocol must carry the holder's public key (the open item in the RFC-0872 family review round 3) |
+| ADV-3 — the splitter         | addresses the spend ledger under a second spelling of one holder | strand a prepaid balance, or spend one allowance twice | Rule F5: the ledger's holder DID is derived from the authenticated holder and a disagreeing hint is refused; Rule F9: the ledger is never dual-written | a row inserted directly into the table outside the API is out of scope; a **lone** signature-form row is indistinguishable from a canonical one and cannot be detected, which is why the mint protocol must carry the holder's public key — **delivered**: the mint request and the capability issue request carry the holder's key and a key-holder proof (RFC-0975 Rule P1) |
 | ADV-4 — the double-registrar | registers one key under its canonical DID and its signature DID  | hold two identities for one key                        | Rule F7 + A5: the registry verifies the hash is the mint of the key                                                                                    | a registry that stores no public key — the agent registry, `holder_capabilities.json` — cannot make the check; such registries are out of scope for Rule F7, as the note under the inventory in §Data Structures records |
 | ADV-5 — the confusing one    | puts a signature DID in an identity field                        | be treated as the canonical identity of a key          | Rule F8 + A2's note: the misuse fails closed at the comparison                                                                                         | the two forms stay indistinguishable in the bytes (RFC-0872 §Future Work item F1)                                                                                                                                        |
 | ADV-6 — the upgrader         | runs the migration twice                                         | corrupt the state                                      | the migrations are idempotent (§Data Migration Mechanism)                                                                                              | none                                                                                                                                                                                                                     |
@@ -1162,18 +1165,21 @@ same phase as the spend-ledger's boundary rule, so that a holder is never
 refused a mint while its ledger row is still filed under the legacy
 spelling.
 
-**The wallet node's mint handler cannot close the gap by itself.** The issuer
+**The wallet node's mint handler derives rather than inspects.** The issuer
 of a capability does not hold the holder's key — that is what a capability
-is — so the handler cannot derive the holder's canonical DID, and it cannot
-distinguish the signature form from the canonical form by inspection. The
-holder's spelling is therefore the **holder-side** path's responsibility: the
-CLI (which holds the key) derives it, and the ledger boundary refuses a
-holder DID that is not the canonical form of the key the holder presents
-(Rule F5 — deferred to FW-4, because the paid-query payload carries no
-holder today). The consequence is a break that is disclosed here rather than
-hidden: a holder whose capability was minted under a spelling the boundary
-cannot verify must re-mint — the same break the CLI mint path is given
-above.
+is — so the handler cannot sign as the holder. The mint request does carry
+the holder's public key and a key-holder proof (RFC-0975 Rule P1), so the
+handler derives the holder's canonical DID from that key, verifies the proof
+of possession, and refuses an asserted `holder_did` that does not name that
+key; the token's holder field is derived rather than copied, and the asserted
+field survives only as a non-authoritative echo (RFC-0976 Rule G5). The
+ledger's path is the same: the paid-query payload carries the holder's key
+and a key-holder proof, and the wallet node derives the holder's canonical
+DID from it (Rule F5) before the row is written. The consequence is a break
+that is disclosed here rather than hidden: a capability minted before the
+request carried the key keeps the spelling it was minted with, so a holder
+whose capability was minted under a spelling the boundary cannot verify must
+re-mint — the same break the CLI mint path is given above.
 
 The mesh peer table's `peer_did` is canonicalized on load and the record
 re-keyed (Rule F11); the table's validator accepts the signature form, so
@@ -1229,8 +1235,8 @@ while the callable type is `CanonicalCodec`.
 | `crates/octo-cli/src/commands/capability.rs`         | the mint path rejects a holder DID that is not a canonical identity DID (Rule F8)                                                                                                                                                                           |
 | `crates/octo-cli/src/commands/vault.rs`              | the vault index's owner DID is canonicalized on read (Rule F4)                                                                                                                                                                                              |
 | `crates/octo-cli/src/commands/governance.rs`         | the signer's DID follows the wallet                                                                                                                                                                                                                         |
-| `crates/octo-wallet-node/src/handlers/mint.rs`       | the bundle's `issuer_did` becomes the canonical form, derived through the vocabulary module (A1) rather than by string formatting (Rule F6)                                                                                                                 |
-| `crates/octo-wallet-node/src/handlers/paid_query.rs` | Rule F5: the ledger's holder DID is derived from the authenticated holder, and a disagreeing hint is refused                                                                                                                                                |
+| `crates/octo-wallet-node/src/handlers/mint.rs`       | the bundle's `issuer_did` becomes the canonical form, derived through the vocabulary module (A1) rather than by string formatting (Rule F6); the mint request carries the holder's key and a key-holder proof, and the token's holder field is derived from that key (RFC-0975 Rule P1) |
+| `crates/octo-wallet-node/src/handlers/paid_query.rs` | Rule F5: the ledger's holder DID is derived from the authenticated holder — the payload's key and its proof of possession — and a disagreeing hint is refused (RFC-0975 Rule P1)                                                                                                                                                |
 | `crates/octo-cli/src/commands/network.rs`            | the reputation peer DID parser                                                                                                                                                                                                                              |
 | `crates/octo-cli/src/commands/reputation.rs`         | the reputation DID parser                                                                                                                                                                                                                                   |
 | `crates/quota-router-storage/src/`                   | the spend ledger's Rust-side data migration and its boundary rejection                                                                                                                                                                                      |
@@ -1238,10 +1244,9 @@ while the callable type is `CanonicalCodec`.
 
 ## Future Work
 
-- **FW-1:** A wire-format tag that makes the canonical and signature forms
-  distinguishable from the bytes. This is RFC-0872 §Future Work item F1,
-  restated here because the same ambiguity is what makes A2's first branch
-  unable to reject a signature DID.
+- **FW-1 (closed as not needed by RFC-0976):** A wire-format tag that makes the
+  canonical and signature forms distinguishable from the bytes. **Closed as
+  not needed** by RFC-0976 — see RFC-0976 §Alternatives Considered.
 - **FW-2:** The reputation identifier's wire form. RFC-0010 and RFC-0968
   disagree about it, and the tree currently emits the RFC-0010 shape under a
   `RecorderDid` whose structure is RFC-0968's. This RFC does not adjudicate
@@ -1256,12 +1261,11 @@ while the callable type is `CanonicalCodec`.
   of roughly one key in 256, whose base58btc payload is 42 characters. The
   vocabulary module works around it with `wire_to_raw`; the codec itself
   should widen its acceptance.
-- **FW-4:** The paid-query path's holder. The payload carries no holder
-  today, so the wallet node's paid-query handler receives the holder DID as a
-  caller-supplied hint, and Rule F5's derivation requirement for a ledger key
-  has no boundary to bind to. The RFC that gives that path an authenticated
-  holder is the one that derives it; RFC-0873 states the requirement and
-  refuses the hint rather than adopting it.
+- **FW-4 (closed by RFC-0975):** The paid-query path's holder. **Closed** by
+  RFC-0975: the paid-query payload carries the holder's key and a key-holder
+  proof (RFC-0975 Rule P1), the wallet node derives the holder's canonical DID
+  from that key and verifies the proof before the row is written, and the
+  caller-supplied hint is gone rather than deprecated.
 
 ## Rationale
 
@@ -1305,6 +1309,7 @@ form — and the form the wallet's own doc comments already claim to use.
 | 1.8     | 2026-11-27 | **Phase 3, the indexed artifacts, landed.** Mission `0873c` re-keyed the DID-keyed indexes and the primary-key tables: the vote ledger's index and the receipt's `voter_did` are canonical at write and the vote id is recomputed over the canonical DID, the role binding store canonicalizes the operator DID on read and re-keys a legacy binding, the role-nonce counter's map is re-keyed in memory on read, the mesh peer table re-keys `peer_did` to the canonical form on load (the data migration) while the operator-facing add path keeps the RFC's accepted-forms column for that artifact — the canonical form or the signature form, never the retired hex spelling — so an operator who typed a retired spelling is told so rather than having it silently rewritten, the CLI's capability mint path refuses a holder DID that is not canonical, and the spend ledger refuses a non-canonical holder DID on seed and on deduct and **rewrites** any pre-existing non-canonical row onto the canonical key when it opens, recording the old-to-new mapping (amended in v1.9, which replaced the eviction v1.8 described). The ZK mint boundary canonicalizes the holder DID before the message root is computed (Rule F10) and refuses a holder DID that is not a recognized identity form, and the verifier's holder-DID comparison becomes canonical (Rule F4) rather than a string equality. RFC-0958 is amended to v1.8 for the vectors whose fixture holder DIDs moved. The vault's boundary rule and canonical vault-id derivation are in; its **data migration is not**, and the mission names that as the remaining work with the reason — the `vaults` table has no writer that fills the row, so there is no row to re-key. In-place amendment. |
 | 1.9     | 2026-11-27 | **The spend ledger's migration rewrites its rows instead of evicting them.** The artifact table's spend-ledger row said that a non-canonical row "is evicted by the migration (Rule F9)", which contradicted §Data Migration Mechanism — a migration rewrites the affected rows and records the old-to-new mapping — and the literal consequence was the destruction of a prepaid balance, which is the holder's money. The ledger's open path now migrates a row onto the canonical key (a delete and an insert under the new key, carrying the macaroon id, the balance and the timestamp with it), records the old-to-new mapping in the `did_migration_map` table, and **aborts as a whole** on a row it cannot canonicalize: nothing is written, the ledger stays readable in its pre-migration form, and the reason is reported on the ledger. RFC-0862 is amended to v2.0.14 for the same reason. In-place amendment. |
 | 1.10    | 2026-11-27 | **The round-3 residuals are recorded, and two of them are closed.** The spend ledger's boundary rejection is a **vocabulary** refusal, not a canonicality proof: the canonical form and the signature form are byte-indistinguishable (A2), so the artifact row now says what the check actually proves. The migration gains the **two-spellings detection**: the signature form is invertible, so a row's canonical sibling is computable, and a ledger that also holds a row under that sibling is one identity with two balances — the migration refuses to merge them and aborts as a whole, naming both spellings. The agent registry's row records the **stale signature** residual (the rewrite changes the manifest's canonical JSON, which the holder's signature covered, so the holder must re-sign the manifest on re-registration) and the register path's **duplicate detection** by the manifest's stable `manifest_id` and the holder — the migrated `agent_id` is not the id the register path derives, so the id alone cannot recognise the agent. Closed by the RFC-0872 family adversarial review round 3. |
+| 1.11    | 2026-11-28 | **RFC-0975's amendment set is applied.** Rule F5 is amended: a spend-ledger row's holder DID MUST be the canonical DID **derived from the holder's key**, and the holder's key is carried by the paid-query payload and proven by a key-holder proof (RFC-0975 Rule P1) — the deferral sentence is removed. Rule F8 is amended: a boundary that cannot distinguish the accepted value from another form obtains the identity form from the key holder, and the mechanism now exists — it receives the key, derives the DID, and verifies the holder's proof of possession. §Data Migration Mechanism item 5 is amended: a row the migration cannot canonicalize is **marked** and the migration continues (RFC-0976 Rule G7), and the migration aborts as a whole only on a row it cannot **read** — the abort-on-any-row rule is gone. FW-4 is **closed** by RFC-0975, because the paid-query payload now carries the holder's key and proof, and FW-1 is **closed as not needed** by RFC-0976. The lifecycle diagram, the artifact table's spend-ledger row, the platform-trust row of the §Implicit Assumptions Audit, the §Security Considerations paragraph on the ledger's holder, the §Implementation Phases paragraph on the wallet node's mint handler, the three §Adversary Analysis rows that described the old rule and the two §Key Files rows that described it are corrected, so that no text cites an amended rule's old text as current. In-place amendment. |
 
 ## Related RFCs
 

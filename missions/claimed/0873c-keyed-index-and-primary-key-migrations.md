@@ -192,10 +192,10 @@ must have (RFC-0873 §Data Migration Mechanism).
    columns (`vault_id`, `chain_id`, `state`) of the ten the table
    declares. There is no `owner_did`, no `asset_id`, no `balance` and no
    `policy` on the row, so a migration has nothing to read a DID from and
-   nothing to re-key. RFC-0873's own inventory records this: *"the
+   nothing to re-key. RFC-0873's own inventory records this: _"the
    vault-table has no production writer in this tree, so its boundary
    rule and its rehash are specified for the case where a writer
-   appears."* The boundary rule has been installed anyway, because a
+   appears."_ The boundary rule has been installed anyway, because a
    boundary is cheap and the writer is coming; the migration is left for
    the writer, because a migration over a table whose rows do not carry
    the DID would be a migration over nothing.
@@ -253,6 +253,17 @@ outright by the new boundary.
 #
 
 ## Notes
+
+**Superseded in part (2026-11-28, RFC-0975).** The acceptance criterion
+above says "the paid-query payload carries no holder today, so the derivation
+itself belongs to the RFC that gives the path one (RFC-0873 FW-4)". That was
+true when this mission landed, and it is **no longer true**: RFC-0975 gives the
+paid-query payload the holder's key and a key-holder proof, the wallet node
+derives the holder's canonical DID from it, and RFC-0873 FW-4 is **closed**. What
+this mission installed — the **refusal** — is still what it installed; the
+derivation is no longer deferred, and RFC-0873's Rule F5 now reads that a
+spend-ledger row's holder DID is the canonical DID **derived from the holder's
+key**.
 
 **The vote ledger is the security-relevant one.** The comparison rule (F4)
 does not reach it: the duplicate-vote check consults a _key_, and a key is

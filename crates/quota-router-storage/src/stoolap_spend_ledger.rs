@@ -80,14 +80,27 @@
 //! threads × 100 cost on 1000 budget → exactly 10 succeed, 10 fail
 //! with `InsufficientBalance`; no over-drain).
 //!
-//! ## The holder DID **is** validated here (RFC-0862 v2.0.13)
+//! ## The holder DID **is** validated here (RFC-0862 v2.0.15)
 //!
 //! `StoolapSpendLedger` accepts any 16-byte raw slice as `macaroon_id`,
 //! but the `holder_did` is **not** an arbitrary byte string any more:
-//! `seed` and `try_deduct` refuse a holder DID that is not the
-//! **canonical** identity form (`SpendLedgerError::NonCanonicalHolder`).
+//! `seed` and `try_deduct` refuse a holder DID that the identity
+//! vocabulary does not read as an identity form
+//! (`SpendLedgerError::NonCanonicalHolder`).
 //! The holder DID is part of the row's primary key, so two spellings of
 //! one holder would be two rows and two balances (RFC-0873 Rule F9).
+//!
+//! What this check does **not** prove is that the value is the
+//! *canonical* form. The canonical form and the signature form are
+//! byte-indistinguishable (RFC-0873 A2), and this boundary holds no key
+//! from which the canonical form could be derived, so the check refuses
+//! the spellings the vocabulary *can* tell apart — the retired hex and
+//! base32 spellings, a scoped DID, a non-DID string — and nothing
+//! more. The two-spellings case is detected where it *can* be detected:
+//! the signature form is invertible, so a row's canonical sibling is
+//! computable from its bytes, and the migration can see whether the
+//! ledger also holds a row under that sibling
+//! (see [`StoolapSpendLedger::migrate_non_canonical_rows`]).
 //!
 //! This reverses mission 0862-c6's convention, and the reversal is
 //! deliberate: RFC-0873 places the rejection at "the boundary that
@@ -98,8 +111,8 @@
 //! it cannot canonicalize and reporting the reason on the ledger.
 //!
 //! Pinned by `crates/quota-router-storage/tests/tv_0862_spend_ledger.rs`
-//! TV-0862-14 (the refusal), TV-0862-14b (the rewrite) and
-//! TV-0862-14c (the abort).
+//! TV-0862-14 (the refusal), TV-0862-14b (the rewrite),
+//! TV-0862-14c (the abort) and TV-0862-14d (the two-spellings case).
 //!
 //! ## Cipherocto-side migration
 //!
@@ -121,6 +134,8 @@ use std::sync::Arc;
 
 use crate::migrations;
 use octo_cap_macaroon::{Clock, SystemClock};
+// `CanonicalCodec`'s `wire_to_raw` is a trait method of `octo_ident::DidCodec`.
+use octo_ident::DidCodec as _;
 use octo_determin::Dqa;
 
 /// One row the DID migration is going to rewrite.
@@ -166,14 +181,21 @@ pub enum SpendLedgerError {
         /// Proposed cost (Dqa).
         cost: octo_determin::Dqa,
     },
-    /// The holder DID is not the **canonical** identity form.
+    /// The holder DID is not a recognized identity form.
     ///
     /// RFC-0873 Rule F8: a boundary that holds a DID MUST NOT record a
     /// shape it does not own as an identity. The spend ledger's row is
     /// keyed by the holder, so two spellings of one holder are two rows
     /// and two balances — the split Rule F9 exists to prevent. The
-    /// ledger therefore refuses a holder DID that is not the canonical
-    /// form, on `seed` and on `try_deduct` alike.
+    /// ledger therefore refuses a holder DID the identity vocabulary
+    /// does not read as an identity form, on `seed` and on `try_deduct`
+    /// alike.
+    ///
+    /// The refusal does **not** prove the value is the canonical form:
+    /// the canonical form and the signature form are byte-indistinguishable
+    /// (RFC-0873 A2) and this boundary holds no key to derive one from.
+    /// The two-spellings case is detected by the migration, which can
+    /// compute a row's canonical sibling.
     #[error("holder DID is not the canonical identity form: {holder_did}")]
     NonCanonicalHolder {
         /// The rejected holder DID.
@@ -445,10 +467,18 @@ impl StoolapSpendLedger {
         // unmigrated and readable in its pre-migration form. The ledger
         // opens, the rows it holds stay as they are, and the reason is
         // recorded on the ledger for the operator to read.
-        let migration_abort = match ledger.migrate_non_canonical_rows() {
-            Ok(_) => None,
-            Err(SpendLedgerError::MigrationAborted { detail }) => Some(detail),
-            Err(e) => return Err(e),
+        // A ledger whose migration already ran does not pay for the scan
+        // again (RFC-0873 §Roles and Authorities: "one-shot per
+        // artifact; idempotent"). The check reads one row.
+        let migration_already_done = ledger.did_migration_complete().unwrap_or(false);
+        let migration_abort = if migration_already_done {
+            None
+        } else {
+            match ledger.migrate_non_canonical_rows() {
+                Ok(_) => None,
+                Err(SpendLedgerError::MigrationAborted { detail }) => Some(detail),
+                Err(e) => return Err(e),
+            }
         };
         ledger.migration_abort = migration_abort;
         Ok(ledger)
@@ -498,7 +528,7 @@ impl StoolapSpendLedger {
         // The holder DID is the row's key, so it must be the canonical
         // identity form (RFC-0873 Rule F8). Two spellings of one holder
         // would be two rows and two balances.
-        Self::require_canonical_holder(holder_did)?;
+        Self::require_identity_holder(holder_did)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would lose precision on round-trip; surface
         // as a typed error per mission 0862-c4 (S6c Round 1 security
@@ -591,7 +621,7 @@ impl StoolapSpendLedger {
         // The same boundary as `seed`: a row keyed by a retired spelling
         // is a row the holder cannot reach, so it is not a row the
         // ledger may charge (RFC-0873 Rule F8).
-        Self::require_canonical_holder(holder_did)?;
+        Self::require_identity_holder(holder_did)?;
         // Scale precondition: schema stores INTEGER at scale=0 only.
         // A non-zero scale would be normalized by `dqa_cmp`/`subtract`
         // and silently drain a fraction of the perceived cost — the
@@ -704,11 +734,11 @@ impl StoolapSpendLedger {
         }
     }
 
-    /// Refuse a holder DID that is not the canonical identity form.
+    /// Refuse a holder DID the identity vocabulary does not read as an
+    /// identity form.
     ///
-    /// RFC-0873 Rule F8. The canonical form is the one identity form, and
-    /// a boundary that holds a DID MUST NOT record a shape it does not own
-    /// as an identity.
+    /// RFC-0873 Rule F8. A boundary that holds a DID MUST NOT record a
+    /// shape it does not own as an identity.
     ///
     /// The check uses the substrate's own vocabulary, `octo_ident`'s
     /// `parse_identity_did`, which is the **Layer A** canonical codec. The
@@ -718,13 +748,43 @@ impl StoolapSpendLedger {
     /// the *representation*: the `macaroon_id` stays 16 raw bytes, and the
     /// holder stays a string, so a caller that holds the canonical form
     /// passes it through unchanged.
-    fn require_canonical_holder(holder_did: &str) -> Result<(), SpendLedgerError> {
+    ///
+    /// What the check proves is the **vocabulary**, not the canonicality:
+    /// the canonical form and the signature form are byte-indistinguishable
+    /// (RFC-0873 A2), so a `did:octo:z` value is accepted whichever of
+    /// the two it is. A retired hex spelling, a retired base32 spelling, a
+    /// scoped DID and a non-DID string are all refused — those are the
+    /// spellings the vocabulary *can* tell apart.
+    fn require_identity_holder(holder_did: &str) -> Result<(), SpendLedgerError> {
         match octo_ident::did_forms::parse_identity_did(holder_did) {
             Ok(canonical) if canonical.as_str() == holder_did => Ok(()),
             _ => Err(SpendLedgerError::NonCanonicalHolder {
                 holder_did: holder_did.to_owned(),
             }),
         }
+    }
+
+    /// The canonical DID of the key a `did:octo:z` value's payload would
+    /// be, **if** that payload is a public key rather than a hash.
+    ///
+    /// The canonical form and the signature form are byte-indistinguishable
+    /// (RFC-0873 A2): both are `did:octo:z` followed by a 32-byte
+    /// payload. The asymmetry that lets the ledger *detect* the
+    /// two-spellings case is that the signature form's payload **is** the
+    /// key, so the canonical DID of that key is computable from the bytes
+    /// — while the canonical form's payload is a hash, and hashing it
+    /// again names a different identity.
+    ///
+    /// So a row whose payload is a key has a canonical **sibling**: if the
+    /// ledger also holds a row under that sibling, the two rows are two
+    /// spellings of one identity (RFC-0873 Rule F9). A row whose payload
+    /// is a hash has a sibling that names nothing — hashing a hash is not
+    /// an identity anyone holds — so the check is silent for it.
+    fn canonical_sibling_did(holder_did: &str) -> Option<String> {
+        let wire = octo_ident::WireDid::new(holder_did.to_owned());
+        let raw = octo_ident::CanonicalCodec::wire_to_raw(&wire).ok()?;
+        let sibling = octo_ident::did_forms::canonical_did_from_key(&raw.hash);
+        Some(sibling.as_str().to_owned())
     }
 
     /// Migrate every row whose holder DID is not the canonical form.
@@ -799,8 +859,22 @@ impl StoolapSpendLedger {
         // not. The target keys are what must be distinct: two rows
         // whose targets collide would be two rows for one balance, and
         // the migration cannot invent which of them is the holder's.
-        let mut targets: Vec<(String, Vec<u8>)> = Vec::new();
+        //
+        // A **set**, not a vector: the check is inside the row loop, so
+        // a vector's linear scan made the whole pass O(n^2) in the
+        // number of rows. The set makes it O(n).
+        let mut targets: std::collections::HashSet<(String, Vec<u8>)> =
+            std::collections::HashSet::new();
+        // Every holder spelling the ledger holds, for the two-spellings
+        // check below.
+        let mut holders: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut plan: Vec<RowRewrite> = Vec::new();
+
+        // The holder spellings the ledger holds. The rows are read once,
+        // so the set is filled from the same pass; the two-spellings
+        // check below needs the whole set, so it runs after the loop
+        // over a second, cheap pass over the rows it collected.
+        let mut read_rows: Vec<(String, Vec<u8>)> = Vec::new();
 
         for row in rows {
             let row =
@@ -812,8 +886,12 @@ impl StoolapSpendLedger {
             let holder_text = String::from_utf8_lossy(&holder).to_string();
 
             // The key this row occupies after the migration.
-            let (canonical, moves) = match Self::require_canonical_holder(&holder_text) {
-                // Already canonical: the row stays where it is.
+            let (canonical, moves) = match Self::require_identity_holder(&holder_text) {
+                // The vocabulary reads this spelling and the spelling is
+                // unchanged: the row stays where it is. That is the
+                // canonical form **or** the signature form — the two are
+                // byte-indistinguishable (RFC-0873 A2) — and the
+                // two-spellings check below is what tells the two apart.
                 Ok(()) => (holder_text.clone(), false),
                 Err(_) => match octo_ident::did_forms::parse_identity_did(&holder_text) {
                     Ok(wire) => (wire.as_str().to_owned(), true),
@@ -831,7 +909,7 @@ impl StoolapSpendLedger {
             };
 
             let target = (canonical.clone(), macaroon_id.clone());
-            if targets.contains(&target) {
+            if !targets.insert(target) {
                 return Err(SpendLedgerError::MigrationAborted {
                     detail: format!(
                         "the spend ledger holds two rows for the identity {canonical} and the \
@@ -841,7 +919,8 @@ impl StoolapSpendLedger {
                     ),
                 });
             }
-            targets.push(target);
+            holders.insert(holder_text.clone());
+            read_rows.push((holder_text, macaroon_id.clone()));
 
             if !moves {
                 continue;
@@ -852,6 +931,52 @@ impl StoolapSpendLedger {
                 macaroon_id,
                 balance,
                 updated_at,
+            });
+        }
+
+        // The **two-spellings** check.
+        //
+        // The canonical form and the signature form are byte-indistinguishable
+        // (RFC-0873 A2), so a row's spelling alone does not say which of
+        // the two it is. But the signature form is invertible: its payload
+        // IS the key, so the canonical DID of that key is computable. A
+        // row whose payload is a key therefore has a canonical **sibling**,
+        // and if the ledger also holds a row under that sibling, the two
+        // rows are two spellings of one identity — the split Rule F9
+        // exists to prevent, and the split the boundary's own refusal
+        // cannot prevent (it cannot tell the two forms apart).
+        //
+        // The migration cannot rewrite that pair: the canonical row is
+        // already there, so rewriting the signature-form row onto the
+        // canonical key would merge two balances, and the migration is
+        // not entitled to decide which balance is the holder's. It aborts
+        // as a whole and names both spellings.
+        //
+        // A row whose payload is a *hash* — the canonical form — has a
+        // sibling that names nobody, so the check is silent for it. A
+        // signature-form row with no canonical sibling is silent too: it
+        // is indistinguishable from a canonical row, and no rewrite of it
+        // can be proven correct. That residual is recorded in the review
+        // (RFC-0872 family review round 3) as an open item; the fix
+        // belongs to the mint protocol, which must carry the holder's
+        // public key so the identity form can be derived from the key
+        // holder (RFC-0873 Rule F5).
+        for (holder_text, macaroon_id) in &read_rows {
+            let Some(sibling) = Self::canonical_sibling_did(holder_text) else {
+                continue;
+            };
+            if !holders.contains(&sibling) {
+                continue;
+            }
+            return Err(SpendLedgerError::MigrationAborted {
+                detail: format!(
+                    "the spend ledger holds two spellings of one identity: {holder_text} and \
+                     {sibling} (macaroon id {}). One of them is the signature form of the key \
+                     the other names, so the holder would have two balances for one identity \
+                     (RFC-0873 Rule F9). The migration cannot merge two balances, so it aborts \
+                     as a whole: the ledger is left exactly as it was and no row was written.",
+                    hex_of(macaroon_id)
+                ),
             });
         }
 
@@ -884,21 +1009,104 @@ impl StoolapSpendLedger {
             )
             .map_err(|e| SpendLedgerError::Storage(format!("migrate: insert: {e}")))?;
             tx.execute(
-                "INSERT INTO did_migration_map (artifact, old_did, new_did) \
-                 VALUES (?, ?, ?)",
+                "INSERT INTO did_migration_map (artifact, old_did, new_did, scope) \
+                 VALUES (?, ?, ?, ?)",
                 (
                     MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),
                     old_holder.clone(),
                     canonical.as_bytes().to_vec(),
+                    macaroon_id.clone(),
                 ),
             )
             .map_err(|e| SpendLedgerError::Storage(format!("migrate: map: {e}")))?;
         }
+        // Record that the migration ran, in the SAME transaction as the
+        // rewrite (RFC-0873 §Data Migration Mechanism, item 4: the
+        // mapping is recorded with the rewrite). The state row is what
+        // makes the migration "one-shot per artifact" (RFC-0873
+        // §Roles and Authorities): a later open of the same artifact
+        // skips the scan, because the scan already ran and the rows it
+        // would rewrite are gone. An aborted migration writes no state
+        // row, so the artifact is retried on the next open — which is
+        // what idempotence means for a migration that could not finish.
+        tx.execute(
+            "DELETE FROM did_migration_state WHERE artifact = ?",
+            (MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),),
+        )
+        .map_err(|e| SpendLedgerError::Storage(format!("migrate: state delete: {e}")))?;
+        tx.execute(
+            "INSERT INTO did_migration_state \
+             (artifact, rows_moved, rows_total, completed_at_unix_ms) VALUES (?, ?, ?, ?)",
+            (
+                MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),
+                i64::try_from(plan.len()).unwrap_or(i64::MAX),
+                self.spend_ledger_row_count()? as i64,
+                self.clock.unix_millis() as i64,
+            ),
+        )
+        .map_err(|e| SpendLedgerError::Storage(format!("migrate: state insert: {e}")))?;
+
         // The migration is committed as a whole. A commit failure rolls
         // the whole apply back.
         tx.commit()
             .map_err(|e| SpendLedgerError::Storage(format!("migrate: tx commit: {e}")))?;
         Ok(plan.len())
+    }
+
+    /// How many rows the spend ledger holds.
+    fn spend_ledger_row_count(&self) -> Result<usize, SpendLedgerError> {
+        let rows = self
+            .db
+            .query("SELECT COUNT(*) FROM spend_ledger", (Vec::new(), Vec::new()))
+            .map_err(|e| SpendLedgerError::Storage(format!("row count: {e}")))?;
+        let mut iter = rows.into_iter();
+        match iter.next() {
+            Some(Ok(row)) => Ok(row.get::<i64>(0).unwrap_or(0).max(0) as usize),
+            Some(Err(e)) => Err(SpendLedgerError::Storage(format!("row count: {e}"))),
+            None => Ok(0),
+        }
+    }
+
+    /// Whether this artifact's DID migration has already run **and** the
+    /// ledger has not changed since.
+    ///
+    /// RFC-0873 §Roles and Authorities — the Migrator row: "one-shot per
+    /// artifact; idempotent". The state row is written in the same
+    /// transaction as the rewrite, so it exists if and only if the
+    /// rewrite committed, and it records the row count the ledger had
+    /// when the migration finished.
+    ///
+    /// The row count is the guard, and it is what makes the skip safe: a
+    /// row filed under a non-canonical spelling **after** the migration
+    /// ran (only a direct DB write can do that — the write path refuses
+    /// such a holder) changes the count, so the next open migrates it
+    /// rather than stranding the balance. A ledger whose count is
+    /// unchanged has nothing the migration could move, so it does not
+    /// pay for the scan.
+    ///
+    /// # Errors
+    /// Returns `SpendLedgerError::Storage` on an underlying storage
+    /// failure.
+    pub fn did_migration_complete(&self) -> Result<bool, SpendLedgerError> {
+        let rows = self
+            .db
+            .query(
+                "SELECT rows_total FROM did_migration_state WHERE artifact = ?",
+                (MIGRATION_MAP_ARTIFACT.as_bytes().to_vec(),),
+            )
+            .map_err(|e| SpendLedgerError::Storage(format!("migration state: {e}")))?;
+        let mut iter = rows.into_iter();
+        let recorded = match iter.next() {
+            Some(Ok(row)) => row.get::<i64>(0).unwrap_or(-1),
+            Some(Err(e)) => {
+                return Err(SpendLedgerError::Storage(format!("migration state: {e}")));
+            }
+            None => return Ok(false),
+        };
+        if recorded < 0 {
+            return Ok(false);
+        }
+        Ok(recorded as usize == self.spend_ledger_row_count()?)
     }
 
     /// Test-only raw SQL query accessor.
@@ -929,7 +1137,7 @@ impl StoolapSpendLedger {
     /// statement. It exists for the fixtures that must set up a table
     /// state the typed API refuses to produce — a row filed under a
     /// non-canonical holder, for instance, which is exactly what the
-    /// migration has to evict.
+    /// migration has to rewrite.
     ///
     /// **Should NOT be used outside tests.**
     ///
@@ -941,6 +1149,12 @@ impl StoolapSpendLedger {
             .map(|_| ())
             .map_err(|e| SpendLedgerError::Storage(format!("raw_execute: {e}")))
     }
+}
+
+/// The lowercase hex of a byte string — how a macaroon id is named in a
+/// diagnostic.
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Convert a `Dqa` (Dqa, integer-valued) into a stoolap-compatible i64.

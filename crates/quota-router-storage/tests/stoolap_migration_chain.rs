@@ -37,8 +37,8 @@ fn migration_chain_reaches_v012_on_fresh_db() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version, 21,
-        "catalog must reach v021 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6; v021 = the DID migration map)"
+        version, 22,
+        "catalog must reach v022 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6; v021 = the DID migration map; v022 = the DID migration state)"
     );
 }
 
@@ -721,21 +721,21 @@ fn apply_pending_idempotent() {
     // Schema-version row count must equal the number of distinct
     // migration files in the catalog (the apply_pending guard
     // refuses to re-record an already-applied version). The catalog
-    // has 19 migration files (v001-v012 = 12 + v015-v021 = 7 = 19)
-    // but max version is 21 because v013 + v014 were reserved /
-    // skipped. So COUNT = 19, MAX = 21 is the substrate-truth
+    // has 20 migration files (v001-v012 = 12 + v015-v022 = 8 = 20)
+    // but max version is 22 because v013 + v014 were reserved /
+    // skipped. So COUNT = 20, MAX = 22 is the substrate-truth
     // (post-R5 D2/D3/N6 v020 ADDITIVE migration landing, plus v021,
-    // the DID migration map).
+    // the DID migration map, plus v022, the DID migration state).
     // The load-bearing property is that COUNT stays constant across
     // N idempotent apply_pending calls (already asserted above).
     assert_eq!(
-        first_count, 19,
-        "schema_version row count must equal the number of distinct migration files (19); \
+        first_count, 20,
+        "schema_version row count must equal the number of distinct migration files (20); \
          got {first_count}"
     );
     assert_eq!(
-        first_max, 21,
-        "schema_version max must equal catalog_max (21); got {first_max}"
+        first_max, 22,
+        "schema_version max must equal catalog_max (22); got {first_max}"
     );
 }
 

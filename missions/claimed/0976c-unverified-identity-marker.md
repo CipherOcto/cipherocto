@@ -69,17 +69,17 @@ Missions that depend on this one:
 
 ## Acceptance Criteria
 
-- [ ] A record whose identity cannot be derived is **marked**, **kept**, and **reported**
+- [x] A record whose identity cannot be derived is **marked**, **kept**, and **reported**
       with the balance it holds. It is excluded from the verified aggregate.
-- [ ] The marker **survives a reopen**: the artifact is closed and reopened, and the
+- [x] The marker **survives a reopen**: the artifact is closed and reopened, and the
       record is still marked, still excluded from the aggregate, and still reported.
-- [ ] The three reasons are distinguished — `NoKeyAvailable`, `ContradictsItsKey` and
+- [x] The three reasons are distinguished — `NoKeyAvailable`, `ContradictsItsKey` and
       `RetiredSpelling` — because they are different problems with different remedies,
       and a single reason would hide the one that matters.
-- [ ] **No path destroys a marked record.** A test asserts that a marked row is still
+- [x] **No path destroys a marked record.** A test asserts that a marked row is still
       readable and still holds its balance after the artifact is reopened. A doubt about
       a spelling is not a licence to destroy a balance.
-- [ ] The report names the record, the reason and the balance, so the operator can
+- [x] The report names the record, the reason and the balance, so the operator can
       adjudicate without opening the database.
 
 ### Type Coverage
@@ -100,6 +100,27 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+The marker is `crates/octo-ident/src/unverified.rs`: `UnverifiedIdentity`,
+`UnverifiedReason`, the persisted `UnverifiedMarkerSet`, the operator report, and the
+one place a verified aggregate is computed.
+
+The artifact that holds the marks is the spend ledger, which stores an identity **and**
+a balance: `crates/quota-router-storage/src/stoolap_spend_ledger.rs` gains
+`mark_unverified`, `clear_unverified`, `unverified_markers`, `unverified_report`,
+`unverified_balance_total` and `verified_balance_total`, and the marks live in the
+ledger's own database
+(`crates/quota-router-storage/migrations/v023__create_unverified_identity_markers.sql`),
+so a mark survives a restart.
+
+The lifecycle is pinned by `crates/quota-router-storage/tests/tv_0976_unverified_marker.rs`
+(TV-0976-5a to TV-0976-5d).
+
+The marker is **inert**: nothing marks a row by itself yet. RFC-0975's artifact phase
+(`missions/claimed/0975e-artifacts-take-the-key.md`) is what marks a row the
+migration cannot canonicalize.
 
 ## Pull Request
 

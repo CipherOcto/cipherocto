@@ -71,28 +71,28 @@ Missions that depend on this one:
 
 ## Acceptance Criteria
 
-- [ ] The gate runs in CI and **fails** the build on a DID-shaped field on a protocol
+- [x] The gate runs in CI and **fails** the build on a DID-shaped field on a protocol
       input type that is neither baselined nor exempted. A probe type is a finding.
-- [ ] `--write-baseline` **refuses to widen** the baseline: a finding that is new is
+- [x] `--write-baseline` **refuses to widen** the baseline: a finding that is new is
       not absorbed by rewriting the file, and the refusal is explicit. Widening
       requires an **amnesty record** — file, finding, reason, reviewer, date — in the
       exception file.
-- [ ] A **stale** baseline entry — a finding that disappeared because its migration
+- [x] A **stale** baseline entry — a finding that disappeared because its migration
       landed — **fails** the build, so the baseline cannot rot into a permanent amnesty.
-- [ ] The scope is derived from the workspace manifest's member globs and path
+- [x] The scope is derived from the workspace manifest's member globs and path
       dependencies, so a new member is scanned from the day it lands. A crate outside
       `crates/` is scanned today, and a test asserts the scope is non-empty.
-- [ ] A tuple struct's field is scanned. The revocation request — `RevokeRequest`, a
+- [x] A tuple struct's field is scanned. The revocation request — `RevokeRequest`, a
       tuple struct with one string — is a finding, and it is the reason the scanner
       reads positional fields.
-- [ ] The tree's four string-carrying identity types are flagged: `WireDid`, `Did`,
+- [x] The tree's four string-carrying identity types are flagged: `WireDid`, `Did`,
       `HolderDid` and `OwnerDid`. A field typed `OwnerDid` is a finding even though
       `OwnerDid` is an alias of `String`.
-- [ ] Every exemption in the exception file names the rule it rests on — RFC-0976 Rule
+- [x] Every exemption in the exception file names the rule it rests on — RFC-0976 Rule
       G6 for the envelope's signer field, RFC-0976 Rule G9 for a **subject** — and
       carries a reason, a reviewer and a review date. An exemption missing any of them
       is a finding, not an exemption.
-- [ ] Every baseline entry names the mission that migrates it.
+- [x] Every baseline entry names the mission that migrates it.
 
 ### Type Coverage
 
@@ -113,6 +113,21 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+The gate is `scripts/lint-asserted-identity.py`. Its data is
+`scripts/lint-asserted-identity-exemptions.toml` (the exemptions, each naming the
+rule it rests on, and the amnesty records, each naming its mission) and
+`scripts/lint-asserted-identity-baseline.txt` (the tree's current inventory, each
+entry naming the RFC-0975 mission that migrates the site). It runs in CI at
+`.github/workflows/lint.yml`.
+
+The gate's behaviour is pinned by `crates/octo-cli/tests/asserted_identity_gate.rs`,
+which drives it through its `--baseline` and `--exemptions` overrides: a probe type is
+a finding, a stale baseline entry fails the build, `--write-baseline` refuses to
+widen, the scope comes from the workspace manifest, the four string-carrying identity
+types are flagged, and an exemption without its rule is a finding.
 
 ## Pull Request
 

@@ -223,7 +223,7 @@ def crates() -> list[Path]:
     return out
 
 
-def exemptions() -> tuple[dict[tuple[str, str], str], list[str]]:
+def exemptions(path: Path | None = None) -> tuple[dict[tuple[str, str], str], list[str]]:
     """The reviewed exemption list, keyed by (file, `Struct::field`).
 
     Returns the exemptions and the malformed ones. An exemption without a
@@ -239,10 +239,10 @@ def exemptions() -> tuple[dict[tuple[str, str], str], list[str]]:
     receiver refuses unless it names the key it travels with. An exemption
     that names no rule is malformed, and a malformed entry is a finding.
     """
-    return _entries("exemption")
+    return _entries("exemption", path=path)
 
 
-def amnesties() -> tuple[dict[str, str], list[str]]:
+def amnesties(path: Path | None = None) -> tuple[dict[str, str], list[str]]:
     """The reviewed amnesty records, keyed by the finding they cover.
 
     An **amnesty** is the only way to add a *new* finding to the baseline.
@@ -255,14 +255,15 @@ def amnesties() -> tuple[dict[str, str], list[str]]:
     admits a finding without saying who will fix it, and nothing in the
     tree then holds that promise.
     """
-    return _entries("amnesty", key_is_field=False)
+    return _entries("amnesty", key_is_field=False, path=path)
 
 
 def _entries(
-    section: str, key_is_field: bool = True
+    section: str, key_is_field: bool = True, path: Path | None = None
 ) -> tuple[dict[tuple[str, str] | str, str], list[str]]:
     """Read one section of the reviewed exception file."""
-    path = ROOT / "scripts" / "lint-asserted-identity-exemptions.toml"
+    if path is None:
+        path = ROOT / "scripts" / "lint-asserted-identity-exemptions.toml"
     if not path.exists():
         return {}, []
     try:
@@ -437,10 +438,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write-baseline", action="store_true")
     ap.add_argument("--list-exemptions", action="store_true")
+    # The two data files can be pointed elsewhere. This is what makes the
+    # gate's own behaviour testable: a test can hand the gate a baseline
+    # with a stale entry, or an exception file with a missing rule, without
+    # touching the tree's own files.
+    ap.add_argument("--baseline", help="path to an alternative baseline file")
+    ap.add_argument("--exemptions", help="path to an alternative exception file")
     args = ap.parse_args()
 
-    exempt, malformed = exemptions()
-    pardon, pardon_malformed = amnesties()
+    exception_path = Path(args.exemptions) if args.exemptions else None
+    exempt, malformed = exemptions(exception_path)
+    pardon, pardon_malformed = amnesties(exception_path)
     malformed.extend(pardon_malformed)
     findings: list[str] = []
     for path in crates():
@@ -450,7 +458,11 @@ def main() -> int:
                 continue
             findings.append(f"{rel}\t{struct_name}::{field}\t{ftype}")
 
-    baseline_path = ROOT / "scripts" / "lint-asserted-identity-baseline.txt"
+    baseline_path = (
+        Path(args.baseline)
+        if args.baseline
+        else ROOT / "scripts" / "lint-asserted-identity-baseline.txt"
+    )
     baseline: dict[str, str] = {}
     baseline_malformed: list[str] = []
     if baseline_path.exists():

@@ -68,33 +68,33 @@ Missions that depend on this one:
 
 ## Acceptance Criteria
 
-- [ ] `DerivedIdentity` exists, is constructed from a 32-byte public key, and computes
+- [x] `DerivedIdentity` exists, is constructed from a 32-byte public key, and computes
       its DID **inside** the constructor. There is **no** `from_did`, and no code path
       anywhere in the workspace constructs a `DerivedIdentity` from a string. A test
       asserts the absence of the constructor by name.
-- [ ] `AuthenticatedIdentity` can only be produced by `authenticate`, and it holds the
+- [x] `AuthenticatedIdentity` can only be produced by `authenticate`, and it holds the
       derived identity and the proof that was verified.
-- [ ] The signed body is **DCS** (RFC-0126 Part 3), built from
+- [x] The signed body is **DCS** (RFC-0126 Part 3), built from
       `dcs_serialize_bytes`, `dcs_serialize_string` and `dcs_serialize_struct` by path.
       No JSON encoder is reachable from the body's construction, and the test vector
       pins the **expected bytes**, not merely the properties.
-- [ ] The body binds the algorithm, the purpose, the context and the identity. A proof
+- [x] The body binds the algorithm, the purpose, the context and the identity. A proof
       made for one purpose does not verify for another, and a proof made for one
       context does not verify in another.
-- [ ] The body carries **no epoch and no timestamp**. A test asserts that the
+- [x] The body carries **no epoch and no timestamp**. A test asserts that the
       serialized body contains neither, and that the context is the digest of the
       request the proof authorizes — computed over that request's fields **excluding the
       proof itself**.
-- [ ] `CapabilitySigner::did()` returns `Option<WireDid>`. A signer whose key is not 32
+- [x] `CapabilitySigner::did()` returns `Option<WireDid>`. A signer whose key is not 32
       bytes wide returns `None`, and **no DID is fabricated** for it. Every call site
       that consumes the result handles the `None` case explicitly.
-- [ ] The wallet's `Did(String)` wrapper is retired: no call site constructs one, and
+- [x] The wallet's `Did(String)` wrapper is retired: no call site constructs one, and
       the type is either removed or reduced to a type alias of the substrate's
       `WireDid`.
-- [ ] The by-key echo test accepts the canonical form and the signature form of **one**
+- [x] The by-key echo test accepts the canonical form and the signature form of **one**
       key, and refuses everything else — the legacy hex spelling, a scoped DID, and a
       string that is not a DID.
-- [ ] The derivation is unchanged from RFC-0873 §A1: one BLAKE3 hash and one
+- [x] The derivation is unchanged from RFC-0873 §A1: one BLAKE3 hash and one
       base58btc encode, and the vector for a known key matches RFC-0873's vector.
 
 ### Type Coverage
@@ -121,6 +121,31 @@ No RFC type is left unaccounted for.
 ## Claimant
 
 @mmacedoeu (claimed 2026-11-28)
+
+## Implementation
+
+The substrate is in `crates/octo-ident/src/derived_identity.rs`:
+
+- `DerivedIdentity` — the key and the DID computed inside `from_public_key`. There is
+  no `from_did`, and a test asserts the absence of the constructor by name.
+- `AuthenticatedIdentity` — produced only by `DerivedIdentity::authenticate`, which
+  recomputes the body and verifies the proof against it.
+- `identity_proof_body` — the DCS body, built by path from `octo_determin::dcs`. The
+  purpose signs as its **raw 16 bytes**, never its textual form (RFC-0009
+  §Domain separation).
+- `echo_names_this_key` — the by-key echo test. The canonical form and the signature
+  form of one key are accepted; the legacy hex spelling, a scoped DID and a string
+  that is not a DID are refused.
+
+The proof's byte-exact vector is `crates/octo-ident/tests/identity_proof_body_tv.rs`
+(TV-0976-6), and the possession fixtures are
+`crates/octo-algo-ed25519/tests/key_holder_proof.rs`.
+
+The trait amendment is in `crates/octo-cap-macaroon/src/signer.rs`
+(`CapabilitySigner::did()` returns `Option<WireDid>`), and the wallet's `Did(String)`
+wrapper is retired in `crates/octo-wallet/src/identity_record.rs` — the type is now an
+alias of the substrate's `WireDid`, and `IdentityKey::did()` reports `None` for a key
+that is not 32 bytes wide (`crates/octo-wallet/src/identity.rs`).
 
 ## Pull Request
 

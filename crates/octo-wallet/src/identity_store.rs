@@ -106,6 +106,24 @@ pub struct WalletIndex {
     /// index still parses.
     #[serde(default)]
     pub old_to_new: std::collections::BTreeMap<String, String>,
+    /// The records whose stored identity could not be re-derived from a
+    /// key (RFC-0976 Rule G7).
+    ///
+    /// **Why it is in the file.** A marker that lives only in memory is a
+    /// marker a restart forgets, and the doubt it records is exactly the
+    /// doubt an operator has to see on every open. The marker rides with
+    /// the index, so the doubt survives the process that found it.
+    ///
+    /// **What a marker means.** The record is **kept** — a doubt about a
+    /// spelling is not a licence to destroy a record — and it is excluded
+    /// from the verified set: the index does not vouch for an identity it
+    /// could not re-derive. The record keeps its spelling, so the marker
+    /// names the record as the index still holds it.
+    ///
+    /// Absent from a version-1 index, and `serde(default)` so such an
+    /// index still parses.
+    #[serde(default)]
+    pub unverified: Vec<octo_ident::unverified::UnverifiedIdentity>,
 }
 
 impl Default for WalletIndex {
@@ -115,7 +133,21 @@ impl Default for WalletIndex {
             active_did: None,
             records: Vec::new(),
             old_to_new: std::collections::BTreeMap::new(),
+            unverified: Vec::new(),
         }
+    }
+}
+
+impl WalletIndex {
+    /// Whether a DID names a record this index has **marked**.
+    ///
+    /// A marked record is one whose stored identity could not be
+    /// re-derived from a key (RFC-0976 Rule G7). The index keeps it and
+    /// excludes it from the verified set, so every predicate that asks
+    /// "is this a canonical identity the index vouches for?" has to ask
+    /// this question too.
+    pub(crate) fn is_marked(&self, did: &str) -> bool {
+        self.unverified.iter().any(|m| m.record_id == did)
     }
 }
 
@@ -349,6 +381,44 @@ impl WalletStore {
         self.migration_abort.as_deref()
     }
 
+    /// The record the active pointer names.
+    ///
+    /// A **marked** record is one whose stored identity could not be
+    /// re-derived from a key (RFC-0976 Rule G7). The index keeps it — a
+    /// doubt is not a licence to destroy a record — but it is not an
+    /// identity the wallet will sign under, and the operator has to look
+    /// at it. Refusing here says so plainly, instead of letting the
+    /// key-binding check in `unlock` report a mismatch that reads like
+    /// corruption rather than like a marked record.
+    fn active_record(&self, active_did: &Did) -> Result<IdentityRecord, WalletError> {
+        let record = self
+            .index
+            .record(active_did)
+            .map_err(|_| WalletError::Locked)?
+            .clone();
+        if self.index.is_marked(record.did.as_str()) {
+            return Err(WalletError::IdentityUnverified {
+                did: record.did.as_str().to_owned(),
+            });
+        }
+        Ok(record)
+    }
+
+    /// The records this index has **marked** — the stored identities
+    /// that could not be re-derived from a key (RFC-0976 Rule G7).
+    ///
+    /// A marked record is kept, excluded from the verified set, and
+    /// reported here. The list is empty for a wallet whose every
+    /// identity derived, which is the ordinary case.
+    ///
+    /// The operator surface for the marker: the store holds the marks,
+    /// and this is how a caller — the CLI's `identity list` — reaches
+    /// them.
+    #[must_use]
+    pub fn unverified_identities(&self) -> &[octo_ident::unverified::UnverifiedIdentity] {
+        &self.index.unverified
+    }
+
     /// Re-read `store.json` from disk into the in-memory index. Used by
     /// the persistence vectors (`tv_x_37`) where an external edit is
     /// expected to take effect on the next call.
@@ -561,14 +631,18 @@ impl WalletStore {
     /// A rotation event's successor that is not among the records is
     /// marked not-lookup-bearing, so it is not part of this test.
     fn lookup_bearing_dids_are_canonical(index: &WalletIndex) -> bool {
+        // A **marked** record keeps its spelling by design, so the
+        // predicate has to treat it as settled. Without that, every
+        // open of a migrated index would see a non-canonical
+        // lookup-bearing DID, decide the index needed migrating again,
+        // and re-run a migration that had already finished.
         index.records.iter().all(|record| {
             crate::index_migration::is_canonical_identity_did(record.did.as_str())
-        }) && index
-            .active_did
-            .as_ref()
-            .is_none_or(|active| {
-                crate::index_migration::is_canonical_identity_did(active.as_str())
-            })
+                || index.is_marked(record.did.as_str())
+        }) && index.active_did.as_ref().is_none_or(|active| {
+            crate::index_migration::is_canonical_identity_did(active.as_str())
+                || index.is_marked(active.as_str())
+        })
     }
 
     /// Reject an index whose records carry the same DID twice, and put
@@ -1119,11 +1193,7 @@ impl WalletStore {
         }
         // 2. Look up the active DID.
         let active_did = self.index.active_did.clone().ok_or(WalletError::Locked)?;
-        let record = self
-            .index
-            .record(&active_did)
-            .map_err(|_| WalletError::Locked)?
-            .clone();
+        let record = self.active_record(&active_did)?;
 
         // 3. Compose the slug and call the vault. The vault's
         //    `VaultSlotNotFound` is preferred over a misleading

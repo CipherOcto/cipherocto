@@ -428,15 +428,45 @@ pub struct IdentityListRow {
     pub active: bool,
 }
 
+/// One **marked** record in `octo identity list` output
+/// (RFC-0976 Rule G7).
+///
+/// A marked record is one whose stored identity could not be
+/// re-derived from a key. It is kept — a doubt is not a licence to
+/// destroy a record — it is excluded from the verified set, and it
+/// is reported here.
+#[derive(Serialize, Debug, Clone, schemars::JsonSchema)]
+pub struct IdentityUnverifiedRow {
+    /// The DID the index stores for the record — the spelling it was
+    /// found under, which is not the canonical form for a marked
+    /// record.
+    pub did: String,
+    /// Why the stored identity could not be re-derived. The stable
+    /// name of the classification: `NoKeyAvailable`,
+    /// `ContradictsItsKey` or `RetiredSpelling`.
+    pub reason: String,
+    /// When the doubt was observed, in unix milliseconds. Zero means
+    /// the migration has no clock, so the instant is not recorded.
+    pub observed_at_unix_ms: i64,
+}
+
 /// `octo identity list` envelope payload (RFC-0011-x §Subcommand
 /// Taxonomy).
 #[derive(Serialize, Debug, Clone, schemars::JsonSchema)]
 pub struct IdentityListOutput {
     /// Identity records in DID-ascending order (substrate-faithful
     /// determinism per RFC-0011-x §Determinism Requirements).
+    ///
+    /// A **marked** record is in this list too: the inventory is the
+    /// inventory. Its `did` is the spelling the index holds, and
+    /// `unverified` names it as doubtful.
     pub records: Vec<IdentityListRow>,
     /// Total record count at list-time.
     pub total: usize,
+    /// The records whose stored identity could not be re-derived
+    /// (RFC-0976 Rule G7). Empty for a wallet whose every identity
+    /// derived, which is the ordinary case.
+    pub unverified: Vec<IdentityUnverifiedRow>,
 }
 
 /// `octo identity rotate-complete` payload (RFC-0011-x §Subcommand
@@ -1379,11 +1409,26 @@ pub fn list(cli: &Octo) -> Result<(), OctoCliError> {
         })
         .collect();
     let total = rows.len();
+    // The **marked** records are reported alongside the inventory
+    // (RFC-0976 Rule G7). A marked record is in `records` as well —
+    // it is kept — so a consumer that reads only `records` would
+    // see a record it might otherwise take for a verified identity.
+    // The doubt is named here.
+    let unverified: Vec<IdentityUnverifiedRow> = store
+        .unverified_identities()
+        .iter()
+        .map(|marker| IdentityUnverifiedRow {
+            did: marker.stored_identity.clone(),
+            reason: marker.reason.as_str().to_owned(),
+            observed_at_unix_ms: marker.observed_at_unix_ms,
+        })
+        .collect();
     let output = IdentityListOutput {
         records: rows,
         total,
+        unverified,
     };
-    let env = OutputEnvelope::new("octo.identity.list.v1", output);
+    let env = OutputEnvelope::new("octo.identity.list.v2", output);
     env.render(cli.output.json, cli.output.no_color)
         .map_err(|e| {
             OctoCliError::Internal(sanitize_substrate_error(&format!("render envelope: {e}")))
@@ -4155,6 +4200,11 @@ pub(crate) mod tests {
                 active: false,
             }],
             total: 1,
+            unverified: vec![IdentityUnverifiedRow {
+                did: "did:octo:0xee".to_string(),
+                reason: "NoKeyAvailable".to_string(),
+                observed_at_unix_ms: 0,
+            }],
         };
         let json = serde_json::to_string(&output).expect("list output serializes");
         assert!(
@@ -4164,6 +4214,10 @@ pub(crate) mod tests {
         assert!(
             json.contains("\"total\":1"),
             "IdentityListOutput must carry total count: {json}"
+        );
+        assert!(
+            json.contains("\"unverified\":["),
+            "IdentityListOutput must carry the marked records (RFC-0976 Rule G7): {json}"
         );
     }
 

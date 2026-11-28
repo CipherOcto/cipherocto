@@ -270,6 +270,87 @@ fn tv_id8_identity_rotate_dry_run_bypasses_confirmation() {
 // Clap surface — verify the binary parses the surface
 // ---------------------------------------------------------------------------
 
+/// TV-ID14 — `octo identity list` reports the **marked** records.
+///
+/// RFC-0976 Rule G7: a stored identity that cannot be derived is marked,
+/// kept, excluded from the verified set, and **reported**. The report
+/// reaches the operator through the inventory command, because the
+/// inventory is where an operator looks to see what the wallet holds.
+///
+/// The fixture is a **version-1** index whose record carries a 48-byte
+/// key: no identity form is defined for a key of that width (RFC-0873
+/// A1.1 as amended by RFC-0976), so the migration marks the record and
+/// continues.
+#[test]
+fn tv_id14_identity_list_reports_the_marked_records() {
+    let home = std::env::temp_dir().join(format!(
+        "octo-cli-marked-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).expect("create the home");
+    let wide: Vec<u8> = vec![0x77u8; 48];
+    let did = format!("did:octo:{}", wide.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let index = serde_json::json!({
+        "version": 1,
+        "active_did": null,
+        "records": [{
+            "did": did,
+            "pubkey_bytes": wide,
+            "lifecycle": 1,
+            "hsm_slot": null,
+            "registered_at_unix": 1_700_000_000i64,
+            "rotation_history": [],
+            "deprecated": false,
+            "verification_method_id": null,
+        }],
+    });
+    // The wallet lives at `$OCTO_HOME/wallet`.
+    let wallet = home.join("wallet");
+    std::fs::create_dir_all(&wallet).expect("create the wallet root");
+    std::fs::write(
+        wallet.join("store.json"),
+        serde_json::to_vec_pretty(&index).expect("serialize the fixture"),
+    )
+    .expect("write the fixture");
+
+    let output = octo()
+        .env("OCTO_HOME", &home)
+        .args(["--json", "identity", "list"])
+        .output()
+        .expect("run identity list");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the list succeeds: {:?}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let envelope: serde_json::Value = serde_json::from_str(&stdout).expect("the envelope is JSON");
+    assert_eq!(
+        envelope["command"], "octo.identity.list.v2",
+        "the envelope names its version: {stdout}"
+    );
+    let unverified = envelope["payload"]["unverified"]
+        .as_array()
+        .expect("the payload carries the marked records");
+    assert_eq!(
+        unverified.len(),
+        1,
+        "the doubtful record is reported: {stdout}"
+    );
+    assert_eq!(
+        unverified[0]["reason"], "NoKeyAvailable",
+        "the reason names the classification: {stdout}"
+    );
+    assert_eq!(
+        unverified[0]["did"], did.as_str(),
+        "the report names the record: {stdout}"
+    );
+
+    std::fs::remove_dir_all(&home).ok();
+}
+
 #[test]
 fn clap_help_parses() {
     // Sanity check: `--help` produces clap output (exit 0).

@@ -9,8 +9,11 @@
 //! - **TV-0873-6** — a legacy operator DID still binds (the role
 //!   binding half, exercised in `octo-role`; the wallet half is that a
 //!   legacy DID in the index still resolves to its identity).
-//! - The abort case — a record whose key width is not 32 bytes aborts
-//!   the migration and the index stays at version 1.
+//! - The marking case — a record the migration **cannot canonicalize** is
+//!   **marked** and the migration continues (RFC-0873 §Data Migration
+//!   Mechanism item 5, as amended by RFC-0975, and RFC-0976 Rule G7): the
+//!   record keeps its spelling, the mark is persisted in the index file, and
+//!   every **other** record is migrated.
 //!
 //! The fixture is a **version-1** index written by hand: the legacy
 //! bare-hex DID form in each record's `did`, in `active_did`, and in a
@@ -205,78 +208,99 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
     }
 }
 
-/// A version-1 index whose two records carry the **same** public key.
+/// A version-1 index whose two records carry the **same** public key
+/// under two different retired spellings.
 ///
-/// The two records re-mint to the same canonical DID, so the migrated
-/// index holds one DID twice. The reader refuses such an index, and the
-/// migration must refuse it **before** it writes: an artifact that is
-/// replaced by a file the reader refuses cannot be opened again.
+/// The two records re-mint to the same canonical DID, so rewriting them
+/// would merge two records into one — which is not the migration's
+/// decision to make: which record is the holder's is the operator's. The
+/// reader also refuses an index that holds one DID twice, so a migration
+/// that produced one would write a file it cannot read.
+///
+/// **Both are marked and neither is rewritten** (RFC-0976 Rule G7): the
+/// doubt is recorded, the records are kept, and the migration continues.
 #[test]
-fn a_migration_that_would_produce_an_unreadable_index_writes_nothing() {
+fn two_records_that_would_land_on_one_key_are_both_marked() {
     let tmp = TempRoot::new("dup");
     let mut fixture = version_1_fixture();
     // The second record is the **other** retired spelling of the first
     // record's key. Each record agrees with its own key, and the two
     // records are filed under different DIDs, so the file itself is
-    // readable — but the two re-mint to the same canonical DID, so the
-    // migrated index would hold one DID twice.
+    // readable — but the two re-mint to the same canonical DID.
     fixture["records"][1]["did"] = serde_json::Value::String(marked_legacy_did(&KEY_A));
     fixture["records"][1]["pubkey_bytes"] = json_bytes(&KEY_A);
     write_version_1_index(&tmp.0, &fixture);
-    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    // The store **opens**: the artifact stays readable in its
-    // pre-migration form (RFC-0873 §Data Migration Mechanism, item 5),
-    // and the reason the migration could not finish is recorded.
-    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
-    let abort = store.migration_abort().expect("the migration aborted");
+    let store = WalletStore::open_at(&tmp.0).expect("the store opens");
     assert!(
-        abort.contains("duplicate"),
-        "the abort names the duplicate: {abort}"
+        store.migration_abort().is_none(),
+        "the migration finished: two records that would land on one key are \
+         marked, not fatal"
     );
 
-    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
-    assert_eq!(
-        before, after,
-        "the pre-migration artifact must be left exactly as it was: RFC-0873 \
-         §Data Migration Mechanism item 5 says a migration that cannot finish leaves the \
-         artifact unmigrated and readable in its pre-migration form"
+    // Both are marked, and the reason is the one the spend ledger's
+    // migration uses for the same shape.
+    let marks = store.unverified_identities();
+    assert_eq!(marks.len(), 2, "both records are marked");
+    for mark in marks {
+        assert_eq!(
+            mark.reason,
+            octo_ident::unverified::UnverifiedReason::ContradictsItsKey,
+            "the reason names the contradiction"
+        );
+    }
+
+    // Neither is rewritten: the two keep their two spellings, so the
+    // index holds one DID once and the reader accepts it.
+    let index = store.index();
+    let dids: Vec<&str> = index.records.iter().map(|r| r.did.as_str()).collect();
+    assert!(
+        dids.contains(&legacy_did(&KEY_A).as_str())
+            && dids.contains(&marked_legacy_did(&KEY_A).as_str()),
+        "neither record was rewritten: {dids:?}"
     );
-    let index: serde_json::Value =
-        serde_json::from_slice(&after).expect("the index is still readable");
-    assert_eq!(
-        index["version"], 1,
-        "the index on disk must still be version 1"
-    );
+    assert_eq!(index.records.len(), 2, "no record was merged away");
 }
 
 /// A version-1 index whose active pointer names **no** record.
 ///
-/// The pointer cannot be rewritten — there is no key for it — so the
-/// migration cannot finish. It must refuse with a typed error that names
-/// the pointer, and leave the artifact unmigrated. A panic would take
-/// the process down and name nothing the operator can act on.
+/// The pointer cannot be rewritten — there is no key for it — so it
+/// cannot be canonicalized. It is **marked** and kept, and the migration
+/// continues (RFC-0873 §Data Migration Mechanism item 5): inventing a
+/// target for it would be a second change smuggled into a migration, and
+/// clearing it would destroy the operator's pointer rather than record
+/// the doubt.
 #[test]
-fn a_dangling_active_pointer_aborts_the_migration_without_a_panic() {
+fn a_dangling_active_pointer_is_marked_and_the_migration_continues() {
     let tmp = TempRoot::new("dangling");
     let mut fixture = version_1_fixture();
     fixture["active_did"] = serde_json::Value::String(legacy_did(&KEY_B));
     // And remove the record the pointer named, so it dangles.
     fixture["records"] = serde_json::json!([fixture["records"][0].clone()]);
     write_version_1_index(&tmp.0, &fixture);
-    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
-    let abort = store.migration_abort().expect("the migration aborted");
+    let store = WalletStore::open_at(&tmp.0).expect("the store opens");
     assert!(
-        abort.contains("active DID"),
-        "the abort names the dangling pointer: {abort}"
+        store.migration_abort().is_none(),
+        "the migration finished: a pointer that names nothing is marked, not fatal"
     );
 
-    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
+    let marks = store.unverified_identities();
+    assert_eq!(marks.len(), 1, "the pointer is marked");
+    assert_eq!(marks[0].record_id, legacy_did(&KEY_B));
     assert_eq!(
-        before, after,
-        "an aborted migration must leave the artifact unmigrated"
+        marks[0].reason,
+        octo_ident::unverified::UnverifiedReason::NoKeyAvailable,
+        "no key was available to re-derive it from"
+    );
+
+    // The record that IS there is migrated: the pointer's doubt did not
+    // cost it its canonical form.
+    let index = store.index();
+    assert_eq!(
+        index.records[0].did.as_str(),
+        canonical_did(&KEY_A),
+        "the record that is there is migrated"
     );
 }
 
@@ -317,14 +341,16 @@ fn a_signature_form_did_is_migrated_to_the_canonical_form() {
 }
 
 /// A version-1 record whose DID names a **different key** than its
-/// `pubkey_bytes` aborts the migration, and the artifact is left alone.
+/// `pubkey_bytes` is **marked**, and the migration continues.
 ///
 /// The rewrite derives a record's DID from its key, so a record that
 /// contradicts itself would be silently overwritten — and the "this
 /// record's DID and public key disagree" integrity check could never
-/// fire again. Refusing keeps the fact visible.
+/// fire again. The record is therefore **kept**, keeps its spelling, and
+/// is **marked** (RFC-0976 Rule G7, reason `ContradictsItsKey`): the
+/// index does not vouch for that record, and it does not destroy it.
 #[test]
-fn a_record_whose_did_contradicts_its_key_aborts_the_migration() {
+fn a_record_whose_did_contradicts_its_key_is_marked_and_the_migration_continues() {
     let tmp = TempRoot::new("mismatch");
     let mut fixture = version_1_fixture();
     // The record claims KEY_A but carries a third key — a key no other
@@ -332,19 +358,42 @@ fn a_record_whose_did_contradicts_its_key_aborts_the_migration() {
     fixture["records"][0]["did"] = serde_json::Value::String(legacy_did(&KEY_A));
     fixture["records"][0]["pubkey_bytes"] = json_bytes(&KEY_C);
     write_version_1_index(&tmp.0, &fixture);
-    let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
-    let abort = store.migration_abort().expect("the migration aborted");
+    let store = WalletStore::open_at(&tmp.0).expect("the store opens");
     assert!(
-        abort.contains("contradicts its public key"),
-        "the abort names the contradictory record: {abort}"
+        store.migration_abort().is_none(),
+        "the migration finished: a record that contradicts itself is marked, not fatal"
     );
 
-    let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
+    let marks = store.unverified_identities();
+    assert_eq!(marks.len(), 1, "the contradictory record is marked");
+    assert_eq!(marks[0].record_id, legacy_did(&KEY_A));
     assert_eq!(
-        before, after,
-        "the pre-migration artifact must be left exactly as it was"
+        marks[0].reason,
+        octo_ident::unverified::UnverifiedReason::ContradictsItsKey
+    );
+
+    // It keeps its spelling, and the other record is migrated.
+    let index = store.index();
+    let contradictory = index
+        .records
+        .iter()
+        .find(|r| r.pubkey_bytes.as_slice() == KEY_C)
+        .expect("the record survives");
+    assert_eq!(
+        contradictory.did.as_str(),
+        legacy_did(&KEY_A),
+        "the marked record keeps the spelling it was found under"
+    );
+    let other = index
+        .records
+        .iter()
+        .find(|r| r.pubkey_bytes.as_slice() == KEY_B)
+        .expect("the other record survives");
+    assert_eq!(
+        other.did.as_str(),
+        canonical_did(&KEY_B),
+        "the other record is migrated to the canonical form"
     );
 }
 
@@ -497,38 +546,154 @@ fn the_old_to_new_mapping_is_recorded_in_the_index_file() {
     );
 }
 
-/// A record whose key is **not 32 bytes** aborts the migration: the
-/// index stays at version 1, nothing is written, and the offending
-/// record is named.
+/// A record whose key is **not 32 bytes** is **marked**, and the
+/// migration continues.
+///
+/// RFC-0873 A1.1 (as amended by RFC-0976) defines no identity form for
+/// a key of another width, so there is nothing to re-mint the record to
+/// and it keeps its spelling. The record is **marked** and the migration
+/// continues (RFC-0873 §Data Migration Mechanism item 5, as amended by
+/// RFC-0975): one record's doubt must not cost every other record its
+/// canonical form.
 #[test]
-fn a_record_whose_key_is_not_32_bytes_aborts_the_migration() {
-    let tmp = TempRoot::new("abort");
+fn a_record_whose_key_is_not_32_bytes_is_marked_and_the_migration_continues() {
+    let tmp = TempRoot::new("marked");
     let mut fixture = version_1_fixture();
-    // A 48-byte key: RFC-0873 A1.1 defines no identity form for it.
+    // A 48-byte key: no identity form is defined for it.
     let wide = [0x77u8; 48];
     fixture["records"][1]["pubkey_bytes"] = json_bytes(&wide);
-    fixture["records"][1]["did"] = serde_json::json!(format!("did:octo:{}", hex::encode([0x77u8; 48])));
+    fixture["records"][1]["did"] = serde_json::json!(format!("did:octo:{}", hex::encode(wide)));
 
     write_version_1_index(&tmp.0, &fixture);
-    let before = std::fs::read(tmp.0.join("store.json")).expect("read before");
 
-    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
-    let abort = store.migration_abort().expect("the migration aborted");
+    let store = WalletStore::open_at(&tmp.0).expect("the store opens");
     assert!(
-        abort.contains(&hex::encode([0x77u8; 48])),
-        "the offending record is named: {abort}"
+        store.migration_abort().is_none(),
+        "the migration finished: a record with no identity form is marked, not fatal"
     );
 
-    let after = std::fs::read(tmp.0.join("store.json")).expect("read after");
+    // The doubtful record keeps its spelling.
+    let index = store.index();
+    let doubtful = index
+        .records
+        .iter()
+        .find(|r| r.pubkey_bytes.as_slice() == wide.as_slice())
+        .expect("the record survives");
     assert_eq!(
-        before, after,
-        "an aborted migration leaves the index exactly as it was"
+        doubtful.did.as_str(),
+        format!("did:octo:{}", hex::encode(wide)),
+        "the marked record keeps its spelling"
     );
-    let index: serde_json::Value = serde_json::from_slice(&after).expect("parse");
+
+    // And the **other** record IS migrated: the doubt cost it nothing.
+    let other = index
+        .records
+        .iter()
+        .find(|r| r.pubkey_bytes.as_slice() == KEY_A)
+        .expect("the other record survives");
     assert_eq!(
-        index["version"], 1,
-        "the index stays at version 1 after an aborted migration"
+        other.did.as_str(),
+        canonical_did(&KEY_A),
+        "the other record is migrated to the canonical form"
     );
+
+    // The mark is reported, and it is persisted in the index file.
+    let marks = store.unverified_identities();
+    assert_eq!(marks.len(), 1, "the doubtful record is marked");
+    assert_eq!(
+        marks[0].record_id,
+        format!("did:octo:{}", hex::encode(wide))
+    );
+    assert_eq!(
+        marks[0].reason,
+        octo_ident::unverified::UnverifiedReason::NoKeyAvailable,
+        "no identity form was available for the key"
+    );
+
+    let index = store_index(&tmp.0);
+    assert_eq!(
+        index.version, WALLET_INDEX_VERSION,
+        "the migration finished, so the index is written back as version 2"
+    );
+    assert_eq!(
+        index.unverified.len(),
+        1,
+        "the mark survives the write: a marker that lives only in memory is a \
+         marker a restart forgets"
+    );
+}
+
+/// A mark **survives a reopen**, and the reopened index is not migrated
+/// again.
+///
+/// RFC-0976 Rule G7: a marker that lives only in memory is a marker a
+/// restart forgets. The mark rides in the index file, so a reopen still
+/// knows the record is doubtful.
+///
+/// The second half matters as much: a marked record keeps a spelling that
+/// is not canonical, so the reader's "does this index need migrating?"
+/// predicate has to treat a marked record as settled. Without that, every
+/// open would decide the index needed migrating again and re-run a
+/// migration that had already finished.
+#[test]
+fn a_mark_survives_a_reopen_and_the_index_is_not_migrated_again() {
+    let tmp = TempRoot::new("reopen");
+    let mut fixture = version_1_fixture();
+    let wide = [0x77u8; 48];
+    fixture["records"][1]["pubkey_bytes"] = json_bytes(&wide);
+    fixture["records"][1]["did"] = serde_json::json!(format!("did:octo:{}", hex::encode(wide)));
+    write_version_1_index(&tmp.0, &fixture);
+
+    let first = WalletStore::open_at(&tmp.0).expect("the store opens");
+    assert_eq!(
+        first.unverified_identities().len(),
+        1,
+        "the record is marked"
+    );
+    let after_first = std::fs::read(tmp.0.join("store.json")).expect("read the index");
+
+    let second = WalletStore::open_at(&tmp.0).expect("the store opens again");
+    assert_eq!(
+        second.unverified_identities().len(),
+        1,
+        "the mark survives the reopen"
+    );
+    let after_second = std::fs::read(tmp.0.join("store.json")).expect("read the index");
+    assert_eq!(
+        after_first, after_second,
+        "a reopened migrated index is not migrated again: the file is left byte for byte as it \
+         was"
+    );
+}
+
+/// A marked record cannot be **unlocked**, and the refusal says so.
+///
+/// The record is kept — a doubt is not a licence to destroy it — but it is
+/// not an identity the wallet signs under: its stored identity could not be
+/// re-derived from a key, so the wallet cannot say which identity a handle
+/// would be reporting.
+#[test]
+fn a_marked_record_cannot_be_unlocked() {
+    let tmp = TempRoot::new("unlock");
+    let mut fixture = version_1_fixture();
+    let wide = [0x77u8; 48];
+    fixture["records"][1]["pubkey_bytes"] = json_bytes(&wide);
+    fixture["records"][1]["did"] = serde_json::json!(format!("did:octo:{}", hex::encode(wide)));
+    // The active pointer names the marked record.
+    fixture["active_did"] = serde_json::json!(format!("did:octo:{}", hex::encode(wide)));
+    write_version_1_index(&tmp.0, &fixture);
+
+    let mut store = WalletStore::open_at(&tmp.0).expect("the store opens");
+    let mut seed = Vec::new();
+    let err = store
+        .unlock("correct horse battery staple", &mut seed)
+        .expect_err("a marked record cannot be unlocked");
+    match err {
+        WalletError::IdentityUnverified { did } => {
+            assert_eq!(did, format!("did:octo:{}", hex::encode(wide)));
+        }
+        other => panic!("the refusal names the marked record: {other:?}"),
+    }
 }
 
 /// A legacy DID still **selects**: the CLI's `identity select <DID>`

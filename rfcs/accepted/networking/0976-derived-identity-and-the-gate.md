@@ -1,24 +1,29 @@
 # RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from a string
 
-> **Status:** **Accepted (v0.4)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
+> **Status:** **Accepted (v0.5)** (promoted 2026-11-28, amended in place 2026-11-28). The specification is complete; the implementation lands with the missions named in §Implementation Phases. This document is the **substrate half** of the identity-derivation work: it defines the type that cannot hold an asserted identity, the proof of possession, and the gate that fails the build. The **protocol half** — the payloads that carry the key — is RFC-0975.
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review Process.
 
 ## Status
 
-**Accepted (v0.4) — promoted 2026-11-28, amended in place 2026-11-28.** The amendment set is
+**Accepted (v0.5) — promoted 2026-11-28, amended in place 2026-11-28.** The amendment set is
 stated once, in the table below**, and every
 amendment carries its replacement text — the house convention RFC-0874 set for itself
 when it amended RFC-0873.
 
-| amended document                                              | what is amended                                      | the replacement                                                                                                                                                                                                                                                                         |
-| ------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0873 §A1.1                                                | the fallback DID for a key that is not 32 bytes wide | _A key that is not 32 bytes wide has no canonical DID, and none is fabricated. A signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8)._ The `CapabilitySigner::did()` contract is amended with it — see §Data Structures. |
-| RFC-0873 §Implicit Assumptions Audit, the non-32-byte-key row | the residual for a key of another width              | The residual is **stated, not closed**: an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked.                                                                                                             |
+| amended document                                              | what is amended                                         | the replacement                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0873 §A1.1                                                | the fallback DID for a key that is not 32 bytes wide    | _A key that is not 32 bytes wide has no canonical DID, and none is fabricated. A signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8)._ The `CapabilitySigner::did()` contract is amended with it — see §Data Structures. |
+| RFC-0873 §Implicit Assumptions Audit, the non-32-byte-key row | the residual for a key of another width                 | The residual is **stated, not closed**: an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked.                                                                                                             |
+| RFC-0873 §A6 (the wallet index migration)                     | the abort on a record the migration cannot canonicalize | _A record the migration cannot canonicalize is **marked** and the migration continues: the record is kept, keeps its spelling, is marked unverified (Rule G7), is excluded from the verified set, and is reported. The migration aborts as a whole only on a row it cannot **read**._   |
+| RFC-0873 §Error Handling, the wallet-record row               | the diagnostic the abort produced                       | _the record is **marked** and the migration continues; the diagnostic names the marked record and the reason its identity could not be derived._                                                                                                                                        |
 
 **No other RFC is amended.** RFC-0873 Rule F5, Rule F8 and §Data Migration Mechanism
 are **not** amended here: they govern what a _protocol_ carries and what an _artifact_
-does with a stored identity, and that is RFC-0975's scope. RFC-0874 is **not**
+does with a stored identity, and that is RFC-0975's scope. The two rows this table
+gained in v0.5 amend RFC-0873's own **A6** and its error-handling table, and they
+amend them in the direction RFC-0975's §Data Migration Mechanism item 5 already
+points: a migration marks what it cannot canonicalize and continues. RFC-0874 is **not**
 amended: it governs how the DID forms are _discriminated_, and this document changes
 what a boundary is _given_, not what it can read. RFC-0009 is **not** amended: this
 document uses the algorithm registry RFC-0009 already defines, and does not change it.
@@ -996,6 +1001,7 @@ Accepted (BLUEPRINT §Mission Lifecycle), and this RFC is Accepted. The phase id
 | `0976b` | `missions/claimed/0976b-asserted-identity-gate.md`                | Claimed |
 | `0976c` | `missions/claimed/0976c-unverified-identity-marker.md`            | Claimed |
 | `0976d` | `missions/claimed/0976d-rfc-0873-amendments.md`                   | Claimed |
+| `0976e` | `missions/claimed/0976e-wallet-index-marks-the-doubtful.md`       | Claimed |
 
 ### Phase 1 — the primitive
 
@@ -1031,6 +1037,17 @@ amended `CapabilitySigner::did()` contract is stated here, in §Data Structures,
 RFC-0873 refers to it rather than repeating it. **The code landed first**: phase
 `0976a` returned `Option<WireDid>` and retired the fallback, and this phase brings
 the published text onto it.
+
+### Phase 5 — the wallet index
+
+Phase `0976e`: the wallet index's migration marks what it cannot canonicalize. RFC-0873
+§A6 aborted the whole migration over one doubtful record, which left **every** record
+in the index under its legacy spelling — and the doubt was not even about an identity,
+because a key of another width is not a holder identity at all (Rule G3). The index now
+**marks** the record: it is kept, it keeps its spelling, it carries an RFC-0976
+unverified marker in the index file, it is excluded from the verified set, and it is
+reported. The migration aborts as a whole only on a row it cannot **read** — the rule
+RFC-0873's §Data Migration Mechanism item 5 already states, and RFC-0975 amended.
 
 **The protocols are not this document's phases.** The payloads that carry the key, the
 ledger's write and drain APIs, the capability token, the revocation request and the
@@ -1114,6 +1131,7 @@ re-scoped on its own.
 | 0.2     | 2026-11-28 | **Promoted to Accepted.** The **substrate half** of the identity-derivation work, split from RFC-0975 after the devil's advocate's second-round case that the type discipline and the gate are cheap and protective while the key travel is expensive and blast-heavy. It carries the derived identity, the authenticated identity, the key-holder proof over its DCS body, the canonical body, the unverified marker, the `Option<WireDid>` amendment that retires RFC-0873's fallback DID, the gate, and the substrate's rules G1 to G9. Promoted on the maintainer's instruction; **one** maintainer approval is recorded here, and the second approval the house process asks for is outstanding and is to be recorded by the organisation account. Status header updated; file moved via `git mv` to `rfcs/accepted/networking/`. The three phases became missions `0976a` to `0976c`, all claimed, and the phase table above names them.                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3     | 2026-11-28 | **Amended in place while Accepted.** The canonical body's purpose field is amended: it was published as `dcs_serialize_string(purpose)`, which contradicted RFC-0009 §Domain separation — a 16-byte identifier's signable form is its **raw bytes**, not its 36-character textual form — and which did not compile against the type this document itself declares, since a `ProofPurpose` is not a `&str`. The implementation landed the raw form; the published text is brought into line, because the text is the oracle. The replacement is `dcs_serialize_bytes(purpose.as_bytes())`, and TV-0976-6 pins the amended body byte-exactly. No other site is amended: the body's structure, the domain prefix, the algorithm binding, the three bindings, the absence of an epoch and the absence of a timestamp are unchanged. The amendment set is stated once, in §Status, with the replacement text.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 0.4     | 2026-11-28 | **The amendment set is applied, and the fourth phase is named.** The two sites this document's §Status names in RFC-0873 carry the replacement text: §A1.1 loses the fallback DID and states that a key that is not 32 bytes wide has no canonical DID and none is fabricated, and the non-32-byte-key row of the Implicit Assumptions Audit states the residual rather than closing it. The amended `CapabilitySigner::did()` contract is stated here, in §Data Structures, and RFC-0873 refers to it. The phase table gains `0976d`, the mission that applies it. RFC-0873 is amended to v1.12 for this. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 0.5     | 2026-11-28 | **The amendment set gains two rows.** The wallet index's migration (RFC-0873 §A6) is amended: a record the migration cannot canonicalize is **marked** and the migration continues, and it aborts as a whole only on a row it cannot **read** — the rule RFC-0975's §Data Migration Mechanism item 5 already states. RFC-0873's error-handling table is amended with it: the record is marked, the migration continues, and the diagnostic names the marked record and the reason its identity could not be derived. The two rows close the gap where RFC-0873's §Data Migration Mechanism said _mark and continue_ while the wallet index still aborted. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Related RFCs
 

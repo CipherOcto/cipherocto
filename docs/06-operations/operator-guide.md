@@ -471,8 +471,13 @@ octo-wallet init \
 # 2c. List identities.
 #    `octo identity list` IS wired (IdentityAction::List, identity.rs:35) and
 #    is the supported way to enumerate identities: it renders
-#    `octo.identity.list.v1` with `.payload.records[]` (did, pubkey_hex,
-#    lifecycle_state, registered_at, active) plus `.payload.total`.
+#    `octo.identity.list.v2` with `.payload.records[]` (did, pubkey_hex,
+#    lifecycle_state, registered_at, active) plus `.payload.total` and
+#    `.payload.unverified[]` — the records whose stored identity could
+#    not be re-derived from a key (RFC-0976 Rule G7). A marked record
+#    is kept and listed in `records[]` as well, so an operator reads
+#    `unverified[]` to know which of them the index does not vouch
+#    for.
 #    The substrate-level identity catalog is stored as a `BTreeMap<Did,
 #    IdentityRecord>` at the
 #    directory referenced by `OCTO_HOME` — there is no `OCTO_WALLET_HOME`;
@@ -2264,10 +2269,13 @@ octo identity register \
 #     Design). Without select, `octo whoami` exits 2 with "no active
 #     identity" even when an identity is registered — the active pointer
 #     is the substrate-level switch that `role select` reads downstream.
-#     `identity list` renders `octo.identity.list.v1` with payload keys
-#     `records[]` and `total` (IdentityListOutput) — there is no
-#     `identities` key. Prefer the `active` flag when one is already
-#     set; fall back to the DID-ascending first record.
+#     `identity list` renders `octo.identity.list.v2` with payload keys
+#     `records[]`, `total` and `unverified[]` (IdentityListOutput) — there
+#     is no `identities` key. Prefer the `active` flag when one is
+#     already set; fall back to the DID-ascending first record.
+#     `unverified[]` names the records whose stored identity could not
+#     be re-derived from a key; they are kept, and the index does not
+#     vouch for them.
 octo identity select --did "$(octo --json identity list | jq -r '.payload.records[0].did')"
 
 # 6. Set the active identity (substrate: RoleAction::Select takes positional `<role_id>` slug).

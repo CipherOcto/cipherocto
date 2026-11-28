@@ -17,16 +17,28 @@
 //! disagree). Deriving from the key therefore cannot resurrect a DID that
 //! the record's own key contradicts.
 //!
-//! # Why a non-32-byte key aborts
+//! # Why a doubtful record is marked, not fatal
 //!
-//! RFC-0873 A1.1: the canonical form is defined over a 32-byte key. The
-//! wallet's key is width-agnostic — a Stark-Schnorr key is a different
-//! width — and RFC-0873 defines no identity form for a key that is not 32
-//! bytes. Such an identity has nothing to re-mint to, so it keeps its
-//! existing spelling, and the migration **aborts** rather than writing a
-//! half-canonical index. A migrated index that still carried a legacy
-//! spelling would be exactly the state the migration exists to remove,
-//! and it would be indistinguishable from a migration that had succeeded.
+//! RFC-0873 A1.1 (as amended by RFC-0976): the canonical form is defined
+//! over a 32-byte key. The wallet's key is width-agnostic — a
+//! Stark-Schnorr key is a different width — and no identity form is
+//! defined for a key that is not 32 bytes. Such an identity has nothing to
+//! re-mint to, so it keeps its existing spelling.
+//!
+//! **The migration marks it and continues** (RFC-0873 §Data Migration
+//! Mechanism item 5, as amended by RFC-0975, and RFC-0976 Rule G7): the
+//! record is kept, marked unverified, excluded from the verified set, and
+//! reported. The migration aborts as a whole only on a row it cannot
+//! **read**.
+//!
+//! **Why not abort.** An abort over one doubtful record left **every**
+//! record in the index under its legacy spelling, so one record's doubt
+//! cost every other record its canonical form. The doubt was not even
+//! about an identity: a key of another width is not a holder identity at
+//! all (RFC-0976 Rule G3), so there was nothing to verify and nothing to
+//! lose. Marking is the discipline RFC-0975's amendment set established
+//! for the spend ledger, and the reason is the same: **a doubt about one
+//! row must not strand every other row.**
 //!
 //! # Idempotence
 //!
@@ -47,9 +59,17 @@
 
 use std::collections::BTreeMap;
 
+use octo_ident::unverified::{UnverifiedIdentity, UnverifiedReason};
+
 use crate::error::WalletError;
 use crate::identity_record::{Did, IdentityRecord};
 use crate::identity_store::WalletIndex;
+
+/// The artifact name the wallet index's markers carry.
+///
+/// The marker names the artifact it lives in, so a report that holds
+/// markers from several artifacts says which is which.
+pub const MARKER_ARTIFACT: &str = "wallet-index";
 
 /// The schema version this module migrates **from**.
 pub const LEGACY_WALLET_INDEX_VERSION: u32 = 1;
@@ -71,26 +91,25 @@ pub struct MigrationOutcome {
     pub index: WalletIndex,
     /// The old-to-new DID mapping, old spelling first.
     pub old_to_new: BTreeMap<String, String>,
-    /// The records whose DID the migration **could not** rewrite, each
-    /// named by its old DID.
+    /// The records the migration **marked** rather than rewriting.
     ///
-    /// A non-empty list means the migration **aborted**: the index was
-    /// left at its original version and nothing was written. The list is
-    /// carried in the error so the operator is told which record to look
-    /// at, not merely that something is wrong.
-    pub uncanonicalizable: Vec<String>,
+    /// Each keeps its spelling, carries an RFC-0976 unverified marker,
+    /// and is excluded from the verified set. The list is empty when every
+    /// record derived, and it names the records the operator has to look
+    /// at — not merely that something is wrong.
+    pub marked: Vec<UnverifiedIdentity>,
 }
 
 /// Rewrite a version-1 index into version 2 (RFC-0873 A6).
 ///
 /// # Errors
 ///
-/// Returns [`WalletError::IndexMigrationAborted`] when a record's key is
-/// not 32 bytes — RFC-0873 defines no identity form for such a key — or
-/// when the migrated index would still carry a legacy spelling in a
-/// lookup-bearing position, which is the case of a dangling active
-/// pointer: there is no key to re-mint it from, so the migration cannot
-/// finish and the artifact is left unmigrated.
+/// Returns [`WalletError::IndexMigrationAborted`] when the migrated index
+/// would still carry a legacy spelling in a **lookup-bearing** position —
+/// a position no marker covers. A record the migration cannot canonicalize
+/// is **marked**, not fatal: it keeps its spelling, the doubt is recorded,
+/// and the migration continues (RFC-0873 §Data Migration Mechanism item 5,
+/// as amended by RFC-0975).
 pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, WalletError> {
     // The mapping the index already carries is **carried forward**. A
     // migration MUST be idempotent — RFC-0873 §Data Migration Mechanism:
@@ -101,54 +120,124 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     // became, so losing it loses the artifact's ability to answer for a
     // DID it used to carry.
     let mut old_to_new: BTreeMap<String, String> = index.old_to_new.clone();
-    let mut uncanonicalizable: Vec<String> = Vec::new();
+    // The markers the index already carries are **carried forward**, for
+    // the same reason the mapping is: a migration MUST be idempotent
+    // (RFC-0873 §Data Migration Mechanism), and a marker a second run
+    // dropped would be a doubt that a reopen forgot.
+    let mut marked: Vec<UnverifiedIdentity> = index.unverified.clone();
 
-    // Pass 1: the canonical DID of every record, from its own key.
+    // Pass 1: the canonical DID of every record, from its own key, and
+    // the records that have no canonical DID at all.
+    let mut canonical_by_old = canonical_dids(index, &mut marked);
+
+    // Two records that would land on one canonical DID are one identity
+    // under two spellings: both are marked and neither is rewritten.
+    mark_collisions(&mut canonical_by_old, &mut marked);
+
+    // A record whose stored DID contradicts its key is marked and kept.
+    mark_contradictions(index, &mut canonical_by_old, &mut marked);
+
+    // Only a DID that **moved** is recorded. A DID that maps to itself
+    // carries no information, and a mapping with identity entries in it
+    // would make "is this DID known?" ambiguous — every canonical DID
+    // would be in the map, so the map could not distinguish a legacy
+    // spelling from the identity it names. A **marked** record did not
+    // move, so it is not in the map either.
+    for (old, canonical) in &canonical_by_old {
+        if canonical != old {
+            old_to_new.insert(old.clone(), canonical.clone());
+        }
+    }
+
+    // Pass 2: the records, the active pointer, the rotation events, and
+    // the index itself.
+    let migrated = rewritten_index(index, &canonical_by_old, &old_to_new, &mut marked);
+
+    migrated.check_no_lookup_bearing_legacy_spelling()?;
+
+    Ok(MigrationOutcome {
+        index: migrated,
+        old_to_new,
+        marked,
+    })
+}
+
+/// The canonical DID of every record, from the record's own key.
+///
+/// A record whose key is not 32 bytes wide has **no** canonical DID, and
+/// no identity form is defined for a key of that width (RFC-0873 A1.1 as
+/// amended by RFC-0976): there is nothing to re-mint it to, so it is
+/// **marked** and keeps the spelling it was found under.
+fn canonical_dids(
+    index: &WalletIndex,
+    marked: &mut Vec<UnverifiedIdentity>,
+) -> BTreeMap<String, String> {
     let mut canonical_by_old: BTreeMap<String, String> = BTreeMap::new();
     for record in &index.records {
         let old = record.did.as_str().to_owned();
         match canonical_did_of_record(record) {
             Some(canonical) => {
-                canonical_by_old.insert(old.clone(), canonical.clone());
-                // Only a DID that **moved** is recorded. A DID that maps
-                // to itself carries no information, and a mapping with
-                // identity entries in it would make "is this DID
-                // known?" ambiguous — every canonical DID would be in
-                // the map, so the map could not distinguish a legacy
-                // spelling from the identity it names.
-                if *canonical != old {
-                    old_to_new.insert(old, canonical);
-                }
+                canonical_by_old.insert(old, canonical);
             }
-            None => uncanonicalizable.push(old),
+            None => {
+                // The record's key is not 32 bytes wide, so no identity
+                // form exists for it (RFC-0873 A1.1 as amended by
+                // RFC-0976) and there is nothing to re-mint it to. The
+                // record is **kept**, keeps its spelling, and is
+                // **marked** — the migration continues (RFC-0873
+                // §Data Migration Mechanism item 5).
+                mark(marked, &old, UnverifiedReason::NoKeyAvailable);
+            }
         }
     }
+    canonical_by_old
+}
 
-    if !uncanonicalizable.is_empty() {
-        return Err(WalletError::IndexMigrationAborted {
-            detail: format!(
-                "the wallet index holds {} record(s) whose public key is not 32 bytes wide, and \
-                 RFC-0873 defines no identity form for such a key: {}. The index is left at \
-                 version {LEGACY_WALLET_INDEX_VERSION} and nothing was written.",
-                uncanonicalizable.len(),
-                uncanonicalizable.join(", ")
-            ),
-        });
+/// Two records that would land on **one** canonical DID are one identity
+/// under two spellings.
+///
+/// Merging them is not the migration's decision to make — which of the two
+/// records is the holder's is the operator's — and the reader refuses an
+/// index that holds one DID twice. Both are **marked** and neither is
+/// rewritten (RFC-0976 Rule G7): the same answer the spend ledger's
+/// migration gives.
+fn mark_collisions(
+    canonical_by_old: &mut BTreeMap<String, String>,
+    marked: &mut Vec<UnverifiedIdentity>,
+) {
+    let mut collisions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (old, canonical) in canonical_by_old.iter() {
+        collisions
+            .entry(canonical.clone())
+            .or_default()
+            .push(old.clone());
     }
+    for olds in collisions.values().filter(|v| v.len() > 1) {
+        for old in olds {
+            if canonical_by_old.remove(old).is_some() {
+                mark(marked, old, UnverifiedReason::ContradictsItsKey);
+            }
+        }
+    }
+}
 
-    // A record whose DID **contradicts its key** is refused, not
-    // rewritten, and the check runs on the record as it was found.
-    //
-    // The rewrite derives a record's DID from its `pubkey_bytes`, so a
-    // record whose stored DID names a different key would be silently
-    // overwritten — and the "this record's DID and public key disagree"
-    // integrity check, which exists to catch exactly that, could never
-    // fire again. Refusing leaves the artifact as it was and names the
-    // record, which is what an operator needs: a record that disagrees
-    // with itself is a fact to look at, not a spelling to repair.
+/// A record whose stored DID names a **different key** than the one it is
+/// filed with.
+///
+/// The rewrite derives a record's DID from its key, so such a record would
+/// be silently overwritten — and the "this record's DID and public key
+/// disagree" integrity check could never fire again. It is **kept**, keeps
+/// its spelling, and is **marked** instead (RFC-0976 Rule G7, reason
+/// `ContradictsItsKey`). The index does not vouch for that record, and it
+/// does not destroy it either.
+fn mark_contradictions(
+    index: &WalletIndex,
+    canonical_by_old: &mut BTreeMap<String, String>,
+    marked: &mut Vec<UnverifiedIdentity>,
+) {
     for record in &index.records {
         let Ok(key) = <[u8; 32]>::try_from(record.pubkey_bytes.as_slice()) else {
-            continue; // already refused above
+            continue; // no canonical DID, and already marked
         };
         let canonical = octo_ident::did_forms::canonical_did_from_key(&key);
         let signature = octo_ident::did_forms::signature_did_from_key(&key);
@@ -168,18 +257,26 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
                     || record.did.as_str() == signature.as_str()
             }
         };
-        if !agrees {
-            return Err(WalletError::IndexMigrationAborted {
-                detail: format!(
-                    "the wallet index holds a record whose DID {} contradicts its public key: \
-                     the key mints {}. The index is left at version \
-                     {LEGACY_WALLET_INDEX_VERSION} and nothing was written.",
-                    record.did, canonical
-                ),
-            });
+        if agrees {
+            continue;
         }
+        // It is taken out of the rewrite map, so the rewrite leaves its
+        // spelling alone: a marked record keeps the spelling it was found
+        // under.
+        let old = record.did.as_str().to_owned();
+        canonical_by_old.remove(&old);
+        mark(marked, &old, UnverifiedReason::ContradictsItsKey);
     }
+}
 
+/// The rewritten index: the records, the active pointer, the rotation
+/// events, and the markers.
+fn rewritten_index(
+    index: &WalletIndex,
+    canonical_by_old: &BTreeMap<String, String>,
+    old_to_new: &BTreeMap<String, String>,
+    marked: &mut Vec<UnverifiedIdentity>,
+) -> WalletIndex {
     // Pass 2: rewrite the records themselves.
     let mut records: Vec<IdentityRecord> = Vec::with_capacity(index.records.len());
     for record in &index.records {
@@ -197,14 +294,31 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
     records.sort_by(|a, b| a.did.as_str().cmp(b.did.as_str()));
 
     // The active pointer names a record, so it is rewritten through the
-    // same map. A pointer that names no record is left alone: it is
-    // already dangling, and inventing a target for it would be a second
-    // change smuggled into a migration.
-    let active_did = index.active_did.as_ref().map(|did| {
+    // same map. A pointer that names a **marked** record keeps that
+    // record's spelling, because the record kept it.
+    //
+    // A pointer that names **nothing** — the record is not in the index —
+    // has no key to be re-minted from, so it cannot be canonicalized. It
+    // is **marked** and kept, and the migration continues (RFC-0873
+    // §Data Migration Mechanism item 5): inventing a target for it would
+    // be a second change smuggled into a migration, and clearing it would
+    // destroy the operator's pointer rather than record the doubt.
+    let mut active_did = index.active_did.as_ref().map(|did| {
         canonical_by_old
             .get(did.as_str())
             .map_or_else(|| did.clone(), |canonical| Did::new(canonical.clone()))
     });
+    if let Some(pointer) = &index.active_did {
+        let named = canonical_by_old.contains_key(pointer.as_str())
+            || index
+                .records
+                .iter()
+                .any(|record| record.did.as_str() == pointer.as_str());
+        if !named {
+            mark(marked, pointer.as_str(), UnverifiedReason::NoKeyAvailable);
+            active_did = Some(pointer.clone());
+        }
+    }
 
     // Each rotation event's successor names an identity. When that
     // identity is among the records, the successor is rewritten through
@@ -233,7 +347,7 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
         record.rotation_history = rewritten;
     }
 
-    let migrated = WalletIndex {
+    WalletIndex {
         // The **current** version constant, not a second one. A second
         // constant would equal this one today and diverge the day the
         // version is bumped again — and then the migration would stamp
@@ -243,20 +357,40 @@ pub fn migrate_index_to_v2(index: &WalletIndex) -> Result<MigrationOutcome, Wall
         active_did,
         records,
         old_to_new: old_to_new.clone(),
-    };
+        // The markers ride in the index file, so a doubt that a reopen
+        // found is still a doubt after the process that found it is gone.
+        unverified: marked.clone(),
+    }
+}
 
-    // A migrated index must not itself carry a legacy spelling. The
-    // rewrite above guarantees that for the DIDs it could rewrite; the
-    // rotation events that could not are the ones marked
-    // not-lookup-bearing, and they are the only legacy spellings that
-    // may remain.
-    migrated.check_no_lookup_bearing_legacy_spelling()?;
-
-    Ok(MigrationOutcome {
-        index: migrated,
-        old_to_new,
-        uncanonicalizable,
-    })
+/// Mark a record whose identity could not be derived.
+///
+/// The record is **kept**: a doubt about a spelling is not a licence to
+/// destroy a record, and the marker is what the operator acts on. The
+/// marker rides in the index file, so a reopen does not forget it.
+///
+/// The **first** observation is kept. The marker records that the doubt
+/// was found, and the first time it was found is the fact; a later run
+/// that re-observes the same doubt does not rewrite the record of when
+/// it first appeared.
+fn mark(marked: &mut Vec<UnverifiedIdentity>, did: &str, reason: UnverifiedReason) {
+    if marked.iter().any(|m| m.record_id == did) {
+        return;
+    }
+    marked.push(UnverifiedIdentity {
+        artifact: MARKER_ARTIFACT.to_owned(),
+        record_id: did.to_owned(),
+        stored_identity: did.to_owned(),
+        reason,
+        // The migration has no clock — RFC-0873 §Determinism
+        // Requirements makes a migration a deterministic function of the
+        // stored state — so the observation is stamped with the epoch,
+        // which reads as "not timed". What the operator acts on is the
+        // doubt, not the instant it was found; a timestamp that made the
+        // migration's output depend on a clock it does not have would
+        // break the determinism the RFC requires.
+        observed_at_unix_ms: 0,
+    });
 }
 
 /// The canonical DID of a record, from the record's own public key.
@@ -325,6 +459,14 @@ impl WalletIndex {
         &self,
     ) -> Result<(), WalletError> {
         for record in &self.records {
+            // A **marked** record keeps its spelling by design: its
+            // identity could not be re-derived, so there is nothing to
+            // re-mint it to, and the doubt is recorded rather than
+            // repaired (RFC-0976 Rule G7). Every other record must be
+            // canonical.
+            if self.is_marked(record.did.as_str()) {
+                continue;
+            }
             if !is_canonical_identity_did(record.did.as_str()) {
                 return Err(WalletError::IndexMigrationAborted {
                     detail: format!(
@@ -337,6 +479,12 @@ impl WalletIndex {
             }
         }
         if let Some(active) = &self.active_did {
+            // The pointer may name a marked record: the operator chose
+            // that identity, and clearing the pointer would destroy the
+            // choice rather than record the doubt.
+            if self.is_marked(active.as_str()) {
+                return Ok(());
+            }
             if !is_canonical_identity_did(active.as_str()) {
                 return Err(WalletError::IndexMigrationAborted {
                     detail: format!(

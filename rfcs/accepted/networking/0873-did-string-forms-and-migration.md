@@ -1,12 +1,12 @@
 # RFC-0873 (Networking): DID String Forms — One Identity Form and a Migration
 
-> **Status:** **Accepted (v1.12)** (promoted 2026-11-15, amended in place 2026-11-28) — converged after 4-round adversarial review (R1–R4). All required BLUEPRINT §RFC Process sections present (§Roles and Authorities with a Role/Authority Coverage Table, §Specification, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Implicit Assumptions Audit, §Security Considerations, §Adversary Analysis ADV-1–ADV-7 with a Multi-Round Review, §Compatibility, §Test Vectors TV-0873-1–TV-0873-9, §Alternatives Considered, §Implementation Phases 1–4, §Future Work, §Version History, §Related RFCs).
+> **Status:** **Accepted (v1.13)** (promoted 2026-11-15, amended in place 2026-11-28) — converged after 4-round adversarial review (R1–R4). All required BLUEPRINT §RFC Process sections present (§Roles and Authorities with a Role/Authority Coverage Table, §Specification, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Implicit Assumptions Audit, §Security Considerations, §Adversary Analysis ADV-1–ADV-7 with a Multi-Round Review, §Compatibility, §Test Vectors TV-0873-1–TV-0873-9, §Alternatives Considered, §Implementation Phases 1–4, §Future Work, §Version History, §Related RFCs).
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §RFC Process. RFC-0873 converged in R1–R4 (2026-11-15); review artifacts under `docs/reviews/`.
 
 ## Status
 
-**Accepted (v1.12) — promoted 2026-11-15, amended in place 2026-11-28.**
+**Accepted (v1.13) — promoted 2026-11-15, amended in place 2026-11-28.**
 Promoted from Draft after 4-round adversarial review per BLUEPRINT §RFC
 Process. 76 findings across rounds 1–4, all closed; the round-4 re-read
 produced no CRITICAL finding. Cross-RFC Consistency Checklist
@@ -532,11 +532,11 @@ migrate_wallet_index(index):
         for each record in index.records:
             key = record.pubkey_bytes -> Option<[u8; 32]>
             if key is None:
-                abort the migration, leaving the index at version 1 and
-                reporting the offending record's DID and key width
-                # a non-32-byte key has no canonical form (see §Implicit
-                # Assumptions Audit); aborting keeps a migrated index free
-                # of legacy spellings
+                mark the record unverified, keeping its spelling
+                # a non-32-byte key has no canonical form (A1.1 as
+                # amended by RFC-0976); the record is kept and the
+                # migration continues
+                continue
             new_did = canonical_did_from_key(key)
             map[record.did] = new_did
             record.did = new_did
@@ -558,6 +558,26 @@ set (rotated out and pruned) keeps its stored DID and is marked
 non-lookup-bearing: it is a historical label, and the live comparison
 against it — a direct string comparison between a live key's DID and the
 stored successor DID — is made canonical (Rule F4) rather than exact.
+
+**Amended by RFC-0976 (2026-11-28).** A record the migration cannot
+canonicalize is **marked** and the migration continues: the record is kept,
+keeps its spelling, is marked unverified (RFC-0976 Rule G7), is excluded from
+the verified set, and is reported. The migration aborts as a whole only on a
+row it cannot **read**. The cases are a record whose key is not 32 bytes wide,
+a record whose stored DID contradicts its own key, and two records that would
+land on one canonical DID; in the last two the records are kept and neither is
+rewritten, because merging two records into one is not the migration's
+decision to make. A marked record keeps the spelling it was found under, so
+the index holds it and the **mark** is what says the index does not vouch for
+it.
+
+**Why the abort was wrong.** An abort over one doubtful record left **every**
+record in the index under its legacy spelling, so one record's doubt cost
+every other record its canonical form. The doubt was not even about an
+identity: a key of another width is not a holder identity at all (RFC-0976
+Rule G3), so there was nothing to verify and nothing to lose. The rule this
+amendment applies is the one §Data Migration Mechanism item 5 already states:
+**a doubt about one row must not strand every other row.**
 
 ### Rules
 
@@ -672,7 +692,7 @@ stateDiagram-v2
 
 | From                                     | To                                          | Trigger                                  | Deterministic? | Side Effects                                                                                                                                                    | Signing Requirement                                                  |
 | ---------------------------------------- | ------------------------------------------- | ---------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| wallet index v1                          | wallet index v2                             | the wallet store opens a version-1 index | yes            | the index is rewritten in memory and written back as version 2; the records are re-sorted by the canonical DID                                                  | none — the rewrite is local and derived from the stored key material |
+| wallet index v1                          | wallet index v2                             | the wallet store opens a version-1 index | yes            | the index is rewritten in memory and written back as version 2; the records are re-sorted by the canonical DID; a record the migration cannot canonicalize is **marked** and kept | none — the rewrite is local and derived from the stored key material |
 | wallet index v2                          | wallet index v2                             | the wallet store opens a version-2 index | yes            | none                                                                                                                                                            | none                                                                 |
 | spend-ledger row, legacy spelling        | spend-ledger row, canonical spelling        | the ledger's data migration runs         | yes            | the row's key is rewritten; the mapping is recorded                                                                                                             | none                                                                 |
 | spend-ledger row                         | spend-ledger row, canonical spelling        | a non-canonical holder DID is presented  | yes            | the write is refused; no row is created                                                                                                                         | none                                                                 |
@@ -727,7 +747,7 @@ the canonical DID string) and the recomputed content addresses.
 | A signer whose key width is not the width the consumer needs      | `RoleError::SigningFailed` / `BindingError::SignatureInvalid`                       | rejected; the message names the expected width                                                                                                       |
 | A registry write whose DID hash is not the mint of the key        | registry-specific error                                                             | rejected (Rule F7)                                                                                                                                   |
 | A migration that cannot recompute a content address               | migration-specific error                                                            | the migration aborts; the artifact is left unmigrated                                                                                                |
-| A wallet record whose key width is not 32 bytes                   | migration diagnostic                                                                | the migration aborts; the index stays at version 1 and the offending record is named. The record keeps its legacy spelling and is re-read unchanged. |
+| A wallet record whose key width is not 32 bytes                   | migration diagnostic                                                                | the record is **marked** and the migration continues; the index is written back at version 2, the marked record keeps its legacy spelling, and the mark is reported (RFC-0976 Rule G7). |
 
 The diagnostics MUST name the form that was rejected, except in the
 signature-form case where the bytes do not permit naming it. The existing
@@ -1221,7 +1241,7 @@ while the callable type is `CanonicalCodec`.
 | `crates/octo-cap-macaroon/src/signer.rs`             | the `did` default returns the canonical DID for a 32-byte key and **no identity** for a key of another width (A1.1 as amended by RFC-0976 Rule G3); the hex helpers are removed                                                                 |
 | `crates/octo-wallet/src/identity.rs`                 | `IdentityKey::did()` becomes canonical; the `CapabilitySigner` impl returns the same value (Rule F6.1), and both report **no identity** for a key that is not 32 bytes wide (A1.1 as amended by RFC-0976)                                       |
 | `crates/octo-wallet/src/identity_record.rs`          | the `Did` newtype, `IdentityRecord.did` and the module doc's claim that the canonical form is `did:octo:<encoded-pubkey>`                                                                                                                                   |
-| `crates/octo-wallet/src/identity_store.rs`           | the index version bump, the version gate and the A6 migration                                                                                                                                                                                               |
+| `crates/octo-wallet/src/identity_store.rs`           | the index version bump, the version gate and the A6 migration; the index carries the records A6 **marked** (RFC-0976 Rule G7), and the marks are reported                                                                                                                                  |
 | `crates/octo-wallet/src/agent_persist.rs`            | the agent registry rewrite                                                                                                                                                                                                                                  |
 | `crates/octo-wallet/src/agent.rs`                    | the holder-DID comparisons at the registry boundary use A3, and the `agent_id` derivation is recomputed after the holder-DID rewrite                                                                                                                        |
 | `crates/octo-wallet/src/capability/dispatch.rs`      | the `subject_did` / `holder_did` linkage compares with A3                                                                                                                                                                                                   |
@@ -1318,6 +1338,7 @@ form — and the form the wallet's own doc comments already claim to use.
 | 1.10    | 2026-11-27 | **The round-3 residuals are recorded, and two of them are closed.** The spend ledger's boundary rejection is a **vocabulary** refusal, not a canonicality proof: the canonical form and the signature form are byte-indistinguishable (A2), so the artifact row now says what the check actually proves. The migration gains the **two-spellings detection**: the signature form is invertible, so a row's canonical sibling is computable, and a ledger that also holds a row under that sibling is one identity with two balances — the migration refuses to merge them and aborts as a whole, naming both spellings. The agent registry's row records the **stale signature** residual (the rewrite changes the manifest's canonical JSON, which the holder's signature covered, so the holder must re-sign the manifest on re-registration) and the register path's **duplicate detection** by the manifest's stable `manifest_id` and the holder — the migrated `agent_id` is not the id the register path derives, so the id alone cannot recognise the agent. Closed by the RFC-0872 family adversarial review round 3. |
 | 1.11    | 2026-11-28 | **RFC-0975's amendment set is applied.** Rule F5 is amended: a spend-ledger row's holder DID MUST be the canonical DID **derived from the holder's key**, and the holder's key is carried by the paid-query payload and proven by a key-holder proof (RFC-0975 Rule P1) — the deferral sentence is removed. Rule F8 is amended: a boundary that cannot distinguish the accepted value from another form obtains the identity form from the key holder, and the mechanism now exists — it receives the key, derives the DID, and verifies the holder's proof of possession. §Data Migration Mechanism item 5 is amended: a row the migration cannot canonicalize is **marked** and the migration continues (RFC-0976 Rule G7), and the migration aborts as a whole only on a row it cannot **read** — the abort-on-any-row rule is gone. FW-4 is **closed** by RFC-0975, because the paid-query payload now carries the holder's key and proof, and FW-1 is **closed as not needed** by RFC-0976. The lifecycle diagram, the artifact table's spend-ledger row, the platform-trust row of the §Implicit Assumptions Audit, the §Security Considerations paragraph on the ledger's holder, the §Implementation Phases paragraph on the wallet node's mint handler, the three §Adversary Analysis rows that described the old rule and the two §Key Files rows that described it are corrected, so that no text cites an amended rule's old text as current. In-place amendment. |
 | 1.12    | 2026-11-28 | **RFC-0976's amendment set is applied.** §A1.1 is amended: a key that is not 32 bytes wide has no canonical DID, and none is fabricated — a signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8). The retired hex form this section named as the fallback is retired with it (RFC-0976 Rule G3), and the `CapabilitySigner::did()` contract is amended with it — the amended trait is stated once, in RFC-0976 §Data Structures. The non-32-byte-key row of the §Implicit Assumptions Audit is amended: the residual is **stated, not closed** — an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked. The two §Key Files rows that named the retired fallback are corrected, so that no text describes it as current. In-place amendment. |
+| 1.13    | 2026-11-28 | **RFC-0976's amendment set is applied to §A6 and to the error-handling table.** A record the wallet index's migration cannot canonicalize is **marked** and the migration continues: the record is kept, keeps its spelling, is marked unverified (RFC-0976 Rule G7), is excluded from the verified set, and is reported. The migration aborts as a whole only on a row it cannot **read**. The cases are a record whose key is not 32 bytes wide, a record whose stored DID contradicts its own key, and two records that would land on one canonical DID; in the last two the records are kept and neither is rewritten. The §Error Handling row for a wallet record, the §Lifecycle Requirements row for the wallet index and the §Key Files row for the wallet's identity store are corrected with it. **Why the abort was wrong:** an abort over one doubtful record left every record in the index under its legacy spelling, so one record's doubt cost every other record its canonical form. In-place amendment. |
 
 ## Related RFCs
 

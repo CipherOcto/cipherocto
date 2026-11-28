@@ -69,6 +69,17 @@ pub enum WalletError {
     #[error("this key has no identity: its public key is not 32 bytes, so no canonical DID can be derived")]
     NoIdentity,
 
+    /// The identity the caller named is **marked unverified**: the index
+    /// holds a record whose stored identity could not be re-derived from
+    /// a key (RFC-0976 Rule G7).
+    ///
+    /// The record is kept — a doubt about a spelling is not a licence to
+    /// destroy it — but it is not an identity the wallet signs under, and
+    /// the operator has to look at it. The marked records are listed by
+    /// `WalletStore::unverified_identities`.
+    #[error("the identity `{did}` is marked unverified: its stored identity could not be re-derived from a key")]
+    IdentityUnverified { did: String },
+
     #[error("HSM error: {0}")]
     Hsm(#[from] HsmError),
 

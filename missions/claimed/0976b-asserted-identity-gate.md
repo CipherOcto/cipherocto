@@ -13,16 +13,17 @@ metadata:
 
 # Mission `0976b-asserted-identity-gate`
 
-> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+> **CLAIMED 2026-11-28.**
 >
-> RFC-0976 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
-> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
-> and complete: it moves to `missions/open/` when RFC-0976 is Accepted, and it moves
-> without being rewritten.
+> RFC-0976 was promoted to Accepted on 2026-11-28, so the RFC-pending blocker that
+> held this mission is cleared. The mission is claimed and ready to implement, and
+> the claim is the maintainer's, per `docs/05-process/engineering-rules.md` §Git
+> workflow — the user initiates the claim.
 
 ## Status
 
-Deferred (2026-11-27) — RFC-0976 is Draft. This mission implements **RFC-0976 Phase 2
+**Claimed 2026-11-28.** RFC-0976 was promoted to Accepted on
+2026-11-28, which cleared this mission's blocker. This mission implements **RFC-0976 Phase 2
 (the gate)** and carries its acceptance criterion TV-0976-7.
 
 **The gate is already in the tree.** `scripts/lint-asserted-identity.py`,
@@ -40,7 +41,7 @@ RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from 
 
 Missions that must be completed before this one:
 
-- `missions/deferred/0976a-derived-identity-and-key-holder-proof.md` — the gate's
+- `missions/claimed/0976a-derived-identity-and-key-holder-proof.md` — the gate's
   findings are the sites the derived identity makes fixable, and the exemption reasons
   cite the substrate's rules.
 
@@ -111,7 +112,7 @@ No RFC type is left unaccounted for.
 
 ## Claimant
 
-@username
+@mmacedoeu (claimed 2026-11-28)
 
 ## Pull Request
 

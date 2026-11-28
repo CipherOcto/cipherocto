@@ -3,12 +3,12 @@
 How to build RFC-0976's substrate: the derived identity, the key-holder proof, the
 unverified marker, and the gate that fails the build on an asserted identity.
 
-**The RFC:** `rfcs/draft/networking/0976-derived-identity-and-the-gate.md` — The Derived
+**The RFC:** `rfcs/accepted/networking/0976-derived-identity-and-the-gate.md` — The Derived
 Identity — a DID that cannot be built from a string.
 
-**The missions:** `missions/deferred/0976a-derived-identity-and-key-holder-proof.md`,
-`missions/deferred/0976b-asserted-identity-gate.md` and
-`missions/deferred/0976c-unverified-identity-marker.md`.
+**The missions:** `missions/claimed/0976a-derived-identity-and-key-holder-proof.md`,
+`missions/claimed/0976b-asserted-identity-gate.md` and
+`missions/claimed/0976c-unverified-identity-marker.md`.
 
 **Prerequisites:** familiarity with RFC-0873 (the two DID forms), RFC-0126 (DCS) and
 RFC-0009 (the algorithm registry). Familiarity with the crate layout below.

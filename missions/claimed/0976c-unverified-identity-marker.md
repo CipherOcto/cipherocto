@@ -13,16 +13,17 @@ metadata:
 
 # Mission `0976c-unverified-identity-marker`
 
-> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+> **CLAIMED 2026-11-28.**
 >
-> RFC-0976 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
-> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
-> and complete: it moves to `missions/open/` when RFC-0976 is Accepted, and it moves
-> without being rewritten.
+> RFC-0976 was promoted to Accepted on 2026-11-28, so the RFC-pending blocker that
+> held this mission is cleared. The mission is claimed and ready to implement, and
+> the claim is the maintainer's, per `docs/05-process/engineering-rules.md` §Git
+> workflow — the user initiates the claim.
 
 ## Status
 
-Deferred (2026-11-27) — RFC-0976 is Draft. This mission implements **RFC-0976 Phase 3
+**Claimed 2026-11-28.** RFC-0976 was promoted to Accepted on
+2026-11-28, which cleared this mission's blocker. This mission implements **RFC-0976 Phase 3
 (the marker)** and carries its acceptance criterion TV-0976-5.
 
 **This mission is deliberately inert.** The tree is pre-production: there is no stored
@@ -39,13 +40,13 @@ RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from 
 
 Missions that must be completed before this one:
 
-- `missions/deferred/0976a-derived-identity-and-key-holder-proof.md` — the marker
+- `missions/claimed/0976a-derived-identity-and-key-holder-proof.md` — the marker
   classifies a stored identity against a derived one, and the derived identity is this
   mission's dependency.
 
 Missions that depend on this one:
 
-- `missions/deferred/0975e-artifacts-take-the-key.md` — the artifacts persist the
+- `missions/claimed/0975e-artifacts-take-the-key.md` — the artifacts persist the
   marker and report it.
 
 ## Scope
@@ -62,7 +63,7 @@ Missions that depend on this one:
 - The adjudication of a marked record. RFC-0976 §Algorithms (B4) specifies it, and the
   operator's decision is an audited act.
 - The artifacts' **migration** of their existing rows. That is
-  `missions/deferred/0975e-artifacts-take-the-key.md`.
+  `missions/claimed/0975e-artifacts-take-the-key.md`.
 - Destroying, rewriting or refunding a marked record automatically. Nothing does that
   without an explicit operator decision.
 
@@ -98,7 +99,7 @@ No RFC type is left unaccounted for.
 
 ## Claimant
 
-@username
+@mmacedoeu (claimed 2026-11-28)
 
 ## Pull Request
 

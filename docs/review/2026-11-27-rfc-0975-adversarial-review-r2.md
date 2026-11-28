@@ -4,8 +4,8 @@
 **Branch:** `next`
 **Status:** **CLOSED for two lenses** — 19 findings from the protocols lens, four
 alternatives from the devil's advocate, and five findings from the parent pass that
-neither lens raised. The RFC is at **v0.4**; the gate is at the state its own rule
-describes.
+neither lens raised. The RFC was at **v0.4** when this record closed; it is now v0.6, after the
+split and the promotion. The gate is at the state its own rule describes.
 
 > **Amendment, after the record was written.** The RFC's compatibility **window is
 > withdrawn** (v0.4): the tree is pre-production — no deployment, no testnet, no
@@ -18,7 +18,10 @@ describes.
 
 **Scope.** This repository — the CipherOcto substrate on branch `next` — and the RFC
 under review is `rfcs/draft/networking/0975-derived-identity-and-key-holder-proof.md`.
-Nothing outside this repository was read or changed.
+It was promoted to Accepted on 2026-11-28 and now lives at
+`rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md`; the substrate
+half it later split into is RFC-0976. Nothing outside this repository was read or
+changed.
 
 **Method.** Two independent read-only lenses with no shared context, plus a parent
 pass over the design and a verification pass over the tree:

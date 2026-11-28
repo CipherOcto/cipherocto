@@ -4,15 +4,15 @@ How to carry the holder's key to the boundary that needs it: the mint request, t
 paid-query payload, the revocation request, the settlement envelope, the artifacts'
 write paths, and the amendments that go with them.
 
-**The RFC:** `rfcs/draft/networking/0975-derived-identity-and-key-holder-proof.md` — The
+**The RFC:** `rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md` — The
 Key Travels — the protocols that carry the holder's key.
 
-**The missions:** `missions/deferred/0975a-mint-request-carries-the-holder-key.md`,
-`missions/deferred/0975b-paid-query-payload-derives-the-ledger-holder.md`,
-`missions/deferred/0975c-revocation-request-names-its-actor.md`,
-`missions/deferred/0975d-settlement-envelope-binds-its-holder.md`,
-`missions/deferred/0975e-artifacts-take-the-key.md` and
-`missions/deferred/0975f-rfc-amendments.md`.
+**The missions:** `missions/claimed/0975a-mint-request-carries-the-holder-key.md`,
+`missions/claimed/0975b-paid-query-payload-derives-the-ledger-holder.md`,
+`missions/claimed/0975c-revocation-request-names-its-actor.md`,
+`missions/claimed/0975d-settlement-envelope-binds-its-holder.md`,
+`missions/claimed/0975e-artifacts-take-the-key.md` and
+`missions/claimed/0975f-rfc-amendments.md`.
 
 **Prerequisites:** RFC-0976's substrate — the derived identity, the proof and the gate.
 See `docs/07-developers/derived-identity-implementation-guide.md`.

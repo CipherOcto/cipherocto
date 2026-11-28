@@ -10,6 +10,9 @@ as an open item, or recorded with the disposition they earned.
 
 **Scope.** This repository — the CipherOcto substrate on branch `next`, and the RFC
 under review is `rfcs/draft/networking/0975-derived-identity-and-key-holder-proof.md`.
+It was promoted to Accepted on 2026-11-28 and now lives at
+`rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md`; the substrate
+half it later split into is RFC-0976.
 
 > **Note, after the fact.** This RFC was later **split in two**, after the
 > second-round review: the substrate half (the derived identity, the proof, the marker

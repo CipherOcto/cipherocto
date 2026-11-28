@@ -14,16 +14,17 @@ metadata:
 
 # Mission `0975a-mint-request-carries-the-holder-key`
 
-> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+> **CLAIMED 2026-11-28.**
 >
-> RFC-0975 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
-> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
-> and complete: it moves to `missions/open/` when RFC-0975 is Accepted, and it moves
-> without being rewritten.
+> RFC-0975 was promoted to Accepted on 2026-11-28, so the RFC-pending blocker that
+> held this mission is cleared. The mission is claimed and ready to implement, and
+> the claim is the maintainer's, per `docs/05-process/engineering-rules.md` §Git
+> workflow — the user initiates the claim.
 
 ## Status
 
-Deferred (2026-11-27) — RFC-0975 is Draft. This mission implements **RFC-0975 Phase 1
+**Claimed 2026-11-28.** RFC-0975 was promoted to Accepted on
+2026-11-28, which cleared this mission's blocker. This mission implements **RFC-0975 Phase 1
 (the mint request)** and carries its acceptance criterion TV-0975-1.
 
 ## RFC
@@ -34,7 +35,7 @@ RFC-0975 (Networking): The Key Travels — the protocols that carry the holder's
 
 Missions that must be completed before this one:
 
-- `missions/deferred/0976a-derived-identity-and-key-holder-proof.md` — the derived
+- `missions/claimed/0976a-derived-identity-and-key-holder-proof.md` — the derived
   identity and the key-holder proof the request carries.
 
 ## Scope
@@ -95,7 +96,7 @@ No RFC type is left unaccounted for.
 
 ## Claimant
 
-@username
+@mmacedoeu (claimed 2026-11-28)
 
 ## Pull Request
 

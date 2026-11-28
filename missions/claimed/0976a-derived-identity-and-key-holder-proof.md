@@ -12,16 +12,17 @@ metadata:
 
 # Mission `0976a-derived-identity-and-key-holder-proof`
 
-> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+> **CLAIMED 2026-11-28.**
 >
-> RFC-0976 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
-> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
-> and complete: it moves to `missions/open/` when RFC-0976 is Accepted, and it moves
-> without being rewritten.
+> RFC-0976 was promoted to Accepted on 2026-11-28, so the RFC-pending blocker that
+> held this mission is cleared. The mission is claimed and ready to implement, and
+> the claim is the maintainer's, per `docs/05-process/engineering-rules.md` §Git
+> workflow — the user initiates the claim.
 
 ## Status
 
-Deferred (2026-11-27) — RFC-0976 is Draft. This mission implements **RFC-0976 Phase 1
+**Claimed 2026-11-28.** RFC-0976 was promoted to Accepted on
+2026-11-28, which cleared this mission's blocker. This mission implements **RFC-0976 Phase 1
 (the primitive)** and carries its acceptance criteria TV-0976-1, -2, -3, -4 and -6.
 
 ## RFC
@@ -36,7 +37,7 @@ Missions that must be completed before this one:
 
 Missions that depend on this one:
 
-- `missions/deferred/0976b-asserted-identity-gate.md` — the gate baselines the sites
+- `missions/claimed/0976b-asserted-identity-gate.md` — the gate baselines the sites
   this mission's types make derivable.
 - Every RFC-0975 mission, which carries a key and derives an identity with the types
   this mission builds.
@@ -60,8 +61,8 @@ Missions that depend on this one:
 ### Out of Scope
 
 - **Any protocol change.** The payloads that carry the key are RFC-0975's missions.
-- The gate, which is `missions/deferred/0976b-asserted-identity-gate.md`.
-- The unverified marker, which is `missions/deferred/0976c-unverified-identity-marker.md`.
+- The gate, which is `missions/claimed/0976b-asserted-identity-gate.md`.
+- The unverified marker, which is `missions/claimed/0976c-unverified-identity-marker.md`.
 - A curve beyond Ed25519. RFC-0976 records it as future work, and the identity here is
   the Ed25519 key.
 
@@ -119,7 +120,7 @@ No RFC type is left unaccounted for.
 
 ## Claimant
 
-@username
+@mmacedoeu (claimed 2026-11-28)
 
 ## Pull Request
 

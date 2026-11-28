@@ -5,5 +5,7 @@
 # shrinks as they land: a finding that disappears is a stale entry
 # and the baseline must be rewritten. A finding that APPEARS is a
 # new asserted identity, and it fails the build.
+crates/octo-cap-zk/src/lib.rs	PublicInputs::holder_did	String
 crates/octo-capability-issuer-node/src/handlers/issue.rs	IssueRequest::holder_did	String
 crates/octo-wallet-node/src/handlers/mint.rs	MintRequest::holder_did	String
+crates/quota-router-core/src/zk_verify/mod.rs	PublicInputs::holder_did	String

@@ -79,6 +79,7 @@ INPUT_SUFFIXES = (
     "Command",
     "Query",
     "Input",
+    "Inputs",
     "Payload",
     "Envelope",
     "Params",

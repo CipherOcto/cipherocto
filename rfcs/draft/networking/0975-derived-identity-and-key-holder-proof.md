@@ -6,24 +6,29 @@
 
 ## Status
 
-Draft (v0.1). **Amends RFC-0873 §A1.1, Rule F5, Rule F8, §Future Work (FW-4) and
-§Implicit Assumptions Audit; amends RFC-0874 §Data Structures** (the discrimination of
-the DID forms is unchanged — this document changes what a boundary is _given_, not what
-it can _read_); **amends RFC-0862 §No-DID-validation convention** (the spend ledger's
-holder column is written from a derived identity).
+Draft (v0.2). **The amendment set is stated once, in the table below**, and every
+amendment carries its replacement text — the house convention RFC-0874 set for itself
+when it amended RFC-0873.
 
-No other RFC is amended. Where this document and RFC-0873 differ, this document governs
-**the derivation of an identity** and RFC-0873 governs everything else about identity
-forms.
+| amended document                                              | what is amended                                         | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0873 §A1.1                                                | the fallback DID for a key that is not 32 bytes wide    | _A key that is not 32 bytes wide has no canonical DID, and none is fabricated. A signer whose key is another width reports **no identity**, and the caller treats the value as unverified (Rule F8)._ The `CapabilitySigner::did()` contract is amended with it — see §Data Structures.                                                                                                                                         |
+| RFC-0873 Rule F5                                              | the deferral of the paid-query path's holder derivation | _A consumer that needs a public key obtains it from the signer or key holder that owns it… A spend-ledger row's holder DID is the canonical DID **derived from the holder's key**, and the holder's key is carried by the paid-query payload and proven by a key-holder proof (RFC-0975 Rule G1)._ The deferral sentence is **removed**: RFC-0975 defines it.                                                                   |
+| RFC-0873 Rule F8                                              | the case a boundary cannot distinguish                  | _…in that case the parser MUST accept it and MUST report a shape-agnostic mismatch. A boundary that cannot distinguish the accepted value from another form MUST obtain the identity form from the key holder (Rule F5) instead: it receives the key, derives the DID, and verifies the holder's proof of possession (RFC-0975 Rule G1)._ The rule's _instruction_ is unchanged; what changes is that the mechanism now exists. |
+| RFC-0873 §Future Work FW-4                                    | the deferral itself                                     | **Closed** by this document.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| RFC-0873 §Future Work FW-1                                    | the wire-format tag                                     | **Closed as not needed** by this document — see §Alternatives Considered.                                                                                                                                                                                                                                                                                                                                                       |
+| RFC-0873 §Data Migration Mechanism, item 5                    | a row the migration cannot canonicalize                 | _…a row it cannot canonicalize is **marked** and the migration continues: the record is kept, marked unverified, excluded from verified aggregates, and reported (RFC-0975 Rule G7). The migration aborts as a whole only on a row it cannot **read**._ The abort-on-any-row rule is what this document replaces, because a doubt about one row must not strand every other row's migration.                                    |
+| RFC-0873 §Implicit Assumptions Audit, the non-32-byte-key row | the residual for a key of another width                 | The residual is **stated, not closed**: an identity in this substrate is an Ed25519 key, and a record whose key is another width keeps its existing spelling and is marked.                                                                                                                                                                                                                                                     |
+| RFC-0862 §No-DID-validation convention                        | the spend ledger's holder column                        | _The holder DID is **derived** from the holder's key, which the paid-query payload carries, and the holder's proof of possession is verified before the row is written. During the compatibility window the ledger accepts a holder it cannot derive, marks it, and reports it (RFC-0975 Rule G7) — it does not refuse it, because refusing would strand a prepaid balance mid-rollout._                                        |
+| RFC-0957 §Mint                                                | the mint request's holder                               | The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key. The request's `holder_did` becomes a non-authoritative echo (RFC-0975 Rule G5).                                                                                                                                                                                                            |
 
-**Why the amendment set is this one.** RFC-0873 §A1.1 is amended because it defines a
-fallback DID for a key that is not 32 bytes wide — a _fabricated_ identity that no
-boundary can verify and no key can re-derive. RFC-0873 Rule F5 is amended because it
-defers the paid-query path's holder derivation to "the RFC that changes that payload";
-this is that RFC, and the deferral sentence is replaced by the derivation it waits for.
-Rule F8 is amended only to add the case it could not reach — a boundary that is _given_
-the key has nothing left to guess. RFC-0873 FW-4 is closed. RFC-0874 is amended only to
-record that the discrimination it specifies is no longer load-bearing for new protocols.
+**No other RFC is amended.** RFC-0874 is **not** amended: it governs how the DID forms
+are _discriminated_, and this document changes what a boundary is _given_, not what it
+can read. RFC-0009 is **not** amended: this document uses the algorithm registry
+RFC-0009 already defines, and does not change it.
+
+Where this document and RFC-0873 differ, this document governs **the derivation of an
+identity** and RFC-0873 governs everything else about identity forms.
 
 ## Authors
 
@@ -40,14 +45,18 @@ the substrate cannot verify one: the canonical DID and the signature DID are
 byte-indistinguishable, so a boundary that is handed a DID **cannot know which form it
 holds**. RFC-0873 Rule F8 answers that with an instruction the tree cannot currently
 obey — a boundary that cannot distinguish MUST obtain the identity form from the key
-holder — because **no protocol carries the holder's key**. The mint request carries a
-`holder_did` string; the paid-query payload carries no holder at all; the capability
-token carries the issuer's key and not the holder's.
+holder — because **the holder's key does not reach the boundary that needs it**. The
+mint request carries a `holder_did` string; the paid-query payload carries no holder at
+all; and the capability token, which does carry a `holder_pub`, carries the **issuer's**
+key and not the holder's, so it does not help the holder's own boundaries.
 
 This RFC closes that gap structurally, in three parts. **First**, it defines the
-**derived identity**: a `CanonicalIdentity` that pairs a holder's 32-byte public key with
+**derived identity**: a `DerivedIdentity` that pairs a holder's 32-byte public key with
 the DID _computed_ from it, so that the two can never disagree — the constructor takes a
-key and nothing else, and the DID is derived, never asserted. **Second**, it defines the
+key and nothing else, and the DID is derived, never asserted. It then pairs that with
+the **authenticated identity**: the derived identity plus the holder's verified proof of
+possession, because a public key is public, and a derived identity says only that a DID
+is the canonical DID of a key — not that the presenter holds it. **Second**, it defines the
 **key-holder proof**: the holder's signature over a domain-separated body that binds the
 derived identity to the protocol context it is being used in, so a proof is neither
 transferable nor replayable into another context. **Third**, it makes the mistake
@@ -71,6 +80,16 @@ that state is expressible.
   the DID forms, which this document does not change
 - RFC-0010 (Process): Canonical OctoID Identifier Codec — the canonical derivation
   (A1 of RFC-0873 delegates to it)
+- RFC-0126 (Numeric): Deterministic Serialization — **Part 3 (DCS)**, the substrate's
+  canonical encoding for signed bytes. RFC-0126 §JSON Allowed Contexts forbids JSON in
+  cryptographic proofs, so the proof body is DCS and not JSON. This document uses the
+  existing DCS primitives and introduces no new encoding.
+- RFC-0957 (Economics): Capability Token Format — **the mint request this document
+  amends** (see the amendment table in §Status). It is required, not optional: the mint
+  request is the first protocol this document changes.
+- RFC-0009 (Process): Identity Evolution — **the algorithm registry and the typed
+  discriminator this document uses** for the proof's algorithm, and the model of one
+  identity under several algorithms that Rule G3 must not regress.
 
 **Optional:**
 
@@ -78,10 +97,11 @@ that state is expressible.
   envelope's signer fields, which Rule G6 leaves alone
 - RFC-0876 (Networking): A Request Names Its Recipient by Its Canonical DID — the
   recipient rule, which is a _routing_ rule and not an identity assertion
-- RFC-0957 (Economics): Capability Token Format — the mint request this document amends
 - RFC-0862 (Networking): Writer Election Bootstrap — the spend ledger's holder column
 - RFC-0968 (Economics): Reputation Registry — the one subsystem whose subject is a
   reputation identifier, not an identity
+- RFC-0958 (Proof Systems): ZK Capability Subclass — the public inputs that carry a
+  holder DID into a signed proof, which Rule G1 reaches
 
 > Dependency validation: the graph is acyclic (RFC-0010 ← RFC-0873 ← RFC-0874, and
 > RFC-0975 above all of them). No 2-cycle sibling is declared, so the §Dependency
@@ -182,11 +202,19 @@ hazard RFC-0873 exists to close.
 - **The peer table is a contact list, not an identity-verifying boundary.** A peer in the
   mesh's peer table is a remote party whose key the operator does not hold, so the table
   cannot derive its identity. The table keeps its permissive rule and is **required to
-  report** the value as unverified. This is a named transfer: the responsibility to
-  verify a peer's identity belongs to the transport's own handshake, not to a local
-  address book.
+  report** the value as unverified. This is a named transfer, and the mechanism it names
+  exists: a peer's identity is verified where the peer's **envelope** is verified, and
+  an envelope's `from_did` is the signature form — which carries the peer's key — so
+  the canonical DID is derivable from the envelope alone. The verification belongs to
+  the envelope path, not to a local address book.
 - **The reputation identifier is a subject, not an identity.** RFC-0968's identifier is
   not a key's DID and this document does not change it.
+- **The market record's counterparties are named, not verified.** The settling party
+  names the buyer and the seller in a settlement record, and neither is verified there:
+  the settling party presents its own capability, and the buyer presents no capability
+  at settlement. The record's counterparty fields are therefore **named subjects**, and
+  a counterparty's identity is established where that counterparty acts — under its own
+  capability, not in the settlement record.
 
 ### Role/Authority Coverage Table
 
@@ -221,25 +249,35 @@ and the computed value is what is stored.
 
 ### Data Structures
 
-#### The derived identity
+#### The derived identity, and the authenticated identity
 
 ```rust
 /// A holder's identity: a public key and the canonical DID derived from it.
 ///
 /// The DID is **not** a field a caller can set. It is computed from the key
-/// at construction, so a `CanonicalIdentity` cannot carry a DID that
+/// at construction, so a `DerivedIdentity` cannot carry a DID that
 /// contradicts its key, and there is no code path that builds one from a
 /// string.
 ///
-/// The key is 32 bytes by type. A key of another width has **no** identity
-/// form (RFC-0873 §A1.1 is amended by this document), and the type says so
-/// rather than fabricating a DID for it.
-pub struct CanonicalIdentity {
+/// The DID is derived from the key; the key's **possession** is a
+/// separate fact, and this type does not assert it. A `DerivedIdentity`
+/// says "this DID is the canonical DID of this key". It does not say
+/// "this key's holder made this request" — and a public key is public,
+/// so anyone can derive the first statement about anyone else's key.
+/// Only an `AuthenticatedIdentity` says the second, and only a verified
+/// proof produces one.
+pub struct DerivedIdentity {
     public_key: [u8; 32],
     did: WireDid,
 }
 
-impl CanonicalIdentity {
+/// An identity whose holder proved possession of the key, in one context.
+pub struct AuthenticatedIdentity {
+    identity: DerivedIdentity,
+    proof: IdentityProof,
+}
+
+impl DerivedIdentity {
     /// Derive the identity from a holder's public key.
     pub fn from_public_key(public_key: [u8; 32]) -> Self;
 
@@ -249,50 +287,151 @@ impl CanonicalIdentity {
     /// The holder's public key.
     pub fn public_key(&self) -> &[u8; 32];
 
-    /// Verify a key-holder proof over a canonical body for this identity.
-    pub fn verify_proof(&self, body: &[u8], proof: &IdentityProof) -> Result<(), IdentityError>;
+    /// Verify the holder's proof of possession **for this purpose and
+    /// this context**, and return the authenticated identity.
+    ///
+    /// The signed body is **recomputed here** from the purpose, the
+    /// context and the identity. A caller cannot supply the bytes that
+    /// are verified, so a proof cannot be checked against a message the
+    /// caller chose — which is what a caller-supplied `body` parameter
+    /// would allow.
+    ///
+    /// # Errors
+    /// `IdentityError::ProofInvalid` when the proof does not verify for
+    /// this identity, purpose and context. The diagnostic does not
+    /// distinguish "the wrong key" from "the wrong context": to the
+    /// verifier they are the same failure, and a diagnostic that
+    /// separated them would tell an attacker which half to fix.
+    pub fn authenticate(
+        &self,
+        purpose: ProofPurpose,
+        context: &ProofContext,
+        proof: &IdentityProof,
+    ) -> Result<AuthenticatedIdentity, IdentityError>;
+}
+
+impl AuthenticatedIdentity {
+    /// The derived identity.
+    pub fn identity(&self) -> &DerivedIdentity;
+
+    /// The canonical DID — computed, never asserted.
+    pub fn did(&self) -> &WireDid;
+
+    /// The proof that was verified.
+    pub fn proof(&self) -> &IdentityProof;
 }
 ```
 
-There is deliberately **no** `CanonicalIdentity::from_did`. A canonical DID is a hash and
+There is deliberately **no** `DerivedIdentity::from_did`. A canonical DID is a hash and
 cannot yield the key it was minted from (RFC-0873 Rule F5 forbids treating a DID as
 key-bearing), so an identity cannot be built from a DID string — only from a key.
+
+#### The signer trait's amendment
+
+Rule G3 retires the fallback DID, and the fallback lives in a trait: `CapabilitySigner::did()`
+returns `String`, and for a key that is not 32 bytes it returns the retired hex form.
+Retiring the fallback without amending the trait leaves the fabrication in place, so the
+trait is amended with §A1.1:
+
+```
+trait CapabilitySigner {
+    /// The signer's identity, if it has one.
+    ///
+    /// A 32-byte key has one: the canonical DID derived from it. A key of
+    /// another width has **none**, and this returns `None` rather than a
+    /// fabricated DID.
+    fn did(&self) -> Option<WireDid>;
+
+    /// The signer's public key. The width is the algorithm's.
+    fn public_key_bytes(&self) -> Vec<u8>;
+}
+```
+
+The change from `String` to `Option<WireDid>` is the most expensive part of this
+document's migration: every consumer of `signer.did()` must now handle the case where a
+signer has no identity. That is the point. A trait that returns a DID for a key that
+has no DID form is the fabrication this document removes, and every consumer that
+compares the result is comparing a value that was never an identity.
+
+**The alternative, and why it was not taken.** The trait could keep returning `String`
+and return an empty string for a key with no identity — but an empty string is a DID
+that parses as nothing and compares unequal to everything, which is the same defect in
+a worse disguise. The `Option` is the honest type: "no identity" is a state, and the
+state is expressible.
 
 #### The key-holder proof
 
 ```rust
-/// The identifier of a signature algorithm.
+/// The purpose a proof is made for.
 ///
-/// A typed discriminator with a registry, not a Rust enum: a new
-/// signature algorithm is a registration, not a central edit
-/// (RFC-0965's extension model). The registry maps the identifier to a
-/// verifier; an unregistered identifier is refused rather than assumed
-/// to be the default algorithm.
-pub struct SignatureAlgorithmId(pub [u8; 16]);
+/// A typed discriminator with a registry, not an enum: each protocol that
+/// accepts a proof registers its own purpose, and an unregistered purpose
+/// is refused rather than assumed to be the default. The purpose is part
+/// of the signed body, so a proof made for one purpose does not verify for
+/// another.
+pub struct ProofPurpose(pub [u8; 16]);
 
-/// The holder's signature over a canonical body.
+/// The context a proof is made in — the protocol-specific binding.
+///
+/// The context MUST carry the authority's epoch (or the capability id it
+/// is bound to), so a proof made under a superseded authority does not
+/// verify against a current one. A context that does not carry one is
+/// refused: the epoch is what makes a proof expire without a clock.
+pub struct ProofContext(Vec<u8>);
+
+/// The holder's signature over the canonical body.
+/// The holder's signature over the canonical body.
+///
+/// The algorithm is the substrate's existing typed discriminator,
+/// `octo_ident::AlgorithmId`, dispatched through the algorithm registry
+/// RFC-0009 already defines. This document introduces **no** second
+/// algorithm identifier and **no** second registry: two identifiers for
+/// one algorithm is the parallel-abstraction defect, and the substrate
+/// already made the choice this document would otherwise have to make.
 pub struct IdentityProof {
-    pub algorithm: SignatureAlgorithmId,
+    pub algorithm: octo_ident::AlgorithmId,
     pub signature: Vec<u8>,
 }
 ```
 
+The algorithm is carried **in the signed bytes** (see the body below), not attached to
+the signature afterwards. A verifier that dispatches on an algorithm the signature does
+not commit to is verifying a signature under an algorithm the signer did not choose —
+which is the gap mission `0009-e10` closed for the macaroon and which this document
+must not reopen.
+
 #### The canonical body
 
 ```
-identity_proof_body(purpose, context, identity) =
-    b"cipherocto/identity-proof/v1" ‖ canonical_json({
-        "purpose": purpose,        # "mint" | "paid-query" | "role-select" | ...
-        "context": context,        # protocol-specific binding
-        "subject": identity.did(), # the DERIVED canonical DID
-        "public_key": hex(identity.public_key()),
-    })
+identity_proof_body(purpose, context, identity, authority_epoch) =
+    b"cipherocto/identity-proof/v1"
+    ‖ algorithm_id.as_bytes()                       # the algorithm is IN the signed bytes
+    ‖ dcs_serialize_struct(&[
+         (0, dcs_serialize_string(purpose)),        # field index, then value
+         (1, dcs_serialize_string(context)),
+         (2, dcs_serialize_string(identity.did())),  # the DERIVED canonical DID
+         (3, dcs_serialize_bytes(identity.public_key())),
+         (4, dcs_serialize_u64(authority_epoch)),
+      ])
 ```
 
+**The encoding is RFC-0126 Part 3 (DCS), not JSON.** RFC-0126 §JSON Allowed Contexts
+forbids JSON serialization in cryptographic proofs — "use canonical binary" — and the
+substrate's canonicalizer for signed bytes is
+`octo_determin::dcs::dcs_serialize_bytes` and `dcs_serialize_struct`, the two functions
+`crates/octo-ident/src/signable_prefix.rs` calls by path for exactly this reason. The
+field indices are the declaration order, which is what DCS's struct encoding uses; the
+values are the DCS primitives (`dcs_serialize_string`, `dcs_serialize_bytes`,
+`dcs_serialize_u64`). Nothing in the body is JSON, and nothing in it is
+"canonical JSON" — that encoding is not the substrate's canonical form for signed bytes
+and RFC-0126 forbids it here.
+
 The body embeds the **derived** DID, so a proof is bound to the identity it was made
-for, and the purpose and context, so it cannot be replayed into another use. The body
-carries **no timestamp**: a proof's validity is bound to its context, not to a clock, so
-no boundary's decision depends on the time source (see §Implicit Assumptions Audit).
+for, and the purpose and the context, so it cannot be replayed into another use. It
+embeds the **authority's epoch**, so a proof made under a superseded authority does not
+verify against a current one. It carries **no timestamp**: a proof's validity is bound
+to its context and its epoch, not to a clock, so no boundary's decision depends on the
+time source (see §Implicit Assumptions Audit).
 
 #### The unverified marker
 
@@ -346,31 +485,56 @@ derive(public_key: [u8; 32]) -> CanonicalIdentity:
     }
 ```
 
-#### B2 — derive the identity from a request
+#### B2 — derive and authenticate the identity from a request
 
 ```
-identity_from_request(request) -> CanonicalIdentity:
+identity_from_request(request) -> AuthenticatedIdentity:
     key = request.holder_public_key            # a [u8; 32] in the request
     identity = derive(key)
     if request carries an asserted identity echo:
-        if echo != identity.did():
-            refuse: the asserted value disagrees with the derived one
-    return identity
+        if not echo_names_this_key(echo, key):
+            refuse: the asserted value names a different key
+    # The proof is REQUIRED. A derived identity says only that the DID is
+    # the canonical DID of the key; a public key is public, so without the
+    # proof the request could name any party's identity.
+    return identity.authenticate(request.purpose, request.context, request.proof)?
 ```
 
 The echo is compared and discarded. It is never stored, and it is never the value a
-downstream boundary reads.
+downstream boundary reads. The proof is not optional: the request that names an
+identity is the request that must show it holds the key.
+
+**The disagreement test is by key, never by string.** The echo may be the canonical DID
+or the signature DID — the two are byte-indistinguishable, and a holder whose
+capability was minted under the signature spelling names the same key in a different
+spelling. A string comparison would refuse that holder as "disagreeing" when the two
+values name one key, which would break the compatibility window on exactly the holders
+the window exists to rescue. The test is therefore:
+
+```
+echo_names_this_key(echo, key) -> bool:
+    return echo == canonical_did_from_key(key)          # the canonical form
+        or echo == signature_did_from_key(key)           # the signature form
+```
+
+Both spellings are the two forms RFC-0873 §A1 defines, and both are computable from
+the key. Any other value — a legacy hex spelling, a scoped DID, a string that is not a
+DID — does not name the key and is refused.
 
 #### B3 — verify a key-holder proof
 
 ```
-verify(identity, purpose, context, proof) -> Result:
-    body = identity_proof_body(purpose, context, identity)
-    return identity.verify_proof(body, proof)
+verify(identity, purpose, context, proof) -> AuthenticatedIdentity:
+    body = identity_proof_body(purpose, context, identity, authority_epoch)
+    signature = verify_with(proof.algorithm, identity.public_key(), body, proof.signature)?
+    return AuthenticatedIdentity { identity, proof }
 ```
 
-The verification is over the **recomputed** body, so a proof made for one context does
-not verify in another, and a proof made by another key does not verify at all.
+The verification is over the **recomputed** body, computed inside `authenticate` from
+the purpose and the context — a caller cannot supply the bytes it verifies. A proof
+made for one context does not verify in another, a proof made by another key does not
+verify at all, and a proof made under a superseded epoch does not verify against a
+current authority.
 
 #### B4 — adjudicate an unverified stored identity
 
@@ -420,21 +584,37 @@ pattern anyway.
 
 ### Rules
 
-- **Rule G1 — an identity is derived, never asserted.** A protocol MUST NOT carry an
-  asserted identity string for an actor whose key the protocol verifies. It carries the
-  actor's public key, and the receiver derives the canonical DID from it (B2).
+- **Rule G1 — an identity is derived, never asserted, and possession is proven.** A
+  protocol MUST NOT carry an asserted identity string for an actor whose key the
+  protocol verifies. It carries the actor's public key, and the receiver derives the
+  canonical DID from it (B2). The receiver MUST verify the actor's key-holder proof for
+  the request's purpose and context before the derived identity is stored, compared, or
+  acted on. A derived identity alone proves that a DID is the canonical DID of a key;
+  it does not prove that the presenter holds that key, and a public key is public.
 - **Rule G2 — the handle is the only identity type.** A boundary that stores or compares
   an identity MUST use the derived identity, or the canonical DID derived from it. A
-  string in an identity field is a defect, and the gate reports it.
-- **Rule G3 — 32 bytes, or no identity.** A key that is not 32 bytes has no identity
-  form. A component that holds such a key MUST NOT fabricate one. RFC-0873 §A1.1's
-  fallback DID is **retired** by this rule.
-- **Rule G4 — a proof binds its context.** A key-holder proof is valid only for the
-  purpose and context it was made for, and only for the key that made it.
+  string in an identity field is a defect, and the gate reports it. The wallet's local
+  `Did(String)` wrapper — a string with no derivation invariant — is **retired** by this
+  rule and replaced by the derived identity; it is the third identity type the tree
+  would otherwise carry, and a third type is a third spelling.
+- **Rule G3 — an identity in this substrate is an Ed25519 key.** The DID is derived from
+  a 32-byte key, and only from a 32-byte key. A key of another width has **no** DID,
+  and a component that holds such a key MUST NOT fabricate one: RFC-0873 §A1.1's
+  fallback DID is **retired** by this rule, and `CapabilitySigner::did()` — which
+  fabricates one today — is amended with it to report **no identity** for such a key.
+  This is scoped to the DID derivation: an algorithm with a different key width (the
+  STARK-Schnorr prover key) is not a holder identity and keeps its own verification
+  path; RFC-0009's model of one identity under several algorithms is unaffected,
+  because the identity is the Ed25519 key and the other algorithms are not identities.
+- **Rule G4 — a proof binds its purpose, its context and its epoch.** A key-holder
+  proof is valid only for the purpose and context it was made for, only for the key
+  that made it, and only under the authority epoch it names.
 - **Rule G5 — an asserted value may travel only as a non-authoritative echo.** If a
   protocol retains an identity field for compatibility, it is a display field: the
-  receiver MUST derive the identity from the key, MUST refuse a disagreement, and MUST
-  NOT store the asserted value.
+  receiver MUST derive the identity from the key, MUST refuse a value that does not
+  name that key, and MUST NOT store the asserted value. The refusal is **by key**: the
+  canonical form and the signature form are two spellings of one key, and both are
+  accepted for the same key.
 - **Rule G6 — envelopes keep the signature form; comparisons use the key.** RFC-0873
   Rule F2 stands: the signature form may appear in an envelope's `from_did` and
   `signer_did` fields, because a signed artifact cannot be re-signed. An envelope's
@@ -446,20 +626,25 @@ pattern anyway.
   It MUST NOT be destroyed: a doubt about a spelling is not a licence to destroy a
   balance.
 - **Rule G8 — the gate.** The build MUST fail when a protocol schema carries an
-  asserted identity string that is not exempted. The exemption list is reviewed.
+  asserted identity string that is not exempted. The exemption list is reviewed. The
+  gate is **baselined** on the tree's current inventory, so it fails on anything new
+  from the day it lands, and the baseline shrinks as the migrations land; the
+  exemption list holds the permanent exceptions the RFCs sanction, each with a reason
+  and a reviewer. A field that is neither baselined nor exempted is a finding.
 
 ### Protocol Obligations
 
-| Protocol                               | today                                                      | after this RFC                                                                                                                                                                          |
-| -------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the mint request                       | `holder_did: String` asserted by the requester             | `holder_public_key: [u8; 32]` plus a key-holder proof over the request body; the wallet derives the identity (B2). The asserted `holder_did` becomes a non-authoritative echo (Rule G5) |
-| the paid-query payload (RFC-0873 FW-4) | no holder at all; the handler takes a caller-supplied hint | the holder's key and proof travel in the payload; the ledger's holder column is written from the derived identity                                                                       |
-| the capability token                   | `holder_did: String`                                       | the holder field is the derived identity; the token's **issuer** envelope keeps the signature form (Rule G6)                                                                            |
-| the role-binding body                  | `operator_did` asserted                                    | unchanged — RFC-0873 Rule F5 already takes the operator key from the signer                                                                                                             |
-| the attestation envelope and receipt   | `signer_did` (signature form) in the envelope              | unchanged in the envelope (Rule G6); the receipt's `signer_did` is the derived identity                                                                                                 |
-| the spend ledger row                   | `holder_did` primary key, written from a hint              | written from a derived identity; the read path compares canonically; a row whose holder is unverifiable is marked (Rule G7)                                                             |
-| the wallet's agent registry            | `holder_did` rewritten from the index key                  | unchanged — the rewrite already derives from the wallet's own key                                                                                                                       |
-| the mesh peer table                    | `peer_did` asserted by the operator                        | **out of scope by design** — a peer is a subject, not an identity to verify; the table keeps the permissive rule and reports the value as unverified                                    |
+| Protocol                               | today                                                                                                                                                                                    | after this RFC                                                                                                                                                                                                                                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the mint request                       | `holder_did: String` asserted by the requester                                                                                                                                           | `holder_public_key: [u8; 32]` plus a key-holder proof over the request body; the wallet derives the identity (B2). The asserted `holder_did` becomes a non-authoritative echo (Rule G5)                                                                                                                           |
+| the paid-query payload (RFC-0873 FW-4) | no holder at all; the handler takes a caller-supplied hint                                                                                                                               | the holder's key and proof travel in the payload; the ledger's holder column is written from the derived identity                                                                                                                                                                                                 |
+| the capability token                   | `holder_did: String`, copied verbatim at mint and **not covered by the holder's signature** — the signed message covers the algorithm, the root id and the caveats, not the holder field | the issuer derives the holder's canonical DID from the request's key and **binds it in the caveat chain**, so the macaroon's chain commits to it; the holder's signature does not, and does not need to — the holder did not choose the field. The token's **issuer** envelope keeps the signature form (Rule G6) |
+| the role-binding body                  | `operator_did` asserted                                                                                                                                                                  | unchanged — RFC-0873 Rule F5 already takes the operator key from the signer                                                                                                                                                                                                                                       |
+| the attestation envelope and receipt   | `signer_did` (signature form) in the envelope                                                                                                                                            | unchanged in the envelope (Rule G6); the receipt's `signer_did` is the derived identity                                                                                                                                                                                                                           |
+| the spend ledger row                   | `holder_did` primary key, written from a hint; the write API takes a `&str`, so any writer can file either spelling                                                                      | written from an **authenticated** identity, and the write API takes that identity rather than a string, so a writer cannot file a spelling it did not derive. The read path compares canonically, and a row whose holder is unverifiable is marked (Rule G7)                                                      |
+| the ZK capability's public inputs      | `holder_did: String`, **hashed into the signed message root**, so two spellings of one holder produce two roots and two proofs over one capability                                       | the ZK mint derives the holder's canonical DID from the holder's key and refuses a holder it cannot derive, and the public inputs carry the derived value (RFC-0958's public-input shape)                                                                                                                         |
+| the wallet's agent registry            | `holder_did` rewritten from the index key                                                                                                                                                | unchanged — the rewrite already derives from the wallet's own key                                                                                                                                                                                                                                                 |
+| the mesh peer table                    | `peer_did` asserted by the operator                                                                                                                                                      | **out of scope by design** — a peer is a subject, not an identity to verify; the table keeps the permissive rule and reports the value as unverified                                                                                                                                                              |
 
 ### Lifecycle Requirements
 
@@ -477,7 +662,9 @@ Mechanism, which this document does not change.
 ### Determinism Requirements
 
 Every operation in §Algorithms is a pure function of its inputs: the derivation is a
-hash and an encode, the body is a canonical JSON encoding, the verification is a
+hash and an encode, the body is a **DCS** encoding (RFC-0126 Part 3 — the substrate's canonical encoding for
+signed bytes, not JSON, which RFC-0126 forbids in cryptographic proofs), the
+verification is a
 signature check, and the classification of a record is a comparison against a derived
 value. No operation reads a clock, a random source, or an environment variable. The
 proof's validity is bound to its context rather than to a timestamp, so a verifier's
@@ -486,14 +673,19 @@ deterministic input to a consensus-adjacent path.
 
 ### RFC-0008 Execution Class Mapping
 
-| Operation                        | Execution class | Notes                                 |
-| -------------------------------- | --------------- | ------------------------------------- |
-| Identity derivation              | deterministic   | pure function of the key              |
-| Proof body construction          | deterministic   | canonical JSON over a fixed field set |
-| Proof verification               | deterministic   | one signature check                   |
-| Request identity resolution      | deterministic   | derivation plus one comparison        |
-| Unverified-record classification | deterministic   | a comparison against a derived value  |
-| The gate                         | deterministic   | a scan of the tree, run in CI         |
+| Operation                        | Execution class | Notes                                               |
+| -------------------------------- | --------------- | --------------------------------------------------- |
+| Identity derivation              | A               | deterministic, a pure function of the key           |
+| Proof body construction          | A               | deterministic, DCS over a fixed field set           |
+| Proof verification               | A               | deterministic, one signature check                  |
+| Request identity resolution      | A               | deterministic, derivation plus one comparison       |
+| Unverified-record classification | A               | deterministic, a comparison against a derived value |
+| The gate                         | B               | a scan of the tree, run in CI; it touches no state  |
+
+Every operation in this table is deterministic and touches no consensus state, so no
+operation is consensus-critical: the classification follows RFC-0008's rule that a
+non-consensus-critical operation is Class A or B, and the gate is Class B because it
+reads the tree.
 
 ### Error Handling
 
@@ -512,31 +704,33 @@ diagnostic names the two values it compared.
 
 ## Performance Targets
 
-| Metric                      | Target  | Rationale                                                           |
-| --------------------------- | ------- | ------------------------------------------------------------------- |
-| Identity derivation         | ≤ 1 µs  | one BLAKE3 hash plus one base58btc encode — unchanged from RFC-0873 |
-| Proof body construction     | ≤ 5 µs  | one canonical JSON encoding plus one hash                           |
-| Proof verification          | ≤ 50 µs | one Ed25519 verification                                            |
-| The gate                    | ≤ 2 s   | a scan of the protocol schema crates, run in CI                     |
-| Request identity resolution | ≤ 1 µs  | derivation plus one string comparison                               |
+| Metric                      | Target  | Rationale                                                                                                             |
+| --------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------- |
+| Identity derivation         | ≤ 2 µs  | one BLAKE3 hash plus one base58btc encode — the derivation RFC-0873 §A1 already specifies, unchanged by this document |
+| Proof body construction     | ≤ 5 µs  | one DCS encoding plus one hash                                                                                        |
+| Proof verification          | ≤ 50 µs | one Ed25519 verification                                                                                              |
+| The gate                    | ≤ 2 s   | a scan of the protocol schema crates, run in CI                                                                       |
+| Request identity resolution | ≤ 1 µs  | derivation plus one string comparison                                                                                 |
 
 No hot path gains more than one hash. The **wire shape** of the existing payloads is
 unchanged except for the fields this RFC adds, which are additive.
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                                   | Where Relied Upon                | Blast Radius if False                                                                                          | Mitigation / Status                                                                                                                                                                                                                        |
-| -------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Operator trust** — the adjudicator resolves an unverified record honestly                  | B4, Rule G7                      | a holder's balance is written off that it was owed                                                             | **accepted risk** — the adjudication record is audited, and the operator is the same trust domain as every other operator action in the tree; closure deadline: the audit trail ships with the adjudication mission                        |
-| **Identity stability** — a holder's key is stable, so the identity derived from it is stable | B1, Rule G1                      | a key rotation changes the identity, and every artifact keyed by the old identity needs the RFC-0873 migration | the tree's rotation events already name a successor; the derivation follows the key, so the rotation path is the one place the identity legitimately moves                                                                                 |
-| **Upgrade safety** — not every node carries the key in the same release                      | the mint and paid-query payloads | a mixed-version network has nodes that cannot derive, and nodes that can                                       | the compatibility window: the payload carries the key **additively** beside the old hint for one release; the new node prefers the key and refuses a disagreement, the old node ignores the key; the key field is removed after the window |
-| **Time source** — no operation depends on wall-clock time                                    | B3, the proof body               | a proof's validity would expire on a skewed clock, or never expire                                             | **not assumed** — the proof binds its context, not a timestamp; the only timestamp in the design is the marker's observation time, which is informational                                                                                  |
-| **Network partition** — the key travels with the request                                     | the mint and paid-query payloads | a partition strands the request, but no state is split by it                                                   | **not assumed** — the protocols are request/response and hold no cross-partition state                                                                                                                                                     |
-| **Configuration** — the gate's exemption list is kept honest                                 | Rule G8                          | the gate passes because the exemptions grew, and the pattern returns                                           | every exemption carries a reviewer and a date; an exemption without a reviewer is a finding                                                                                                                                                |
-| **Platform trust** — no external platform is trusted with an identity                        | the whole design                 | n/a                                                                                                            | **not assumed**                                                                                                                                                                                                                            |
-| **Resource availability** — the derivation is a hash, not a lookup                           | B1                               | n/a                                                                                                            | **not assumed**                                                                                                                                                                                                                            |
-| The holder's key is 32 bytes (Ed25519)                                                       | Rule G3                          | a holder on another curve has no identity form                                                                 | **residual, stated** — the type refuses it and the RFC says so; a future curve is a new derivation, not a fallback                                                                                                                         |
-| The protocols that carry a key are the ones that verify it                                   | Rule G1                          | a protocol carries a key it never verifies, which is inert but misleading                                      | the gate's finding is on the _string_ field, so a key field that is unused is visible in review, not automatically in the gate                                                                                                             |
+| Assumption                                                                                   | Where Relied Upon                | Blast Radius if False                                                                                                  | Mitigation / Status                                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Operator trust** — the adjudicator resolves an unverified record honestly                  | B4, Rule G7                      | a holder's balance is written off that it was owed                                                                     | **accepted risk** — the adjudication record is audited, and the operator is the same trust domain as every other operator action in the tree; closure deadline: the audit trail ships with the adjudication mission                                            |
+| **Identity stability** — a holder's key is stable, so the identity derived from it is stable | B1, Rule G1                      | a key rotation changes the identity, and every artifact keyed by the old identity needs the RFC-0873 migration         | the tree's rotation events already name a successor; the derivation follows the key, so the rotation path is the one place the identity legitimately moves                                                                                                     |
+| **Upgrade safety** — not every node carries the key in the same release                      | the mint and paid-query payloads | a mixed-version network has nodes that cannot derive, and nodes that can                                               | the compatibility window: the payload carries the key **additively** beside the old hint for one release; the new node prefers the key and refuses a disagreement, the old node ignores the key; the key field is removed after the window                     |
+| **Time source** — no operation depends on wall-clock time                                    | B3, the proof body               | a proof's validity would expire on a skewed clock, or never expire                                                     | **not assumed** — the proof binds its context, not a timestamp; the only timestamp in the design is the marker's observation time, which is informational                                                                                                      |
+| **Network partition** — the key travels with the request                                     | the mint and paid-query payloads | a partition strands the request, but no state is split by it                                                           | **not assumed** — the protocols are request/response and hold no cross-partition state                                                                                                                                                                         |
+| **Configuration** — the gate's exemption list is kept honest                                 | Rule G8                          | the gate passes because the exemptions grew, and the pattern returns                                                   | every exemption carries a reviewer and a date; an exemption without a reviewer is a finding                                                                                                                                                                    |
+| **Platform trust** — no external platform is trusted with an identity                        | the whole design                 | n/a                                                                                                                    | **not assumed**                                                                                                                                                                                                                                                |
+| **Resource availability** — the derivation is a hash, not a lookup                           | B1                               | n/a                                                                                                                    | **not assumed**                                                                                                                                                                                                                                                |
+| The holder's key is 32 bytes (Ed25519)                                                       | Rule G3                          | a holder on another curve has no identity form                                                                         | **residual, stated** — the type refuses it and the RFC says so; a future curve is a new derivation, not a fallback                                                                                                                                             |
+| The protocols that carry a key are the ones that verify it                                   | Rule G1                          | a protocol carries a key it never verifies, which is inert but misleading                                              | the gate's finding is on the _string_ field, so a key field that is unused is visible in review, not automatically in the gate                                                                                                                                 |
+| The wallet's local `Did(String)` wrapper is the only other identity type in the tree         | Rule G2                          | a boundary keeps a string identity with no derivation invariant, and the "one identity type" claim is false on day one | **fixed in this document's scope** — Rule G2 retires it, and the wrapper's call sites move to the derived identity in the artifact phase                                                                                                                       |
+| The gate classifies an input type by its **name**, not by its role                           | Rule G8                          | a request type with an unconventional name carries an asserted identity and the gate does not see it                   | **accepted risk** — the suffix list covers the tree's request types today, and the exemption list plus the baseline make every current case explicit; closure deadline: an annotation-based default replaces the name heuristic when the primitive phase lands |
 
 ## Security Considerations
 
@@ -610,7 +804,59 @@ The 5-question test, applied to the two decisions with the largest blast radius.
    safety one, and the same class of risk as every other operator queue in the tree.
    Acceptable, and it is why the marker is surfaced rather than merely recorded.
 
-### Decision 3 — Rule G8: the gate fails the build
+### Decision 3 — Rule G3: an identity in this substrate is an Ed25519 key
+
+1. **Who benefits from breaking it?** An operator who wants a holder of a
+   non-Ed25519 key to keep an identity, because the fallback DID is what lets that
+   record keep working.
+2. **What does it cost them?** The holder's key width changes, and their DID changes
+   with it: a migration, an index rebuild, and a re-registration.
+3. **What do they gain if successful?** A DID that no key can re-derive — the
+   unverifiable identity this family exists to remove — kept alive by a fallback that
+   fabricates an identity form out of key bytes.
+4. **What is our defense, and what does it cost legitimate operation?** The type: a
+   32-byte key and no other. The cost is the `CapabilitySigner::did()` contract
+   change, which is the most expensive part of this document's migration.
+5. **What is the residual risk, and is it acceptable?** A key of another width has
+   **no** identity, so a holder on such a key is unable to act in any identity-bearing
+   protocol until its key is rotated or the substrate grows a derivation for it. That
+   is a **liveness** risk for a narrow population, and it is preferable to the safety
+   risk the fallback carries.
+
+### Decision 4 — FW-1's closure: no wire-format tag
+
+1. **Who benefits from breaking it?** Anyone who wants to tell two spellings apart
+   from the bytes alone — a boundary that receives a DID and has no key.
+2. **What does it cost them?** The key must reach the boundary, which is the whole
+   cost of this document.
+3. **What do they gain if successful?** They can classify a spelling without a key, and
+   a canonical DID that is provably canonical.
+4. **What is our defense, and what does it cost legitimate operation?** Derivation: a
+   boundary that must classify holds the key, and the derivation is one hash.
+5. **What is the residual risk, and is it acceptable?** A boundary that holds **only** a
+   string still cannot classify — and Rule F8 already tells it what to do: treat the
+   value as unverified and do not record it as an identity. The residual is a boundary
+   that wants a _classification_ it cannot have; the tag would give it one at the price
+   of a second canonical spelling and a tree-wide migration.
+
+### Decision 5 — the transferred responsibilities
+
+1. **Who benefits from breaking it?** A peer or a market counterparty whose identity is
+   never actually established, and an operator who believes it was.
+2. **What does it cost them?** Nothing at the moment of the transfer — that is what
+   makes the transfer tempting.
+3. **What do they gain if successful?** An identity nobody checked, presented as
+   checked.
+4. **What is our defense, and what does it cost legitimate operation?** The transfer
+   names the mechanism that does the work: the envelope's signature-form signer field
+   carries the peer's key, so the peer's identity is verifiable where the envelope is
+   verified. The cost is that the peer table must **say** the value is unverified.
+5. **What is the residual risk, and is it acceptable?** A peer added to the table and
+   never seen in an envelope is an unverified entry — which is what the table says it
+   is. Acceptable, because the table never claimed otherwise; the risk was in the
+   _silence_, and the silence is now a required report.
+
+### Decision 6 — Rule G8: the gate fails the build
 
 1. **Who benefits from breaking it?** Anyone who wants to add a protocol with an
    asserted identity without the design conversation.
@@ -636,12 +882,29 @@ affected.
   `holder_did` field is **deprecated**, retained for one release as a non-authoritative
   echo (Rule G5) and then removed. A node on the old release ignores the new fields; a
   node on the new release requires the key, and refuses a disagreement.
-- **The paid-query payload** gains the holder's key and proof **additively**. During the
-  compatibility window the old payload is still served, and the ledger keeps RFC-0862's
-  current behaviour of marking what it cannot derive (Rule G7) instead of refusing it.
-  After the window, the unverified path is refused.
+- **The paid-query payload** gains the holder's key and proof **additively**. The
+  current behaviour is not "marking": RFC-0862 v2.0.13 made the ledger **refuse** a
+  holder DID the vocabulary does not read, and v2.0.14 made the migration **abort as a
+  whole** on a row it cannot canonicalize. The window is therefore the other way round
+  from what it first looked: for the duration of the window the ledger writes the
+  holder it is given and **marks** what it cannot derive (Rule G7), rather than
+  refusing it, because refusing a holder that the _old_ payload path still produces
+  would strand a prepaid balance in the middle of a rollout. Once the window closes,
+  the ledger's write API takes an authenticated identity and the marking path is
+  removed.
+- **The dual-write risk in the window is named, not waved.** For the duration of the
+  window a holder can in principle be written under two spellings — the one the old
+  path produces and the one the new path derives — which RFC-0873 Rule F9 forbids. The
+  window is therefore **one release, and the removal is a scheduled change with a
+  named date**, not a "when convenient" cleanup: the mint and paid-query phases carry
+  the removal as an acceptance criterion, so the window cannot outlive the phases that
+  open it. The spend ledger's migration detects the two-spellings case in the meantime
+  (the detection RFC-0873 Rule F9's own amendment made possible), so the split is
+  caught at the next open rather than accumulating silently.
 - **The capability token** is unchanged on the wire: its holder field already holds a
-  canonical DID, and its issuer envelope keeps the signature form (Rule G6).
+  canonical DID, and its issuer envelope keeps the signature form (Rule G6). The change
+  is in **how the field is produced**: the issuer derives it from the request's key and
+  binds it in the caveat chain, instead of copying the request's string.
 - **The attestation** is unchanged on the wire for the same reason.
 - **The spend ledger's schema** does not change; the marker is a new table. RFC-0862's
   §No-DID-validation convention is amended to say that the holder column is written from
@@ -691,7 +954,14 @@ A record whose stored identity cannot be derived is marked, is still marked afte
 artifact is closed and reopened, is excluded from the verified aggregate, and the total
 it holds is reported.
 
-### TV-0975-8 — the gate rejects an asserted identity field
+### TV-0975-8 — the proof body is byte-exact
+
+The body's bytes are pinned, not merely its properties: the DCS encoding of a fixed
+purpose, context, epoch and key is a fixed byte string, and a vector that carries the
+expected bytes pins the encoding against a second implementation that "also uses DCS"
+but orders its fields differently.
+
+### TV-0975-9 — the gate rejects an asserted identity field
 
 A fixture protocol type with a `holder_did: String` field is a gate finding; the
 exempted envelope field is not. The gate's own scan of the tree is the second half of
@@ -759,9 +1029,19 @@ RFC-0873, RFC-0874 and RFC-0862, and the amendment of RFC-0957's mint request.
   future curve needs a new derivation and a new key type, and the handle's constructor
   becomes a registry rather than a function — the same shape the signature-algorithm
   registry already has.
-- **The peer table's verification.** The peer table is a contact list here. If the
-  transport ever needs to verify a peer, the peer's key arrives with the handshake and
-  the peer table becomes an identity boundary like any other.
+- **The peer table's verification.** The peer table is a contact list here, and the
+  verification a peer needs happens where the peer's **envelope** is verified: an
+  envelope's `from_did` is the signature form, which carries the key, so the peer's
+  canonical DID is derivable from the envelope alone. A future change that makes the
+  peer table itself an identity boundary would need the peer's key to arrive with the
+  table entry — at which point the table is a boundary like any other.
+- **The wire-format tag, revisited.** This document closes RFC-0873 FW-1 as not needed,
+  because derivation removes the need to classify a spelling. That closure holds
+  **while every boundary that must classify holds the key**. If a boundary ever needs
+  to classify a spelling from the bytes alone — a boundary that receives a DID and
+  never a key, and must nevertheless decide whether to record it — the tag is the
+  answer, and the closure is revisited then. The closure is a statement about the
+  design's shape, not a permanent bar on the tag.
 
 ## Rationale
 
@@ -780,6 +1060,7 @@ more.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                       |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | 2026-11-27 | Initial draft. Defines the derived identity, the key-holder proof, the canonical body, the unverified marker and the gate; amends RFC-0873 §A1.1, Rule F5, Rule F8 and FW-4; amends RFC-0862's convention; closes RFC-0873 FW-1 as not needed, on the grounds that derivation removes the need to classify a spelling at all. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | 2026-11-27 | Initial draft. Defines the derived identity, the key-holder proof, the canonical body, the unverified marker and the gate; amends RFC-0873 §A1.1, Rule F5, Rule F8 and FW-4; amends RFC-0862's convention; closes RFC-0873 FW-1 as not needed, on the grounds that derivation removes the need to classify a spelling at all.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 0.2     | 2026-11-27 | **Adversarial review round 1 applied (four lenses).** The proof body is **DCS, not JSON** — RFC-0126 §JSON Allowed Contexts forbids JSON in cryptographic proofs, and the substrate's canonicalizer for signed bytes is the DCS primitive the signable-prefix module already calls by path. Possession is now a **precondition**: the derived identity and the authenticated identity are separate types, and a boundary that stores an identity MUST verify the proof (a public key is public, so a derived identity alone names anyone). The proof's algorithm is the substrate's **existing** typed discriminator and registry, not a second one. The echo's disagreement test is **by key**, so a holder whose capability was minted under the signature spelling is not refused. The amendment set is stated **once**, with replacement text, and it now includes RFC-0957's mint request and RFC-0873's migration mechanism. The signer trait's `did()` is amended to `Option<WireDid>`. The obligations table gains the capability token, the ledger's write API and the ZK public inputs. The gate's input-type suffixes gain `Inputs`, which is what finds the ZK path. |

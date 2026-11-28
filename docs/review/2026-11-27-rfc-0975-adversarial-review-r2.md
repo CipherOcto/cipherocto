@@ -394,3 +394,49 @@ the gate could not see. A review that had opened with "does this fleet exist?" w
 have found it earlier and would not have spent its best effort on a retirement date.
 That is the lesson the pre-production period is for, and it is written down where the
 next round will meet it.
+
+---
+
+## 8. Addendum — the split (RFC-0976)
+
+The devil's advocate's §7 asked for one change above all others: **split the RFC, and
+land the cheap structural fix before the key-travel design.** The maintainer took that
+decision after the second round closed, and the split is now made.
+
+**RFC-0976 (Networking) — The Derived Identity — a DID that cannot be built from a
+string** is the **substrate half**: the derived identity, the authenticated identity,
+the key-holder proof over its DCS body, the canonical body, the unverified marker, the
+`Option<WireDid>` amendment of `CapabilitySigner::did()` that retires the fallback DID,
+and the **gate** with its exception list and its shrinking baseline. It changes no wire
+payload.
+
+**RFC-0975 (Networking) — The Key Travels — the protocols that carry the holder's
+key** is the **protocol half**: the mint request, the paid-query payload, the
+revocation request, the settlement envelope, the ledger's write and drain APIs, the
+capability token's rename, the ZK public inputs, the vault's owner and the node
+record's holder, plus the artifacts and the amendments. It requires RFC-0976.
+
+**What moved where.**
+
+| item                                                                                                                                                   | now lives in |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| The derived identity, the authenticated identity, the proof, the body, the marker                                                                      | RFC-0976     |
+| The gate, its exception list, its baseline, the append-restriction                                                                                     | RFC-0976     |
+| RFC-0873 §A1.1 (the fallback DID) and the non-32-byte-key audit row                                                                                    | RFC-0976     |
+| Rules G1 to G9 (the identity substrate's rules)                                                                                                        | RFC-0976     |
+| TV-0975-1 to -3, -6, -7, -8, -9 (now TV-0976-1 to -7)                                                                                                  | RFC-0976     |
+| Phases `0976a` (the primitive), `0976b` (the gate), `0976c` (the marker)                                                                               | RFC-0976     |
+| The obligations table, the protocol rules P1 to P3, the artifacts, the amendments to RFC-0873 F5/F8 and the migration mechanism, RFC-0862 and RFC-0957 | RFC-0975     |
+| TV-0975-4 and -5 (now TV-0975-1 and -2)                                                                                                                | RFC-0975     |
+| Phases `0975a` to `0975f`                                                                                                                              | RFC-0975     |
+
+**Why this is not a retreat from the findings.** Nothing in the design changed: the
+split moved text between two documents. Every finding in this record and in round 1
+still stands, and the rules, amendments, vectors and phases it produced are all still
+present — in one document or the other. What the split changes is the **price of the
+first step**: RFC-0976's phases are a library and a lint, and they can be claimed,
+scheduled and re-scoped without dragging the protocol migrations with them.
+
+**And the window stays withdrawn.** The split does not reopen the compatibility
+question: RFC-0976 §Compatibility and RFC-0975 §Compatibility both state the clean
+break, and the forward-engineering guidance is written down in both.

@@ -11,6 +11,12 @@ as an open item, or recorded with the disposition they earned.
 **Scope.** This repository — the CipherOcto substrate on branch `next`, and the RFC
 under review is `rfcs/draft/networking/0975-derived-identity-and-key-holder-proof.md`.
 
+> **Note, after the fact.** This RFC was later **split in two**, after the
+> second-round review: the substrate half (the derived identity, the proof, the marker
+> and the gate) is now **RFC-0976**, and this RFC is the protocol half. Every finding
+> below stands; the rules, amendments, test vectors and phases it produced live in one
+> document or the other. See the round-2 record's §8 for the map.
+
 **Method.** Four independent read-only lenses, each with its own scope and no shared
 context, plus a parent pass over the design choices themselves:
 

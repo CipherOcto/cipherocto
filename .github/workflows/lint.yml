@@ -268,6 +268,27 @@ jobs:
       - name: Lint the enum's reason names against the registry
         run: python3 scripts/lint-orr-enum-reasons.py
 
+      # An identity that a boundary cannot verify is a liability, and the
+      # canonical DID and the signature DID are byte-indistinguishable: a
+      # boundary handed a DID cannot tell which form it holds.
+      #
+      # RFC-0873 Rule F8 says such a boundary MUST obtain the identity form
+      # from the key holder, and RFC-0873 FW-4 deferred the mechanism to the
+      # RFC that changes the payload. RFC-0975 is that RFC: the identity is
+      # DERIVED from a key, never asserted.
+      #
+      # This gate is the enforcement. A protocol schema that carries a DID as
+      # a string on an INPUT type is a place where the sender asserts an
+      # identity the receiver cannot check. The gate fails on any such field
+      # that is not in the reviewed exemption list.
+      #
+      # It is BASELINED: its backlog is the two sites RFC-0975's missions
+      # migrate — the issuer node's issue request and the wallet node's mint
+      # request — so it fails only on NEW breakage, and the baseline shrinks
+      # as the migrations land.
+      - name: Lint asserted identity strings on protocol input types
+        run: python3 scripts/lint-asserted-identity.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

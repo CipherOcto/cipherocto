@@ -1,0 +1,45 @@
+# Exemptions for the asserted-identity gate (scripts/lint-asserted-identity.py).
+#
+# An exemption is a **permanent** exception: a place where an identity
+# string is asserted, and the RFCs sanction it. Every entry carries a
+# reason and a reviewer. An exemption without a reviewer is a finding, and
+# the gate reports it.
+#
+# The tree's *current* inventory — the sites RFC-0975's missions migrate —
+# is not here. It is in scripts/lint-asserted-identity-baseline.txt, which
+# shrinks as the migrations land.
+
+[[exemption]]
+file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
+field = "canonical_did"
+reason = "The registration carries the public key beside the DID, and the receiver derives the identity from that key and refuses a disagreement (RFC-0873 Rule F7's A5 check). The field is therefore an echo whose equality with the derived value is verified before it is stored — RFC-0975 Rule G5's echo rule, satisfied in substance."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-reputation/src/bin/reputation-parity.rs"
+field = "did"
+reason = "A local diagnostic tool's input, not a protocol schema. The tool compares identity forms against each other; it does not establish an identity, and nothing it reads is stored as one."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-wallet/src/capability/market_delivery.rs"
+field = "buyer_did"
+reason = "The buyer and the seller are subjects the settling party names in a market record; the settling party's own authorization is the capability it presents. This is the peer-table case: a named subject is not an identity the naming party can verify, and RFC-0975 transfers that responsibility explicitly."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/octo-wallet/src/capability/market_delivery.rs"
+field = "seller_did"
+reason = "The buyer and the seller are subjects the settling party names in a market record; the settling party's own authorization is the capability it presents. This is the peer-table case: a named subject is not an identity the naming party can verify, and RFC-0975 transfers that responsibility explicitly."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"
+
+[[exemption]]
+file = "crates/quota-router-storage/src/ask.rs"
+field = "holder_did"
+reason = "A stored settlement envelope, not a wire input. The holder DID is derived upstream by the capability path, and the envelope is a signed artifact that cannot be re-signed, so it is the case RFC-0975 Rule G6 keeps the signature form for."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-11-27"

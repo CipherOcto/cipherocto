@@ -1,0 +1,9 @@
+# Baseline of asserted identity strings on protocol input types.
+# One entry per finding: <file>\t<Struct>::<field>\t<type>.
+#
+# These are the sites RFC-0975's missions migrate. The baseline
+# shrinks as they land: a finding that disappears is a stale entry
+# and the baseline must be rewritten. A finding that APPEARS is a
+# new asserted identity, and it fails the build.
+crates/octo-capability-issuer-node/src/handlers/issue.rs	IssueRequest::holder_did	String
+crates/octo-wallet-node/src/handlers/mint.rs	MintRequest::holder_did	String

@@ -400,6 +400,12 @@ every subsequent open, and the affected balances are surfaced with a total.
 
 #### B6 — the gate
 
+The gate is `scripts/lint-asserted-identity.py`. It scans the crates'
+protocol schema types for a field that carries a DID as a string on an
+**input** type, and fails the build on any that is not in the reviewed
+exemption list. A struct that only _stores_ identities is not a finding:
+the value it stores was derived at write time.
+
 ```
 lint_asserted_identity(tree) -> Vec<Finding>:
     for each protocol schema struct in the scanned crates:
@@ -688,7 +694,8 @@ it holds is reported.
 ### TV-0975-8 — the gate rejects an asserted identity field
 
 A fixture protocol type with a `holder_did: String` field is a gate finding; the
-exempted envelope field is not.
+exempted envelope field is not. The gate's own scan of the tree is the second half of
+the vector: it names the sites the missions migrate, and it names nothing else.
 
 ## Alternatives Considered
 
@@ -711,9 +718,11 @@ signature-algorithm registry, in the identity substrate. Acceptance: TV-0975-1, 
 
 ### Phase 2 — the gate
 
-Mission `0975b`: the gate script, the exemption file, and the CI wiring. Acceptance:
+Mission `0975b`: the gate script (`scripts/lint-asserted-identity.py`), the exemption
+file (`scripts/lint-asserted-identity-exemptions.toml`), and the CI wiring. Acceptance:
 TV-0975-8, and the tree's existing asserted identity fields are each migrated or
-exempted.
+exempted. **The gate ships before the migrations**: it is baselined on the tree's
+current inventory, so it fails on anything new from the day it lands.
 
 ### Phase 3 — the protocols
 

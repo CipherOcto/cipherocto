@@ -1,16 +1,21 @@
 # Baseline of asserted identity strings on protocol input types.
-# One entry per finding: <file>\t<Struct>::<field>\t<type>.
+# One entry per finding: <file>\t<Struct>::<field>\t<type>\t<mission>.
+#
+# The **mission** names the RFC-0975 mission that migrates the site. A
+# baseline entry that names no mission is a finding: an entry nobody
+# intends to migrate is an amnesty wearing a list's clothes, and it is
+# the way the baseline rots into a permanent hole.
 #
 # These are the sites RFC-0975's missions migrate. The baseline
 # shrinks as they land: a finding that disappears is a stale entry
 # and the baseline must be rewritten -- a stale entry FAILS the build.
 # The baseline may only shrink: a finding that APPEARS is a new
 # asserted identity, and it fails the build unless an amnesty record
-# (file, finding, reason, reviewer, reviewed_on) admits it in
+# (file, finding, mission, reason, reviewer, reviewed_on) admits it in
 # scripts/lint-asserted-identity-exemptions.toml.
-crates/octo-cap-zk/src/lib.rs	PublicInputs::holder_did	String
-crates/octo-capability-issuer-node/src/handlers/issue.rs	IssueRequest::holder_did	String
-crates/octo-identity-resolver-node/src/handlers/registration.rs	RevokeRequest::<tuple field>	String
-crates/octo-wallet-node/src/handlers/mint.rs	MintRequest::holder_did	String
-crates/quota-router-core/src/zk_verify/mod.rs	PublicInputs::holder_did	String
-crates/quota-router-storage/src/ask.rs	SettlementEnvelope::holder_did	String
+crates/octo-cap-zk/src/lib.rs	PublicInputs::holder_did	String	0975e
+crates/octo-capability-issuer-node/src/handlers/issue.rs	IssueRequest::holder_did	String	0975a
+crates/octo-identity-resolver-node/src/handlers/registration.rs	RevokeRequest::<tuple field>	String	0975c
+crates/octo-wallet-node/src/handlers/mint.rs	MintRequest::holder_did	String	0975a
+crates/quota-router-core/src/zk_verify/mod.rs	PublicInputs::holder_did	String	0975e
+crates/quota-router-storage/src/ask.rs	SettlementEnvelope::holder_did	String	0975d

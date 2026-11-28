@@ -230,6 +230,14 @@ def exemptions() -> tuple[dict[tuple[str, str], str], list[str]]:
     reason, a reviewer or a review date is **not** an exemption: RFC-0975
     says an exemption without a reviewer is a finding, and a gate that
     accepts one is a gate with a hole in it.
+
+    An exemption must also name the **rule** it rests on. RFC-0976 Rule G8
+    makes the exemption list *reviewed*, and a review that does not say
+    which rule sanctions the exception is a review of the site's
+    convenience: Rule G6 for an envelope's signature-form signer field,
+    Rule G9 for a DID carried as a subject, Rule G5 for a value the
+    receiver refuses unless it names the key it travels with. An exemption
+    that names no rule is malformed, and a malformed entry is a finding.
     """
     return _entries("exemption")
 
@@ -241,6 +249,11 @@ def amnesties() -> tuple[dict[str, str], list[str]]:
     It carries the same discipline as an exemption — a reason, a reviewer and
     a review date — because a baseline entry that nobody reviewed is a hole
     with a list in front of it.
+
+    It also carries the **mission** that migrates the site. An amnesty that
+    names no mission is the same hole with one more piece of paperwork: it
+    admits a finding without saying who will fix it, and nothing in the
+    tree then holds that promise.
     """
     return _entries("amnesty", key_is_field=False)
 
@@ -270,15 +283,23 @@ def _entries(
             for field in ("file", "reason", "reviewer", "reviewed_on")
             if not entry.get(field)
         ]
-        if not key_is_field and not entry.get("finding"):
-            missing.append("finding")
+        if key_is_field:
+            # An exemption names the rule it rests on.
+            if not entry.get("rule"):
+                missing.append("rule")
+        else:
+            if not entry.get("finding"):
+                missing.append("finding")
+            # An amnesty names the mission that migrates the site.
+            if not entry.get("mission"):
+                missing.append("mission")
         if missing:
             malformed.append(f"{key} (missing {', '.join(missing)})")
             continue
         if key_is_field:
-            out[(entry["file"], entry["field"])] = entry["reason"]
+            out[(entry["file"], entry["field"])] = entry
         else:
-            out[f"{entry['file']} :: {entry['finding']}"] = entry["reason"]
+            out[f"{entry['file']} :: {entry['finding']}"] = entry
     return out, malformed
 
 
@@ -376,15 +397,40 @@ def scan(path: Path) -> list[tuple[str, str, str]]:
 def finding_key(line: str) -> str:
     """The `(file, Struct::field)` key of a baseline line.
 
-    A baseline line is `<file>\\t<Struct>::<field>\\t<type>`. The type is
-    redundant — the type is a property of the site, not of the finding — so
-    the key is the file and the field, and a change of type does not
-    re-open an admitted site.
+    A baseline line is `<file>\\t<Struct>::<field>\\t<type>\\t<mission>`. The
+    type is redundant — the type is a property of the site, not of the
+    finding — so the key is the file and the field, and a change of type
+    does not re-open an admitted site. The **mission** is not part of the
+    key either: it names who will migrate the site, not which site it is.
     """
     parts = line.split("\t")
     if len(parts) < 2:
         return line.strip()
     return f"{parts[0]} :: {parts[1]}"
+
+
+def parse_baseline(text: str) -> tuple[dict[str, str], list[str]]:
+    """The baseline, keyed by the finding it admits, with its mission.
+
+    A baseline entry that names no **mission** is malformed, and a
+    malformed entry is a finding: an admitted site with nobody bound to
+    migrate it is the hole the amnesty record exists to prevent, written in
+    a different file.
+    """
+    admitted: dict[str, str] = {}
+    malformed: list[str] = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split("\t")
+        if len(parts) < 4 or not parts[3].strip():
+            malformed.append(stripped)
+            continue
+        # The key is the finding itself — file, struct, field and type — and
+        # the mission is what the entry carries alongside it.
+        admitted["\t".join(parts[:3])] = parts[3].strip()
+    return admitted, malformed
 
 
 def main() -> int:
@@ -405,20 +451,20 @@ def main() -> int:
             findings.append(f"{rel}\t{struct_name}::{field}\t{ftype}")
 
     baseline_path = ROOT / "scripts" / "lint-asserted-identity-baseline.txt"
-    baseline = set()
+    baseline: dict[str, str] = {}
+    baseline_malformed: list[str] = []
     if baseline_path.exists():
-        baseline = {
-            line.strip()
-            for line in baseline_path.read_text(encoding="utf-8").split("\n")
-            if line.strip() and not line.startswith("#")
-        }
+        baseline, baseline_malformed = parse_baseline(
+            baseline_path.read_text(encoding="utf-8")
+        )
+    malformed.extend(baseline_malformed)
 
     finding_set = set(findings)
     finding_keys = {finding_key(k) for k in finding_set}
     # A finding is **admitted** when the baseline already lists it, or when
     # an amnesty record covers it. Anything else is new.
     new = sorted(k for k in finding_set if k not in baseline and finding_key(k) not in pardon)
-    stale = sorted(baseline - finding_set)
+    stale = sorted(set(baseline) - finding_set)
     stale_pardon = sorted(set(pardon) - finding_keys)
 
     print(f"workspace member source files scanned: {len(crates())}")
@@ -426,24 +472,36 @@ def main() -> int:
     print(f"exempted: {len(exempt)} field(s)")
     if malformed:
         print(f"malformed exemption(s): {len(malformed)}")
-    print(f"baselined: {len(finding_set & baseline)} of {len(finding_set)} finding(s)")
+    print(f"baselined: {len(finding_set & set(baseline))} of {len(finding_set)} finding(s)")
     print(f"amnesty record(s): {len(pardon)}")
     print(f"stale baseline entries: {len(stale)}")
 
     if args.list_exemptions:
         print("\nexempted field(s):\n")
-        for (file, field), reason in sorted(exempt.items()):
+        for (file, field), entry in sorted(exempt.items()):
             print(f"  {file} :: {field}")
-            if reason:
-                print(f"      {reason}")
+            print(f"      rule: {entry.get('rule', '?')}")
+            if entry.get("reason"):
+                print(f"      {entry['reason']}")
         print("\namnesty record(s):\n")
-        for key, reason in sorted(pardon.items()):
+        for key, entry in sorted(pardon.items()):
             print(f"  {key}")
-            if reason:
-                print(f"      {reason}")
+            print(f"      mission: {entry.get('mission', '?')}")
+            if entry.get("reason"):
+                print(f"      {entry['reason']}")
         return 0
 
     if args.write_baseline:
+        # A malformed record is refused before the baseline is rewritten.
+        # A rewrite drops the malformed entry, and dropping it would turn a
+        # finding the tree cannot admit into a finding the tree has never
+        # seen — the baseline would absorb it by silence.
+        if malformed:
+            print("\nREFUSING to rewrite the baseline while a record is malformed:\n")
+            for k in malformed:
+                print(f"  {k}")
+            print()
+            return 1
         if new:
             print("\nREFUSING to widen the baseline. These findings are new, and a new\n"
                   "baseline entry needs an amnesty record — a reason, a reviewer and a\n"
@@ -452,17 +510,31 @@ def main() -> int:
                 print(f"  {k}")
             print()
             return 1
-        keep = sorted(k for k in finding_set if k in baseline or finding_key(k) in pardon)
+        # Every kept entry names the mission that migrates it: the baseline's
+        # own column when the entry was already there, and the amnesty
+        # record's when the entry is new and was admitted by one.
+        keep: list[str] = []
+        for k in sorted(finding_set):
+            mission = baseline.get(k)
+            if mission is None:
+                record = pardon.get(finding_key(k))
+                mission = record.get("mission", "?") if record else "?"
+            keep.append(f"{k}\t{mission}")
         baseline_path.write_text(
             "# Baseline of asserted identity strings on protocol input types.\n"
-            "# One entry per finding: <file>\\t<Struct>::<field>\\t<type>.\n"
+            "# One entry per finding: <file>\\t<Struct>::<field>\\t<type>\\t<mission>.\n"
+            "#\n"
+            "# The **mission** names the RFC-0975 mission that migrates the site. A\n"
+            "# baseline entry that names no mission is a finding: an entry nobody\n"
+            "# intends to migrate is an amnesty wearing a list's clothes, and it is\n"
+            "# the way the baseline rots into a permanent hole.\n"
             "#\n"
             "# These are the sites RFC-0975's missions migrate. The baseline\n"
             "# shrinks as they land: a finding that disappears is a stale entry\n"
             "# and the baseline must be rewritten -- a stale entry FAILS the build.\n"
             "# The baseline may only shrink: a finding that APPEARS is a new\n"
             "# asserted identity, and it fails the build unless an amnesty record\n"
-            "# (file, finding, reason, reviewer, reviewed_on) admits it in\n"
+            "# (file, finding, mission, reason, reviewer, reviewed_on) admits it in\n"
             "# scripts/lint-asserted-identity-exemptions.toml.\n"
             + "\n".join(keep)
             + ("\n" if keep else ""),
@@ -472,8 +544,10 @@ def main() -> int:
         return 0
 
     if malformed:
-        print("\nMALFORMED exemption(s) — an exemption without a reason, a reviewer or a\n"
-              "review date is not an exemption:\n")
+        print("\nMALFORMED record(s) — an exemption without a rule, a reason, a reviewer or a\n"
+              "review date is not an exemption; an amnesty without a mission, a reason, a\n"
+              "reviewer or a review date is not an amnesty; a baseline entry without a\n"
+              "mission is not an admission:\n")
         for k in malformed:
             print(f"  {k}")
         print()
@@ -487,10 +561,10 @@ def main() -> int:
             "\nRFC-0976 Rule G1: an identity is derived, never asserted. A protocol\n"
             "input carries the actor's public key and the boundary derives the\n"
             "canonical DID from it. If this field is the permanent exception\n"
-            "RFC-0976 Rule G6 sanctions, add it to the exemption list with a\n"
-            "reason and a reviewer; if it is a site a mission will migrate, add\n"
-            "an amnesty record (file, finding, reason, reviewer, reviewed_on) and\n"
-            "re-run with --write-baseline.\n"
+            "RFC-0976 Rule G6 sanctions, add it to the exemption list with the\n"
+            "rule it rests on, a reason and a reviewer; if it is a site a mission\n"
+            "will migrate, add an amnesty record (file, finding, mission, reason,\n"
+            "reviewer, reviewed_on) and re-run with --write-baseline.\n"
         )
         return 1
 

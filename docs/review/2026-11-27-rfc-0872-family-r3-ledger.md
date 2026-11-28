@@ -270,7 +270,7 @@ Missing negative cases (assignment question 8):
 - **No production path writes a non-canonical holder.** The only writers of the _stoolap_ `spend_ledger` are `seed` (`:492`, canonical-checked) and `try_deduct` (`:585`, canonical-checked); `grep` finds no other `INSERT/UPDATE spend_ledger` outside the crate's tests (`crates/quota-router-core/src/storage.rs` writes a _different_, schema-incompatible table of the same name, as `v007` documents). `raw_execute` is a public method whose only callers in the tree are the test fixtures — its "test-only" marking is honest about the code, though it is only a doc comment on a public method (R3-06).
 - **The migration is idempotent in the row set**: after a successful rewrite the rows are canonical, so a later open plans nothing and writes nothing (verified: a second reopen leaves the row count and the mapping count unchanged).
 - **The catalog entry is correct and the version pins are consistent**: `crates/quota-router-storage/src/migrations.rs:121-126` registers v021 (`create_did_migration_map`), and `tests/stoolap_idempotent_alter.rs` was moved from 20 to 21 for the first apply and the retry.
-- **The mapping table is created in the consumer crate** (`migrations/v021__create_did_migration_map.sql`), consistent with the `[[stoolap-general-purpose-db]]` convention the file's header states.
+- **The mapping table is created in the consumer crate** (`migrations/v021__create_did_migration_map.sql`), consistent with the consumer-side schema convention `docs/architecture/stoolap-integration.md` states.
 
 ## 4. Commands run and their exact results
 

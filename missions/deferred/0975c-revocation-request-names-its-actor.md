@@ -1,0 +1,116 @@
+---
+name: 0975c-revocation-request-names-its-actor
+description: "The revocation request names the identity to revoke and no caller identity reaches the check at all: the handler parses the DID, the write coordinator submits the hash, and the registry revokes the hash. Nothing ties the caller to the target, so any envelope the dispatcher admits can revoke any DID the registry knows. The gate's tuple-struct support surfaced this — a wire input whose only content is an asserted DID was invisible to it — and RFC-0975 Rule P3 makes the revoking party's key travel in the request."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-11-27T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0975
+    - RFC-0976
+    - 0976a-derived-identity-and-key-holder-proof
+---
+
+# Mission `0975c-revocation-request-names-its-actor`
+
+> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+>
+> RFC-0975 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
+> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
+> and complete: it moves to `missions/open/` when RFC-0975 is Accepted, and it moves
+> without being rewritten.
+
+## Status
+
+Deferred (2026-11-27) — RFC-0975 is Draft. This mission implements **RFC-0975 Phase 1
+(the revocation request)**.
+
+**This mission closes a live defect, not a design gap.** Any caller that reaches the
+revocation handler can revoke any identity the registry knows about.
+
+## RFC
+
+RFC-0975 (Networking): The Key Travels — the protocols that carry the holder's key
+
+## Dependencies
+
+Missions that must be completed before this one:
+
+- `missions/deferred/0976a-derived-identity-and-key-holder-proof.md` — the derived
+  identity and the proof the request carries.
+
+## Scope
+
+### In Scope
+
+- The revocation request in
+  `crates/octo-identity-resolver-node/src/handlers/registration.rs`: it gains the
+  revoking party's public key and a key-holder proof.
+- The boundary check: the derived identity must equal the target, and a revocation of
+  any other identity is refused.
+- The registry's write path in `crates/octo-ident-storage/src/did_registry.rs`, which
+  takes the key.
+
+### Out of Scope
+
+- **Any other authority that may revoke an identity.** The tree has none, and RFC-0975
+  Rule P3 says so: only the holder revokes its own identity. Adding an authority is a
+  design decision this mission does not make.
+- The revocation's **mechanism** — the registry's revoke call and its idempotence —
+  which is specified and implemented.
+
+## Acceptance Criteria
+
+- [ ] The revocation request carries the revoking party's public key and a key-holder
+      proof over the request body.
+- [ ] The boundary derives the identity from that key and **refuses** a revocation
+      whose target is not the derived identity. The refusal names both values.
+- [ ] A caller that does not hold the target's key **cannot** revoke it. A test asserts
+      this, and the test is mutation-checked: a boundary that skips the comparison must
+      turn it red.
+- [ ] The registry's write path takes the key, so the binding is discharged at the
+      boundary that stores the record rather than only in the handler.
+- [ ] The **baseline entry** for this site is removed when the migration lands, and
+      the gate's stale-entry check is what forces that removal — the entry cannot
+      outlive the finding.
+
+### Type Coverage
+
+| RFC type                  | Implemented by |
+| ------------------------- | -------------- |
+| The revocation request    | This mission   |
+| The revocation check      | This mission   |
+| The registry's write path | This mission   |
+
+No RFC type is left unaccounted for.
+
+### Implementation Guide
+
+- `docs/07-developers/key-travel-implementation-guide.md`
+
+## Claimant
+
+@username
+
+## Pull Request
+
+#
+
+## Notes
+
+**Why the gate did not see it.** `RevokeRequest` is a **tuple struct** — `pub struct
+RevokeRequest(pub String)` — and the scanner read named fields only. A wire input whose
+only content is an asserted identity was invisible to the scan that exists to find
+exactly that. The scanner now reads positional fields, and the first thing it found was
+this site.
+
+**What must not happen.**
+
+**Do not treat the revocation target as a subject.** A subject is the party being talked
+**about** — the target of a lookup. Here the subject and the actor are the same party,
+and confusing the two is how an assertion becomes a permission.
+
+**Do not widen the rule to "any admitted caller".** The rule is the holder revokes its
+own identity, and the tree has no other revocation authority. If one is wanted, it is a
+design decision that needs an RFC, not a widening of this check.

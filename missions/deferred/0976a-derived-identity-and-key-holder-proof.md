@@ -1,0 +1,149 @@
+---
+name: 0976a-derived-identity-and-key-holder-proof
+description: "The substrate can derive a DID from a key, but nothing in the tree holds an identity as a value: every identity field is a string, and a string carries no obligation. RFC-0976 gives the substrate a DerivedIdentity (a key plus the DID computed from it, with no constructor that takes a DID), an AuthenticatedIdentity (the derived identity plus a verified proof of possession), and the key-holder proof that separates 'this DID is the canonical DID of that key' from 'this presenter holds that key'. It also retires the two fabrications the tree still makes: the wallet's local Did(String) wrapper, and the fallback DID that CapabilitySigner reports for a key that has no identity form."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-11-27T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0976
+---
+
+# Mission `0976a-derived-identity-and-key-holder-proof`
+
+> **DEFERRED — blocked on an RFC that is not Accepted yet.**
+>
+> RFC-0976 is in `rfcs/draft/`, and `docs/BLUEPRINT.md` §Mission Lifecycle makes
+> "RFC Accepted" the trigger for a mission's `open` state. This mission is prepared
+> and complete: it moves to `missions/open/` when RFC-0976 is Accepted, and it moves
+> without being rewritten.
+
+## Status
+
+Deferred (2026-11-27) — RFC-0976 is Draft. This mission implements **RFC-0976 Phase 1
+(the primitive)** and carries its acceptance criteria TV-0976-1, -2, -3, -4 and -6.
+
+## RFC
+
+RFC-0976 (Networking): The Derived Identity — a DID that cannot be built from a string
+
+## Dependencies
+
+Missions that must be completed before this one:
+
+- None. This is the substrate the others build on.
+
+Missions that depend on this one:
+
+- `missions/deferred/0976b-asserted-identity-gate.md` — the gate baselines the sites
+  this mission's types make derivable.
+- Every RFC-0975 mission, which carries a key and derives an identity with the types
+  this mission builds.
+
+## Scope
+
+### In Scope
+
+- `DerivedIdentity`, `AuthenticatedIdentity`, `IdentityProof`, `ProofPurpose` and
+  `ProofContext` in `crates/octo-ident/src/lib.rs`.
+- The canonical body, encoded with the substrate's DCS functions from
+  `determin/src/dcs.rs`, called by path exactly as
+  `crates/octo-ident/src/signable_prefix.rs` already calls them.
+- The `Option<WireDid>` amendment of `CapabilitySigner::did()` in
+  `crates/octo-cap-macaroon/src/signer.rs`, and the retirement of the fallback DID.
+- The retirement of the wallet's local `Did(String)` wrapper in
+  `crates/octo-wallet/src/identity_record.rs`.
+- The by-key echo test, and the `from_public_key` derivation in
+  `crates/octo-ident/src/registry.rs`.
+
+### Out of Scope
+
+- **Any protocol change.** The payloads that carry the key are RFC-0975's missions.
+- The gate, which is `missions/deferred/0976b-asserted-identity-gate.md`.
+- The unverified marker, which is `missions/deferred/0976c-unverified-identity-marker.md`.
+- A curve beyond Ed25519. RFC-0976 records it as future work, and the identity here is
+  the Ed25519 key.
+
+## Acceptance Criteria
+
+- [ ] `DerivedIdentity` exists, is constructed from a 32-byte public key, and computes
+      its DID **inside** the constructor. There is **no** `from_did`, and no code path
+      anywhere in the workspace constructs a `DerivedIdentity` from a string. A test
+      asserts the absence of the constructor by name.
+- [ ] `AuthenticatedIdentity` can only be produced by `authenticate`, and it holds the
+      derived identity and the proof that was verified.
+- [ ] The signed body is **DCS** (RFC-0126 Part 3), built from
+      `dcs_serialize_bytes`, `dcs_serialize_string` and `dcs_serialize_struct` by path.
+      No JSON encoder is reachable from the body's construction, and the test vector
+      pins the **expected bytes**, not merely the properties.
+- [ ] The body binds the algorithm, the purpose, the context and the identity. A proof
+      made for one purpose does not verify for another, and a proof made for one
+      context does not verify in another.
+- [ ] The body carries **no epoch and no timestamp**. A test asserts that the
+      serialized body contains neither, and that the context is the digest of the
+      request the proof authorizes — computed over that request's fields **excluding the
+      proof itself**.
+- [ ] `CapabilitySigner::did()` returns `Option<WireDid>`. A signer whose key is not 32
+      bytes wide returns `None`, and **no DID is fabricated** for it. Every call site
+      that consumes the result handles the `None` case explicitly.
+- [ ] The wallet's `Did(String)` wrapper is retired: no call site constructs one, and
+      the type is either removed or reduced to a type alias of the substrate's
+      `WireDid`.
+- [ ] The by-key echo test accepts the canonical form and the signature form of **one**
+      key, and refuses everything else — the legacy hex spelling, a scoped DID, and a
+      string that is not a DID.
+- [ ] The derivation is unchanged from RFC-0873 §A1: one BLAKE3 hash and one
+      base58btc encode, and the vector for a known key matches RFC-0873's vector.
+
+### Type Coverage
+
+| RFC type                  | Implemented by  |
+| ------------------------- | --------------- |
+| `DerivedIdentity`         | This mission    |
+| `AuthenticatedIdentity`   | This mission    |
+| `IdentityProof`           | This mission    |
+| `ProofPurpose`            | This mission    |
+| `ProofContext`            | This mission    |
+| `CapabilitySigner::did()` | This mission    |
+| The canonical body        | This mission    |
+| The by-key echo test      | This mission    |
+| `UnverifiedIdentity`      | Mission `0976c` |
+| `UnverifiedReason`        | Mission `0976c` |
+
+No RFC type is left unaccounted for.
+
+### Implementation Guide
+
+- `docs/07-developers/derived-identity-implementation-guide.md`
+
+## Claimant
+
+@username
+
+## Pull Request
+
+#
+
+## Notes
+
+**Why the proof is not optional.** A derived identity says "this DID is the canonical
+DID of this key". A public key is public, so that statement can be made about anyone.
+The proof is what turns it into "this presenter holds that key", and RFC-0976 Rule G1
+makes the verification a **precondition** rather than a call a boundary may skip.
+
+**What must not happen.**
+
+**Do not add a `from_did` "for convenience".** That constructor is the whole defect:
+it would let a caller build an identity whose DID contradicts its key, and the type
+would no longer carry the invariant. If a call site needs an identity from a DID, the
+answer is that the call site needs the key.
+
+**Do not fabricate an identity for a key of another width.** The STARK-Schnorr prover key
+is not a holder identity and keeps its own verification path; the retirement of the
+fallback DID is scoped to the DID derivation, and RFC-0009's model of one identity under
+several algorithms is unaffected.
+
+**Do not put an epoch or a timestamp in the body.** The tree has no authority epoch for
+an identity, and the only `Epoch` it has is the governance-pulse counter, which is
+clock-derived. A proof's lifetime is its context.

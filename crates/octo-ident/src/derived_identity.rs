@@ -339,7 +339,7 @@ impl std::fmt::Debug for ProofContext {
 /// Resolve the actor a request names.
 ///
 /// RFC-0975 §Algorithms:
-/// ```
+/// ```text
 /// resolve_actor(public_key, purpose, context, proof) -> AuthenticatedIdentity:
 ///     return authenticate(public_key, purpose, context, proof)?
 /// ```

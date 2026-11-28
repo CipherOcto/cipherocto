@@ -93,7 +93,14 @@ pub struct WalletIndex {
     /// arrive after the migration — from a peer, from a capability token
     /// minted before the switch, from an operator's notes — and the
     /// mapping is what lets the wallet recognize such a DID as an
-    /// identity it already knows rather than as a stranger.
+    /// identity **the index still holds** rather than as a stranger.
+    ///
+    /// The mapping is not re-validated against the record set, so a
+    /// carried-forward entry may name a DID the index no longer holds
+    /// (the operator removed that record from the editable
+    /// `store.json`). Such an entry resolves to `IdentityNotFound`, not
+    /// to a wrong record: the lookup consults the map only after a
+    /// direct record lookup misses.
     ///
     /// Absent from a version-1 index, and `serde(default)` so such an
     /// index still parses.
@@ -177,6 +184,15 @@ pub struct WalletStore {
     root: PathBuf,
     index: WalletIndex,
     vault: Vault,
+    /// Why the RFC-0873 index migration did not finish, when it did not.
+    ///
+    /// RFC-0873 §Data Migration Mechanism, item 5: a migration that
+    /// cannot finish leaves the artifact unmigrated and **readable in
+    /// its pre-migration form**. So the store opens with the index as it
+    /// was found, and the reason is recorded here rather than the open
+    /// being refused — refusing would leave the wallet unopenable, which
+    /// is the opposite of what the rule asks for.
+    migration_abort: Option<String>,
 }
 
 /// Resolution outcome for the home resolver. Used internally; the
@@ -233,9 +249,12 @@ impl WalletStore {
 
     /// The index, for a caller that needs to read it whole.
     ///
-    /// The index's `old_to_new` mapping (RFC-0873 A6) is what the agent
-    /// registry's rewrite uses as its key source, so the registry
-    /// migration needs the index and not only a DID lookup.
+    /// The agent registry's rewrite takes its **key source** from
+    /// [`Self::canonical_did_by_key`] — the map from a key (its
+    /// lowercase hex) to that key's canonical DID — and not from the
+    /// index's `old_to_new` DID mapping, which is keyed by a retired
+    /// *spelling* rather than by a key. So the registry migration needs
+    /// the index, and not only a DID lookup.
     #[must_use]
     pub fn index(&self) -> &WalletIndex {
         &self.index
@@ -290,7 +309,7 @@ impl WalletStore {
         if root.exists() {
             Self::correct_dir_perms(&root)?;
         }
-        let index = Self::read_or_init_index(&root)?;
+        let (index, migration_abort) = Self::read_or_init_index(&root)?;
         let vault = Vault::open_lazy(root.join("seed"));
         // R24: the slots directory gets the SAME repair-on-open policy
         // the root has, and it did not have one. The root is corrected
@@ -311,7 +330,23 @@ impl WalletStore {
         if seed_dir.exists() {
             Self::correct_dir_perms(&seed_dir)?;
         }
-        Ok(Self { root, index, vault })
+        Ok(Self {
+            root,
+            index,
+            vault,
+            migration_abort,
+        })
+    }
+
+    /// Why the RFC-0873 index migration did not finish, when it did not.
+    ///
+    /// `None` means the migration finished — or that there was nothing
+    /// to migrate. `Some(detail)` means the migration could not finish
+    /// and the store is serving the index in its pre-migration form
+    /// (RFC-0873 §Data Migration Mechanism, item 5).
+    #[must_use]
+    pub fn migration_abort(&self) -> Option<&str> {
+        self.migration_abort.as_deref()
     }
 
     /// Re-read `store.json` from disk into the in-memory index. Used by
@@ -322,7 +357,9 @@ impl WalletStore {
     /// Returns `WalletError::Io` on filesystem failure,
     /// `WalletError::KeystoreVersion` on an unknown schema version.
     pub fn reload(&mut self) -> Result<(), WalletError> {
-        self.index = Self::read_or_init_index(&self.root)?;
+        let (index, migration_abort) = Self::read_or_init_index(&self.root)?;
+        self.index = index;
+        self.migration_abort = migration_abort;
         Ok(())
     }
 
@@ -412,14 +449,14 @@ impl WalletStore {
         Ok(())
     }
 
-    fn read_or_init_index(root: &Path) -> Result<WalletIndex, WalletError> {
+    fn read_or_init_index(root: &Path) -> Result<(WalletIndex, Option<String>), WalletError> {
         let path = root.join("store.json");
         if !path.exists() {
-            return Ok(WalletIndex::default());
+            return Ok((WalletIndex::default(), None));
         }
         let bytes = fs::read(&path)?;
         if bytes.is_empty() {
-            return Ok(WalletIndex::default());
+            return Ok((WalletIndex::default(), None));
         }
         let index: WalletIndex = serde_json::from_slice(&bytes)
             .map_err(|e| WalletError::KeystoreParse(format!("store.json deserialize: {e}")))?;
@@ -445,45 +482,93 @@ impl WalletStore {
         // rather than at each call site because the alternative is a
         // store that opens and then answers questions about the wrong
         // identities.
-        let mut index = if index.version == crate::index_migration::LEGACY_WALLET_INDEX_VERSION
-        {
-            let mut outcome = crate::index_migration::migrate_index_to_v2(&index)?;
-            // The migrated index is **validated before it is written**.
+        // An index needs migrating when it is at the old version, **or**
+        // when it still carries a retired spelling in a lookup-bearing
+        // position. The second case is a version-2 file that was edited
+        // by hand or written by a build that did not enforce the form:
+        // the reader enforces the same predicate the writer does, so
+        // such a file is migrated on read rather than served.
+        let needs_migration = index.version == crate::index_migration::LEGACY_WALLET_INDEX_VERSION
+            || !Self::lookup_bearing_dids_are_canonical(&index);
+
+        let mut migration_abort: Option<String> = None;
+        let mut index = if needs_migration {
+            // The migration is attempted, and its outcome decides what
+            // the store serves:
             //
-            // RFC-0873 §Data Migration Mechanism, item 5: a migration
-            // that cannot finish leaves the artifact unmigrated and
-            // readable in its pre-migration form. Writing first and
-            // validating second breaks that: a version-1 index whose two
-            // records re-mint to the same canonical DID produces an index
-            // the reader refuses — and the refusal would arrive *after*
-            // the version-1 file had already been replaced, leaving a
-            // version-2 file the reader also refuses. The artifact would
-            // be unreadable for good.
-            Self::validate_index_structure(&mut outcome.index)?;
-            // The migrated index is written back so the next open reads
-            // version 2 and the migration is not repeated. A failure to
-            // write is not fatal: the migration is deterministic, so the
-            // next open migrates again and lands on the same index. The
-            // in-memory index is already correct either way.
-            if let Err(e) = write_index_atomically(root, &outcome.index) {
-                // A write failure is reported, not swallowed: the
-                // operator should know their index is still version 1
-                // on disk.
-                return Err(WalletError::IndexMigrationAborted {
-                    detail: format!(
-                        "the version-1 wallet index was migrated in memory but could not be \
-                         written back: {e}. The index on disk is still version 1 and will be \
-                         migrated again on the next open."
-                    ),
-                });
+            // - it finishes: the migrated index is **validated before it
+            //   is written** (RFC-0873 §Data Migration Mechanism, item
+            //   5), then written back so the next open does not repeat
+            //   the work.
+            // - it cannot finish: the artifact stays unmigrated and
+            //   **readable in its pre-migration form**, and the reason is
+            //   recorded on the store.
+            //
+            // Writing before validating breaks the first case: a
+            // version-1 index whose two records re-mint to the same
+            // canonical DID produces an index the reader refuses, and the
+            // refusal would arrive *after* the version-1 file had
+            // already been replaced — leaving a version-2 file the
+            // reader also refuses. The artifact would be unreadable for
+            // good.
+            let outcome = match crate::index_migration::migrate_index_to_v2(&index) {
+                Ok(outcome) => Some(outcome),
+                Err(WalletError::IndexMigrationAborted { detail }) => {
+                    migration_abort = Some(detail);
+                    None
+                }
+                Err(e) => return Err(e),
+            };
+
+            let Some(outcome) = outcome else {
+                // The migration could not finish: the artifact stays as
+                // it is, readable in its pre-migration form.
+                return Ok((index, migration_abort));
+            };
+            let mut migrated = outcome.index;
+            if let Err(e) = Self::validate_index_structure(&mut migrated) {
+                migration_abort = Some(e.to_string());
+                index
+            } else {
+                // A write failure is reported rather than swallowed: the
+                // operator should know their index is still version 1 on
+                // disk. The migration is deterministic, so the next open
+                // migrates again and lands on the same index.
+                if let Err(e) = write_index_atomically(root, &migrated) {
+                    return Err(WalletError::IndexMigrationAborted {
+                        detail: format!(
+                            "the version-1 wallet index was migrated in memory but could not be \
+                             written back: {e}. The index on disk is still version 1 and will be \
+                             migrated again on the next open."
+                        ),
+                    });
+                }
+                migrated
             }
-            outcome.index
         } else {
             index
         };
 
         Self::validate_index_structure(&mut index)?;
-        Ok(index)
+        Ok((index, migration_abort))
+    }
+
+    /// Whether every DID a caller can resolve by is in the canonical
+    /// identity form.
+    ///
+    /// A **lookup-bearing** DID is a record's own DID and the active
+    /// pointer: those are the two things a caller names an identity by.
+    /// A rotation event's successor that is not among the records is
+    /// marked not-lookup-bearing, so it is not part of this test.
+    fn lookup_bearing_dids_are_canonical(index: &WalletIndex) -> bool {
+        index.records.iter().all(|record| {
+            crate::index_migration::is_canonical_identity_did(record.did.as_str())
+        }) && index
+            .active_did
+            .as_ref()
+            .is_none_or(|active| {
+                crate::index_migration::is_canonical_identity_did(active.as_str())
+            })
     }
 
     /// Reject an index whose records carry the same DID twice, and put
@@ -1979,7 +2064,8 @@ mod tests {
     fn read_or_init_index_on_missing_root_yields_default() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().join("does-not-exist");
-        let idx = WalletStore::read_or_init_index(&root).expect("init");
+        let (idx, abort) = WalletStore::read_or_init_index(&root).expect("init");
+        assert!(abort.is_none(), "a fresh index has nothing to migrate");
         assert_eq!(idx.version, WALLET_INDEX_VERSION);
         assert!(idx.active_did.is_none());
         assert!(idx.records.is_empty());
@@ -1991,7 +2077,7 @@ mod tests {
         let root = dir.path().join("wallet");
         let original = WalletIndex::default();
         write_index_atomically(&root, &original).expect("write");
-        let read_back = WalletStore::read_or_init_index(&root).expect("read");
+        let (read_back, _abort) = WalletStore::read_or_init_index(&root).expect("read");
         assert_eq!(read_back.version, original.version);
         assert_eq!(read_back.active_did, original.active_did);
         assert_eq!(read_back.records.len(), original.records.len());
@@ -5265,6 +5351,7 @@ mod verification_method_persistence_tests {
 
     fn store_record(root: &std::path::Path, did: &Did) -> IdentityRecord {
         WalletStore::read_or_init_index(root)
+            .map(|(index, _abort)| index)
             .expect("read")
             .record(did)
             .expect("record")

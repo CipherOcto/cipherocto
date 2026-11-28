@@ -19,7 +19,9 @@
 //!
 //! `register_agent` is a pure function of `(manifest_digest, active_did)`:
 //! the same inputs produce the same `agent_id`. Duplicate registrations
-//! are detected by `agent_id` equality and emit `AgentAlreadyExists`.
+//! are detected by `agent_id` equality **and** by the manifest's stable
+//! `manifest_id` (the RFC-0873 migration moves the `agent_id` without
+//! moving the `manifest_id`), and emit `AgentAlreadyExists`.
 //! Cross-replica determinism is preserved as long as the process-global
 //! registry state matches; Phase 1 is in-process only.
 
@@ -84,6 +86,13 @@ pub(crate) struct AgentRegistryState {
     /// that "left untouched" is a fact the operator should be able to
     /// read, not a silent outcome.
     pub(crate) untouched_holder_dids: Vec<String>,
+    /// Why the registry could not be hydrated, when it could not.
+    ///
+    /// A hydration failure used to be swallowed: the registry started
+    /// empty and the caller saw "no agents" — which reads exactly like
+    /// an agent list that happens to be empty. The error is recorded
+    /// here instead, and the CLI reports it.
+    pub(crate) hydration_error: Option<String>,
 }
 
 static AGENT_REGISTRY: OnceLock<Mutex<AgentRegistryState>> = OnceLock::new();
@@ -101,12 +110,14 @@ pub(crate) fn registry() -> &'static Mutex<AgentRegistryState> {
                 wallet_root: Some(hydrated.wallet_root),
                 old_to_new_agent_id: hydrated.old_to_new_agent_id,
                 untouched_holder_dids: hydrated.untouched_holder_dids,
+                hydration_error: None,
             }),
-            Err(_) => Mutex::new(AgentRegistryState {
+            Err(e) => Mutex::new(AgentRegistryState {
                 records: BTreeMap::new(),
                 wallet_root: None,
                 old_to_new_agent_id: BTreeMap::new(),
                 untouched_holder_dids: Vec::new(),
+                hydration_error: Some(e.to_string()),
             }),
         }
     })
@@ -143,9 +154,10 @@ fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
     // filed under, because the condition is about the key. An entry
     // whose holder DID names a key the index does not hold is left
     // untouched and reported; so is one whose holder DID is not an
-    // identity form at all — the determinism placeholder the agent
-    // path writes is not an identity, and rewriting it would break the
-    // agent path's own equality check.
+    // identity form at all — a placeholder such as
+    // `did:octo:determinism-<uuid>` is not an identity, and rewriting
+    // it would break the agent path's own equality check. No production
+    // path writes such a value; it appears in test fixtures only.
     let migrated = agent_persist::migrate_registry_to_canonical(
         &persisted,
         &store.canonical_did_by_key(),
@@ -182,6 +194,7 @@ fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
                 registered_at_unix: p.registered_at_unix,
                 state: p.state,
                 transitioning: false,
+                signature_stale: p.signature_stale,
             },
         );
     }
@@ -242,6 +255,7 @@ pub(crate) fn persist_state(state: &AgentRegistryState) -> Result<(), WalletErro
                         holder_did: r.holder_did.as_str().to_owned(),
                         registered_at_unix: r.registered_at_unix,
                         state: r.state,
+                        signature_stale: r.signature_stale,
                     },
                 )
             })
@@ -281,6 +295,16 @@ pub(crate) struct AgentRecord {
     /// Additive; forward-compat for future persistence serialization
     /// (the struct is currently in-memory only).
     pub(crate) transitioning: bool,
+    /// Whether the manifest's `signature_hex` no longer signs the bytes
+    /// on disk.
+    ///
+    /// Set by the RFC-0873 migration: rewriting the manifest's holder
+    /// DID changes the manifest's canonical JSON, and the holder's
+    /// signature was made over the pre-migration JSON. The holder's key
+    /// is not available at migration time, so the signature cannot be
+    /// re-made there; the residual is recorded and surfaced instead of
+    /// being hidden. A record registered normally is never stale.
+    pub(crate) signature_stale: bool,
 }
 
 /// Canonical agent manifest wire form — RFC-0002 §Agent Manifest.
@@ -772,6 +796,139 @@ pub fn lookup_agent(caller_did: &Did, uuid: Uuid) -> Result<AgentManifest, Walle
     Ok(record.manifest.clone())
 }
 
+/// Why the agent registry could not be hydrated, when it could not.
+///
+/// A registry that could not be read is not an empty registry. The
+/// error is recorded here so a caller can tell the two apart instead of
+/// reading "no agents" for a registry it never read.
+#[must_use]
+pub fn agent_registry_hydration_error() -> Option<String> {
+    registry()
+        .lock()
+        .map_or(None, |state| state.hydration_error.clone())
+}
+
+/// Register an agent into a registry state, refusing a duplicate.
+///
+/// The decision lives in its own function so it can be exercised
+/// without the process-global registry: `crate::cli_fns::register_agent`
+/// locks the global state, calls this, and persists the result.
+///
+/// Two refusals, in this order:
+///
+/// 1. the derived `agent_id` is already a key of the registry — the
+///    operator submitted the same manifest twice;
+/// 2. a record for the **same manifest id and the same holder** is
+///    already there. The second refusal is what RFC-0873 forces: the
+///    migration moves the `agent_id` of an already-registered agent
+///    (the manifest's digest covers the `signature_hex` the rewrite
+///    leaves stale), so the id alone cannot recognise the agent, and
+///    without the second refusal a re-registration would insert a
+///    second record for one agent.
+///
+/// The holder is compared canonically (RFC-0873 Rule F4), so a retired
+/// spelling of the holder DID and its canonical form are one identity.
+pub(crate) fn register_into_state(
+    state: &mut AgentRegistryState,
+    manifest: &AgentManifest,
+    active_did: &Did,
+) -> Result<Uuid, WalletError> {
+    let agent_id = crate::agent_id::agent_id_for(manifest, active_did.as_str());
+    if state.records.contains_key(&agent_id) {
+        return Err(WalletError::AgentAlreadyExists(agent_id));
+    }
+    if let Some(existing) = existing_agent_id(
+        state
+            .records
+            .iter()
+            .map(|(key, record)| (*key, &record.manifest, record.holder_did.as_str())),
+        manifest.manifest_id,
+        active_did.as_str(),
+    ) {
+        return Err(WalletError::AgentAlreadyExists(existing));
+    }
+    let registered_at_unix = crate::cli_fns::now_unix_secs();
+    state.records.insert(
+        agent_id,
+        AgentRecord {
+            manifest: manifest.clone(),
+            holder_did: active_did.clone(),
+            registered_at_unix,
+            state: AgentState::Registered,
+            transitioning: false,
+            // A freshly registered manifest carries the holder's own
+            // signature over the manifest as submitted, so it is not
+            // stale.
+            signature_stale: false,
+        },
+    );
+    Ok(agent_id)
+}
+
+/// The registry key of the record that already holds the agent with
+/// this manifest id for this holder — if one exists.
+///
+/// **Why the manifest id and not the `agent_id`.** RFC-0873: the
+/// migrated `agent_id` is derived over the **rewritten** manifest, whose
+/// digest covers the manifest's `signature_hex`, and the holder's
+/// signature covers the manifest's canonical JSON — so rewriting the
+/// holder DID changes the signature, the digest, and with them the id.
+/// The migrated id is therefore *not* the id the register path derives
+/// for the same agent, and comparing `agent_id`s alone cannot detect
+/// that the agent is already registered: a re-registration of an
+/// already-migrated agent would land on a second id and insert a
+/// second record for one agent. The manifest's `manifest_id` is the
+/// agent's stable identifier, and the migration does not touch it, so
+/// it is what the register path compares.
+///
+/// The holder is compared **canonically** (RFC-0873 Rule F4): a retired
+/// spelling of the holder DID and its canonical form are one identity,
+/// so a re-registration under either spelling is the same agent. A
+/// holder that cannot be read as an identity compares as "not the same",
+/// so a non-identity placeholder never blocks a registration.
+#[must_use]
+pub fn existing_agent_id<'a, I>(
+    entries: I,
+    manifest_id: Uuid,
+    holder_did: &str,
+) -> Option<Uuid>
+where
+    I: IntoIterator<Item = (Uuid, &'a AgentManifest, &'a str)>,
+{
+    entries.into_iter().find_map(|(key, manifest, record_holder)| {
+        (manifest.manifest_id == manifest_id
+            && octo_ident::did_forms::identity_dids_equal(record_holder, holder_did))
+        .then_some(key)
+    })
+}
+
+/// The agents whose stored manifest carries a **stale signature**.
+///
+/// RFC-0002 §Agent Manifest: the `signature_hex` is the holder's
+/// signature over the canonical JSON of the manifest's other fields.
+/// The RFC-0873 migration rewrites the manifest's holder DID, so that
+/// JSON changes and the signature no longer signs the bytes on disk.
+/// The holder's key is not at hand at migration time, so the signature
+/// cannot be re-made there; the residual is recorded instead of being
+/// hidden, and this list is how a caller learns of it.
+///
+/// Each entry is the manifest's id (the id `octo agent list` shows)
+/// and the record's holder DID.
+#[must_use]
+pub fn stale_signature_agents() -> Vec<(Uuid, String)> {
+    registry()
+        .lock()
+        .map(|state| {
+            state
+                .records
+                .values()
+                .filter(|record| record.signature_stale)
+                .map(|record| (record.manifest.manifest_id, record.holder_did.as_str().to_owned()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The holder DIDs the RFC-0873 migration **left untouched**.
 ///
 /// An entry whose holder DID names a key the wallet's identity index
@@ -1050,6 +1207,47 @@ mod tests {
             created_at_unix: 1_700_000_000,
             signature_hex: "00".repeat(64),
         }
+    }
+
+    /// The register path refuses a re-registration of an agent whose
+    /// `agent_id` moved.
+    ///
+    /// The RFC-0873 migration rewrites the manifest's holder DID, which
+    /// moves the manifest's digest and with it the `agent_id` — so the
+    /// id alone cannot recognise the agent. The manifest's
+    /// `manifest_id` does not move, so the register path compares it
+    /// (and the holder) and refuses the duplicate.
+    #[test]
+    fn a_re_registration_of_an_agent_whose_id_moved_is_refused() {
+        let manifest = sample_manifest();
+        let holder = Did(manifest.holder_did.clone());
+        let mut state = AgentRegistryState {
+            records: BTreeMap::new(),
+            wallet_root: None,
+            old_to_new_agent_id: BTreeMap::new(),
+            untouched_holder_dids: Vec::new(),
+            hydration_error: None,
+        };
+
+        let first = register_into_state(&mut state, &manifest, &holder).expect("registered");
+        assert_eq!(state.records.len(), 1, "the agent is registered");
+
+        // The same manifest under the same holder is a duplicate.
+        let err = register_into_state(&mut state, &manifest, &holder)
+            .expect_err("the same manifest twice is a duplicate");
+        assert!(
+            matches!(err, WalletError::AgentAlreadyExists(_)),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(state.records.len(), 1, "and no second record was inserted");
+
+        // The same manifest id under a **different** holder is a
+        // different agent: it is registered.
+        let other_holder = Did("did:octo:zOther".to_owned());
+        let second =
+            register_into_state(&mut state, &manifest, &other_holder).expect("a second agent");
+        assert_ne!(first, second, "a different holder is a different agent");
+        assert_eq!(state.records.len(), 2, "both agents are registered");
     }
 
     #[test]

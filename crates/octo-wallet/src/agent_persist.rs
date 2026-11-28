@@ -78,6 +78,26 @@ pub struct PersistedRecord {
     /// `Registered` for new records; mutated additively by the
     /// `Registered → Running` and `Running → Terminated` edges.
     pub state: AgentState,
+    /// Whether the manifest's `signature_hex` no longer signs the bytes
+    /// on disk.
+    ///
+    /// **Why the flag exists.** RFC-0002 §Agent Manifest: the
+    /// `signature_hex` is the holder's signature over the canonical JSON
+    /// of the manifest's other fields. The RFC-0873 migration rewrites
+    /// the manifest's holder DID, so the canonical JSON changes and the
+    /// signature no longer signs it. The holder's key is **not** at hand
+    /// at migration time, so the signature cannot be re-made there; the
+    /// residual is recorded instead of being hidden, and the CLI
+    /// surfaces it so the operator knows the manifest must be
+    /// re-signed.
+    ///
+    /// The flag lives on the **registry record**, not on the manifest:
+    /// RFC-0002's manifest wire form is unchanged by this RFC.
+    ///
+    /// `serde(default)` so a registry written before the migration
+    /// still parses.
+    #[serde(default)]
+    pub signature_stale: bool,
 }
 
 /// On-disk shape of the full registry: a flat object keyed by
@@ -114,31 +134,15 @@ pub struct RegistryMigration {
     pub old_to_new_agent_id: BTreeMap<Uuid, Uuid>,
     /// The holder DIDs that were **left untouched**, each named.
     ///
-    /// A value that is not a DID form — the determinism placeholder the
-    /// agent path writes — is not a DID and is not rewritten. A value
+    /// A value that is not a DID form — a placeholder such as
+    /// `did:octo:determinism-<uuid>`, which no production path writes
+    /// — is not a DID and is not rewritten. A value
     /// that is a DID form but a key the wallet's identity index does
     /// not know is left untouched too: the rewrite's key source is the
     /// index, and there is no key to re-mint from.
     pub untouched_holder_dids: Vec<String>,
 }
 
-/// Migrate the agent registry's holder DIDs to the canonical identity
-/// form and re-key it (RFC-0873 Rules F10/F11).
-///
-/// **The key source is the wallet's identity index.** A registry entry
-/// whose `holder_did` is a legacy hex spelling of a key the index knows
-/// is rewritten to that key's canonical DID, and the entry's `agent_id`
-/// is recomputed over the new holder DID — the id is derived from the
-/// holder DID, so rewriting the DID moves the id (Rule F10). The
-/// old-to-new id mapping is recorded.
-///
-/// A value that is not a DID form is left untouched: the determinism
-/// placeholder the agent path writes (`did:octo:determinism-<uuid>`)
-/// is not an identity, and rewriting it would break the agent path's
-/// own equality check.
-///
-/// **The migration is idempotent.** An entry already in the canonical
-/// form is not rewritten, so its id does not move, and a second pass
 /// The lowercase hex of a key — how the identity index names it.
 fn hex_of(key: &[u8; 32]) -> String {
     use std::fmt::Write as _;
@@ -149,6 +153,28 @@ fn hex_of(key: &[u8; 32]) -> String {
     out
 }
 
+/// Migrate the agent registry's holder DIDs to the canonical identity
+/// form and re-key it (RFC-0873 Rules F10/F11).
+///
+/// **The key source is the wallet's identity index**, read as the map
+/// from a **key** (its lowercase hex) to that key's canonical DID
+/// (`WalletStore::canonical_did_by_key`) — not as the index's
+/// old-to-new DID mapping, which is keyed by a *spelling* and would
+/// rewrite one retired spelling of a key and leave the other. A
+/// registry entry whose `holder_did` is a legacy hex spelling of a key
+/// the index knows is rewritten to that key's canonical DID, and the
+/// entry's `agent_id` is recomputed over the new holder DID — the id is
+/// derived from the holder DID, so rewriting the DID moves the id
+/// (Rule F10). The old-to-new id mapping is recorded.
+///
+/// A value that is not a DID form is left untouched: a placeholder such
+/// as `did:octo:determinism-<uuid>` is not an identity, and rewriting
+/// it would break the agent path's own equality check. No production
+/// path writes such a value — it appears in test fixtures only — but
+/// the rule holds for any value that is not a DID form.
+///
+/// **The migration is idempotent.** An entry already in the canonical
+/// form is not rewritten, so its id does not move, and a second pass
 /// over a migrated registry changes nothing.
 pub fn migrate_registry_to_canonical(
     registry: &PersistedRegistry,
@@ -188,10 +214,10 @@ pub fn migrate_registry_to_canonical(
             }
         } else {
             // Not a legacy hex form: a canonical DID (already canonical)
-            // or a value that is not a DID form at all (the determinism
-            // placeholder the agent path writes). Both are left
-            // untouched, and the value that is not a DID form is
-            // reported.
+            // or a value that is not a DID form at all (a placeholder
+            // such as `did:octo:determinism-<uuid>`; no production
+            // path writes one). Both are left untouched, and the value
+            // that is not a DID form is reported.
             if octo_ident::did_forms::parse_identity_did(&record.holder_did).is_err() {
                 untouched_holder_dids.push(record.holder_did.clone());
             }
@@ -201,25 +227,58 @@ pub fn migrate_registry_to_canonical(
         // **digest** is computed over the manifest's canonical JSON, which
         // contains that field. RFC-0873's inventory row for this artifact
         // says: "the manifest digest and the record's `agent_id` are
-        // recomputed". So the manifest's holder DID is rewritten as well,
-        // and the id is derived over the rewritten manifest — otherwise the
-        // digest would still be a digest of the retired spelling, and the
-        // id would not be the id the register path derives for the same
-        // agent once its manifest carries the canonical DID.
+        // recomputed". So a record that **moved** has its manifest's
+        // holder DID rewritten as well, and the id is derived over the
+        // rewritten manifest.
+        //
+        // A record that did **not** move is left completely alone —
+        // manifest included. The manifest's holder DID is its own field,
+        // and overwriting it with a record's untouched spelling would put
+        // a retired spelling into an identity field the migration was
+        // supposed to leave alone: a canonical or scoped manifest holder
+        // would be replaced by the retired spelling of the record's
+        // holder, and the manifest's digest — and with it the agent's
+        // id — would move for an entry that was not rewritten at all.
+        //
+        // **The migrated id is not the id the register path derives for
+        // the same agent.** The manifest's digest covers the manifest's
+        // `signature_hex`, and the holder's signature covers the
+        // manifest's canonical JSON — so rewriting the holder DID
+        // changes the signature, the digest, and with them the id. The
+        // id the register path derives is the id over the manifest as
+        // the operator re-signs it, which is a different id. The
+        // register path therefore detects the duplicate by the
+        // manifest's stable `manifest_id` (which the migration does not
+        // touch) rather than by the `agent_id` alone; see
+        // `crate::agent::existing_agent_id`.
         //
         // The manifest's `signature_hex` was made over the manifest as it
-        // was authored, so after this rewrite it no longer signs the bytes
-        // on disk. That is a consequence of the RFC's own instruction, not
-        // a choice: the holder re-signs the manifest when it re-registers.
+        // was authored, so after a rewrite it no longer signs the bytes
+        // on disk. The holder's key is not available at migration time,
+        // so the signature cannot be re-made here; the residual is
+        // **recorded** (`signature_stale`) and surfaced to the caller,
+        // and the holder re-signs the manifest when it re-registers.
+        let moved = canonical != record.holder_did;
         let mut manifest = record.manifest.clone();
-        manifest.holder_did.clone_from(&canonical);
-        let new_agent_id = crate::agent_id::agent_id_for(&manifest, &canonical);
+        if moved {
+            manifest.holder_did.clone_from(&canonical);
+        }
+        let new_agent_id = if moved {
+            crate::agent_id::agent_id_for(&manifest, &canonical)
+        } else {
+            // The entry did not move, so its id does not move either.
+            *agent_id
+        };
         if new_agent_id != *agent_id {
             old_to_new_agent_id.insert(*agent_id, new_agent_id);
         }
         let mut record = record.clone();
         record.holder_did = canonical;
         record.manifest = manifest;
+        // The staleness is a property of the manifest, and it is
+        // carried forward: a record that was already stale stays stale,
+        // and a record that moved becomes stale.
+        record.signature_stale = record.signature_stale || moved;
         records.insert(new_agent_id, record);
     }
 
@@ -381,6 +440,7 @@ mod tests {
             holder_did: "did:octo:placeholder".to_string(),
             registered_at_unix: 1_700_000_001,
             state: AgentState::Registered,
+            signature_stale: false,
         }
     }
 

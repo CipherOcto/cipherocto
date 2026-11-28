@@ -41,7 +41,9 @@
 //! `old_to_new`), not only in memory. A legacy DID can arrive after the
 //! migration — from a peer, from a token minted before the switch, from
 //! an operator's notes — and the mapping is what lets the wallet recognize
-//! it as an identity it already knows.
+//! it as an identity **the index still holds**. A carried-forward entry
+//! that names a DID the index no longer holds resolves to
+//! `IdentityNotFound` rather than to a wrong record.
 
 use std::collections::BTreeMap;
 

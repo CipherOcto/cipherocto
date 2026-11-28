@@ -36,6 +36,11 @@ fn legacy_did(key: &[u8; 32]) -> String {
     format!("did:octo:{}", hex::encode(key))
 }
 
+/// The **marked** retired hex spelling of a key — `did:octo:0x<hex>`.
+fn marked_legacy_did(key: &[u8; 32]) -> String {
+    format!("did:octo:0x{}", hex::encode(key))
+}
+
 /// The canonical DID of a key.
 fn canonical_did(key: &[u8; 32]) -> String {
     octo_ident::did_forms::canonical_did_from_key(key).to_string()
@@ -179,10 +184,22 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
     );
 
     // The migrated index contains no legacy form.
+    //
+    // The assertion is **equality with the canonical DID of the
+    // record's own key**, not a `did:octo:z` prefix test: the
+    // signature form carries the same prefix, so a prefix test cannot
+    // tell the canonical form from the form this RFC retires
+    // (RFC-0873 A2's note).
     for record in &index_after_first.records {
-        assert!(
-            record.did.as_str().starts_with("did:octo:z"),
-            "record {} is still a legacy spelling",
+        let key: [u8; 32] = record
+            .pubkey_bytes
+            .as_slice()
+            .try_into()
+            .expect("a 32-byte key");
+        assert_eq!(
+            record.did.as_str(),
+            canonical_did(&key),
+            "record {} is not the canonical DID of its own key",
             record.did
         );
     }
@@ -198,19 +215,24 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
 fn a_migration_that_would_produce_an_unreadable_index_writes_nothing() {
     let tmp = TempRoot::new("dup");
     let mut fixture = version_1_fixture();
-    // The second record is a copy of the first: the same DID and the
-    // same key. Each record agrees with its own key, so this is a
-    // collision and not a contradiction — the migrated index would hold
-    // one DID twice.
-    fixture["records"][1]["did"] = serde_json::Value::String(legacy_did(&KEY_A));
+    // The second record is the **other** retired spelling of the first
+    // record's key. Each record agrees with its own key, and the two
+    // records are filed under different DIDs, so the file itself is
+    // readable — but the two re-mint to the same canonical DID, so the
+    // migrated index would hold one DID twice.
+    fixture["records"][1]["did"] = serde_json::Value::String(marked_legacy_did(&KEY_A));
     fixture["records"][1]["pubkey_bytes"] = json_bytes(&KEY_A);
     write_version_1_index(&tmp.0, &fixture);
     let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    let err = WalletStore::open_at(&tmp.0).expect_err("a duplicate index must not open");
+    // The store **opens**: the artifact stays readable in its
+    // pre-migration form (RFC-0873 §Data Migration Mechanism, item 5),
+    // and the reason the migration could not finish is recorded.
+    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
+    let abort = store.migration_abort().expect("the migration aborted");
     assert!(
-        matches!(err, WalletError::IndexCorrupt { .. }),
-        "the refusal must name the duplicate, got {err:?}"
+        abort.contains("duplicate"),
+        "the abort names the duplicate: {abort}"
     );
 
     let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
@@ -244,10 +266,11 @@ fn a_dangling_active_pointer_aborts_the_migration_without_a_panic() {
     write_version_1_index(&tmp.0, &fixture);
     let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    let err = WalletStore::open_at(&tmp.0).expect_err("a dangling pointer must abort");
+    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
+    let abort = store.migration_abort().expect("the migration aborted");
     assert!(
-        matches!(err, WalletError::IndexMigrationAborted { .. }),
-        "the refusal must be a typed error, got {err:?}"
+        abort.contains("active DID"),
+        "the abort names the dangling pointer: {abort}"
     );
 
     let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
@@ -311,10 +334,11 @@ fn a_record_whose_did_contradicts_its_key_aborts_the_migration() {
     write_version_1_index(&tmp.0, &fixture);
     let before = std::fs::read(tmp.0.join("store.json")).expect("read the fixture");
 
-    let err = WalletStore::open_at(&tmp.0).expect_err("a contradictory record must abort");
+    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
+    let abort = store.migration_abort().expect("the migration aborted");
     assert!(
-        matches!(err, WalletError::IndexMigrationAborted { .. }),
-        "the refusal must be a typed error, got {err:?}"
+        abort.contains("contradicts its public key"),
+        "the abort names the contradictory record: {abort}"
     );
 
     let after = std::fs::read(tmp.0.join("store.json")).expect("read the index back");
@@ -367,12 +391,11 @@ fn a_version_1_index_opens_and_holds_only_canonical_dids() {
     assert_eq!(index.records.len(), 2, "both records survive the migration");
 
     for record in &index.records {
-        assert!(
-            record.did.as_str().starts_with("did:octo:z"),
-            "record {} is not in the canonical form",
-            record.did
-        );
-        // The DID is the canonical DID of the record's OWN key.
+        // The DID is the canonical DID of the record's OWN key. The
+        // assertion is **equality**, not a `did:octo:z` prefix test:
+        // the signature form carries the same prefix, so a prefix test
+        // cannot tell the canonical form from the form this RFC retires
+        // (RFC-0873 A2's note).
         let key: [u8; 32] = record
             .pubkey_bytes
             .as_slice()
@@ -489,16 +512,12 @@ fn a_record_whose_key_is_not_32_bytes_aborts_the_migration() {
     write_version_1_index(&tmp.0, &fixture);
     let before = std::fs::read(tmp.0.join("store.json")).expect("read before");
 
-    let err = WalletStore::open_at(&tmp.0).expect_err("the migration aborts");
-    match err {
-        WalletError::IndexMigrationAborted { detail } => {
-            assert!(
-                detail.contains(&hex::encode([0x77u8; 48])),
-                "the offending record is named: {detail}"
-            );
-        }
-        other => panic!("expected IndexMigrationAborted, got {other:?}"),
-    }
+    let store = WalletStore::open_at(&tmp.0).expect("the store still opens");
+    let abort = store.migration_abort().expect("the migration aborted");
+    assert!(
+        abort.contains(&hex::encode([0x77u8; 48])),
+        "the offending record is named: {abort}"
+    );
 
     let after = std::fs::read(tmp.0.join("store.json")).expect("read after");
     assert_eq!(

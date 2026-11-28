@@ -14,7 +14,7 @@
 //! All remaining functions are pure additions; no existing types / methods
 //! / behavior are modified.
 
-use crate::agent::{registry, AgentManifest, AgentState, CapabilityId};
+use crate::agent::{registry, AgentManifest, CapabilityId};
 use crate::error::WalletError;
 use crate::identity::IdentityKey;
 use crate::identity_record::{Did, IdentityRecord};
@@ -101,9 +101,12 @@ pub fn abort_rotation(key: &mut IdentityKey) -> Result<(), WalletError> {
 /// not verified.
 ///
 /// # Errors
-/// - [`WalletError::AgentAlreadyExists`] — `agent_id` is already
-///   present in the registry (operator submitted the same manifest
-///   twice).
+/// - [`WalletError::AgentAlreadyExists`] — the agent is already
+///   registered: either its `agent_id` is already present in the
+///   registry (operator submitted the same manifest twice), or a record
+///   for the same manifest id and the same holder is already there (the
+///   RFC-0873 migration moves the `agent_id` of an already-registered
+///   agent without moving its manifest id).
 /// - [`WalletError::OsRng`] / [`WalletError::HkdfExpand`] — UUIDv5
 ///   derivation from the namespace seed failed (rare; surfaces a
 ///   kernel-RNG failure).
@@ -113,29 +116,15 @@ pub fn register_agent(
     capability_root: &CapabilityId,
     active_did: &Did,
 ) -> Result<uuid::Uuid, WalletError> {
-    // Per RFC-0011-c §9.10: the `agent_id` is a deterministic function
-    // of the manifest + holder DID. We use UUIDv5 with the
-    // CipherOcto-agent namespace derived from the manifest digest.
-    let digest = manifest.digest_hex();
-    let agent_id = crate::agent_id::derive_agent_id(&digest, active_did.as_str());
-
     let mut state = registry()
         .lock()
         .map_err(|e| WalletError::OsRng(format!("agent registry poisoned: {e}")))?;
-    if state.records.contains_key(&agent_id) {
-        return Err(WalletError::AgentAlreadyExists(agent_id));
-    }
-    let registered_at_unix = now_unix_secs();
-    state.records.insert(
-        agent_id,
-        crate::agent::AgentRecord {
-            manifest: manifest.clone(),
-            holder_did: active_did.clone(),
-            registered_at_unix,
-            state: AgentState::Registered,
-            transitioning: false,
-        },
-    );
+    // The decision — the derived id, and the duplicate refusal that
+    // RFC-0873 forces (the migration moves an already-registered
+    // agent's `agent_id`, so the id alone cannot recognise the agent) —
+    // lives in `crate::agent::register_into_state`, so it can be
+    // exercised without the process-global registry.
+    let agent_id = crate::agent::register_into_state(&mut state, manifest, active_did)?;
     // Persist the in-memory state to disk. On failure, roll back the
     // in-memory insert so the registry stays consistent with the file
     // (per the audit-rollback contract of `transition_agent`). The

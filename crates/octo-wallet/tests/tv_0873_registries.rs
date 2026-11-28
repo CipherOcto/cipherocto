@@ -10,10 +10,11 @@
 //! The two rewrites differ in their **key source**, and the difference
 //! is the point:
 //!
-//! - The agent registry's rewrite uses the wallet's identity index —
-//!   the `old_to_new` mapping the index migration (A6) recorded. It
-//!   rewrites a holder DID that is a legacy hex spelling of a key the
-//!   index **knows**.
+//! - The agent registry's rewrite uses the wallet's identity index, read
+//!   as the map from a **key** (its lowercase hex) to that key's
+//!   canonical DID. It rewrites a holder DID that is a legacy hex
+//!   spelling of a key the index **knows** — so both retired spellings
+//!   of one key land on the same canonical DID.
 //! - The holder registry's rewrite uses **A2**: the legacy hex form
 //!   carries the key in its payload, so an entry re-mints without a key
 //!   source at all.
@@ -65,6 +66,26 @@ fn registry_with(holder_did: &str) -> (PersistedRegistry, uuid::Uuid) {
                 holder_did: holder_did.to_owned(),
                 registered_at_unix: 1_700_000_000,
                 state: octo_wallet::agent::AgentState::Registered,
+                signature_stale: false,
+            },
+        )]),
+        old_to_new_agent_id: BTreeMap::new(),
+    };
+    (registry, agent_id)
+}
+
+/// A registry holding one agent with the given manifest.
+fn registry_with_manifest(m: &AgentManifest) -> (PersistedRegistry, uuid::Uuid) {
+    let agent_id = derive_agent_id(&m.digest_hex(), m.holder_did.as_str());
+    let registry = PersistedRegistry {
+        records: BTreeMap::from([(
+            agent_id,
+            PersistedRecord {
+                manifest: m.clone(),
+                holder_did: m.holder_did.clone(),
+                registered_at_unix: 1_700_000_000,
+                state: octo_wallet::agent::AgentState::Registered,
+                signature_stale: false,
             },
         )]),
         old_to_new_agent_id: BTreeMap::new(),
@@ -174,16 +195,204 @@ fn the_manifests_holder_did_is_rewritten_and_the_digest_follows() {
         "the digest is recomputed over the rewritten manifest"
     );
 
-    // And the migrated id is the id the **register path** derives for the
-    // same agent once its manifest carries the canonical holder DID. Two
-    // ids for one agent would split the record.
-    let register_path_id = derive_agent_id(
-        &record.manifest.digest_hex(),
+    // The migrated id is the derivation over the **rewritten** manifest.
+    assert_eq!(
+        new_agent_id,
+        derive_agent_id(&record.manifest.digest_hex(), &record.holder_did),
+        "the id is the shared derivation over the rewritten manifest and the rewritten holder"
+    );
+}
+
+/// The migrated `agent_id` is **not** the id the register path derives
+/// for the same agent — and the register path detects the duplicate
+/// anyway.
+///
+/// RFC-0873 rewrites the manifest's holder DID, and the manifest's
+/// digest covers the manifest's `signature_hex`, which the holder's
+/// signature covers — so a rewrite moves the digest and with it the id.
+/// The operator re-signs the manifest when they re-register, so the
+/// register path's id is a *different* id for the same agent. Two ids
+/// for one agent would split the record, so the register path compares
+/// the manifest's stable `manifest_id` and the holder instead.
+#[test]
+fn a_re_registration_of_a_migrated_agent_is_refused_as_a_duplicate() {
+    // A manifest with a **real** signature: an empty `signature_hex`
+    // would make the digest insensitive to the rewrite, and the property
+    // under test would not be exercised.
+    let mut signed = manifest(&legacy_did(&KEY_A));
+    signed.signature_hex = "a1b2c3d4e5f60718".to_owned();
+    let (registry, old_agent_id) = registry_with_manifest(&signed);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+    let new_agent_id = migrated
+        .old_to_new_agent_id
+        .get(&old_agent_id)
+        .copied()
+        .expect("the id moved");
+    let record = migrated
+        .registry
+        .records
+        .get(&new_agent_id)
+        .expect("the entry is keyed by its new id");
+
+    // The operator re-signs the manifest over the canonical holder DID
+    // and re-registers it: the register path derives a different id.
+    let mut resigned = record.manifest.clone();
+    resigned.signature_hex = "9988776655443322".to_owned();
+    let register_path_id = derive_agent_id(&resigned.digest_hex(), &canonical_did(&KEY_A));
+    assert_ne!(
+        register_path_id, new_agent_id,
+        "the migrated id is not the id the register path derives: the rewrite moved the digest"
+    );
+
+    // And the duplicate is nevertheless detected: the manifest id and
+    // the holder name the same agent.
+    let found = octo_wallet::agent::existing_agent_id(
+        migrated
+            .registry
+            .records
+            .iter()
+            .map(|(id, rec)| (*id, &rec.manifest, rec.holder_did.as_str())),
+        record.manifest.manifest_id,
         &canonical_did(&KEY_A),
     );
     assert_eq!(
-        new_agent_id, register_path_id,
-        "the migrated id must be the id the register path derives for the same agent"
+        found,
+        Some(new_agent_id),
+        "the register path finds the migrated record under the manifest id and the canonical \
+         holder, so a re-registration is refused instead of inserting a second record"
+    );
+}
+
+/// A migrated manifest's signature no longer signs the bytes on disk,
+/// and the record says so.
+///
+/// The holder's key is not available at migration time, so the signature
+/// cannot be re-made there. The residual is recorded on the record and
+/// surfaced to the caller (RFC-0002 §Agent Manifest: the signature is
+/// over the canonical JSON of the manifest's other fields, and the
+/// rewrite changed that JSON).
+#[test]
+fn a_migrated_record_is_marked_as_carrying_a_stale_signature() {
+    let (registry, old_agent_id) = registry_with(&legacy_did(&KEY_A));
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+    let new_agent_id = migrated
+        .old_to_new_agent_id
+        .get(&old_agent_id)
+        .copied()
+        .expect("the id moved");
+    assert!(
+        migrated
+            .registry
+            .records
+            .get(&new_agent_id)
+            .expect("the entry")
+            .signature_stale,
+        "the manifest was rewritten, so the holder's signature no longer signs it"
+    );
+
+    // A record that did **not** move is not marked: nothing was
+    // rewritten, so the signature still signs the bytes on disk.
+    let (untouched, untouched_id) = registry_with(&canonical_did(&KEY_A));
+    let migrated = migrate_agent_registry(&untouched, &key_source());
+    assert!(
+        !migrated
+            .registry
+            .records
+            .get(&untouched_id)
+            .expect("the entry")
+            .signature_stale,
+        "a record that did not move keeps its signature"
+    );
+}
+
+/// A **scoped** holder DID — `did:octo:peer:alice` — is not an
+/// identity form, so it is left untouched and reported.
+#[test]
+fn a_scoped_holder_did_is_left_untouched_and_reported() {
+    let scoped = "did:octo:peer:alice";
+    let (registry, old_agent_id) = registry_with(scoped);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert_eq!(
+        migrated.untouched_holder_dids,
+        vec![scoped.to_owned()],
+        "a scoped DID is not an identity, so it is reported as untouched"
+    );
+    let record = migrated
+        .registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry keeps its id");
+    assert_eq!(
+        record.holder_did, scoped,
+        "a scoped DID is left exactly as it was"
+    );
+}
+
+/// An **already-canonical** holder DID is left untouched — and is **not**
+/// reported, because nothing is wrong with it.
+#[test]
+fn an_already_canonical_holder_did_is_left_untouched_and_not_reported() {
+    let canonical = canonical_did(&KEY_A);
+    let (registry, old_agent_id) = registry_with(&canonical);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert!(
+        migrated.untouched_holder_dids.is_empty(),
+        "a canonical holder DID is not an untouched *failure*: {:?}",
+        migrated.untouched_holder_dids
+    );
+    assert_eq!(
+        migrated.old_to_new_agent_id.get(&old_agent_id),
+        None,
+        "nothing moved, so the id did not move"
+    );
+    let record = migrated
+        .registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry keeps its id");
+    assert_eq!(record.holder_did, canonical, "the canonical form is unchanged");
+}
+
+/// A **signature-form** holder DID is left untouched — and is not
+/// reported either.
+///
+/// The canonical form and the signature form are byte-indistinguishable
+/// (RFC-0873 A2), so this boundary cannot tell them apart. Rule F8 says
+/// a boundary that cannot distinguish MUST NOT *store* the value as an
+/// identity; it does not say it must refuse a value it is handed. The
+/// record already holds the value, the migration cannot prove it is the
+/// signature form, and rewriting it would be a guess — so it is left
+/// alone. The report therefore names only the values the vocabulary
+/// refuses.
+#[test]
+fn a_signature_form_holder_did_is_left_untouched_and_not_reported() {
+    let signature_form = octo_ident::did_forms::signature_did_from_key(&KEY_A)
+        .as_str()
+        .to_owned();
+    let (registry, old_agent_id) = registry_with(&signature_form);
+
+    let migrated = migrate_agent_registry(&registry, &key_source());
+
+    assert!(
+        migrated.untouched_holder_dids.is_empty(),
+        "the boundary cannot distinguish the signature form from the canonical form, so it \
+         does not report it as a failure: {:?}",
+        migrated.untouched_holder_dids
+    );
+    let record = migrated
+        .registry
+        .records
+        .get(&old_agent_id)
+        .expect("the entry keeps its id");
+    assert_eq!(
+        record.holder_did, signature_form,
+        "the signature form is left exactly as it was: rewriting it would be a guess"
     );
 }
 

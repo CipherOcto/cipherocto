@@ -763,6 +763,17 @@ mod list {
                 .collect(),
         };
 
+        // A registry that could not be read is not an empty registry.
+        // The hydration error is reported before the list, so an empty
+        // list is never mistaken for "this holder has no agents" when
+        // the truth is that the registry was never read.
+        if let Some(error) = octo_wallet::agent_registry_hydration_error() {
+            eprintln!(
+                "octo agent list: the agent registry could not be read, so this list is empty \
+                 for a reason other than the holder having no agents: {error}"
+            );
+        }
+
         // The RFC-0873 migration's report. An agent registry entry whose
         // holder DID names a key the wallet's identity index does not
         // hold — or is not an identity form at all — is left untouched by
@@ -780,6 +791,34 @@ mod list {
                  hold, or it is not an identity form): {}",
                 untouched.len(),
                 untouched.join(", ")
+            );
+        }
+
+        // The RFC-0873 migration's second report. A migrated manifest's
+        // holder DID was rewritten, so the manifest's canonical JSON
+        // changed — and the holder's signature was made over the
+        // pre-migration JSON, so it no longer signs the bytes on disk.
+        // The holder's key is not available at migration time, so the
+        // signature cannot be re-made there; the staleness is recorded
+        // and surfaced here, because a manifest whose signature does not
+        // sign it will fail the RFC-0002 step-1 verification for
+        // whoever implements it. The holder must re-sign the manifest.
+        //
+        // The report goes to stderr, so the versioned
+        // `octo.agent.list.v1` envelope's shape is untouched.
+        let stale = octo_wallet::stale_signature_agents();
+        if !stale.is_empty() {
+            let rows = stale
+                .iter()
+                .map(|(manifest_id, holder_did)| format!("{manifest_id} ({holder_did})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            eprintln!(
+                "octo agent list: {} agent registration(s) carry a manifest whose signature no \
+                 longer signs the record on disk (the RFC-0873 migration rewrote the manifest's \
+                 holder DID and the holder's key was not available to re-sign it): the holder must \
+                 re-sign the manifest: {rows}",
+                stale.len()
             );
         }
 

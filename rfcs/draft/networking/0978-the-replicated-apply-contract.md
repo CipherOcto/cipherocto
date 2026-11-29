@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.1)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.5)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.4) — 2026-11-29.**
+**Draft (v0.5) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -64,6 +64,18 @@ apply are **separate** rather than one behaviour with a flag on it, a replicated
 name is **refused** unless it is an identifier under the fork's own naming rule.
 The remaining requirements are wire-format and state-shape changes, and they are
 Phases 2 and later.
+
+**What v0.5 adds.** The substrate's second slice landed on 2026-11-29: the reader's
+watermark, the writer's ordering key on the entry, and the gap set. Writing it forced
+one gap in this document, and it is a gap in the **contract**, not in the code: v0.4
+said the watermark advances to the last contiguous entry, and never said what the
+applied LSN **starts** at. A reader that joined a writer's stream partway through
+would have reported every key below its first entry as missing, and asked for a range
+the writer had already retired. v0.5 states the **base of the run** — the snapshot's cut,
+or the first entry the reader applied — and says that the keys below it are not missing.
+It also states that the entry carries **two** ordering numbers, this node's local LSN
+and the writer's key, in two different spaces, and that the watermark moves after the
+durability rather than before it.
 
 **What v0.3 adds.** The security and resource lens of the first round did not deliver,
 and its scope was covered first-hand instead. That pass found the one defect in the
@@ -531,6 +543,40 @@ match the bytes somebody signed, and that the signature over them verifies.
    ordering key is not the applied LSN plus one, record a gap and leave the watermark
    where it is.
 ```
+
+**The base of the run.** The applied LSN has an initial value, and the contract has to
+say what it is, because contiguity is measured against it. The applied LSN opens at the
+**base**, and the base is one of two things:
+
+- the **cut** a snapshot installed, when the reader joined by a snapshot (R13), or
+- the **first entry's ordering key** the reader applied for that writer, when the reader
+  joined by the log.
+
+The keys below the base are **not missing**. A reader that joined the writer's stream
+partway through does not hold them and never will, and a reader that reported them as
+missing would ask for a range that the writer has already retired. A gap is a hole
+**inside** the run, never a hole the reader was never meant to have.
+
+This also means the writer's keys are measured per **writer epoch**. A writer rotation
+starts a new number space, and the reader tracks the two runs separately, so the new
+writer's first entry is applied rather than refused as a regression (R19, TV-0978-21).
+
+**The entry carries the writer's key.** The entry holds **two** ordering numbers, and
+they are in two different spaces:
+
+- this node's **local LSN**, which is this node's own chain and the range space this
+  node serves from, and
+- the **writer's ordering key**, which is the writer's space, and the one the reader's
+  watermark is measured in.
+
+An entry that arrives from a peer keeps the key it was given. A relay that renumbers it
+makes the peer's watermark and the peer's order two different things, and no reader can
+tell which one it is looking at (R14).
+
+**The watermark moves after the durability, not before it.** The apply is acknowledged
+only when the row is durable, and the watermark advances after that, never before it.
+A reader that advanced its watermark over an entry it could not write would advertise a
+state it does not hold and would never ask for that entry again (R10, Rule L1).
 
 **The range that serves a peer.** The serving side is half the contract: a reader that
 loses an entry on the way out is as lossy as one that loses it on the way in.
@@ -1049,6 +1095,7 @@ substrate's own suite.
 | TV-0978-21 | The writer is rotated                                                         | the new writer's first entry is applied, not refused as a regression                                                 |
 | TV-0978-22 | The peer's table has a column the reader's does not                           | the entry is refused or mapped by name; it is never mapped by position                                               |
 | TV-0978-23 | A replicated table named `../../somewhere/else`                               | refused as an invalid identifier; no directory is created outside the database's own                                 |
+| TV-0978-24 | The reader joined the writer's stream at key 500                              | the run opens at 500; the keys below it are not reported missing, and the watermark after key 501 is 501             |
 
 ## Alternatives Considered
 
@@ -1102,18 +1149,31 @@ the content address against them, without needing to know what a revocation is. 
 
 ### What has landed
 
-| Requirement                                                 | What the substrate now does                                                                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| R9 — every failure is reported with a distinguishable cause | the substrate's error surface carries a cause per failure, and the replicated apply returns it rather than dropping the entry   |
-| R16 — the replicated apply is separate from crash recovery  | the apply has two modes; recovery keeps the tolerant one, and the replicated apply aborts                                       |
-| R7 — a replicated DDL does not destroy the reader's state   | a replicated `CreateTable` for a table the reader has is a no-op when the schema matches, and a reported drift when it does not |
-| R21 — a peer's name never becomes a path                    | the substrate validates a table name against the lexer's own identifier rule, and refuses one that is not an identifier         |
+The substrate cuts its own slices, and they do not line up one-for-one with this
+document's phases: a slice is a run of code that stands on its own, and this
+document's phases are ordered by dependency. The table below records what the
+substrate has actually done, requirement by requirement.
 
-The remaining seventeen requirements are wire-format and state-shape changes:
-the ordering key on the row version, the keyed integrity check over the header,
-the per-peer watermark, the gap set, the keyed apply, the atomic batch, the
-snapshot install, the session binding, the authority check, the writer epoch and
-the equivocation detection. Those are Phases 2 to 5, and they are not cheap.
+| Requirement                                                 | What the substrate now does                                                                                                                                                                                                                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R9 — every failure is reported with a distinguishable cause | the substrate's error surface carries a cause per failure, and the replicated apply returns it rather than dropping the entry                                                                                                                       |
+| R16 — the replicated apply is separate from crash recovery  | the apply has two modes; recovery keeps the tolerant one, and the replicated apply aborts                                                                                                                                                           |
+| R7 — a replicated DDL does not destroy the reader's state   | a replicated `CreateTable` for a table the reader has is a no-op when the schema matches, and a reported drift when it does not                                                                                                                     |
+| R21 — a peer's name never becomes a path                    | the substrate validates a table name against the lexer's own identifier rule, and refuses one that is not an identifier                                                                                                                             |
+| R10 — the watermark advances only over a contiguous run     | the reader tracks the writer's keys per writer epoch, and the watermark it reports is the last **contiguous** key it applied; the holes are recorded beside it, and the watermark advances only after the apply succeeded and the entry was written |
+| R14 — the relay keeps the writer's key (the relay limb)     | the entry carries the writer's epoch and the writer's LSN beside this node's own LSN; a relayed entry keeps the key it was given, and a local entry is given the local one                                                                          |
+
+The remaining fifteen requirements are wire-format and state-shape changes:
+the ordering key on the row version, the keyed apply and its content check,
+the atomic batch, the snapshot install, the session binding, the authority
+check, the writer epoch on the wire and the equivocation detection. Those are
+Phases 3 to 5, and they are not cheap.
+
+Two limbs of R14 are still open: the watermark is not yet **advertised** to a peer
+(R17), and its survival across a restart rests on the recovery path rebuilding it
+from the reader's own log — which the substrate now makes possible, because a
+relayed entry is written to that log with its key intact, but which no test
+exercises yet.
 
 One dependency note, because it is a real constraint and not a detail: the
 substrate's `octo-sync` dependency is pinned to a commit of this repository, so
@@ -1216,12 +1276,13 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4     | 2026-11-29 | **The substrate's first slice landed.** Four of the twenty-one requirements are now met by the fork's own code: the apply reports what it refused instead of dropping the entry and reporting success (R9), the crash-recovery path and the replicated apply are separate modes rather than one behaviour with a flag on it (R16), a replicated create-table no longer destroys the reader's own table (R7), and a peer's table name is refused unless it is an identifier under the fork's own naming rule (R21). The remaining seventeen are wire-format and state-shape changes, and they are Phases 2 to 5. |
-| 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one.                                                                          |
-| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-nine defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive.                                                                                                                                                                                                                           |
-| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                                                                                                                                                                                                                                           |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.5     | 2026-11-29 | **The substrate's second slice landed, and it closed a gap in this contract.** The reader now tracks the writer's keys per writer epoch: the watermark it reports is the last **contiguous** key it applied, the holes are recorded beside it, and it advances only after the apply succeeded and the entry was written (R10). The entry carries the writer's epoch and the writer's LSN beside this node's own LSN, and a relayed entry keeps the key it was given (R14's relay limb). Writing that slice exposed a gap in v0.4: the contract said how the watermark advances but never said what the applied LSN **starts** at. v0.5 states the base of the run — the snapshot's cut, or the first entry the reader applied — and says that the keys below it are not missing, because a reader that joined a writer's stream partway through does not hold them and must not ask for them. It also states that the entry carries two ordering numbers in two different spaces, and that the watermark moves after the durability rather than before it. |
+| 0.4     | 2026-11-29 | **The substrate's first slice landed.** Four of the twenty-one requirements are now met by the fork's own code: the apply reports what it refused instead of dropping the entry and reporting success (R9), the crash-recovery path and the replicated apply are separate modes rather than one behaviour with a flag on it (R16), a replicated create-table no longer destroys the reader's own table (R7), and a peer's table name is refused unless it is an identifier under the fork's own naming rule (R21). The remaining seventeen are wire-format and state-shape changes, and they are Phases 2 to 5.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-nine defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Related RFCs
 

@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-one requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-three test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-one requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
 metadata:
   node_type: mission
   type: implementation
@@ -38,10 +38,24 @@ peer's table name is **refused** unless it is an identifier under the fork's own
 naming rule (R21).
 
 That is the slice that stops the apply from lying, and it is the slice this
-mission's vectors exist to check. The other seventeen requirements are wire-format
-and state-shape changes — the ordering key on the row version, the keyed integrity
-check over the header, the per-peer watermark, the gap set — and they are Phases 2
-to 5 of RFC-0978.
+mission's vectors exist to check.
+
+**The substrate's second slice has landed (2026-11-29).** It closes R10 and R14's
+relay limb: the reader tracks the writer's keys per writer epoch, the watermark it
+reports is the last **contiguous** key it applied, the holes are recorded beside it,
+and it advances only after the apply succeeded and the entry was written. The entry
+now carries the writer's epoch and the writer's LSN beside this node's own LSN, and a
+relayed entry keeps the key it was given.
+
+Writing that slice exposed a gap in RFC-0978 itself, and it was closed in v0.5: the
+contract said how the watermark advances but never said what the applied LSN
+**starts** at. The base of the run is now stated — the snapshot's cut, or the first
+entry the reader applied — and the keys below it are not missing.
+
+The other fifteen requirements are wire-format and state-shape changes — the ordering
+key on the row version, the keyed apply and its content check, the atomic batch, the
+snapshot install, the session binding, the authority check, the equivocation
+detection — and they are Phases 3 to 5 of RFC-0978.
 
 **What this means for the mission.** The vectors for the refusals can be written
 against the substrate now; the vectors for the ordering, the contiguity and the
@@ -155,6 +169,8 @@ Missions that must be completed before this one:
       name, and never mapped by position.
 - [ ] A replicated table named `../../somewhere/else` is refused as an invalid
       identifier, and no directory is created outside the database's own.
+- [ ] The reader joined the writer's stream at key 500: the run opens at 500, the keys
+      below it are not reported missing, and the watermark after key 501 is 501.
 - [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

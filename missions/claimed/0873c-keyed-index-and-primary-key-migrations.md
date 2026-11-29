@@ -42,8 +42,18 @@ one by one.
 
 **Progress (2026-11-27).** Twelve of the fourteen criteria are implemented
 and tested. The two that remain are the vault's **data migration** and the
-**abort-as-a-whole** property that depends on it; §Remaining names both
-and says what is missing.
+**marking** property that depends on it; §Remaining names both and says
+what is missing.
+
+**Superseded in part (2026-11-28, RFC-0975).** The rule this mission's
+remaining work is specified against changed under it. RFC-0873 §Data
+Migration Mechanism item 5 now says a row a migration cannot canonicalize
+is **marked** and the migration continues, and that the migration aborts as
+a whole only on a row it cannot **read**. RFC-0975 states the replacement
+text once, in its own §Status; mission `0975f` applied it to RFC-0873, and
+missions `0975e` and `0976e` brought the spend ledger's and the wallet
+index's migrations onto it. The two open criteria below are stated against
+the amended rule, and §Remaining says what that changes for the vault.
 
 ## RFC
 
@@ -148,9 +158,11 @@ primary-key tables.
       migration rewrites a row by delete-and-insert under the new
       `(chain_id, owner_did, asset_id)` primary key with a recomputed
       `vault_id`, recording the old-to-new mapping (Rules F9, F10).
-- [ ] Each migration is idempotent and aborts as a whole on a row it cannot
-      canonicalize, leaving the artifact unmigrated and readable in its
-      pre-migration form (RFC-0873 §Data Migration Mechanism).
+- [ ] Each migration is idempotent and **marks** a row it cannot
+      canonicalize, continuing with the rows it can; it aborts as a whole
+      only on a row it cannot **read**, leaving the artifact unmigrated and
+      readable in its pre-migration form (RFC-0873 §Data Migration
+      Mechanism item 5, as amended by RFC-0975).
 - [x] The DID registry's write path verifies that the stored canonical hash is
       the mint of the stored public key and rejects the write otherwise
       (Rule F7, A5).
@@ -173,8 +185,8 @@ primary-key tables.
 ## Remaining
 
 Two criteria are open. They are the same work: the vault's **data
-migration**, and the **abort-as-a-whole** property that a data migration
-must have (RFC-0873 §Data Migration Mechanism).
+migration**, and the **marking** property that a data migration must have
+(RFC-0873 §Data Migration Mechanism, item 5 as amended by RFC-0975).
 
 1. **The vault's data migration.** The **boundary** half is done:
    `octo_vault::canonical_owner_did` refuses an owner DID that is not a
@@ -205,31 +217,40 @@ must have (RFC-0873 §Data Migration Mechanism).
    writing it back byte-exactly is a substrate-specific concern that
    deserves its own test rather than an assumption.
 
-2. **Abort-as-a-whole and idempotence.** RFC-0873 §Data Migration
-   Mechanism requires a migration to read every row, compute the new key
-   and content address, write the rewritten row, record the old-to-new
-   mapping, and **abort as a whole** on a row it cannot canonicalize,
-   leaving the artifact in its pre-migration form. The property is
-   demonstrated where a migration exists in this tree — the spend
-   ledger's `migrate_non_canonical_rows`, which computes the whole plan
-   before it writes a single row, aborts as a whole on a row it cannot
-   canonicalize (the ledger stays readable in its pre-migration form and
-   the reason is reported on the ledger), and is idempotent (a second run
-   finds nothing to migrate). The wallet's index migration demonstrates it
-   too: it validates the migrated index **before** writing it, so a
+2. **Marking and idempotence.** RFC-0873 §Data Migration Mechanism, item 5
+   as amended by RFC-0975, requires a migration to read every row, compute
+   the new key and content address, write the rewritten row, record the
+   old-to-new mapping, and **mark** a row it cannot canonicalize — keeping
+   the row, excluding it from the verified set, and reporting it — while
+   the migration **continues**. The migration aborts as a whole only on a
+   row it cannot **read**, leaving the artifact in its pre-migration form.
+
+   The property is demonstrated where a migration exists in this tree. The
+   spend ledger's `migrate_non_canonical_rows` computes the whole plan
+   before it writes a single row, **marks** a row it cannot canonicalize
+   rather than aborting (the row keeps its balance, it is excluded from the
+   verified aggregate, and the mark is reported), and is idempotent (a
+   second run finds nothing to migrate). The wallet's index migration
+   demonstrates it too: it **marks** a record it cannot canonicalize, keeps
+   it under the spelling it was found under, and writes the index back —
+   and it validates the migrated index **before** writing it, so a
    migration that would produce an unreadable index leaves the artifact
-   alone. For the vault the property is **specified, not yet
-   demonstrated**, because the migration that would demonstrate it is the
-   one that is missing.
+   alone. Both were brought onto the amended rule by missions `0975e` and
+   `0976e`.
+
+   For the vault the property is **specified, not yet demonstrated**,
+   because the migration that would demonstrate it is the one that is
+   missing.
 
 **What the remaining work needs.** A `vaults` writer that fills the row —
 the table's ten columns, including `owner_did`, `asset_id` and the
 `DQA(12)` `balance` — and then the migration over it: read every row,
 canonicalize `owner_did`, recompute `vault_id` over the canonical DID,
 delete-and-insert under the new primary key, record the old-to-new
-mapping, and abort the whole migration on a row that does not
-canonicalize. That is a substrate change to `octo-vault-storage` and a
-new migration step, not a small edit to this mission.
+mapping, and **mark** a row that does not canonicalize rather than
+aborting the whole migration over it. That is a substrate change to
+`octo-vault-storage` and a new migration step, not a small edit to this
+mission.
 
 ## Review
 

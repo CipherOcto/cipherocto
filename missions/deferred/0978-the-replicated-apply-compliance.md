@@ -63,10 +63,18 @@ checked the **content** before the **key**, so a late row that happened to agree
 swallowed, and a late row that disagreed was called a conflict rather than a
 regression. v0.6 checks the key first.
 
-The other thirteen requirements are wire-format and state-shape changes — the keyed
-apply and the column mapping by name, the atomic batch, the snapshot install, the
-session binding, the authority check, the equivocation detection — and they are
-Phases 3 to 5 of RFC-0978.
+**The substrate's fifth slice has landed (2026-11-29).** A snapshot installs into a
+**live** reader (R13). Before it, a reader could be given a snapshot file and hold
+it as a file: the rows never reached the reader's state, so the reader held neither
+the snapshot nor the writer's state at its cut. The install puts the rows in exactly
+as the apply puts them in, the reader's own table is not replaced by the segment's,
+and every table of one set shares **one cut** — the cut the reader advertises
+afterwards, never the writer's current LSN.
+
+The other twelve requirements are wire-format and state-shape changes — the keyed
+apply and the column mapping by name, the atomic batch, the session binding, the
+authority check, the equivocation detection — and they are Phases 3 to 5 of
+RFC-0978.
 
 **What this means for the mission.** The vectors for the refusals can be written
 against the substrate now; the vectors for the ordering, the contiguity and the

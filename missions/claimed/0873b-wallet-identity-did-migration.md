@@ -190,7 +190,7 @@ named here because a reader of the checkboxes alone would not see it.
 
 This mission was implemented inside the RFC-0872 → RFC-0876 family's
 adversarial review round 1, and the record is
-`docs/review/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review's
+`docs/reviews/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review's
 finding that the wallet's own DID accessor returned the retired hex form
 while the capability signer's default returned the canonical form — so one
 key had two spellings — is the finding this mission closes, and the review

@@ -8,8 +8,8 @@
 > **Maintainer:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review
 > Process. Rounds 1 and 2 are complete; their reports are
-> `docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md` and
-> `docs/review/2026-11-29-rfc-0977-adversarial-review-r2.md`.
+> `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r1.md` and
+> `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r2.md`.
 
 ## Authors
 
@@ -37,7 +37,7 @@ capability.
 **v0.3 was a rewrite, not an amendment.** The adversarial review of v0.2 found that the
 two-channel model rested on three claims that the tree's code contradicts, and that the
 model's own rules contradicted each other. The review's report is
-`docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md`; the findings that decided
+`docs/reviews/2026-11-29-rfc-0977-adversarial-review-r1.md`; the findings that decided
 the outcome were:
 
 1. **The row channel is byte-agnostic.** `read_wal_range` takes no table filter and no
@@ -760,10 +760,10 @@ one fact, and the one that does writes it at a content address.
 
 ### Multi-Round Review
 
-| Round | Date       | Outcome                                                                                                                                                                         |
-| ----- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | 2026-11-29 | **6 CRITICAL, 21 HIGH, 20 MEDIUM, 4 LOW.** The two-channel core was withdrawn and the RFC rewritten as v0.3. Report: `docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md` |
-| 2     | —          | pending: verify v0.3's single channel, the convergence property, the amendment set, and the missions                                                                            |
+| Round | Date       | Outcome                                                                                                                                                                                                                                                                     |
+| ----- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 2026-11-29 | **6 CRITICAL, 21 HIGH, 20 MEDIUM, 4 LOW.** The two-channel core was withdrawn and the RFC rewritten as v0.3. Report: `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r1.md`                                                                                            |
+| 2     | 2026-11-29 | **2 CRITICAL, 18 HIGH, 14 MEDIUM, 3 LOW.** The model verified; the amendment sets were a third complete and were re-cut, and the content address gained a domain separator and a uniqueness constraint. Report: `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r2.md` |     |
 
 ## Adversary Analysis
 

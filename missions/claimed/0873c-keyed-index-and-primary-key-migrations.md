@@ -256,7 +256,7 @@ mission.
 
 This mission was implemented inside the RFC-0872 → RFC-0876 family's
 adversarial review round 1, and the record is
-`docs/review/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review
+`docs/reviews/2026-11-27-rfc-0872-family-adversarial-review-r1.md`. The review
 established that a DID-keyed index is a comparison rule that the tree never
 applied: the vote ledger's proposal-to-voter index, the binding store's key
 and the nonce counter's namespace are all keyed by the raw DID string, so

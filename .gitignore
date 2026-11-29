@@ -41,6 +41,10 @@ Cargo.lock
 
 # Adversarial review artifacts (local scratchpads, not committed per memory rule)
 docs/reviews/
+# The singular spelling is ignored too: a review artifact committed under
+# docs/review/ is the same scratchpad tracked by a different name, and the
+# 22 files that lived there were untracked on 2026-11-29 for that reason.
+docs/review/
 
 # Session plan/ad-hoc scratchpads (local scratchpads, never committed per [[docs-plans-scratchpad]])
 /docs/plans/

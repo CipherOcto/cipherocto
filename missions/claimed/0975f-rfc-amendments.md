@@ -201,6 +201,8 @@ or the two copies will drift.
   (RFC-0873 FW-4)". That was true when the mission landed and is no longer
   true, so a dated **supersession note** was added to that mission's notes
   rather than its acceptance criteria rewritten.
-- **`docs/reviews/` and `docs/review/`.** Left alone: they are dated review
-  records of what the documents said at the time, and a review that is rewritten
-  after the fact is not a record.
+- **`docs/reviews/`.** Left alone: they are dated review records of what the
+  documents said at the time, and a review that is rewritten after the fact is not
+  a record. They are local scratchpads and are **not tracked**: the singular
+  `docs/review/` spelling was untracked on 2026-11-29, and the 22 files that lived
+  there moved into `docs/reviews/` unchanged.

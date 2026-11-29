@@ -1,6 +1,6 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state and the authority
 
-> **Status:** **Draft (v0.4)** (2026-11-29). This document states how a fact crosses a
+> **Status:** **Draft (v0.5)** (2026-11-29). This document states how a fact crosses a
 > node boundary in the holder registry, and what the receiving node believes when it
 > arrives. It specifies the model, not the wiring; the wiring lands with the missions
 > named in §Implementation Phases.
@@ -21,7 +21,7 @@
 
 ## Status
 
-**Draft (v0.4) — 2026-11-29.**
+**Draft (v0.5) — 2026-11-29.**
 
 **v0.4 closes round 2.** The second review confirmed the model's core — the one
 channel, the insert-only registry, the authority at the writer, the substrate
@@ -176,12 +176,13 @@ The binding is missing for four separate reasons, and each is a different kind o
    `sync`-enabled build anywhere is `sync-e2e-tests/stoolap-node`, which depends on an
    **absolute path** to a local clone of the fork — a path package, not the fork's git
    package — and sits outside the workspace by its own `[workspace]` table.
-2. **The build carries two `stoolap` packages**, the same commit under two GitHub URLs,
-   and Cargo treats two source URLs as two packages. The duplicate declarations are the
+2. **The build carried two `stoolap` packages**, the same commit under two GitHub URLs,
+   and Cargo treats two source URLs as two packages. The duplicate declarations were the
    rev-pinned ones in `crates/octo-runtime` and `crates/octo-runtime-revocation-store`,
-   which use no raw `stoolap::` type in source; the storage substrate and everything
-   built on it use the branch-pinned copy. The fix is to delete the dead declarations,
-   not to choose a URL.
+   which used no raw `stoolap::` type in source; the storage substrate and everything
+   built on it used the branch-pinned copy. **The duplicate declarations are deleted**
+   (2026-11-29): the build now resolves to one `stoolap` package. The fix was to delete
+   the dead declarations, not to choose a URL.
 3. **The registry has no sync-enabled, file-backed open.** `StoolapHolderRegistry` has
    `open_in_memory` and `from_database`; a file-backed database is constructible, but
    `octo_storage_core::Database` has **no** sync-aware open, and its conversions are
@@ -763,7 +764,7 @@ one fact, and the one that does writes it at a content address.
 | Round | Date       | Outcome                                                                                                                                                                                                                                                                     |
 | ----- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | 2026-11-29 | **6 CRITICAL, 21 HIGH, 20 MEDIUM, 4 LOW.** The two-channel core was withdrawn and the RFC rewritten as v0.3. Report: `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r1.md`                                                                                            |
-| 2     | 2026-11-29 | **2 CRITICAL, 18 HIGH, 14 MEDIUM, 3 LOW.** The model verified; the amendment sets were a third complete and were re-cut, and the content address gained a domain separator and a uniqueness constraint. Report: `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r2.md` |     |
+| 2     | 2026-11-29 | **2 CRITICAL, 18 HIGH, 14 MEDIUM, 3 LOW.** The model verified; the amendment sets were a third complete and were re-cut, and the content address gained a domain separator and a uniqueness constraint. Report: `docs/reviews/2026-11-29-rfc-0977-adversarial-review-r2.md` |
 
 ## Adversary Analysis
 
@@ -1123,6 +1124,7 @@ to.
 | 0.2     | 2026-11-29 | Adds the data-sovereignty rules (T1–T6), the tier table, the goals G8 and G9, the vectors TV-0977-16 to TV-0977-18 — withdrawn with the two-channel model in v0.3 — and the future work F6 and F7.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 0.3     | 2026-11-29 | **Rewritten after the round-1 adversarial review.** The two-channel core is withdrawn: one channel, an insert-only registry, a signed content-addressed revocation event, the writer as the sole authority, the substrate's apply requirements stated as blocking prerequisites (S1–S9), the tier rules restated at file granularity, and the amendment set re-cut with MUST-form replacements for RFC-0957-A1, RFC-0957-A2 and RFC-0862.                                                                                                                                                                                                                               |
 | 0.4     | 2026-11-29 | Closes the round-2 adversarial review: the amendment sets are re-cut and extended (RFC-0957-A1's summary, scope, lifecycle, time bounds, assumptions, goals, performance, security, class row, vectors, roles, adversary findings and recovery semantics; RFC-0957-A2's rules R5, R6, R7, R8, R11, R14, R15, R16, its adversary cases, its acceptance criteria and its §7; RFC-0862's trait surface, LSN clause, watermark, snapshot cut, error cause and workspace statements); the content address gains a domain separator, a named canonical encoding and a uniqueness constraint; the peer-side watermark becomes Rule S10; and the type is unified to one record. |
+| 0.5     | 2026-11-29 | The build carries **one** `stoolap` package: the two dead rev-pinned declarations are deleted, and the RFC's factual claim about the pin is corrected to match.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Related RFCs
 

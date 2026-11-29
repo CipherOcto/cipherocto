@@ -23,14 +23,17 @@ octo-runtime = { path = "../octo-runtime", version = "0.1.0" }
 # access goes through the substrate's `Deref` impl. Mirrors the
 # pattern in `crates/octo-reputation/Cargo.toml`.
 octo-storage-core = { path = "../octo-storage-core", version = "2.0" }
-# Stoolap fork per RFC-0011-c §F.7.5 (cipherocto fork at
-# `rev = "527e8eb"` per [[feedback_stoolap_persistence]]). Fork-pinned,
-# non-crypto (the revocation table is bearer-binary data + an audit
-# timestamp). Frozen external primitive sub-category of Layer D per
+# The Stoolap fork is reached through `octo-storage-core` above, which
+# re-exports it as `octo_storage_core::stoolap`. This crate used to
+# declare the fork directly as well, and used no type from it — which
+# put a SECOND copy of the fork in the graph (the same commit under two
+# URLs; Cargo counts two source URLs as two packages, so the two
+# `stoolap::Database` types did not meet). Fork-pinned, non-crypto (the
+# revocation table is bearer-binary data + an audit timestamp). Frozen
+# external primitive sub-category of Layer D per
 # [[cipherocto-design-principles]] §Layer model amendment. Hard red
 # line per [[stoolap-general-purpose-db]]: Stoolap NEVER hosts
 # cipherocto business schema beyond this single revocation table.
-stoolap = { git = "https://github.com/cipherocto/stoolap", rev = "527e8eb" }
 # Tracing for the fail-CLOSED `is_token_revoked` observability sites
 # (RFC-0011-c §F.7.5 §Failure semantics: log ERROR with `kind()`
 # value before fail-CLOSED return).

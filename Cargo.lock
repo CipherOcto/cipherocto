@@ -8149,7 +8149,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
- "stoolap 0.3.2 (git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql)",
+ "stoolap",
  "thiserror 1.0.69",
  "uuid",
 ]
@@ -8168,7 +8168,6 @@ dependencies = [
  "serde",
  "serde_bytes",
  "serde_json",
- "stoolap 0.3.2 (git+https://github.com/cipherocto/stoolap?rev=527e8eb)",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
@@ -8182,7 +8181,6 @@ dependencies = [
  "hex",
  "octo-runtime",
  "octo-storage-core",
- "stoolap 0.3.2 (git+https://github.com/cipherocto/stoolap?rev=527e8eb)",
  "tempfile",
  "tracing",
 ]
@@ -8247,7 +8245,7 @@ dependencies = [
 name = "octo-storage-core"
 version = "2.0.0"
 dependencies = [
- "stoolap 0.3.2 (git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql)",
+ "stoolap",
  "thiserror 2.0.18",
 ]
 
@@ -11584,58 +11582,6 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 name = "stoolap"
 version = "0.3.2"
 source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#527e8eb37cf0390095856f7ca3a8eee7370ff635"
-dependencies = [
- "ahash",
- "anyhow",
- "blake3",
- "bytes",
- "chrono",
- "clap",
- "comfy-table",
- "crc32fast",
- "crossbeam",
- "dashmap 6.2.1",
- "dirs 6.0.0",
- "getrandom 0.2.17",
- "getrandom 0.3.4",
- "hashbrown 0.16.1",
- "indexmap 2.14.0",
- "js-sys",
- "libc",
- "libloading",
- "lru 0.16.4",
- "lz4_flex 0.12.2",
- "memchr",
- "memmap2",
- "octo-determin",
- "ordered-float",
- "parking_lot 0.12.5",
- "radsort",
- "rand 0.9.4",
- "rayon",
- "regex",
- "roaring",
- "rustc-hash 1.1.0",
- "rustyline",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "siphasher",
- "smallvec",
- "tempfile",
- "thiserror 2.0.18",
- "tracing",
- "tracing-subscriber",
- "wasm-bindgen",
- "web-sys",
- "web-time",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "stoolap"
-version = "0.3.2"
-source = "git+https://github.com/cipherocto/stoolap?rev=527e8eb#527e8eb37cf0390095856f7ca3a8eee7370ff635"
 dependencies = [
  "ahash",
  "anyhow",

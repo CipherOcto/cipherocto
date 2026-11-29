@@ -59,8 +59,16 @@ serde_bytes = "0.11"
 [features]
 # Stoolap cursor persistence per RFC-0011-c §F.3. Opt out with
 # `default-features = false` for a stoolap-free build.
+#
+# The feature gates the persistence code path, not a dependency of its
+# own: the fork is reached through `octo-storage-core`, which is the
+# substrate's single edge to it. The crate used to declare the fork
+# directly and used no type from it, which put a SECOND copy of the
+# fork in the graph — the same commit under two URLs, and Cargo counts
+# two source URLs as two packages. One package per primitive is the
+# rule (RFC-0977 Rule G6).
 default = ["octo-runtime-persistence"]
-octo-runtime-persistence = ["dep:stoolap"]
+octo-runtime-persistence = []
 # Key rotation discriminator substrate (RFC-0011-c §F.5.1 +
 # RFC-0015-a §6.5 paired-acceptance bridge). When enabled, exposes
 # `sign_attach_handle_payload_v2` + `verify_attach_handle_payload_v2`
@@ -69,13 +77,6 @@ octo-runtime-persistence = ["dep:stoolap"]
 # baseline. Population POLICY for the `key_set` registry is OUT OF
 # SCOPE here — see `handle::key_id` module rustdoc.
 octo-attach-key-rotation = []
-
-[dependencies.stoolap]
-# CipherOcto fork per [[feedback_stoolap_persistence]] (workspace pinned at rev 527e8eb).
-# Conditional: only compiled when `octo-runtime-persistence` feature enabled.
-optional = true
-git = "https://github.com/cipherocto/stoolap"
-rev = "527e8eb"
 
 [dev-dependencies]
 # Second registered algorithm (Layer A, RFC-0009 AC#11). Dev-only. Every other

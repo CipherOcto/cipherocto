@@ -76,6 +76,17 @@ apply and the column mapping by name, the atomic batch, the session binding, the
 authority check, the equivocation detection — and they are Phases 3 to 5 of
 RFC-0978.
 
+**The authority check is blocked on a shared rule, not on code.** R18 asks the
+substrate to verify a signature over the row's signed bytes and to check the content
+address against those bytes. The signed bytes are the record's canonical encoding
+with the signature slot zeroed, and RFC-0957-A2 Rule R6 defines that convention on
+the cipherocto side; the content address function is not named in RFC-0978 at all;
+and the fork has no Ed25519. So the rule has to be pinned where both trees can read
+it, and the fork's dependency on a signature primitive has to be settled, before
+this requirement can be a substrate slice. Guessing at the encoding is worse than
+waiting: a revocation whose address the fork computes differently is refused, and
+that failure looks exactly like a forgery.
+
 **What this means for the mission.** The vectors for the refusals can be written
 against the substrate now; the vectors for the ordering, the contiguity and the
 authority cannot, because the substrate does not yet have the state they assert.

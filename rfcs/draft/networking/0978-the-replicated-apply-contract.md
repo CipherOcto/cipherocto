@@ -22,11 +22,11 @@
 
 ## Status
 
-**Draft (v0.2) — 2026-11-29.**
+**Draft (v0.3) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
-path. Those ten are a summary. This document states the contract in full: **twenty
+path. Those ten are a summary. This document states the contract in full: **twenty-one
 requirements**, the algorithms that satisfy them, the defects of the current apply path
 that make them necessary, and the test vectors that make them falsifiable.
 
@@ -53,6 +53,13 @@ v0.1's amendment would have replaced RFC-0977's blocking rule with a pointer to 
 of requirements that were not themselves blocking, so the tree's only guard on the
 substrate would have disappeared at the moment the document was accepted. v0.2 closes
 every one of those findings. §Adversarial Review records the round and its counts.
+
+**What v0.3 adds.** The security and resource lens of the first round did not deliver,
+and its scope was covered first-hand instead. That pass found the one defect in the
+whole set that reaches **outside** the database: a peer-supplied table name is joined
+into a filesystem path with no validation anywhere in the fork, so a replicated
+`CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates
+directories outside the database's own. That is defect 39, R21, and TV-0978-23.
 
 **What it does not do.** It does not specify the fork's storage semantics, and it does
 not implement them. The fork implements the contract under its own RFC and mission
@@ -146,7 +153,7 @@ delete that removed a local row removes data the consumer never wrote.
 
 ### 2. What the apply path does today
 
-The first review round consolidated the defects into **thirty-eight**, grouped by the
+The first review round consolidated the defects into **thirty-nine**, grouped by the
 path that breaks. The evidence is in the fork; the group is the seam it breaks at.
 
 **The apply — fifteen defects, all of them silent or destructive:**
@@ -171,15 +178,15 @@ path that breaks. The evidence is in the fork; the group is the seam it breaks a
 
 **The relay — seven defects, in the path that receives:**
 
-| #   | Defect                                                                                                 | Evidence                                                                                               |
-| --- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| 16  | The relay **overwrites the entry's LSN and chain link** with local ones                                | `wal_manager.rs` — `entry.lsn = self.current_lsn.fetch_add(1) + 1` and `entry.previous_lsn = prev_lsn` |
-| 17  | The reader's LSN space is therefore **not the writer's**, and the acked LSN is read in the wrong space | `engine.rs` — the relay's own comment says the original LSN is overwritten                             |
-| 18  | The relay is **not idempotent**: every apply appends a record and advances the LSN                     | `wal_manager.rs` — `append_entry` assigns a fresh LSN unconditionally                                  |
-| 19  | A failure to re-append the entry to the local WAL is **non-fatal**                                     | `engine.rs` — the failure is a `tracing::warn!` while the apply reports success                        |
-| 20  | The apply reaches **memory before the log**, so a crash loses an acknowledged entry                    | `engine.rs` — the in-memory apply precedes the local WAL append                                        |
-| 21  | A relayed **data** entry is never fsynced                                                              | `wal_manager.rs` — `should_sync` syncs on DDL and on transaction end only                              |
-| 22  | The relay's own promise is broken by its own implementation                                            | `engine.rs` — the doc says "The entry MUST be readable via `read_wal_range` after this call returns"   |
+| #   | Defect                                                                                                                                                                                                                  | Evidence                                                                                               |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 16  | The relay **overwrites the entry's LSN and chain link** with local ones                                                                                                                                                 | `wal_manager.rs` — `entry.lsn = self.current_lsn.fetch_add(1) + 1` and `entry.previous_lsn = prev_lsn` |
+| 17  | The reader's LSN space is therefore **not the writer's**, and the acked LSN is read in the wrong space; **no LSN regression is ever detected**, because nothing compares the entry's ordering key to the reader's state | `engine.rs` — the relay's own comment says the original LSN is overwritten                             |
+| 18  | The relay is **not idempotent**: every apply appends a record and advances the LSN                                                                                                                                      | `wal_manager.rs` — `append_entry` assigns a fresh LSN unconditionally                                  |
+| 19  | A failure to re-append the entry to the local WAL is **non-fatal**                                                                                                                                                      | `engine.rs` — the failure is a `tracing::warn!` while the apply reports success                        |
+| 20  | The apply reaches **memory before the log**, so a crash loses an acknowledged entry                                                                                                                                     | `engine.rs` — the in-memory apply precedes the local WAL append                                        |
+| 21  | A relayed **data** entry is never fsynced                                                                                                                                                                               | `wal_manager.rs` — `should_sync` syncs on DDL and on transaction end only                              |
+| 22  | The relay's own promise is broken by its own implementation                                                                                                                                                             | `engine.rs` — the doc says "The entry MUST be readable via `read_wal_range` after this call returns"   |
 
 **The log — seven defects, in the path that writes:**
 
@@ -206,22 +213,35 @@ path that breaks. The evidence is in the fork; the group is the seam it breaks a
 
 **The reader's own state — three defects, in the path that merges:**
 
-| #   | Defect                                                                                                    | Evidence                                                                                                                    |
-| --- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 36  | A peer's commit sequence is **merged into the local commit counter**                                      | `registry.rs` — `recover_committed_transaction` CAS-maxes `next_sequence` with the remote LSN                               |
-| 37  | A peer's transaction id **shares the namespace** with the local ones                                      | `registry.rs` — `snapshot_seqs.lock().insert(txn_id, commit_seq)`, so a relayed commit can make a local transaction visible |
-| 38  | The table id is a **32-bit truncation** described as 128-bit collision-resistant, and the first name wins | `sync_adapter.rs` — `BLAKE3-256(table_name)[0..4]`, and a collision keeps the first table                                   |
+| #   | Defect                                                                                                                                                | Evidence                                                                                                                                                                               |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 36  | A peer's commit sequence is **merged into the local commit counter**                                                                                  | `registry.rs` — `recover_committed_transaction` CAS-maxes `next_sequence` with the remote LSN                                                                                          |
+| 37  | A peer's transaction id **shares the namespace** with the local ones; and **there is no public path to install a remote snapshot** into a live reader | `registry.rs` — `snapshot_seqs.lock().insert(txn_id, commit_seq)`, so a relayed commit can make a local transaction visible; the only snapshot loader is private and runs once at open |
+| 38  | The table id is a **32-bit truncation** described as 128-bit collision-resistant, and the first name wins                                             | `sync_adapter.rs` — `BLAKE3-256(table_name)[0..4]`, and a collision keeps the first table                                                                                              |
 
 **Defects 30 through 35 are the ones a peer cannot detect.** The others corrupt the
 reader's state visibly, if anyone looks. These six make the **serving** side lossy: a
 reader that has correctly applied everything it was given may still be missing entries,
 and the peer that asked for them was told it had them.
-| 9 | **No LSN-regression detection** — a replayed or out-of-order entry is accepted | nothing compares the entry's LSN to the reader's state |
-| 10 | **The reader's LSN space is its own** | the relay overwrites the entry's LSN with a fresh local one |
-| 11 | The **checksum does not cover the header** | the CRC is taken over the data portion only |
-| 12 | **There is no way to install a remote snapshot** into a live reader | the only loader is private and runs once at open |
-| 13 | A failure to re-append the entry to the local WAL is **non-fatal** | the failure is a `tracing::warn!` while the apply reports success |
-| 14 | The **vector WAL operations are no-ops** on apply | their handlers are placeholders |
+
+**The filesystem — one defect, and it is the only one that leaves the database:**
+
+| #   | Defect                                                                                            | Evidence                                                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 39  | A **peer-supplied table name becomes a filesystem path**, with no validation anywhere in the fork | `engine.rs` — `pm.path().join("snapshots").join(&table_name)` on the `entry.table_name` from the WAL, and `snapshot_dir.join(table_name)` followed by `create_dir_all`; a search of `src/` for a table-name validator finds nothing |
+
+Defect 39 is the one defect in this document that reaches **outside** the database.
+Every other one corrupts the reader's state, which is bad. This one lets a peer name
+a table `../../../../somewhere/else` and have the reader **create directories outside
+its own data directory** and write snapshot files into them, or read an arbitrary
+path in search of an index graph. The name arrives in the entry's data portion as
+length-prefixed bytes; the fork truncates it to a `u16` and otherwise accepts it as
+it is, and it becomes a key in the schema map, and the schema map's keys become path
+components.
+
+R21 closes it, and the fix is not to sanitise a path — it is to refuse a name that is
+not a valid identifier, using the same rule the substrate already applies to a table
+created locally. The rule exists; the replicated path does not use it.
 
 ### 3. The reader cannot say what it holds
 
@@ -338,19 +358,21 @@ below is v0.2's answer, and each requirement names the defects it closes.
 | R18 | The apply **MUST** verify the revoker's signature over the row's signed bytes and **MUST** check that the row's content address matches those bytes. A row whose signature does not verify MUST NOT be attributed, and MUST NOT be applied as though it were.                                               | —          |
 | R19 | An applied entry **MUST** be bound to the authenticated session's peer identity, and the ordering key **MUST** carry a **writer epoch**, so that a writer rotation resets the number space instead of making every new entry look like a regression.                                                        | 17, 18     |
 | R20 | Two different entries for the same writer and the same ordering key **MUST** be detected and reported as equivocation. The reader MUST NOT silently resolve the conflict by arrival order.                                                                                                                  | 17, 18     |
+| R21 | A name that arrives from a peer **MUST NOT** become a component of a filesystem path. A replicated table's name MUST be validated against the identifier rules the substrate applies to a locally created table, and a name that is not a valid identifier MUST be refused and reported.                    | 39         |
 
 **How the requirements relate to RFC-0977's rules.** The correspondence is not one to
 one, and this document does not pretend otherwise. RFC-0977's Rules S1–S10 are the
-cipherocto-side summary; R1–R20 are the substrate-side statement. **Rules S9 and S10
+cipherocto-side summary; R1–R21 are the substrate-side statement. **Rules S9 and S10
 are not replaced by this document** — see Amendment 1 and Appendix A — so the blocking
 semantics and the per-peer persistence survive the amendment intact.
 
-Twelve of the twenty requirements correspond to a rule RFC-0977 named. Eight do not,
-and they are the eight the review found the summary was missing: the **atomicity** of
-an apply (R11), the **contiguity** of the watermark (R10), the **integrity** of the
+Twelve of the twenty-one requirements correspond to a rule RFC-0977 named. Nine do
+not, and they are the nine the review found the summary was missing: the **atomicity**
+of an apply (R11), the **contiguity** of the watermark (R10), the **integrity** of the
 entry (R15), the **definition** of a schema match (R8), the **distinguishable cause**
 of a failure (R9), the **authority** of a relayed row (R18), the **session binding**
-and the writer epoch (R19), and the **detection of equivocation** (R20).
+and the writer epoch (R19), the **detection of equivocation** (R20), and the **name
+that never becomes a path** (R21).
 
 ### Data Structures
 
@@ -712,6 +734,16 @@ contract's requirement is that a malformed entry produces an **error**, never a 
 and never an unbounded allocation, because a panic in the apply thread takes down the
 database for every peer, not just the one that sent the bad bytes.
 
+**A peer's table name becomes a filesystem path.** The fork validates a table name
+nowhere, and a replicated `CreateIndex` reaches `pm.path().join("snapshots").join(&table_name)`
+with the name straight out of the entry. A snapshot of a peer-created table reaches
+`snapshot_dir.join(table_name)` and then `create_dir_all` on it. So a peer can have
+the reader **create directories outside its own data directory** and write snapshot
+files into them, or read an arbitrary path in search of an index graph. Every other
+defect in this document is a corruption of the reader's own state; this one is a
+reach outside it. R21 closes it by refusing a name that is not a valid identifier —
+the rule the substrate already applies locally, and the replicated path does not use.
+
 **No new secret material is minted.** R15's keyed check uses the session key the
 transport already holds; the contract requires the substrate to use a key that exists,
 not to create one. No requirement weakens an existing check.
@@ -759,7 +791,7 @@ incomplete, which is a different and more useful result than a longer defect lis
 | Data-loss correctness            | scope covered first-hand; the findings are recorded | defects 1–15, 19–21, 30–35                                                      |
 | Concurrency and locking          | 14 findings — 5 HIGH, 9 MEDIUM                      | defects 23–25, 36–37                                                            |
 | The wire contract                | 26 findings — 7 HIGH, 13 MEDIUM, 6 LOW              | defects 16–22, 26–29, 38                                                        |
-| Security and resources           | in flight                                           | —                                                                               |
+| Security and resources           | scope covered first-hand; the finding is recorded   | defect 39 — a peer's table name becomes a filesystem path                       |
 | Devil's advocate on the contract | 30 attacks — 8 CRITICAL, 15 HIGH, 7 MEDIUM          | R8, R9, R10, R11, R15, R18, R19, R20, and Amendment 1's carve-out of S9 and S10 |
 
 The round's three most consequential findings were not about the code:
@@ -778,6 +810,13 @@ The round's three most consequential findings were not about the code:
    v0.1 required the revoker's signature to be verified or the content address to be
    checked against the row's bytes. R18 requires both, and the substrate needs no
    knowledge of what a revocation is to satisfy it.
+
+And one finding is about the code rather than the contract, and it is the only one
+that reaches **outside** the database: a peer-supplied table name is joined into a
+filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex`
+reads an arbitrary path and a snapshot of a peer-created table creates directories
+outside the database's own. Every other defect corrupts the reader's state; this one
+reaches past it. It is defect 39, and R21.
 
 A fourth finding was about the fork's own record rather than its code: RFC-0977
 claimed the requirement "is now filed" as the fork's RFC-0001. **The fork has no
@@ -998,6 +1037,7 @@ substrate's own suite.
 | TV-0978-20 | The reader restarts                                                           | the watermark is the one it had before the restart, not zero                                                         |
 | TV-0978-21 | The writer is rotated                                                         | the new writer's first entry is applied, not refused as a regression                                                 |
 | TV-0978-22 | The peer's table has a column the reader's does not                           | the entry is refused or mapped by name; it is never mapped by position                                               |
+| TV-0978-23 | A replicated table named `../../somewhere/else`                               | refused as an invalid identifier; no directory is created outside the database's own                                 |
 
 ## Alternatives Considered
 
@@ -1142,10 +1182,11 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-eight defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive. |
-| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                  |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one. |
+| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-nine defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive.                                                                                                                                                  |
+| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                                                                                                                                                                  |
 
 ## Related RFCs
 
@@ -1220,8 +1261,9 @@ so rather than pretending the code exists.
 | 36 — the peer's commit sequence is merged into the local one | R14                |
 | 37 — the peer's transaction id shares the namespace          | R19                |
 | 38 — the table id is 32 bits wide                            | R17                |
+| 39 — a peer's table name becomes a filesystem path           | R21                |
 
-**Defects with no requirement behind them.** Two of the thirty-eight are not closed by
+**Defects with no requirement behind them.** Two of the thirty-nine are not closed by
 any requirement in this document, and the table says which: **defect 13**, the vector
 operations that are placeholders, is Future Work F5. **Defect 30's** own consequence —
 a peer that is handed a short range with a hole in it and no error — is closed by R10

@@ -27,18 +27,19 @@ in the fork — they are the ordinary path:
 | 8   | The entry's checksum **does not cover the header**, so a corrupted LSN or a flipped flag passes verification | the CRC is taken over the data portion only                                                                                    |
 
 The first review round widened this considerably. The table above is the selection this
-use case makes; RFC-0978 carries all **thirty-eight**, and the six below are the ones
+use case makes; RFC-0978 carries all **thirty-nine**, and the six below are the ones
 that change what the use case asks for, because they are the ones a consumer cannot
 see:
 
-| #   | What happens today                                                                                                           | Where                                                                                                                |
-| --- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 9   | A range served to a peer **silently drops entries** — a truncated read or a bad checksum skips the entry, with no error      | `wal_manager.rs` — the replay loop breaks on a short read, and a decode failure prints to stderr and skips the entry |
-| 10  | The range's lower bound is **silently raised** to the checkpoint, so "everything" is not everything                          | `wal_manager.rs` — `from_lsn == 0` becomes `checkpoint.lsn`                                                          |
-| 11  | The range is served by the **recovery** path, which flushes the log and moves the writer's LSN counter                       | `wal_manager.rs` — `replay_two_phase` calls `self.flush()?` and stores `current_lsn`                                 |
-| 12  | The relay **discards the sender's ordering key**, so the peer's LSN space is not the writer's                                | `wal_manager.rs` — `append_entry` assigns a fresh local LSN                                                          |
-| 13  | A relayed entry reaches **memory before the log**, and the log write's failure is only a warning                             | `engine.rs` — the in-memory apply precedes the WAL append, and the append's failure is a `tracing::warn!`            |
-| 14  | A peer's commit sequence is **merged into the local commit counter**, and a peer's transaction id shares the local namespace | `registry.rs` — `recover_committed_transaction` CAS-maxes `next_sequence` with the remote LSN                        |
+| #   | What happens today                                                                                                           | Where                                                                                                                           |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 9   | A range served to a peer **silently drops entries** — a truncated read or a bad checksum skips the entry, with no error      | `wal_manager.rs` — the replay loop breaks on a short read, and a decode failure prints to stderr and skips the entry            |
+| 10  | The range's lower bound is **silently raised** to the checkpoint, so "everything" is not everything                          | `wal_manager.rs` — `from_lsn == 0` becomes `checkpoint.lsn`                                                                     |
+| 11  | The range is served by the **recovery** path, which flushes the log and moves the writer's LSN counter                       | `wal_manager.rs` — `replay_two_phase` calls `self.flush()?` and stores `current_lsn`                                            |
+| 12  | The relay **discards the sender's ordering key**, so the peer's LSN space is not the writer's                                | `wal_manager.rs` — `append_entry` assigns a fresh local LSN                                                                     |
+| 13  | A relayed entry reaches **memory before the log**, and the log write's failure is only a warning                             | `engine.rs` — the in-memory apply precedes the WAL append, and the append's failure is a `tracing::warn!`                       |
+| 14  | A peer's commit sequence is **merged into the local commit counter**, and a peer's transaction id shares the local namespace | `registry.rs` — `recover_committed_transaction` CAS-maxes `next_sequence` with the remote LSN                                   |
+| 15  | A **peer's table name becomes a filesystem path** — the reader creates directories outside its own data directory            | `engine.rs` — `pm.path().join("snapshots").join(&table_name)` on the name straight out of the entry, and `create_dir_all` on it |
 
 The consequence for CipherOcto is exact: **a revocation the peer fails to apply, or
 that a replayed stale row overwrites, is a capability that is dead on the writer and
@@ -159,7 +160,7 @@ What changes if this is implemented:
 - RFC-0977 — the propagation model, whose §Substrate Requirements this use case
   feeds.
 - RFC-0978 — the replicated apply contract, which states the requirement in full as
-  twenty requirements and carries the thirty-eight defects this use case selects
+  twenty-one requirements and carries the thirty-nine defects this use case selects
   from.
 - RFC-0862 — the row channel this requirement is about.
 

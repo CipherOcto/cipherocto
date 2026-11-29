@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty requirements that close thirty-eight defects, and this mission is the proof that the substrate meets them: the twenty-two test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-one requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-three test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
 metadata:
   node_type: mission
   type: implementation
@@ -30,7 +30,7 @@ Deferred (2026-11-29) — RFC-0978 is a Draft, and the substrate's compliance wi
 its requirements is the fork's work.
 
 RFC-0978 states what the substrate's apply path must do: twenty requirements that
-close thirty-eight defects, of which the ones no consumer can see are the worst — a
+close thirty-nine defects, of which the ones no consumer can see are the worst — a
 range served to a peer with a hole in it and no error, and a relayed row that
 reaches memory before it reaches the log.
 
@@ -133,6 +133,8 @@ Missions that must be completed before this one:
       as a regression.
 - [ ] A peer whose table has a column the reader's does not is refused or mapped by
       name, and never mapped by position.
+- [ ] A replicated table named `../../somewhere/else` is refused as an invalid
+      identifier, and no directory is created outside the database's own.
 - [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

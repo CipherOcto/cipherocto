@@ -20,8 +20,8 @@ metadata:
 
 ## Status
 
-**Deferred.** RFC-0977 is a Draft (v0.3, 2026-11-29) and this mission is written
-against it.
+**Deferred.** RFC-0977 is not yet Accepted, and this mission is written against its
+current draft.
 
 The tree's own RFCs say the mechanism exists and the propagation does not. RFC-0862
 defines the whole row channel — the WAL tail, the snapshot segments, the LSN order, the
@@ -74,7 +74,9 @@ Missions that build on this one:
   miscount is in RFC-0862.
 - **The registry's file.** The registry's tables leave the quota-router catalog and get
   their own file and their own migration catalog, holding only `holder_registry` and
-  `revocation_events`. The catalog they leave behind holds the credential-bearing
+  `revocation_events`. The outbox's migration notes say it is written **in the same
+  transaction** as the registry's inserts; splitting the files ends that atomicity, and
+  the write path MUST either carry it explicitly or stop using the outbox. The catalog they leave behind holds the credential-bearing
   `outbox` table (whose payload is typed to carry a bearer capsule and a capability
   token) and the personal-data LiteLLM and SCIM tables — none of which may live in a
   file the row channel replicates (RFC-0977's Rule T2).
@@ -83,12 +85,16 @@ Missions that build on this one:
   column dropped; no row ever updated (Rules F1, F2).
 - **The retired gossip path.** `apply_gossip_record` and `serialize_for_gossip` go: a
   bare `HolderRecord` carries no signature and no authority, and it is the tree's only
-  existing cross-node apply path.
+  existing cross-node apply path. The `sync_peers` method leaves the trait with them.
+- **The staleness gate and the peer-side watermark** (Rules F7 and S10): the reader
+  tracks the writer's LSN from the protocol's own fields and persists it, and a peer
+  behind it refuses or marks its answer.
 - **The tier allowlist.** The set of tables permitted in a synced file becomes an
   allowlist, and a lint over the migration catalogs fails the build when a table is
   added to a synced file without being allowlisted (Rule T6).
-- **The text.** RFC-0977's amendments are applied to RFC-0957-A1, RFC-0957-A2 and
-  RFC-0862.
+- **The text.** RFC-0977's amendments to **RFC-0957-A1** and **RFC-0862** are applied
+  here. The amendments to RFC-0957-A2 belong to mission `0977a`, and the two missions
+  MUST NOT both claim an edit to the same section.
 
 ### Out of Scope
 
@@ -124,8 +130,9 @@ Missions that build on this one:
       migration catalog without being allowlisted.
 - [ ] Every database file in the tree appears in RFC-0977's tier table with its tables
       listed, and the table matches the catalogs.
-- [ ] RFC-0977's amendments are applied to RFC-0957-A1, RFC-0957-A2 and RFC-0862, each
-      replacement stated in MUST form.
+- [ ] RFC-0977's amendments are applied to RFC-0957-A1 and RFC-0862, each replacement
+      in MUST form where the amended text is normative, and each amended section named
+      as it exists in the target document.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
       pass.
 - [ ] `scripts/run-local-checks.sh` passes, and the touched files are prettier clean.

@@ -1,14 +1,15 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state and the authority
 
-> **Status:** **Draft (v0.3)** (2026-11-29). This document states how a fact crosses a
+> **Status:** **Draft (v0.4)** (2026-11-29). This document states how a fact crosses a
 > node boundary in the holder registry, and what the receiving node believes when it
 > arrives. It specifies the model, not the wiring; the wiring lands with the missions
 > named in §Implementation Phases.
 > **Author:** @mmacedoeu
 > **Maintainer:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review
-> Process. Round 1 is complete; its report is
-> `docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md`.
+> Process. Rounds 1 and 2 are complete; their reports are
+> `docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md` and
+> `docs/review/2026-11-29-rfc-0977-adversarial-review-r2.md`.
 
 ## Authors
 
@@ -20,9 +21,20 @@
 
 ## Status
 
-**Draft (v0.3) — 2026-11-29.**
+**Draft (v0.4) — 2026-11-29.**
 
-**v0.3 is a rewrite, not an amendment.** The adversarial review of v0.2 found that the
+**v0.4 closes round 2.** The second review confirmed the model's core — the one
+channel, the insert-only registry, the authority at the writer, the substrate
+requirements — and found the **amendment sets** incomplete: several amended sections
+were named wrongly or not at all, and three amended documents kept standing text that
+contradicts the new design. RFC-0957-A2's Rule R7 was the sharpest: it requires the
+peer to **refuse** a record whose signature does not verify, while this RFC's Rule F5
+requires the peer to keep the capability revoked and withhold only the attribution.
+The amendment set is re-cut below, and the content address is made a real address — a
+domain separator, a named canonical encoding, and a uniqueness constraint on the
+capability.
+
+**v0.3 was a rewrite, not an amendment.** The adversarial review of v0.2 found that the
 two-channel model rested on three claims that the tree's code contradicts, and that the
 model's own rules contradicted each other. The review's report is
 `docs/review/2026-11-29-rfc-0977-adversarial-review-r1.md`; the findings that decided
@@ -100,24 +112,18 @@ credential-free file, and the allowlist is a list of tables permitted in a synce
   the snapshot segments, the LSN order, and the `DatabaseSyncAdapter` trait.
 - RFC-0957-A1 (Economics): Holder Registry and Catalog Storage — the registry, the
   `HolderRecord`, the revoke mechanism and `lookup_active` this model propagates.
-- RFC-0871 (Networking): Specialized Node Protocol Envelope — the envelope that
-  carries the writer's peer-set membership announcements.
+- RFC-0957-A2 (Economics): Revocation Authority and Revocation Convergence — the
+  authority rules and the record this model propagates. **It is a Draft, and this RFC
+  assumes it reaches Accepted**, because the amendment set below amends four of its
+  sections. If it does not, those four amendment rows do not apply, and this RFC's own
+  Rules F3, F4, F5 and F6 govern instead; the revocation record's shape is then the one
+  this RFC's §Data Structures states, and the amendment set's Amendment 2 is void.
 
 **Optional:**
 
-- RFC-0957-A2 (Economics): Revocation Authority and Revocation Convergence — the
-  authority rules and the record this RFC propagates. If it does not reach Accepted,
-  this RFC states the authority rule on its own and RFC-0957-A2's §3.5 is amended
-  instead.
-- RFC-0873 (Networking): DID String Forms — the signature-form DID a revocation names
-  as its revoker.
 - RFC-0872 (Networking): Node Identity and Keys — the key a revocation is signed with.
-
-**External dependency, outside this repository.** The substrate's apply semantics must
-meet §Substrate Requirements. The Stoolap fork is a dependency with its own RFC and
-mission process; the work belongs there, and this RFC states the requirement it must
-meet. CipherOcto does not specify the fork's storage semantics, and this RFC does not
-try to.
+- RFC-0873 (Networking): DID String Forms — the rule that keeps the signature form out
+  of a stored record, and the canonical DID the revocation row stores.
 
 > **A note on the number 0862.** Four documents carry it: the data-sync protocol named
 > above, the writer-election bootstrap, the draft spend-ledger document, and a
@@ -213,7 +219,7 @@ holder row cannot carry "not revoked" at all.
 | Role              | Identifier                                  | Authority Scope                             | Lifecycle                                          | Source/Ref                              |
 | ----------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------------- | --------------------------------------- |
 | Registry writer   | the node holding the registry's writer role | write (registry rows)                       | stateless per node; designated by configuration    | RFC-0862 §Roles and Authorities         |
-| Registry peer     | a member of the registry's peer set         | read (registry rows)                        | stateless per node; membership is configured       | RFC-0977 §Specification, Rule S1        |
+| Registry peer     | a member of the registry's peer set         | read (registry rows)                        | stateless per node; membership is configured       | RFC-0977 Rule M1                        |
 | Revoker           | the holder, the issuer, or a delegate       | revoke (one capability)                     | stateless                                          | RFC-0957-A2 §Specification, Rules R1–R3 |
 | Revocation signer | the revoker's key                           | sign the revocation event's canonical bytes | stateless; the signature's lifetime is the event's | RFC-0977 §Specification, Rule F3        |
 
@@ -222,7 +228,7 @@ holder row cannot carry "not revoked" at all.
 | Role              | Identifier                 | Authority Scope | Lifecycle                                                                | Source/Ref                      |
 | ----------------- | -------------------------- | --------------- | ------------------------------------------------------------------------ | ------------------------------- |
 | Registry writer   | `SyncNodeId` (RFC-0862)    | write           | stateless per node; designated by configuration                          | RFC-0862 §Roles and Authorities |
-| Registry peer     | `SyncPeerId` (RFC-0862)    | read            | stateless per node; membership is configured                             | RFC-0977 Rule S1                |
+| Registry peer     | `SyncPeerId` (RFC-0862)    | read            | stateless per node; membership is configured                             | RFC-0977 Rule M1                |
 | Revoker           | `WireDid` (signature form) | revoke one      | stateless; a delegation expires with its caveat                          | RFC-0957-A2 Rules R1–R3, R9     |
 | Revocation signer | the revoker's key          | sign one event  | stateless; the signature is checked by every peer that applies the event | RFC-0977 Rule F3                |
 
@@ -234,6 +240,14 @@ authenticate the writer is not served.
 **Out of scope.** The wallet node's own call site is RFC-0957-A2's Rule R16; this RFC
 names it and does not restate it. Peer **discovery** is out of scope: RFC-0862's peer
 set is configured, and this RFC keeps it configured.
+
+**Rule M1 (membership is configured, never advertised).** The registry's peer set is
+**configured**: the writer serves the peers the operator names. Membership is a grant of
+read access to the registry, so it is never established by an advertisement, and an
+unauthenticated advertisement MUST NOT be able to add a peer to the set. A peer that
+cannot authenticate against the mission key is not served (RFC-0862's auth failure).
+The peer set is the sync session's configured peers: this RFC adds **no** second
+peer-set artifact, and no second health check.
 
 ## Specification
 
@@ -283,9 +297,7 @@ purposes.
 **Rule P4 (the completeness measure is the writer's LSN).** A peer's completeness is
 measured by the **writer's** LSN, carried in the protocol and tracked by the peer. The
 adapter's local LSN counter is a different number space and is not a completeness
-measure: the fork's relay path overwrites the incoming LSN with a fresh local one
-(fork `src/storage/mvcc/engine.rs:3515`).
-
+measure: the fork's relay path overwrites the incoming LSN with a fresh local one.
 **Rule P5 (a revocation is never cleared).** A revocation event row is never removed and
 never modified, and no other row can affect it, because no row is ever updated and no
 row is ever deleted. This is the tree's terminality rule, and it is a property of the
@@ -304,11 +316,22 @@ ever updated.** The holder row's `revoked_at_millis_unix` column is retired — 
 in the same change that introduces the revocation events table.
 
 **Rule F2 (a revocation is a signed, content-addressed event).** A revocation is a row
-in the registry's `revocation_events` table, whose primary key is
-`event_id = BLAKE3(canonical_bytes)` — the content address of the record, over the
-canonical bytes with the signature slot zeroed. The row's content is the record
-`RevocationRecord` of RFC-0957-A2's Rule R5: `cap_root_hash`, `revoked_by_did`,
-`revoked_at_millis_unix` and the signature.
+in the registry's `revocation_events` table. Its primary key is the **content address**
+of the record:
+
+`event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN || canonical_ser(record_unsigned))`
+
+where `record_unsigned` is the record's canonical encoding with the signature
+**excluded**, and `canonical_ser` is the tree's canonical scheme. The domain separator
+and the named encoding are stated because a content address without them is not an
+address: two fact types must not share a hash space, and the same convention is
+RFC-0968's for its reputation events.
+
+The table MUST carry `UNIQUE (cap_root_hash)`. A capability therefore has **one**
+revocation event even if it is revoked twice: the writer preserves the first
+revocation's timestamp, the second write is byte-identical, and the duplicate insert is
+a no-op. Without the uniqueness constraint, the second revoke — a millisecond later,
+with a different timestamp — would be a different address, and a second row.
 
 The content address is what makes the write idempotent and the replay harmless: the
 same revocation written twice has the same key, and a duplicate insert is a no-op.
@@ -332,6 +355,11 @@ fact came from the trusted writer, and a capability that may or may not be revok
 the dangerous state. What the peer withholds is the **attribution**: it does not report
 the revoker, and it reports the event as unattributed. A peer must never use an
 unattributed revocation to accuse a holder.
+
+The peer writes **nothing** that attributes the revocation to anyone, and the audit
+chain's representation of an unattributed revocation is **out of scope**: the audit
+event has no revoker field, and adding one is a change to RFC-0012 that this RFC does
+not make (Future Work F10).
 
 **Rule F6 (the read predicate).** A capability is revoked **iff** a revocation event row
 exists for it. `lookup_active` answers from the holder record and that predicate
@@ -394,40 +422,50 @@ apply is the last place that can say so.
 channel propagates a revocation in a way that can lose it, and the RFC says so rather
 than assuming otherwise.
 
+**Rule S10 (the peer tracks the writer's LSN).** The peer MUST track the **writer's**
+LSN per peer, taken from the protocol's own fields — the WAL tail chunk's `to_lsn` and
+the summary's `lsn_watermark` — and MUST persist it across restarts. The adapter's
+local LSN counter is not it.
+
+> **This requirement is cipherocto-side, not fork-side, and it is unmet.** The reader's
+> apply path deduplicates by a byte hash in an in-memory cache and never reads the
+> chunk's LSN range; the session's LSN tracker exists but is never advanced. Until S10
+> lands, a peer cannot say whether it is behind, and Rule F7 has nothing to compare.
+
 ### Data Structures
 
-The registry's revocation row is RFC-0957-A2's `RevocationRecord`, stored with the
-content address as its primary key:
+The registry's revocation row **is** RFC-0957-A2's `RevocationRecord`, stored with the
+content address as its primary key. There is **one** record type for one fact.
 
 ```rust
-// crates/octo-ident-storage/src/registry/revocation_events.rs — new.
-// The row is written once and never updated. The primary key is the
-// content address of the record's canonical bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RevocationEvent {
-    /// The content address of the record's canonical bytes.
-    pub event_id: RevocationEventId,
-    /// The capability being revoked.
-    pub cap_root_hash: [u8; 32],
-    /// The revoker's signature-form DID (RFC-0873 Rule F2).
-    pub revoked_by_did: WireDid,
-    /// When the revocation was made, in unix milliseconds.
-    pub revoked_at_millis_unix: u64,
-    /// The revoker's signature over the canonical bytes (signature slot zeroed).
-    pub signature: Ed25519SignatureBytes,
-}
-
-/// The content address of a revocation record's canonical bytes.
+// crates/octo-cap-macaroon/src/revocation.rs — new.
+// The content address of a revocation record's unsigned canonical bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RevocationEventId([u8; 32]);
 ```
 
+The record itself, as amended by this RFC, carries the revoker's **canonical** DID and
+the revoker's **public key**. The signature-form DID is not stored: RFC-0873's Rule F2
+forbids the signature form in a stored record, and a stored key is what the peer needs
+to verify the signature anyway.
+
 The two tables of the registry, in the registry's own file:
 
-| Table               | Primary key                  | Written       | Updated | Deleted |
-| ------------------- | ---------------------------- | ------------- | ------- | ------- |
-| `holder_registry`   | `cap_root_hash`              | at the mint   | never   | never   |
-| `revocation_events` | `event_id` (content address) | at the revoke | never   | never   |
+| Table               | Primary key                      | Written       | Updated | Deleted |
+| ------------------- | -------------------------------- | ------------- | ------- | ------- |
+| `holder_registry`   | `cap_root_hash`                  | at the mint   | never   | never   |
+| `revocation_events` | `event_id` (the content address) | at the revoke | never   | never   |
+
+The `revocation_events` table:
+
+| Column                   | Type       | Notes                                                           |
+| ------------------------ | ---------- | --------------------------------------------------------------- |
+| `event_id`               | `BLOB(32)` | PRIMARY KEY — the content address (Rule F2)                     |
+| `cap_root_hash`          | `BLOB(32)` | NOT NULL, **UNIQUE** — one revocation event per capability      |
+| `revoked_by_did`         | `TEXT`     | the revoker's **canonical** DID                                 |
+| `revoker_pub`            | `BLOB(32)` | the revoker's public key — the signature is verified against it |
+| `revoked_at_millis_unix` | `INTEGER`  | NOT NULL — the revoker's clock; informational (Rule F3)         |
+| `signature`              | `BLOB(64)` | the revoker's signature over the unsigned canonical bytes       |
 
 The `holder_registry` table loses its `revoked_at_millis_unix` column — a **clean
 break**, under BLUEPRINT §Compatibility: the old shape is deleted in the same change,
@@ -450,9 +488,12 @@ missing `PayloadKindId` is resolved by removal rather than by an allocation.
 2. Build the canonical bytes of the record with the signature slot zeroed.
 3. Sign them with the revoker's key. The signature covers the canonical bytes
    (Rule F3).
-4. Compute event_id = BLAKE3(canonical bytes).
-5. Insert the row into revocation_events. A duplicate key is a no-op: the same
-   revocation written twice leaves one row.
+4. Compute the record's unsigned canonical bytes and
+   event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN || canonical_ser(unsigned)).
+5. Insert the row into revocation_events. A duplicate key is a no-op, and so is a
+   second revocation of the same capability: the writer preserves the first
+   revocation's timestamp, so the second row is byte-identical to the first and the
+   UNIQUE constraint on cap_root_hash holds.
 ```
 
 **The peer's apply** (on applying a WAL entry):
@@ -570,9 +611,11 @@ disclosure; it is a **requirement**:
   capability — which is the wallet tree's own spec.
 - The **holder record** MUST be replicated, or a mint on one node is not verifiable on
   another, which RFC-0957-A1 states as its own goal.
-- The **audit chain and the slash evidence** MUST be replicated, or the ledger cannot
-  be audited after the fact — RFC-0855p-b requires the evidence to be gossiped to all
-  mission participants and stored for a stated retention.
+- The **audit chain and the slash evidence** MUST be _available to the auditor_. In
+  this tree they live in local files — the audit chain in `crates/octo-audit`, the slash
+  ledger in the quota-router catalog — and their tier is **declared by their own RFCs**,
+  not by this one. This RFC therefore does not rule on them: a file whose tier is
+  unstated is local (Rule T4), and the audit chain is local here.
 
 What these rows hold, stated per artifact rather than in one blanket claim: a holder
 record is a public key, a DID and a caveat list; a revocation event is a capability
@@ -649,7 +692,7 @@ conditions a second channel would have masked rather than fixed.
 | Assumption                                               | Where Relied Upon         | Blast Radius if False                                                                                                                                        | Mitigation / Status                                                                                                                                   |
 | -------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The writer is honest                                     | Rules F4, W-equivalent    | a malicious writer can revoke anything it likes; the peers' state is worthless                                                                               | RFC-0862's trust model: the writer is trusted by configuration and authenticated by the mission key. The registry's writer is the operator's own node |
-| The operator configures the peer set correctly           | Rule S1                   | a peer in the set can read the registry it should not                                                                                                        | configuration, not advertisement (Rule S1); membership is a grant of read access                                                                      |
+| The operator configures the peer set correctly           | Rule M1                   | a peer in the set can read the registry it should not                                                                                                        | configuration, not advertisement (Rule M1); membership is a grant of read access                                                                      |
 | **The substrate meets Rules S1–S8**                      | Rules P2, P4, F1, G3      | **a revocation is silently lost** — the fork's apply drops rows for a missing table, overwrites by physical row id, has no LSN guard and no snapshot install | **stated as a blocking prerequisite (Rule S9)**; the fork-side work is recorded as an external dependency                                             |
 | The writer's revoke path runs the authority check        | Rule F1 (writer's step 1) | any caller that reaches the registry API can revoke any capability it knows                                                                                  | the check is a **precondition of the write** in this RFC's design; today the path takes no authority argument at all, so this is new work             |
 | The revoker's clock is roughly right                     | Rule F3 (the timestamp)   | a wrong timestamp, and nothing else — the timestamp orders nothing                                                                                           | informational by rule; never used to order, expire or compare                                                                                         |
@@ -696,7 +739,7 @@ one fact, and the one that does writes it at a content address.
 | --------------------- | ---------- | ------------------------------------------------------------------------- |
 | Consensus             | No         | no operation here is consensus-critical                                   |
 | Timing / liveness     | Yes        | Rule P4, Rule F7, the failure conditions in §Performance Targets          |
-| Network / transport   | Yes        | Rule P1, Rule S1                                                          |
+| Network / transport   | Yes        | Rule P1, Rule M1                                                          |
 | Cryptography          | Yes        | Rule F3, Rule F5                                                          |
 | Privacy / data        | Yes        | §Data Sovereignty, Rules T1–T6                                            |
 | Denial of service     | Yes        | the allowlist and the drift check bound what a peer must hold             |
@@ -890,6 +933,14 @@ exists; it is written down so the question is answered when it is asked.
 
 ### Phase 2 — The registry's storage
 
+> **A consequence the split must not lose.** The outbox's migration notes say the
+> outbox is written **in the same transaction** as the `holder_registry` inserts.
+> Splitting the registry into its own file separates the two. The split therefore MUST
+> either carry the registry's writes into the outbox's transaction explicitly — the
+> outbox row is written to the local catalog and the registry row to the registry's
+> file, so the two are no longer atomic — or the registry's write path MUST stop using
+> the outbox and say so. This is named in the mission, not left to the implementer.
+
 - Split the registry into its own file and its own migration catalog: `holder_registry`
   and `revocation_events`, and nothing else.
 - Add the `revocation_events` table, keyed by the content address; drop the holder
@@ -908,7 +959,10 @@ exists; it is written down so the question is answered when it is asked.
 
 - The peer set is the sync session's configured peers; the RFC adds no second peer-set
   artifact.
-- The staleness gate: a peer behind the writer's watermark refuses or marks its answer.
+- The peer-side watermark (Rule S10): the reader tracks the writer's LSN from the
+  protocol's own fields and persists it.
+- The staleness gate (Rule F7): a peer behind the writer's watermark refuses or marks
+  its answer.
 
 ### Phase 5 — The proofs
 
@@ -921,39 +975,62 @@ exists; it is written down so the question is answered when it is asked.
 
 ## Amendments
 
-Stated once, here. Every replacement is in MUST form.
+Stated once, here. Each replacement is normative where the amended text is normative;
+the rows that state an artifact are declarative statements of the new artifact. Every
+section named below **exists** under the name given, and the round-2 review verified
+each one against the target document.
 
 ### Amendment 1 — RFC-0957-A1 (Economics): Holder Registry and Catalog Storage
 
-| amended section                                           | the replacement                                                                                                                                                                                                                                                                                                                |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| §Data Structures, `HolderRecord`                          | _The `revoked_at_millis_unix` field is **removed** from `HolderRecord`. A revocation is a row in the `revocation_events` table, keyed by `event_id = BLAKE3(canonical_bytes)`, carrying `cap_root_hash`, `revoked_by_did`, `revoked_at_millis_unix` and the revoker's signature. A holder record carries no revocation state._ |
-| §HolderRegistry Trait, `revoke`                           | _`revoke` MUST take a signed revocation record and MUST verify the authority (Rules R1–R3) before it writes. A convenience overload that takes only a `cap_root_hash` and a clock MUST NOT exist, because it cannot carry the authority._                                                                                      |
-| §HolderRegistry Trait, `lookup_active`                    | _`lookup_active` MUST answer from the holder record together with the revocation predicate: a capability is revoked **iff** a revocation event row exists for it._                                                                                                                                                             |
-| §StoolapHolderRegistry Schema                             | _The registry's tables are `holder_registry` and `revocation_events`, in the registry's **own** database file and migration catalog. No other table may live in that file, because the file is the unit the row channel replicates._                                                                                           |
-| §Lifecycle Requirements, the `HolderRecord` state machine | _The `Revoked --> [*]: gossip GC after 30 days` transition is **removed**. A revocation has no lifecycle: it is present or absent and never leaves._                                                                                                                                                                           |
-| §RFC-0008 Execution Class Mapping                         | _The `HolderRegistry::revoke` row becomes: **A** — INSERT into `revocation_events` (PK `event_id`); a duplicate key is a no-op._                                                                                                                                                                                               |
-| §Test Vectors TV4 and TV14                                | _TV4 and TV14 assert against the revocation event row: the holder record carries no revocation field, and the revocation is asserted by the presence of the event row._                                                                                                                                                        |
-| §Roles and Authorities, the registry's role               | _The registry is **replicated by the row channel** to the writer's peer set; it is not gossip-replicated._                                                                                                                                                                                                                     |
+| amended section                         | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §Summary                                | _The `HolderRecord` field list is `(cap_root_hash PK, kind, holder_did, holder_pub, audience_did, caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix)` — the `revoked_at_millis_unix` field is **removed**. The `HolderRegistry` trait's `revoke` MUST take a signed revocation record. The trait's `sync_peers` method is **removed**._                                                                                                                                                                                                                |
+| §Scope                                  | _The registry's artifacts are the `holder_registry` table, the `revocation_events` table, and the `RevocationRecord` type. The `revoked_at_millis_unix` field is no longer an artifact._                                                                                                                                                                                                                                                                                                                                                                             |
+| §Data Structures, `HolderRecord`        | _The `revoked_at_millis_unix` field MUST be removed from `HolderRecord`. A revocation MUST be a row in the `revocation_events` table, keyed by `event_id`, carrying `cap_root_hash`, `revoked_by_did`, `revoker_pub`, `revoked_at_millis_unix` and the signature._                                                                                                                                                                                                                                                                                                   |
+| §HolderRegistry Trait, `revoke`         | _`revoke` MUST take a signed revocation record and MUST verify the authority (Rules R1–R3) before it writes. A failed check MUST refuse the revoke and MUST NOT write a row. A convenience overload that takes only a `cap_root_hash` and a clock MUST NOT exist, because it cannot carry the authority._                                                                                                                                                                                                                                                            |
+| §HolderRegistry Trait, `lookup_active`  | _`lookup_active` MUST answer from the holder record together with the revocation predicate: a capability is revoked **iff** a revocation event row exists for it._                                                                                                                                                                                                                                                                                                                                                                                                   |
+| §HolderRegistry Trait, `sync_peers`     | _The `sync_peers` method MUST be removed from the trait. The registry's propagation is the row channel, and the peer set is the sync session's configured peers._                                                                                                                                                                                                                                                                                                                                                                                                    |
+| §StoolapHolderRegistry Schema           | _The schema keeps the `holder_registry` table and its constraints, **minus** the `revoked_at_millis_unix` column, and **adds** a `revocation_events` table: `event_id BLOB(32) PRIMARY KEY`, `cap_root_hash BLOB(32) NOT NULL UNIQUE`, `revoked_by_did TEXT NOT NULL`, `revoker_pub BLOB(32) NOT NULL`, `revoked_at_millis_unix INTEGER NOT NULL`, `signature BLOB(64) NOT NULL`. The two tables live in the registry's **own** database file and migration catalog. No other table may live in that file, because the file is the unit the row channel replicates._ |
+| §Lifecycle Requirements                 | _The `Revoked --> [*]` and `Expired --> [*]` transitions MUST be removed, the `Revoked / Expired` row of the state table MUST be removed, and the §Time Bounds bullet "GC removes Revoked/Expired rows after 30 days" MUST be replaced with: "**No row is ever deleted.** A revocation has no lifecycle: it is present or absent and never leaves."_                                                                                                                                                                                                                 |
+| §Implicit Assumptions Audit, IA-7       | _IA-7 is replaced with: "The revocation is a separate row, not a field on the holder row. A stale holder row therefore cannot clear a revocation."_                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| §Design Goals, G4                       | _The metric is unchanged — convergence across N peers in ≤ 30s — but the mechanism is the **row channel** (RFC-0862), not a gossip benchmark._                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| §Performance Targets                    | _The convergence row's mechanism column MUST read "the row channel (RFC-0862)", and the "gossip benchmark" wording MUST be removed._                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| §Security Considerations                | _"Gossip envelopes are signed by the originating node (RFC-0862's Gossip Envelope section)" MUST be replaced with: "A revocation event carries the revoker's signature **inside the row**; the peer verifies it before it attributes the revocation. The peer set is **configured**, never advertised." The registry poisoning finding's mitigation is unchanged in substance._                                                                                                                                                                                      |
+| §RFC-0008 Execution Class Mapping       | _The `HolderRegistry::revoke` row MUST read: "**A** — INSERT into `revocation_events` (PK `event_id`); a duplicate key is a no-op." The `HolderRegistry::sync_peers()` row MUST be removed, with the method._                                                                                                                                                                                                                                                                                                                                                        |
+| §Test Vectors TV4 and TV14              | _Both MUST assert against the revocation event row: the holder record carries no revocation field, and the revocation is asserted by the presence of the event row._                                                                                                                                                                                                                                                                                                                                                                                                 |
+| §Roles and Authorities                  | _The `HolderRegistry` role's lifecycle MUST read "**replicated by the row channel** to the writer's peer set", not "gossip-replicated". The `Sync Peer` role's authority MUST read "reads the registry over the row channel", not "gossip holder_registry deltas"._                                                                                                                                                                                                                                                                                                  |
+| §Adversary Analysis, findings A6 and A7 | _Finding A6's defense MUST read: "a peer whose watermark is behind the writer's MUST NOT answer authoritatively; it refuses or marks the answer stale." Finding A7's defense MUST read: "the revocation event carries the revoker's signature inside the row; the peer verifies it before it attributes the revocation."_                                                                                                                                                                                                                                            |
+| §Recovery Semantics                     | _"On RFC-0862 gossip partition … on reconnection, RFC-0862 delta replay catches up" MUST be replaced with: "On a lost sync session, the writer's WAL tail and the snapshot segments carry the rows; on reconnection the peer resumes from its watermark."_                                                                                                                                                                                                                                                                                                           |
 
 ### Amendment 2 — RFC-0957-A2 (Economics): Revocation Authority and Revocation Convergence
 
-| amended section              | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| §3.4, Rule R11               | _The registry MUST refuse an event whose `event_id` it already holds. The **only** path that may add a revocation is the application of a revocation event row. The `apply_gossip_record` path is **retired**: a bare `HolderRecord` carries no signature and no authority, and MUST NOT be applied from a peer._                                                                                                                                                                                           |
-| §3.5, Rule R14               | _The fan-out is the registry's own row channel: a revocation is a row, and the writer's WAL carries it to the peer set. While the row channel is not implemented, the stub MUST say so in a way that cannot be read as done, and **no propagation is claimed**._                                                                                                                                                                                                                                            |
-| §3.5, Rule R15               | _The channel carries revocation event rows — signed and attributable — and never bare holder records, which carry neither a signature nor an authority._                                                                                                                                                                                                                                                                                                                                                    |
-| §3.5, Rule R16               | _A node that holds a registry and serves requests against it MUST invoke the row channel it owns._                                                                                                                                                                                                                                                                                                                                                                                                          |
-| §3.3, Rule R8                | _The authority check runs where the fact is authored: the writer MUST NOT write a revocation event that fails R1, R2 or R3. A peer that applies the event MUST verify the revoker's signature over the record's canonical bytes, and MUST report the event as unattributed if the signature does not verify. The authority check is **not** re-derived by the peer, because the delegation's caveats may live in a row the peer does not hold, and because the check would otherwise require a wall clock._ |
-| §5, Acceptance Criterion AC1 | _Node B's `lookup_active` refuses the capability, and B holds the revocation event row. B's **holder record** no longer carries the revocation._                                                                                                                                                                                                                                                                                                                                                            |
+| amended section                           | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §3.2, Rule R5                             | _The record MUST carry the revoker's **canonical** DID and the revoker's **public key**, alongside the capability hash, the timestamp and the signature. The signature form of the DID MUST NOT be stored (RFC-0873 Rule F2). The record's identity is its **content address**: `event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))`._                                                                                                                            |
+| §3.2, Rule R6                             | _The canonical bytes are the record's canonical encoding with the signature **excluded**, and the digest of those bytes is the digest that is signed._                                                                                                                                                                                                                                                                                                                                            |
+| §3.2, Rule R7                             | _A peer MUST verify the record's signature under `revoker_pub` before it attributes the revocation. A record whose signature does not verify MUST be applied as an **unattributed** revocation — the capability is revoked, and the revoker is not reported — and MUST NOT be used to attribute a revocation to any holder or issuer. A peer MUST NOT re-derive the revoker's authority: Rules R1–R3 are evaluated by the writer._                                                                |
+| §3.2, Rule R8                             | _The authority check runs where the fact is authored: the writer MUST NOT write a revocation event that fails R1, R2 or R3. A peer that applies the event MUST verify the signature over the record's canonical bytes, and MUST report the event as unattributed if the signature does not verify. The authority check is **not** re-derived by the peer, because the delegation's caveats may live in a row the peer does not hold, and because the check would otherwise require a wall clock._ |
+| §3.4, Rule R11                            | _The registry MUST treat a duplicate `event_id` as a **no-op**: the row is not written twice, the state is unchanged, and no error is returned. The paths that may add a revocation are the writer's `revoke`, and the application of a revocation event row._                                                                                                                                                                                                                                    |
+| §3.5, Rule R14                            | _The fan-out is the registry's own row channel: a revocation is a row, and the writer's WAL carries it to the peer set. While the row channel is not implemented, the stub MUST say so in a way that cannot be read as done, and **no propagation is claimed**._                                                                                                                                                                                                                                  |
+| §3.5, Rule R15                            | _The channel carries revocation event rows — signed and attributable — and never bare holder records, which carry neither a signature nor an authority._                                                                                                                                                                                                                                                                                                                                          |
+| §3.5, Rule R16                            | _A node that holds the registry and serves requests against it MUST open the registry's file with the sync **when the row channel is implemented** (R14). Until then it MUST NOT serve authoritative answers (RFC-0977 Rule F7). This rule remains conditional on R14._                                                                                                                                                                                                                           |
+| §4, the adversary cases                   | _Every case that assumes a peer re-derives the authority, or that a plain holder record arrives from a peer, MUST be re-worded to the one-channel model: the peer verifies the signature; a plain holder record from a peer is refused outright; a duplicate is a no-op._                                                                                                                                                                                                                         |
+| §5, Acceptance Criterion AC1              | _Node B's `lookup_active` refuses the capability, and B holds the revocation event row. B's **holder record** no longer carries the revocation._                                                                                                                                                                                                                                                                                                                                                  |
+| §5, Acceptance Criteria AC4 and AC5       | _AC4 MUST read: "The apply is idempotent — the same event applied twice leaves one row, the state unchanged, and no error; a stale holder row does not clear a revocation." AC5 MUST read: "A plain holder record from a peer is refused; a revocation event whose signature does not verify is applied as an unattributed revocation."_                                                                                                                                                          |
+| §7, "What this amendment does not change" | _The bullet "The revocation mechanism — `revoke(cap_root_hash, clock)` stays idempotent" MUST be replaced with: "The revocation mechanism — `revoke` now takes a signed revocation record, and the authority check is a precondition of the write."_                                                                                                                                                                                                                                              |
 
 ### Amendment 3 — RFC-0862 (Networking): Stoolap Data Sync Protocol
 
-| amended section                                          | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| §The `DatabaseSyncAdapter` trait, the method count       | _The trait declares **nine** methods: eight required and one defaulted (`set_paused`). The doc-comment table lists eight; `regenerate_snapshot` is missing from it and is added._                                                                                                                                                                                                                                                          |
-| §The `DatabaseSyncAdapter` trait, the idempotency clause | _An implementation MUST apply a row **by its primary key**, MUST refuse an entry at or below the applied watermark, MUST leave the state unchanged on a replay, MUST NOT write two rows under one key, MUST NOT replace a peer's existing state when a table is created, MUST abort with a clear error when the entry's table is absent, and MUST NOT advance the watermark in any of those cases. The watermark is the **writer's** LSN._ |
-| §Key Files to Modify, the `octo-sync` rows               | _`octo-sync` is a **workspace member** of this repository; it is no longer excluded._                                                                                                                                                                                                                                                                                                                                                      |
+| amended section                                                  | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| §Trait Surface, the method list and count                        | _The trait surface code block MUST list `regenerate_snapshot` with the other methods, and the count MUST read "**9 methods total: 5 RFC-0862 ops + 1 backpressure + 1 snapshot regeneration + 2 auxiliary. The other 8 are required**", `set_paused` being the defaulted one._                                                                                                                                                             |
+| §The `DatabaseSyncAdapter` trait, the idempotency clause         | _An implementation MUST apply a row **by its primary key**; MUST refuse an entry at or below the applied watermark; MUST leave the state unchanged on a replay; MUST NOT write two rows under one key; MUST NOT replace a peer's existing state when a table is created; MUST abort with a clear error when the entry's table is absent; and MUST NOT advance the watermark in any of those cases. The watermark is the **writer's** LSN._ |
+| §The `DatabaseSyncAdapter` trait, the LSN advancement clause     | _"MUST advance `current_lsn()` if the entry's LSN exceeds the current value" MUST be replaced with: "The adapter's local `current_lsn()` is a local counter and is NOT the completeness measure. The completeness measure is the **writer's** LSN, carried by the protocol and tracked per peer by the reader."_                                                                                                                           |
+| §Data Structures, `SyncSummary.lsn_watermark`                    | _The watermark MUST be the writer's LSN for the session, not a per-table counter. A peer MUST track it per peer and MUST persist it across restarts._                                                                                                                                                                                                                                                                                      |
+| §4.3.3 and §4.3.4, the WAL application and the snapshot segments | _The reader MUST apply entries in the writer's LSN order and MUST refuse an entry at or below its watermark. A snapshot MUST cover **every replicated table at one LSN** — a single cut — so that a fact committed between two tables' snapshots cannot be missed; the watermark advertised with a snapshot MUST be the snapshot's cut, not the writer's current LSN._                                                                     |
+| §Error Handling, `E_SYNC_LSN_REGRESSION`                         | _The cause MUST read: "an entry at or below the reader's applied watermark, or a gap in the writer's LSN sequence"._                                                                                                                                                                                                                                                                                                                       |
+| §Architecture and §Phase 0, the `octo-sync` statements           | _"octo-sync (leaf workspace, excluded from main cipherocto workspace)" MUST be replaced with "octo-sync (a workspace member of this repository)", in every place the phrase appears, and the dependency on it MUST be stated as a **path** dependency rather than a git one._                                                                                                                                                              |
+| §Key Files to Modify, the `octo-sync` rows                       | _`octo-sync` is a **workspace member** of this repository; it is no longer excluded. The rows' file inventory is unchanged._                                                                                                                                                                                                                                                                                                               |
 
 ## Key Files to Modify
 
@@ -963,11 +1040,17 @@ Stated once, here. Every replacement is in MUST form.
 | `crates/octo-ident-storage/src/holder_registry.rs`                                                | the insert-only registry, the new `revoke`, the read predicate, the retired gossip path |
 | `crates/octo-ident-storage/src/registry/`                                                         | new: the registry's own migration catalog and DSN                                       |
 | `crates/quota-router-storage/src/migrations.rs`                                                   | the registry's tables leave the quota-router catalog                                    |
+| `crates/quota-router-storage/migrations/v005__create_holder_registry.sql`                         | the revoked column is dropped in the registry's own catalog                             |
+| `crates/quota-router-storage/migrations/v006__create_outbox.sql`                                  | the outbox stays in the local catalog, and its same-transaction note is corrected       |
+| `crates/quota-router-storage/src/outbox.rs`                                                       | the outbox's payload leaves the registry's file                                         |
+| `crates/octo-ident-storage/Cargo.toml`                                                            | the registry's own catalog dependency                                                   |
 | `crates/octo-cap-macaroon/src/holder_registry.rs`                                                 | the trait's `revoke` and `lookup_active`                                                |
 | `crates/octo-cap-macaroon/src/revocation.rs`                                                      | new: the `RevocationRecord` (RFC-0957-A2's Rule R5)                                     |
 | `crates/octo-storage-core/src/database.rs`                                                        | a sync-aware open                                                                       |
 | `octo-sync/src/adapter.rs`                                                                        | the trait's doc-comment table; the trait itself is unchanged                            |
 | `crates/octo-network/src/sync/`                                                                   | the production adapter's hand-off                                                       |
+| `octo-sync/src/session.rs`, `octo-sync/src/stream.rs`                                             | the peer-side watermark of Rule S10                                                     |
+| `crates/octo-audit-core/`                                                                         | the unattributed revocation has no representation (Future Work F10)                     |
 | `Cargo.toml`, `crates/octo-runtime/Cargo.toml`, `crates/octo-runtime-revocation-store/Cargo.toml` | the `stoolap` pin: one package                                                          |
 | `crates/quota-router-storage/src/sync.rs`                                                         | the replicated-table list becomes an allowlist, not a hint                              |
 | `scripts/`                                                                                        | the lint over the migration catalogs                                                    |
@@ -1009,6 +1092,9 @@ Stated once, here. Every replacement is in MUST form.
   than the WAL tail.
 - **F9 — a second fact.** The model is generic; a paid query's answer or a settlement
   receipt is a second application of these rules.
+- **F10 — the audit representation of an unattributed revocation.** The audit event has
+  no revoker field, so a peer that withholds the attribution has nowhere to record it.
+  Adding one is a change to RFC-0012, and this RFC does not make it.
 
 ## Rationale
 
@@ -1031,11 +1117,12 @@ to.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | 2026-11-29 | Initial draft: the two-channel propagation model, the tombstone, the peer set, the build requirements, and an amendment set for RFC-0957-A2 and RFC-0862.                                                                                                                                                                                                                                                                                 |
-| 0.2     | 2026-11-29 | Adds the data-sovereignty rules (T1–T6), the tier table, the goals G8 and G9, the vectors TV-0977-16 to TV-0977-18, and the future work F6 and F7.                                                                                                                                                                                                                                                                                        |
-| 0.3     | 2026-11-29 | **Rewritten after the round-1 adversarial review.** The two-channel core is withdrawn: one channel, an insert-only registry, a signed content-addressed revocation event, the writer as the sole authority, the substrate's apply requirements stated as blocking prerequisites (S1–S9), the tier rules restated at file granularity, and the amendment set re-cut with MUST-form replacements for RFC-0957-A1, RFC-0957-A2 and RFC-0862. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | 2026-11-29 | Initial draft: the two-channel propagation model, the tombstone, the peer set, the build requirements, and an amendment set for RFC-0957-A2 and RFC-0862.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 0.2     | 2026-11-29 | Adds the data-sovereignty rules (T1–T6), the tier table, the goals G8 and G9, the vectors TV-0977-16 to TV-0977-18 — withdrawn with the two-channel model in v0.3 — and the future work F6 and F7.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 0.3     | 2026-11-29 | **Rewritten after the round-1 adversarial review.** The two-channel core is withdrawn: one channel, an insert-only registry, a signed content-addressed revocation event, the writer as the sole authority, the substrate's apply requirements stated as blocking prerequisites (S1–S9), the tier rules restated at file granularity, and the amendment set re-cut with MUST-form replacements for RFC-0957-A1, RFC-0957-A2 and RFC-0862.                                                                                                                                                                                                                               |
+| 0.4     | 2026-11-29 | Closes the round-2 adversarial review: the amendment sets are re-cut and extended (RFC-0957-A1's summary, scope, lifecycle, time bounds, assumptions, goals, performance, security, class row, vectors, roles, adversary findings and recovery semantics; RFC-0957-A2's rules R5, R6, R7, R8, R11, R14, R15, R16, its adversary cases, its acceptance criteria and its §7; RFC-0862's trait surface, LSN clause, watermark, snapshot cut, error cause and workspace statements); the content address gains a domain separator, a named canonical encoding and a uniqueness constraint; the peer-side watermark becomes Rule S10; and the type is unified to one record. |
 
 ## Related RFCs
 
@@ -1058,15 +1145,15 @@ to.
 
 ### A. The row channel, end to end
 
-| Stage                 | What happens                                                              | What the peer can conclude                   |
-| --------------------- | ------------------------------------------------------------------------- | -------------------------------------------- |
-| The writer revokes    | the authority check passes; the record is signed; the row is inserted     | —                                            |
-| The writer commits    | the row's post-image enters the WAL                                       | —                                            |
-| The WAL tail ships    | the peer receives the entry with the writer's LSN                         | the entry is at the writer's LSN             |
-| The peer applies      | the substrate installs the row at its primary key; the watermark advances | the row is present                           |
-| The peer verifies     | the signature is checked over the canonical bytes                         | who revoked, and whether that can be checked |
-| The peer answers      | `lookup_active` reads the holder record and the revocation predicate      | whether the capability is active             |
-| The peer falls behind | the watermark lags the writer's advertised one                            | it must not answer authoritatively           |
+| Stage                 | What happens                                                                                | What the peer can conclude                   |
+| --------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| The writer revokes    | the authority check passes; the record is signed; the row is inserted                       | —                                            |
+| The writer commits    | the row's post-image enters the WAL                                                         | —                                            |
+| The WAL tail ships    | the peer receives the entry with the writer's LSN                                           | the entry is at the writer's LSN             |
+| The peer applies      | the substrate installs the row at its primary key; the watermark advances (**Rule S1, S2**) | the row is present                           |
+| The peer verifies     | the signature is checked over the canonical bytes                                           | who revoked, and whether that can be checked |
+| The peer answers      | `lookup_active` reads the holder record and the revocation predicate                        | whether the capability is active             |
+| The peer falls behind | the watermark lags the writer's advertised one                                              | it must not answer authoritatively           |
 
 ### B. What changed from v0.2, and why
 

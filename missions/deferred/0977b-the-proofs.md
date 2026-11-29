@@ -19,18 +19,18 @@ metadata:
 
 ## Status
 
-**Deferred.** RFC-0977 is a Draft (v0.3, 2026-11-29). This mission needs both other
-missions: the proofs are about a row channel and a registry, and neither exists without
-them.
+**Deferred.** RFC-0977 is not yet Accepted. This mission needs both other missions:
+the proofs are about a row channel and a registry, and neither exists without them.
 
 This mission writes RFC-0977's §Test Vectors, and it is where the model is either true
 or false. A propagation design whose safety is asserted rather than demonstrated is the
 same defect the tree's own §Implicit Assumptions Audit exists to catch: an assumption
 with no test behind it.
 
-**Two of the vectors are blocked on the substrate**, and the mission says so rather than
-writing a test that passes for the wrong reason: the snapshot catch-up (Rule S7) and
-the drift error (Rule S6) need the fork's apply semantics to meet RFC-0977's Rules S1–S8.
+**Three of the vectors are blocked on the substrate**, and the mission says so rather
+than writing a test that passes for the wrong reason: the drift error (Rule S6), the
+snapshot catch-up (Rule S7) and the destructive-operation refusal (Rule S8) need the
+substrate to meet RFC-0977's Rules S1–S8.
 
 ## RFC
 
@@ -92,6 +92,8 @@ Missions that must be completed before this one:
 - [ ] A holder record applied twice with different content never leaves two rows under
       one key.
 - [ ] A forged signature keeps the capability revoked and withholds the attribution.
+- [ ] The event row's timestamp is inert: a revocation whose timestamp is a year in the
+      future is accepted, and the timestamp orders nothing (RFC-0977's TV-0977-11).
 - [ ] An expired delegation is refused at the writer and writes no row.
 - [ ] A peer lacking the `revocation_events` table aborts the apply and does not advance
       the watermark — or, if the substrate does not yet meet Rule S6, the test is

@@ -8,7 +8,7 @@ metadata:
   v: "1.0"
   depends_on:
     - RFC-0977
-    - RFC-0977-sync-propagation-the-row-channel
+    - 0977-sync-propagation-the-row-channel
     - RFC-0957-A2
 ---
 
@@ -19,9 +19,9 @@ metadata:
 
 ## Status
 
-**Deferred.** RFC-0977 is a Draft (v0.3, 2026-11-29), and this mission needs mission
-`0977` to have landed: the revocation is a row in the registry's own file, and this
-mission writes it.
+**Deferred.** RFC-0977 is not yet Accepted, and this mission needs mission `0977` to
+have landed: the revocation is a row in the registry's own file, and this mission
+writes it.
 
 RFC-0957-A2 already wrote the rules this mission implements — the record, the canonical
 bytes, the signature, the authority check, the fail-closed apply, the terminality. This
@@ -51,8 +51,9 @@ Missions that must be completed before this one:
 RFCs this mission implements rules from:
 
 - RFC-0957-A2 — its Rules R5–R8, R12 and R13 are the rules this mission implements.
-  It is a Draft; if it does not reach Accepted, RFC-0977's own authority rule governs
-  and this mission implements that.
+  RFC-0977 assumes it reaches Accepted, because it amends four of its sections; if it
+  does not, RFC-0977's own Rules F3, F4, F5 and F6 govern and this mission implements
+  those instead.
 
 ## Scope
 
@@ -67,12 +68,18 @@ RFCs this mission implements rules from:
   exists today with no authority argument at all.
 - **The content address.** The event's identity is the address of its canonical bytes,
   so the same revocation written twice is one row.
-- **The peer's check.** The peer verifies the signature under the DID the record names.
-  On failure, the peer **keeps the capability revoked** — the fact came from the
-  trusted writer — and withholds the attribution, reporting the event as unattributed.
-  A peer must never use an unattributed revocation to accuse a holder.
-- **The amendment to RFC-0957-A2's Rule R8**, so that the standing "the same check on
-  both paths" rule matches the one path this model has.
+- **The peer's check.** The peer verifies the signature against the revoker's **public
+  key**, which the row carries (the signature form of the DID is never stored). On
+  failure, the peer **keeps the capability revoked** — the fact came from the trusted
+  writer — and withholds the attribution, reporting the event as unattributed. A peer
+  must never use an unattributed revocation to accuse a holder, and the peer writes
+  nothing that attributes it to anyone.
+- **The amendments to RFC-0957-A2**: its rules R5, R6, R7, R8, R11, R14, R15 and R16,
+  its adversary cases, its acceptance criteria and its §7. Rule R7 is the sharpest:
+  it requires the peer to **refuse** a record whose signature does not verify, while
+  this RFC requires the peer to keep the capability revoked and withhold only the
+  attribution. The standing "the same check on both paths" rule must also be re-cut,
+  because there is now one path and the check runs at the writer.
 
 ### Out of Scope
 
@@ -101,6 +108,9 @@ RFCs this mission implements rules from:
 - [ ] A peer whose verification fails keeps the capability **revoked** and reports the
       event as unattributed.
 - [ ] The check is not re-derived at the peer, and the RFC-0957-A2 amendment says so.
+- [ ] RFC-0957-A2 carries the amendments to its rules R5, R6, R7, R8, R11, R14, R15 and
+      R16, its adversary cases, its acceptance criteria and its §7 — and no other
+      mission claims an edit to those sections.
 - [ ] A delegate whose caveat has expired is refused **at the writer**, and no row is
       written (RFC-0977's TV-0977-6).
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

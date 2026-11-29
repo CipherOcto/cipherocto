@@ -14,14 +14,12 @@ metadata:
 
 # Mission: the authority — the signed record and the check
 
-> **Deferred (2026-11-29) — pending RFC-0977's acceptance.** Move to `missions/open/`
-> when RFC-0977 is Accepted.
+> **Open** — RFC-0977 is Accepted. This mission is claimable.
 
 ## Status
 
-**Deferred.** RFC-0977 is not yet Accepted, and this mission needs mission `0977` to
-have landed: the revocation is a row in the registry's own file, and this mission
-writes it.
+**Open.** RFC-0977 is Accepted. This mission needs mission `0977` to have landed:
+the revocation is a row in the registry's own file, and this mission writes it.
 
 RFC-0957-A2 already wrote the rules this mission implements — the record, the canonical
 bytes, the signature, the authority check, the fail-closed apply, the terminality. This
@@ -45,7 +43,7 @@ authority
 
 Missions that must be completed before this one:
 
-- `missions/deferred/0977-sync-propagation-the-row-channel.md` — the registry's
+- `missions/open/0977-sync-propagation-the-row-channel.md` — the registry's
   insert-only file, the `revocation_events` table and the content address.
 
 RFCs this mission implements rules from:
@@ -94,8 +92,10 @@ RFCs this mission implements rules from:
 
 ## Acceptance Criteria
 
-- [ ] `RevocationRecord` exists with RFC-0957-A2's fields, and its canonical bytes are
-      the record's encoding with the signature slot zeroed.
+- [ ] `RevocationRecord` exists with RFC-0957-A2's fields plus the revoker's public key,
+      and its content address is
+      `BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))` — the
+      record's canonical encoding with the `signature` field **excluded**, not zeroed.
 - [ ] `revoke` takes a signed record, verifies the authority **before** it writes, and
       refuses without writing a row when the check fails — holder, issuer, or a
       delegate with a live caveat.
@@ -103,8 +103,8 @@ RFCs this mission implements rules from:
       deprecated.
 - [ ] The event's `event_id` is the content address of its canonical bytes, and the
       same revocation written twice leaves one row.
-- [ ] The peer verifies the signature under the DID the record names, and needs no
-      lookup and no clock to do so.
+- [ ] The peer verifies the signature under `revoker_pub` — the key the row carries —
+      and needs no lookup and no clock to do so.
 - [ ] A peer whose verification fails keeps the capability **revoked** and reports the
       event as unattributed.
 - [ ] The check is not re-derived at the peer, and the RFC-0957-A2 amendment says so.
@@ -121,9 +121,9 @@ RFCs this mission implements rules from:
 
 | RFC Type           | Implemented By | Notes                                                    |
 | ------------------ | -------------- | -------------------------------------------------------- |
-| `RevocationRecord` | This mission   | RFC-0957-A2's Rule R5 type, new                           |
+| `RevocationRecord` | This mission   | RFC-0957-A2's Rule R5 type, amended; the module also owns the domain constant |
 | `RevocationEvent`  | Mission `0977` | the row that carries it                                   |
-| `RevocationEventId`| Mission `0977` | the content address                                       |
+| `RevocationEventId`| This mission   | the content address, with the record it addresses         |
 
 No RFC type is unaccounted for.
 

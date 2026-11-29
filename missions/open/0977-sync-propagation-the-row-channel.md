@@ -14,14 +14,11 @@ metadata:
 
 # Mission: the substrate and the registry's insert-only storage
 
-> **Deferred (2026-11-29) — pending RFC-0977's acceptance.** Per BLUEPRINT §Mission
-> Lifecycle, a mission whose RFC is not Accepted is **Deferred**, not Open. Move to
-> `missions/open/` when RFC-0977 is Accepted.
+> **Open** — RFC-0977 is Accepted. This mission is claimable.
 
 ## Status
 
-**Deferred.** RFC-0977 is not yet Accepted, and this mission is written against its
-current draft.
+**Open.** RFC-0977 is Accepted, and this mission is written against it.
 
 The tree's own RFCs say the mechanism exists and the propagation does not. RFC-0862
 defines the whole row channel — the WAL tail, the snapshot segments, the LSN order, the
@@ -54,8 +51,8 @@ Missions that must be completed before this one:
 
 Missions that build on this one:
 
-- `missions/deferred/0977a-the-authority.md` — the signed record and the check.
-- `missions/deferred/0977b-the-proofs.md` — the proofs.
+- `missions/open/0977a-the-authority.md` — the signed record and the check.
+- `missions/open/0977b-the-proofs.md` — the proofs.
 
 ## Scope
 
@@ -121,8 +118,9 @@ Missions that build on this one:
 - [ ] The quota-router catalog file — holding the `outbox` table with its bearer
       capsule, and the LiteLLM and SCIM personal-data tables — is **not** on the sync
       allowlist, and no table in it may be.
-- [ ] A migration creates `revocation_events`, keyed by the content address, and the
-      same change drops the holder table's `revoked_at_millis_unix` column.
+- [ ] A migration creates `revocation_events`, keyed by the content address, with
+      `UNIQUE (cap_root_hash)` and a conflict-tolerant insert, and the same change
+      drops the holder table's `revoked_at_millis_unix` column.
 - [ ] `revoke` writes an event row and updates nothing; no registry row has an update
       path.
 - [ ] `apply_gossip_record` and `serialize_for_gossip` are **deleted**, not deprecated.
@@ -139,11 +137,11 @@ Missions that build on this one:
 
 ### Type Coverage
 
-| RFC Type            | Implemented By  | Notes                                      |
-| ------------------- | --------------- | ------------------------------------------ |
-| `RevocationEvent`   | This mission    | the insert-only row                        |
-| `RevocationEventId` | This mission    | the content address of the canonical bytes |
-| `RevocationRecord`  | Mission `0977a` | RFC-0957-A2's Rule R5 type, new            |
+| RFC Type            | Implemented By  | Notes                                             |
+| ------------------- | --------------- | ------------------------------------------------- |
+| `RevocationEvent`   | This mission    | the insert-only row                               |
+| `RevocationEventId` | Mission `0977a` | the content address, with the record it addresses |
+| `RevocationRecord`  | Mission `0977a` | RFC-0957-A2's Rule R5 type, new                   |
 
 No RFC type is unaccounted for. The peer set is **not** a type in this RFC: the peer
 set is the sync session's configured peers, and the RFC adds no second artifact.

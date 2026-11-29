@@ -14,13 +14,12 @@ metadata:
 
 # Mission: the proofs
 
-> **Deferred (2026-11-29) — pending RFC-0977's acceptance.** Move to `missions/open/`
-> when RFC-0977 is Accepted.
+> **Open** — RFC-0977 is Accepted. This mission is claimable.
 
 ## Status
 
-**Deferred.** RFC-0977 is not yet Accepted. This mission needs both other missions:
-the proofs are about a row channel and a registry, and neither exists without them.
+**Open.** RFC-0977 is Accepted. This mission needs both other missions: the proofs
+are about a row channel and a registry, and neither exists without them.
 
 This mission writes RFC-0977's §Test Vectors, and it is where the model is either true
 or false. A propagation design whose safety is asserted rather than demonstrated is the
@@ -41,9 +40,9 @@ authority
 
 Missions that must be completed before this one:
 
-- `missions/deferred/0977-sync-propagation-the-row-channel.md` — the row channel, the
+- `missions/open/0977-sync-propagation-the-row-channel.md` — the row channel, the
   insert-only registry and the registry's own file.
-- `missions/deferred/0977a-the-authority.md` — the signed record, the writer's check and
+- `missions/open/0977a-the-authority.md` — the signed record, the writer's check and
   the peer's verification.
 
 ## Scope

@@ -14,7 +14,7 @@ changed since the survey, what is actually missing, what it would cost, and what
 would _not_ buy.
 
 > **Update, later the same day.** The seam this document leaves open has been decided, and
-> the work is opened: **RFC-0977** (Draft, v0.3) states the propagation model — how a
+> the work is opened: **RFC-0977** (Accepted, v0.7) states the propagation model — how a
 > revocation crosses a node boundary, and what the receiving node believes when it
 > arrives. The missions `0977`, `0977a` and `0977b` own the substrate, the authority
 > and the proofs.

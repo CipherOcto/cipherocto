@@ -13,6 +13,14 @@ This document puts that finding into perspective as of today: what is still true
 changed since the survey, what is actually missing, what it would cost, and what it
 would _not_ buy.
 
+> **Update, later the same day.** The seam this document leaves open has been decided, and
+> the work is opened: **RFC-0977** (Draft, v0.1) states the propagation model — the row
+> channel carries the state, the notice channel carries the authority — and the missions
+> `0977`, `0977a` and `0977b` own the build, the notice channel and the proofs. The
+> decision took **both** channels: the two sides were answering different halves of one
+> question, and the tombstone is what keeps them convergent. This note remains what it
+> was — the survey of the build state, and the reasoning the RFC rests on.
+
 ---
 
 ## 1. The short answer

@@ -378,6 +378,7 @@ Once accepted:
 | RFC-0973 (Economics)  | Pluggable Proof Attestation for Capabilities                    | Accepted            | Attestation strategy trait + fail-closed registry in `octo-wallet`; operator-selected acceptance set; two reference strategies                                                                                             |
 | RFC-0975 (Networking) | The Key Travels — the protocols that carry the holder's key     | Accepted 2026-11-28 | The protocol half: the mint, paid-query, revocation and settlement payloads carry the holder's key and proof, the ledger's write and drain APIs take a derived identity, and the artifacts are migrated. Requires RFC-0976 |
 | RFC-0976 (Networking) | The Derived Identity — a DID that cannot be built from a string | Accepted 2026-11-28 | The substrate half: the derived identity, the key-holder proof over a DCS body, the unverified marker, and the gate that fails the build on an asserted identity string. Retires RFC-0873's fallback DID                   |
+| RFC-0977 (Networking) | The Propagation Model — the row and the notice                  | Draft               | The row channel carries the state and guarantees completeness; the notice channel carries the signed notice of a revocation, and is the only carrier of attribution                                                        |
 
 ### Archived
 

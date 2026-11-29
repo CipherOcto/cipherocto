@@ -1,0 +1,1256 @@
+# RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
+
+> **Status:** **Draft (v0.1)** (2026-11-29). This document states the contract
+> CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
+> must be able to believe about the state it holds after it applies a writer's log.
+> It specifies the requirement, not the fork's internals; the fork implements it under
+> its own process, and the cipherocto-side work lands with the missions named in
+> §Implementation Phases.
+> **Author:** @mmacedoeu
+> **Maintainer:** @mmacedoeu
+> **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review
+> Process. A multi-round adversarial **code** review of the fork's apply path is in
+> flight; its findings are recorded in §Adversarial Review.
+
+## Authors
+
+- @mmacedoeu
+
+## Maintainers
+
+- @mmacedoeu
+
+## Status
+
+**Draft (v0.2) — 2026-11-29.**
+
+**What this RFC is.** RFC-0977 states the propagation model and, in its
+§Substrate Requirements, states ten requirements (S1–S10) on the replication apply
+path. Those ten are a summary. This document states the contract in full: **twenty
+requirements**, the algorithms that satisfy them, the defects of the current apply path
+that make them necessary, and the test vectors that make them falsifiable.
+
+**Where it lives.** The apply path is in the Stoolap fork, but the requirement is
+CipherOcto's — the fork's replication is a substrate this tree builds guarantees on
+top of. The tree already has the precedent for this shape of document: the Cairo/STWO
+recipe (`docs/architecture/zk-stwo-cairo-executable-recipe.md`) states how the fork's
+proof system must be driven, and it lives here. **The fork's own documentation tree is
+the fork's; the documents this programme produces about the fork live here**, and they
+follow this tree's rules.
+
+**What it amends.** On acceptance, this RFC amends RFC-0977's §Substrate Requirements.
+Amendment 1 replaces **Rules S1–S8 only**, with a pointer to the requirements stated
+here. **Rules S9 and S10 are not replaced**: S9's blocking semantics and S10's per-peer
+and persistence limbs survive, because the first review round found that a pointer to
+this RFC's requirements does not carry them. A requirement that this document names is
+not the same as a requirement that this document **blocks on**.
+
+**What the first review round found.** A five-lens adversarial review of the fork's
+apply path ran on 2026-11-29, and it did not merely add evidence to v0.1's defect list
+— it found that v0.1's contract was itself incomplete. Eight CRITICAL and fifteen HIGH
+findings against the contract, and the finding that mattered most was the simplest:
+v0.1's amendment would have replaced RFC-0977's blocking rule with a pointer to a set
+of requirements that were not themselves blocking, so the tree's only guard on the
+substrate would have disappeared at the moment the document was accepted. v0.2 closes
+every one of those findings. §Adversarial Review records the round and its counts.
+
+**What it does not do.** It does not specify the fork's storage semantics, and it does
+not implement them. The fork implements the contract under its own RFC and mission
+process.
+
+## Summary
+
+A peer that applies a writer's write-ahead log must be able to say **which writer's
+state it holds**, and that claim must be true. The fork's apply path today cannot make
+that claim: the replay is **unordered** (a row version carries no ordering key, so an
+older post-image replaces a newer one), **key-blind** (rows are keyed by a physical
+row id, so a peer's row lands on the reader's own row), and **error-silent** (a row for
+a table the reader does not have is discarded, and the apply reports success).
+
+The first review round found that the problem is wider than the apply. The path that
+**serves** the log is equally broken: a peer can be handed a range with a hole in it
+and no error, because the reader that serves the range and the peer that receives it
+share a recovery path that quietly skips what it cannot read. The relay that receives
+an entry discards the sender's ordering key, writes to memory before it writes to the
+log, and reports success when the log write fails. The log writer itself can place two
+entries on disk in the opposite order to their sequence numbers, because the buffer is
+drained under one lock and the file is written under another. And a peer's commit
+sequence is merged into the local commit counter, so a relayed batch moves the local
+snapshot-isolation order.
+
+This RFC states the contract that fixes it: rows are addressed by their **key** and
+their **columns** are named by the payload rather than by the receiver's own catalog,
+applied in the **writer's order**, **idempotently**, **atomically**, with every failure
+**reported with a distinguishable cause** and the reader's watermark never advancing
+past one — nor over a hole it has not filled. A destructive operation cannot remove
+what the reader wrote, and an append-only table refuses one outright. A snapshot can be
+installed into a live reader at **one cut** across the tables of a snapshot set. The
+reader's watermark is the **writer's** LSN, tracked per peer and across restarts. The
+entry's integrity check covers its header, and the revoker's authority travels with
+the row it signs.
+
+For CipherOcto, this is the precondition for every propagation guarantee the tree
+makes: RFC-0977 propagates a revocation as a row, and a row a peer drops, applies out
+of order, or overwrites with a stale copy is not a propagated revocation.
+
+## Dependencies
+
+**Requires:**
+
+- RFC-0862 (Networking): Stoolap Data Sync Protocol — the row channel, the
+  `DatabaseSyncAdapter` trait, and the trait's contract that half of these
+  requirements restates.
+- RFC-0977 (Networking): The Propagation Model — the model this contract serves, and
+  the document whose §Substrate Requirements this RFC amends.
+
+**External dependency, outside this repository.** The apply path is in the Stoolap
+fork. This RFC states the requirement the fork must meet; the fork implements it
+under its own RFC and mission process, and CipherOcto does not specify the fork's
+storage semantics.
+
+> **A note on the number 0862.** Four documents carry it: the data-sync protocol named
+> above, the writer-election bootstrap, the draft spend-ledger document, and a
+> writer-election draft. A bare reference to "RFC-0862" is therefore ambiguous, and
+> this document names the title wherever the number alone would be ambiguous.
+
+## Design Goals
+
+| Goal | Target                                                  | Metric                                                                             |
+| ---- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| G1   | A peer's state is the writer's state                    | after applying to the writer's LSN `W`, the peer holds the writer's state at `W`   |
+| G2   | A replicated fact is never silently lost                | every failure is reported, and the watermark does not advance past it              |
+| G3   | A replicated fact never overwrites a local one          | rows are addressed by key, so a peer write and a local write cannot collide        |
+| G4   | A stale row never resurrects a fact                     | a row version carries the writer's LSN, so an older post-image cannot win          |
+| G5   | A replicated delete never removes what the reader wrote | deletes are applied at the key, and an append-only table refuses them              |
+| G6   | A peer can catch up without the log                     | a snapshot installs into a live reader at one cut across the tables                |
+| G7   | The peer can say what it holds                          | the watermark is the writer's LSN, and the peer can state it                       |
+| G8   | The trait's contract is true                            | the idempotence and LSN clauses are satisfied, not aspirational                    |
+| G9   | A hole is never mistaken for a catch-up                 | the watermark advances only across applied entries, never over a gap               |
+| G10  | A relayed fact carries its authority                    | the revoker's signature is verified and the content address is checked             |
+| G11  | The reader's claim is bound to its session              | the stated watermark is bound to the authenticated session that established it     |
+| G12  | An apply is atomic                                      | a batch is all-or-nothing, or the applied prefix ends exactly at the first failure |
+
+## Motivation
+
+### 1. The guarantee this tree makes, and the substrate under it
+
+RFC-0977's promise is that a revocation reaches the peers. A revocation is a row, and
+a row is applied by the fork's replay path. The promise is only as strong as that path,
+and the path is silent about its own failures.
+
+The registry's own defence — an insert-only tombstone row — covers one failure class
+(the stale row that would clear a revocation). Three of the failures are **not
+reachable from the consumer's side at all**: a dropped entry is invisible, a row that
+overwrote a local row is corruption the consumer cannot detect, and a replicated
+delete that removed a local row removes data the consumer never wrote.
+
+### 2. What the apply path does today
+
+The first review round consolidated the defects into **thirty-eight**, grouped by the
+path that breaks. The evidence is in the fork; the group is the seam it breaks at.
+
+**The apply — fifteen defects, all of them silent or destructive:**
+
+| #   | Defect                                                                                                | Evidence                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1   | A replicated row for a table the reader does not have is **discarded**, and the apply reports success | `engine.rs` — the `if let Ok(store) = self.get_version_store(…)` arm swallows `Error::TableNotFound`                 |
+| 2   | A payload that fails to decode is **discarded**                                                       | the same arm swallows the `deserialize_row_version` error                                                            |
+| 3   | The relayed row is installed at the **writer's physical row id**, not at its key                      | `engine.rs` — `store.apply_recovered_version(entry.row_id, row_version)`                                             |
+| 4   | The peer's row image is mapped onto the **receiver's own** column ids                                 | `version_store.rs` — `index.column_ids()` is the local schema, `row_data.get(col_id)` is the peer's positional image |
+| 5   | A column the receiver lacks becomes a **silent NULL**                                                 | `version_store.rs` — `.unwrap_or(Value::Null(DataType::Null))`                                                       |
+| 6   | **An older version overwrites a newer one**                                                           | `version_store.rs` — `apply_recovered_version` calls `add_version` and the row version carries no ordering key       |
+| 7   | A relayed row becomes **visible before the peer's commit marker**                                     | `engine.rs` — the apply is "without visibility checks", and the `Commit` arm is a separate entry                     |
+| 8   | A replicated `Delete` **deletes the reader's own row**                                                | `engine.rs` — `store.mark_deleted(entry.row_id, entry.txn_id)` asks nothing about the row's origin                   |
+| 9   | A replicated `CreateTable` **destroys the reader's local rows** in that table                         | `engine.rs` — the arm inserts a brand-new empty `VersionStore` over the existing one, and never closes the old one   |
+| 10  | A replicated `TruncateTable` **wipes the reader's local rows** in that table                          | `engine.rs` — `store.truncate_all()` on the reader's own store                                                       |
+| 11  | A replicated `DropTable` removes the reader's schema and its store                                    | `engine.rs` — the `DropTable` arm                                                                                    |
+| 12  | **No schema-drift detection, and no error for it**                                                    | `engine.rs` — `AlterTable` failures are `eprintln!`-ed                                                               |
+| 13  | The **vector WAL operations are no-ops** on apply                                                     | their handlers are placeholders                                                                                      |
+| 14  | The apply is **not atomic**: a failure part-way leaves the earlier entries applied                    | `engine.rs` — the `Insert` and `Update` arm has no batch scope and no rollback                                       |
+| 15  | The reader's **own** rows are visible to a replicated `Delete` because nothing records their origin   | `version_store.rs` — no provenance is carried on a row version                                                       |
+
+**The relay — seven defects, in the path that receives:**
+
+| #   | Defect                                                                                                 | Evidence                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| 16  | The relay **overwrites the entry's LSN and chain link** with local ones                                | `wal_manager.rs` — `entry.lsn = self.current_lsn.fetch_add(1) + 1` and `entry.previous_lsn = prev_lsn` |
+| 17  | The reader's LSN space is therefore **not the writer's**, and the acked LSN is read in the wrong space | `engine.rs` — the relay's own comment says the original LSN is overwritten                             |
+| 18  | The relay is **not idempotent**: every apply appends a record and advances the LSN                     | `wal_manager.rs` — `append_entry` assigns a fresh LSN unconditionally                                  |
+| 19  | A failure to re-append the entry to the local WAL is **non-fatal**                                     | `engine.rs` — the failure is a `tracing::warn!` while the apply reports success                        |
+| 20  | The apply reaches **memory before the log**, so a crash loses an acknowledged entry                    | `engine.rs` — the in-memory apply precedes the local WAL append                                        |
+| 21  | A relayed **data** entry is never fsynced                                                              | `wal_manager.rs` — `should_sync` syncs on DDL and on transaction end only                              |
+| 22  | The relay's own promise is broken by its own implementation                                            | `engine.rs` — the doc says "The entry MUST be readable via `read_wal_range` after this call returns"   |
+
+**The log — seven defects, in the path that writes:**
+
+| #   | Defect                                                                           | Evidence                                                                                                        |
+| --- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 23  | Concurrent appenders can write the log in **reverse LSN order**                  | `wal_manager.rs` — the buffer is drained under the `buffer` lock, the file is written under the `wal_file` lock |
+| 24  | The LSN and the chain link are assigned **before** the bytes are written         | `wal_manager.rs` — the LSN is fetched, and `write_to_file` may then fail                                        |
+| 25  | The chain link is a **separate atomic** from the LSN assignment                  | `wal_manager.rs` — `previous_lsn.store(…)` follows `current_lsn.fetch_add`                                      |
+| 26  | The **CRC covers only the data portion**; the header is unprotected              | `wal_manager.rs` — `crc32fast::hash(&buf[WAL_HEADER_SIZE..])`                                                   |
+| 27  | The bytes that **select the parse and the order** are in that unprotected header | `wal_manager.rs` — `WalFlags::COMPRESSED` selects the parse, `COMMIT_MARKER` selects the commit                 |
+| 28  | The table name is **truncated to a `u16`** on the wire                           | `wal_manager.rs` — `self.table_name.len() as u16`                                                               |
+| 29  | The LSN is **truncated to an `i64`**                                             | `engine.rs` — `entry.lsn as i64`                                                                                |
+
+**The range — six defects, in the path that serves:**
+
+| #   | Defect                                                                                   | Evidence                                                                                                                |
+| --- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 30  | The range that serves a peer **silently drops entries**                                  | `wal_manager.rs` — a truncated read breaks the loop, and a decode failure prints to stderr and skips the entry          |
+| 31  | The range's **lower bound is silently raised** to the checkpoint                         | `wal_manager.rs` — `from_lsn == 0` becomes `checkpoint.lsn`                                                             |
+| 32  | The range is served by the **recovery** path, which is not a read                        | `wal_manager.rs` — `replay_two_phase` calls `self.flush()?` and stores `current_lsn`                                    |
+| 33  | The justification for that is **false**: the documented idempotence check does not exist | `engine.rs` — "the recovery path is idempotent … via the `entry.lsn()` check"; there is no such check and no `fn lsn()` |
+| 34  | In-doubt transactions are treated as aborted **in the read path**                        | `wal_manager.rs` — "Treat in-doubt as aborted for safety"                                                               |
+| 35  | A log file that cannot be opened is **skipped silently**                                 | `wal_manager.rs` — `Err(_) => return Ok(())`                                                                            |
+
+**The reader's own state — three defects, in the path that merges:**
+
+| #   | Defect                                                                                                    | Evidence                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 36  | A peer's commit sequence is **merged into the local commit counter**                                      | `registry.rs` — `recover_committed_transaction` CAS-maxes `next_sequence` with the remote LSN                               |
+| 37  | A peer's transaction id **shares the namespace** with the local ones                                      | `registry.rs` — `snapshot_seqs.lock().insert(txn_id, commit_seq)`, so a relayed commit can make a local transaction visible |
+| 38  | The table id is a **32-bit truncation** described as 128-bit collision-resistant, and the first name wins | `sync_adapter.rs` — `BLAKE3-256(table_name)[0..4]`, and a collision keeps the first table                                   |
+
+**Defects 30 through 35 are the ones a peer cannot detect.** The others corrupt the
+reader's state visibly, if anyone looks. These six make the **serving** side lossy: a
+reader that has correctly applied everything it was given may still be missing entries,
+and the peer that asked for them was told it had them.
+| 9 | **No LSN-regression detection** — a replayed or out-of-order entry is accepted | nothing compares the entry's LSN to the reader's state |
+| 10 | **The reader's LSN space is its own** | the relay overwrites the entry's LSN with a fresh local one |
+| 11 | The **checksum does not cover the header** | the CRC is taken over the data portion only |
+| 12 | **There is no way to install a remote snapshot** into a live reader | the only loader is private and runs once at open |
+| 13 | A failure to re-append the entry to the local WAL is **non-fatal** | the failure is a `tracing::warn!` while the apply reports success |
+| 14 | The **vector WAL operations are no-ops** on apply | their handlers are placeholders |
+
+### 3. The reader cannot say what it holds
+
+The reader's `current_lsn()` is a local counter that stays `0` with persistence
+disabled, and the relay assigns each entry a _new_ local LSN. The trait's contract —
+"MUST be idempotent", "MUST NOT advance the LSN counter on replay", "MUST advance
+`current_lsn()` if the applied entry's LSN exceeds the current value" — is not met on
+any of the three clauses, and the fork's own test suite says so in a comment: _"apply_wal_entry doesn't bump the LSN counter on the reader side"_.
+
+That comment is itself wrong, which is the point. The relay path **does** advance the
+counter, because the relay re-appends the entry to the reader's own log. The suite
+documents a behaviour that does not exist, and discards the value with `let _ =
+reader_lsn;`. A test that asserts a falsehood about the defect it is next to is
+worse than no test: it makes the defect look measured.
+
+### 4. The suite asserts acceptance, not state
+
+`tests/l2_adapter_integration.rs` writes ten rows on a writer, applies them on a
+reader, and asserts that the apply returned `Ok`. It never checks the reader's
+**contents**. Every defect above passes the present suite.
+
+The review counted this precisely: of the twelve requirements v0.1 stated, **none** was
+pinned by any test in the fork. The suite asserts four things — that an apply returns
+`Ok`, that bad magic returns `DecryptionFailed`, that a closed engine returns
+`BackendNotReady`, and that the `TableId` mapping is deterministic. Three of those four
+assert the behaviour the contract calls a defect. One test — a reader applying a
+writer's rows to a reader that has **no such table** — asserts `Ok`, so a conforming
+implementation of R9 would fail the fork's own suite. The suite pins the defect.
+
+## Roles and Authorities
+
+| Role          | Identifier                                  | Authority Scope                      | Lifecycle                                       | Source/Ref                      |
+| ------------- | ------------------------------------------- | ------------------------------------ | ----------------------------------------------- | ------------------------------- |
+| The writer    | the node holding the registry's writer role | write (the rows that are replicated) | stateless per node; designated by configuration | RFC-0862 §Roles and Authorities |
+| The reader    | a member of the writer's peer set           | read, and apply the writer's log     | stateless per node; membership is configured    | RFC-0977 Rule M1                |
+| The revoker   | the node holding the registry's issuer role | sign a revocation, and only that     | stateless per node; designated by configuration | RFC-0977 §Roles and Authorities |
+| The substrate | the Stoolap fork                            | the apply path's behaviour           | stateless per process                           | this RFC                        |
+| The transport | the overlay                                 | carries the entries                  | per session                                     | RFC-0852                        |
+
+### Role/Authority Coverage Table
+
+| Role          | Identifier              | Authority Scope                  | Lifecycle                                       | Source/Ref                      |
+| ------------- | ----------------------- | -------------------------------- | ----------------------------------------------- | ------------------------------- |
+| The writer    | `SyncNodeId` (RFC-0862) | write                            | stateless per node; designated by configuration | RFC-0862 §Roles and Authorities |
+| The reader    | `SyncPeerId` (RFC-0862) | read, apply                      | stateless per node; membership is configured    | RFC-0977 Rule M1                |
+| The revoker   | the issuer's key        | sign a revocation, and only that | stateless per node; designated by configuration | RFC-0977 §Roles and Authorities |
+| The substrate | the fork's apply path   | the guarantees in §Specification | stateless per process                           | this RFC                        |
+| The transport | the overlay             | carries the entries              | per session                                     | RFC-0852                        |
+
+**The reader trusts the writer, and the reader checks the revoker.** The peer set is
+configured and the writer is authenticated by the mission key (RFC-0862). This RFC
+assumes that and does not restate it; what it states is what the substrate must do
+**after** the transport has authenticated the writer.
+
+The revoker is a second authority, and R18 is about it. A row that a peer applies may
+carry a revocation, and the revocation's authority is the **revoker's** signature over
+the row's signed bytes — not the writer's identity. The writer is trusted to write
+rows; the writer is not trusted to forge a revocation, and the substrate is required to
+check the difference. It needs no knowledge of what a revocation is for that check to
+be meaningful: it needs to know which bytes are signed, and it needs a signature
+verification it can perform.
+
+## Specification
+
+### System Architecture
+
+```mermaid
+graph LR
+    subgraph Writer["The writer"]
+        W["Registry"]
+        L["WAL<br/>(writer's LSN)"]
+        W --> L
+    end
+
+    subgraph Reader["The reader"]
+        D["Its own database"]
+        K["Key-addressed apply"]
+        P["Watermark<br/>(the writer's LSN)"]
+        K --> D
+        K --> P
+    end
+
+    L -- "entries, in the writer's order" --> K
+```
+
+The reader holds two things the substrate must let it hold: **the writer's state**, and
+**the writer's LSN**.
+
+### The requirements
+
+The first review round found that v0.1's twelve requirements were insufficient: a
+conforming implementation could satisfy all twelve and still lose a fact. The table
+below is v0.2's answer, and each requirement names the defects it closes.
+
+| #   | Requirement                                                                                                                                                                                                                                                                                                 | Closes     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| R1  | The replicated apply **MUST** address a row by its **key** — the table's key columns, as their values — and MUST NOT address it by a physical row id.                                                                                                                                                       | 3, 8       |
+| R2  | The apply **MUST** map the entry's column values by the **column names or ids the entry carries**, and MUST NOT map them positionally against the receiver's own catalog.                                                                                                                                   | 4, 5       |
+| R3  | A row version **MUST** carry the **ordering key** of the write that produced it, and an entry whose ordering key is older than the installed version's MUST NOT replace it.                                                                                                                                 | 6, 7       |
+| R4  | An entry whose ordering key is at or below the applied watermark **MUST** be refused and reported, unless its content is already installed — in which case it is a no-op.                                                                                                                                   | 17, 18     |
+| R5  | The apply **MUST** be idempotent by **content**, where content is the canonical encoding of the post-image — the key values and the non-key column values, in the table's column order. Replaying an entry MUST leave the state unchanged and MUST NOT advance the watermark.                               | 32, 33     |
+| R6  | The apply **MUST NOT** create two rows under one key. A key conflict **MUST** be resolved by the ordering rule and never by a blind write, and the indexes **MUST** be updated through the store's own path rather than written directly.                                                                   | 4, 15      |
+| R7  | A replicated `CreateTable` for a table the reader already has **MUST NOT** replace the reader's state in that table, and a replicated `TruncateTable` or `DropTable` **MUST NOT** remove the reader's rows in it.                                                                                           | 9, 10, 11  |
+| R8  | "The schema matches" **MUST** mean: the same key columns, the same column names, and the same types, in any order. Any other difference is a drift, and a drift MUST be reported and MUST leave the reader's schema alone.                                                                                  | 12         |
+| R9  | Every failure **MUST** be reported with a **distinguishable cause** — a machine-readable error the consumer can act on — and not merely logged. The error surface MUST carry at least: decode failure, missing table, schema drift, key conflict, ordering regression, integrity failure, and equivocation. | 1, 2, 12   |
+| R10 | The watermark **MUST NOT** advance past a failure, and MUST NOT advance **over a gap**: it advances only to the last **contiguous** successfully applied entry, and a hole **MUST** be recorded.                                                                                                            | 30, 31, 34 |
+| R11 | A batch of entries **MUST** be applied **all-or-nothing**, or the applied prefix MUST end exactly at the first failure and the watermark MUST sit at that boundary. A partial apply MUST be detectable.                                                                                                     | 14         |
+| R12 | A replicated `Delete`, `TruncateTable` or `DropTable` **MUST NOT** remove a row the reader wrote, and an append-only table **MUST** refuse all three.                                                                                                                                                       | 8, 10, 11  |
+| R13 | A public path **MUST** exist to install a snapshot into a live reader. Every table installed from one snapshot set **MUST** share one cut, and the watermark advertised after the installation **MUST** be that cut — never the writer's current LSN.                                                       | 37         |
+| R14 | The watermark a reader advertises **MUST** be the **writer's** LSN, tracked **per peer** and **persisted across restarts**. The relay MUST NOT overwrite an entry's ordering key with a local one, and MUST NOT renumber the entry it receives.                                                             | 16, 17, 19 |
+| R15 | An entry **MUST** carry an integrity check that covers the **header and the payload**, and that check **MUST** be cryptographic — a keyed MAC, or a hash bound to the peer's session key. A bare CRC is not sufficient, and the bytes that select the parse and the ordering key **MUST** be inside it.     | 26, 27, 28 |
+| R16 | The replicated apply **MUST** be a **separate entry point** from crash recovery, with its own semantics: recovery replays the engine's own log and treats an in-doubt transaction as aborted, and a replicated apply does neither.                                                                          | 7, 34      |
+| R17 | A reader **MUST** be able to state, per peer, which writer LSN it holds, and that statement **MUST** be bound to the authenticated session that established it.                                                                                                                                             | 30, 31     |
+| R18 | The apply **MUST** verify the revoker's signature over the row's signed bytes and **MUST** check that the row's content address matches those bytes. A row whose signature does not verify MUST NOT be attributed, and MUST NOT be applied as though it were.                                               | —          |
+| R19 | An applied entry **MUST** be bound to the authenticated session's peer identity, and the ordering key **MUST** carry a **writer epoch**, so that a writer rotation resets the number space instead of making every new entry look like a regression.                                                        | 17, 18     |
+| R20 | Two different entries for the same writer and the same ordering key **MUST** be detected and reported as equivocation. The reader MUST NOT silently resolve the conflict by arrival order.                                                                                                                  | 17, 18     |
+
+**How the requirements relate to RFC-0977's rules.** The correspondence is not one to
+one, and this document does not pretend otherwise. RFC-0977's Rules S1–S10 are the
+cipherocto-side summary; R1–R20 are the substrate-side statement. **Rules S9 and S10
+are not replaced by this document** — see Amendment 1 and Appendix A — so the blocking
+semantics and the per-peer persistence survive the amendment intact.
+
+Twelve of the twenty requirements correspond to a rule RFC-0977 named. Eight do not,
+and they are the eight the review found the summary was missing: the **atomicity** of
+an apply (R11), the **contiguity** of the watermark (R10), the **integrity** of the
+entry (R15), the **definition** of a schema match (R8), the **distinguishable cause**
+of a failure (R9), the **authority** of a relayed row (R18), the **session binding**
+and the writer epoch (R19), and the **detection of equivocation** (R20).
+
+### Data Structures
+
+The contract requires four things the substrate does not have.
+
+**A row's identity is its key.** The physical `row_id` is an allocation detail of the
+node that wrote the row and has no meaning to a peer:
+
+```rust
+/// A row's identity in the replicated path is its key, never its physical
+/// slot.
+pub struct RowKey {
+    /// The table's key columns, in schema order, as their stored values.
+    pub values: Vec<Value>,
+}
+```
+
+**A row version carries the writer's ordering key**, so that an older post-image
+cannot replace a newer one:
+
+```rust
+/// The writer's ordering key, carried on the row version so that the apply
+/// can refuse an entry that is older than what is installed.
+pub struct WriterLsn(u64);
+
+/// The writer's epoch, carried alongside the LSN so that a writer rotation
+/// resets the number space instead of making every new entry look like a
+/// regression.
+pub struct WriterEpoch(u64);
+```
+
+**The reader's replication state** is separate from the engine's local WAL counter,
+because the two are different number spaces, and it is **per peer**, because a reader
+may replicate more than one writer:
+
+```rust
+/// What a reader knows about the writer it replicates.
+#[derive(Clone, Debug, Default)]
+pub struct ReplicationState {
+    /// The writer's epoch this state belongs to.
+    pub writer_epoch: u64,
+    /// The last **contiguous** writer LSN that has been applied, in the
+    /// writer's number space.
+    pub applied_writer_lsn: Option<u64>,
+    /// The watermark this reader advertises to the writer.
+    pub watermark: u64,
+    /// The gaps in the applied range. A non-empty gap set means the reader
+    /// does **not** hold the writer's state at `applied_writer_lsn`, and the
+    /// watermark must not claim that it does.
+    pub gaps: std::collections::BTreeSet<u64>,
+    /// The cut each replicated table was installed at.
+    pub table_cuts: std::collections::BTreeMap<String, u64>,
+}
+```
+
+**A gap is a hole in the applied range.** v0.1's scalar watermark could not express
+one, and a scalar that cannot express a hole will step over it:
+
+```rust
+/// One hole in the applied range, given as its inclusive bounds.
+pub struct ReplicationGap {
+    /// The first LSN of the hole.
+    pub from: u64,
+    /// The last LSN of the hole.
+    pub to: u64,
+}
+```
+
+**An append-only table** is a property of the schema, so that "a revocation is never
+cleared" is a property of the data rather than of a write path:
+
+```rust
+/// A table whose rows are only ever inserted.
+pub struct AppendOnlyTable {
+    /// The table's name.
+    pub name: String,
+}
+```
+
+There is no append-only notion in the fork today: a search for `append_only` across
+`src/` finds nothing.
+
+**A relayed row carries its authority.** The revoker's signature rides inside the
+row, and the row's content address is what the signature covers:
+
+```rust
+/// The address of a row's signed bytes, in the registry's domain.
+pub struct ContentAddress([u8; 32]);
+```
+
+R18 makes the substrate verify both. The substrate does not need to know what a
+revocation is: it needs to be able to check that the bytes it is about to install
+match the bytes somebody signed, and that the signature over them verifies.
+
+### Algorithms
+
+**The replicated apply:**
+
+```text
+1. Verify the entry's integrity check over its header and its payload. A failure is
+   reported, and the watermark does not advance.
+2. Check the entry against the session: the peer identity MUST be the one the
+   session authenticated, and the writer epoch MUST be the one this reader is
+   tracking. A mismatch is reported as equivocation or as a regression, and the
+   watermark does not advance.
+3. Decode the entry. A decode failure is reported, and the watermark does not
+   advance.
+4. If the entry's ordering key is at or below the applied watermark, the entry is a
+   replay or a regression. If the entry's content is already installed, it is a no-op
+   and the watermark does not move. Otherwise it is a regression — reported, and the
+   watermark does not advance.
+5. Resolve the row's key from the post-image and the table's schema. If the table is
+   not replicated by this reader, the entry is **reported, and the range aborts at
+   this entry**. It is not skipped: skipping it would let the watermark advance over
+   a hole, which is the defect this contract exists to close.
+6. If the table is missing, report it. If the schema does not match, report the
+   drift. Neither advances the watermark, and the range aborts here.
+7. Map the entry's column values by the column names or ids the entry carries, not by
+   position against the reader's own catalog.
+8. If the operation is an insert or an update:
+   a. Look up the row at the key.
+   b. If there is none, install the post-image at that key.
+   c. If there is one and its content is identical, it is a replay: no-op.
+   d. If there is one and its content differs, it is a key conflict unless the
+      entry's ordering key is greater than the installed version's, in which case the
+      entry replaces it and the installed version records the ordering key it
+      superseded.
+9. If the operation is a delete:
+   a. If the table is append-only, refuse it.
+   b. Otherwise delete the row at the key — never at a physical row id, and never a
+      row the reader wrote.
+10. If the operation creates a table:
+   a. If the table exists and the schema differs, report the drift.
+   b. If the table exists and the schema matches, do nothing — the reader's rows in
+      that table are not replaced.
+   c. Otherwise create the table.
+11. If the operation truncates or drops a table:
+   a. If the table is append-only, refuse it.
+   b. Otherwise apply it.
+12. Make the row durable before the apply is acknowledged: the entry is written to
+   the reader's log and the write is confirmed. A failure to write is reported, and
+   the watermark does not advance.
+13. Advance the applied writer LSN to the entry's ordering key, and the watermark with
+   it, **only when the entry is contiguous with the applied range**. If the entry's
+   ordering key is not the applied LSN plus one, record a gap and leave the watermark
+   where it is.
+```
+
+**The range that serves a peer.** The serving side is half the contract: a reader that
+loses an entry on the way out is as lossy as one that loses it on the way in.
+
+```text
+1. Serve the entries in the requested range from the log, in the writer's order.
+2. The served entries MUST be contiguous. A hole in the log MUST be reported as a
+   hole, not skipped: an entry the server cannot read is an entry the peer must know
+   it is missing.
+3. Every entry served MUST carry the integrity check that covers its header and its
+   payload.
+4. The response MUST state the writer's ordering key of the last entry served, and
+   MUST state any gap in the range.
+```
+
+**The snapshot installation:**
+
+```text
+1. Decode the segment. A decode failure is reported.
+2. Install the segment's rows by key, exactly as the apply does, so that a segment
+   and a log range cannot disagree about a row's identity.
+3. Set the table's cut to the segment's cut.
+4. The cut is the writer's LSN at the snapshot. Every table installed from one
+   snapshot set carries that same cut, and the watermark a reader advertises after
+   the installation is that cut — never the writer's current LSN.
+5. The snapshot's cut and the watermark it installs are the same number. A reader
+   that has installed a snapshot at a cut advertises that cut, and the gap between
+   the cut and the writer's current LSN is re-requestable.
+```
+
+**The separation from crash recovery.** The engine's local recovery replays the
+engine's **own** log. That path is correct today and is not what this contract
+changes. The replicated apply MUST therefore be a **separate entry point** with its own
+semantics, because the two differ in ordering (recovery has one writer; replication
+has one writer and many readers), in keying (recovery knows the row ids it wrote;
+replication does not), and in error handling (recovery's missing table is local
+corruption; replication's is a peer's drift). They differ in a fourth way, which the
+review found: **recovery may treat an in-doubt transaction as aborted, and a
+replicated apply may not.** An entry whose commit marker has not arrived is not an
+aborted entry; it is an entry the reader has not been told about, and dropping it from
+a range the peer is waiting for loses a fact that nobody can prove is absent.
+
+### Lifecycle Requirements
+
+The actors are stateless per node. The stateful actor is the **reader's replication
+state**, and it has exactly two transitions: it advances on a successful apply, and
+it does not move on a failure. There is no state in which the reader believes it holds
+the writer's state at an LSN it has not applied.
+
+**Rule L1 (the watermark only advances on a success).** The watermark is the reader's
+claim about the writer's state, and a claim is withdrawn by a failure. A reader whose
+apply failed MUST NOT advertise a watermark past the failure.
+
+**Rule L2 (the watermark only advances across a contiguous range).** A reader that has
+applied entries 1 through 10 and 12 through 20 does not hold the writer's state at 20,
+and it MUST NOT say that it does. The gap is recorded, the watermark stays at 10, and
+the gap is re-requestable. This rule is what the scalar watermark of v0.1 could not
+express, and its absence is what let a dropped entry be stepped over.
+
+**Rule L3 (the watermark is per peer, and it survives a restart).** The reader's
+watermark is a claim about one writer, so it is keyed by that writer, and it is
+persisted — a reader that restarts does not forget what it has applied, because
+forgetting is how a replay gets in. The engine's local LSN counter is not the
+watermark and MUST NOT be used as one.
+
+### Determinism Requirements
+
+- The apply is a pure function of (entry, the reader's state, the table's schema).
+- The key resolution is a pure function of the post-image and the schema.
+- The column mapping is a pure function of the entry's column names and the schema.
+- The watermark advances by the entry's ordering key and by nothing else.
+- **No wall clock** appears in the apply, the installation, or the watermark. The
+  entry's timestamp is the writer's and is informational.
+- **Equivocation is detected, not resolved.** Two readers that receive two different
+  entries for the same writer and the same ordering key MUST both report the
+  equivocation, and neither MAY resolve it by arrival order — a reader that resolves
+  it by arrival order and a reader that resolves it by LSN hold different state, and
+  both satisfy every other rule in this document.
+
+### RFC-0008 Execution Class Mapping
+
+| Operation                                             | Class | Rationale                                                                                               |
+| ----------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| Apply a replicated entry                              | A     | the result is determined by the entry and the reader's state; two readers applying the same entry agree |
+| Resolve a row's key                                   | A     | a pure function of the post-image and the schema                                                        |
+| Advance the watermark                                 | A     | a function of the applied entries                                                                       |
+| Install a snapshot segment                            | A     | the same, in bulk                                                                                       |
+| The substrate's own commit, checkpoint and compaction | B     | the substrate's internal maintenance, outside the replicated contract                                   |
+
+### Error Handling
+
+Every failure in the replicated path is reportable, and the reportable set is:
+
+| Condition                                             | Behaviour                                                                                      | The watermark                 |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
+| The entry's integrity check fails                     | reported as an integrity failure; the reader's state is unchanged                              | does not move                 |
+| The entry's payload does not decode                   | reported as a decode failure; the reader's state is unchanged                                  | does not move                 |
+| The entry names a table the reader lacks              | reported; the reader says which table; the range aborts                                        | does not move                 |
+| The entry's schema does not match                     | reported as a drift; the reader's schema is left alone; the range aborts                       | does not move                 |
+| The entry's key holds a different row                 | reported as a conflict, unless the entry's ordering key is greater, in which case it replaces  | moves on success              |
+| The entry's ordering key is at or below the watermark | reported as a regression, unless the content is already installed, in which case it is a no-op | does not move on a regression |
+| The entry's ordering key is not contiguous            | the gap is recorded and the entry is applied; the peer is told about the gap                   | does not move                 |
+| Two entries share one ordering key                    | reported as equivocation; neither is applied                                                   | does not move                 |
+| The entry deletes from an append-only table           | refused                                                                                        | does not move                 |
+| The entry's signature does not verify                 | the row is not attributed and is not applied as though it were                                 | does not move                 |
+
+The substrate's current error surface carries **two** variants with a `String`, which
+is why the adapter cannot distinguish causes and maps an apply failure to
+`BackendNotReady`. The trait's error type is better than v0.1 said in one respect and
+worse in another, and both matter:
+
+- The trait's `SyncError` **does** carry an LSN regression, with the expected and the
+  actual value. The fork has never produced it — the adapter maps only `from > to` to
+  `InvalidLsnRange` and has no other branch.
+- The trait's `SyncError` has **no** schema-drift variant. The code
+  `E_SYNC_SCHEMA_DRIFT` exists, but in a different enum — the wire error type — and
+  that enum's own documentation says the drift is "Fired by the envelope handler, NOT
+  by the adapter". So the substrate has no way to report a drift today, and R9
+  requires it to have one.
+
+This is the correction v0.2 makes: v0.1 asserted that the trait's error type
+"already carries the two that matter most — an LSN regression and a schema drift". The
+first is true. The second is not, and a contract that rests on an error variant the
+substrate cannot produce is a contract with no error surface at all.
+
+## Performance Targets
+
+| Metric                         | Target                     | Notes                                                                     |
+| ------------------------------ | -------------------------- | ------------------------------------------------------------------------- |
+| Apply one entry                | ≤ 1 ms                     | one key lookup, one comparison, one index update                          |
+| Key resolution                 | O(log n)                   | the table's key index                                                     |
+| The ordering check             | O(1)                       | one comparison against the installed version's ordering key               |
+| The column mapping             | O(columns)                 | one lookup per column by name, not by position                            |
+| The integrity check            | O(entry)                   | one keyed verification over the header and the payload                    |
+| The reader's replication state | O(1) + O(gaps) + O(tables) | one ordering key per peer, one gap per hole, one cut per replicated table |
+| Snapshot installation          | O(rows)                    | the same work as the apply, in bulk                                       |
+| Serving a range                | O(entries)                 | the range's bytes, and nothing more                                       |
+
+**No target regresses.** The added work per entry is one index lookup, one comparison,
+one column-name lookup per column, and one keyed verification.
+
+**The reader's log grows at the writer's rate.** This is stated here because the
+adversarial review's category table points at this section for it, and v0.1 pointed at
+a note that did not exist. The bound is the substrate's to set, and the contract's
+requirement is that it be a bound: a reader that replicates a writer retains that
+writer's entries, and a reader with no bound on that retention is a reader that fills
+its disk with a peer it cannot disconnect from.
+
+## Implicit Assumptions Audit
+
+| Assumption                                                         | Where Relied Upon | Blast Radius if False                                                                            | Mitigation / Status                                                                                                                            |
+| ------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| The writer is honest                                               | R3, R6            | a malicious writer can write anything; the reader's state is worthless                           | the writer is authenticated by the mission key (RFC-0862), and the peer set is configured (RFC-0977 Rule M1)                                   |
+| The transport authenticates the writer                             | R17, R19          | an unauthenticated peer can write the reader's database                                          | the transport authenticates; R19 binds the applied entry to the session that authenticated it                                                  |
+| The fork's maintainers can change the apply path                   | R1–R20            | the contract is unimplementable and the tree's propagation guarantee stays false                 | the requirement is written down here (RFC-0978); the fork's own process has not yet adopted it, which is why RFC-0977's Rule S9 stays blocking |
+| A table the reader replicates has a key                            | R1                | a table with no key cannot be addressed by key, and the contract does not apply to it            | stated as an assumption, and the fork's answer is the subject of its own design                                                                |
+| One writer per replicated table                                    | R3, R19, R20      | two writers make the ordering key a partial order, and the ordering rule is ambiguous            | the registry has one writer; R19's writer epoch is what makes a rotation safe; multi-writer is Future Work                                     |
+| The reader's local writes are rare relative to the replicated ones | R1, R12           | the collision window is wider, and R1 matters more                                               | R1 makes the collision impossible, not merely unlikely                                                                                         |
+| The substrate's local crash recovery stays correct                 | R16               | separating the two paths changes recovery's semantics                                            | R16 requires the separation explicitly, so the change is deliberate                                                                            |
+| The writer's log is readable in its entirety                       | R10, R13          | a reader cannot distinguish a writer that has nothing from a writer whose entries it cannot read | R10 makes the gap explicit, and the serving algorithm reports a hole rather than skipping it                                                   |
+| The peer's entries arrive in order                                 | R3, R20           | an out-of-order entry is applied before the entry it follows                                     | R20 detects it and R10 records the gap; neither requires the peer to be well behaved                                                           |
+
+## Security Considerations
+
+**A replicated delete is an unauthenticated delete.** Today it removes whatever sits at
+the row id, including a row the reader wrote. R1, R12 and R15 close it. This is the
+fork's most serious defect, and it is a **data-loss** defect rather than a disclosure one.
+
+**A replayed stale row can resurrect a revoked fact.** R3's ordering rule is the fix,
+and it is the reason a revocation can be a row at all.
+
+**The integrity check does not cover the header.** A corrupted LSN or a flipped flag
+passes verification today, and the flags are not merely metadata: the compressed flag
+selects the parse, and the commit marker selects whether a transaction's rows are
+applied at all. R15 closes it, and it requires the check to be **cryptographic**, because
+a CRC over the payload is a corruption detector and not a forgery detector.
+
+**A relayed row can be forged, and nothing today checks.** The registry's revocation
+carries the revoker's signature inside the row, and the row's content address is what
+the signature covers. The substrate verifies neither, so a row that reaches a peer
+through the log is a row whose authority is untested. R18 closes it: the substrate
+checks that the bytes it is about to install are the bytes somebody signed, and that
+the signature over them verifies. It does not need to know what a revocation is for
+that check to be meaningful.
+
+**A peer can lie about what the reader holds.** The reader's claim about the writer's
+state is a number, and a number that reaches the writer over an unauthenticated
+channel is a number the writer believes. R17 binds the claim to the session that
+established it, and R19 binds the applied entry to that same session.
+
+**Two writers on one table make the ordering key a partial order**, and a reader that
+resolves the ambiguity by arrival order will diverge from a reader that resolves it by
+key. R19's writer epoch and R20's equivocation detection are what make a rotation
+safe.
+
+**The table id is 32 bits wide and is described as though it were 128.** A collision
+does not fail loudly: the adapter keeps the first table it found under that id, so a
+peer asking for a table is served **another table's** snapshot segment. That is a
+cross-table disclosure, and it is reachable at a birthday bound of about 65,000 tables.
+The contract does not widen the id — that is the substrate's design — but the
+disclosure is named here rather than left in a doc comment that says the opposite.
+
+**The reader's own log can be written out of order.** Two concurrent appenders can
+place their entries on disk in the opposite order to their sequence numbers, and the
+chain link that would expose the gap is assigned before the bytes are written. A
+reader whose log is out of order replays out of order, and the ordering key it
+installs on each row is the only thing that notices.
+
+**Untrusted input reaches the parser.** The entry's lengths are peer-controlled, and
+the compression flag selects an allocation sized by a peer-supplied prefix. The
+contract's requirement is that a malformed entry produces an **error**, never a panic
+and never an unbounded allocation, because a panic in the apply thread takes down the
+database for every peer, not just the one that sent the bad bytes.
+
+**No new secret material is minted.** R15's keyed check uses the session key the
+transport already holds; the contract requires the substrate to use a key that exists,
+not to create one. No requirement weakens an existing check.
+
+## Adversarial Review
+
+### Categories to Audit
+
+| Category              | Applicable | Where addressed                                                      |
+| --------------------- | ---------- | -------------------------------------------------------------------- |
+| Consensus             | No         | no operation here is consensus-critical                              |
+| Timing / liveness     | Yes        | Rules L1 and L2, the watermark's advance and its contiguity          |
+| Network / transport   | Yes        | R17 and R19, the session the entry is bound to                       |
+| Cryptography          | Yes        | R15 and R18, the entry's integrity check and the revoker's signature |
+| Privacy / data        | No         | the replicated rows are the reader's own data                        |
+| Denial of service     | Yes        | §Performance Targets, the reader's log growth and the serving range  |
+| Identity              | Yes        | R19, the peer identity and the writer epoch                          |
+| Economics             | Yes        | §Economic Analysis                                                   |
+| Platform trust        | Yes        | the fork's apply path is a platform dependency                       |
+| Identity stability    | Yes        | R19, the writer epoch a rotation resets the number space with        |
+| Resource availability | Yes        | R13's snapshot install, R10's gap set, the watermark's cost          |
+
+### Severity Classification
+
+| Severity     | Definition                                                      | Action                   |
+| ------------ | --------------------------------------------------------------- | ------------------------ |
+| **CRITICAL** | Data loss or corruption a peer can trigger, or a spec violation | MUST fix before Accept   |
+| **HIGH**     | Wrong state or an unrecoverable divergence                      | SHOULD fix before Accept |
+| **MEDIUM**   | A wrong result under an unusual but reachable condition         | SHOULD fix               |
+| **LOW**      | A weakness or a smell                                           | NICE to fix              |
+
+### Multi-Round Review
+
+A multi-round adversarial **code** review of the fork's apply path ran with five
+lenses: data-loss correctness, concurrency and locking, the wire contract, the
+security and resource surface, and a devil's advocate on this contract and on the test
+suite's adequacy. The findings are recorded here, and the requirements they produced
+are in the tree.
+
+**Round 1 — 2026-11-29.** The round found that v0.1's contract was itself
+incomplete, which is a different and more useful result than a longer defect list.
+
+| Lens                             | Result                                              | Where it landed                                                                 |
+| -------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Data-loss correctness            | scope covered first-hand; the findings are recorded | defects 1–15, 19–21, 30–35                                                      |
+| Concurrency and locking          | 14 findings — 5 HIGH, 9 MEDIUM                      | defects 23–25, 36–37                                                            |
+| The wire contract                | 26 findings — 7 HIGH, 13 MEDIUM, 6 LOW              | defects 16–22, 26–29, 38                                                        |
+| Security and resources           | in flight                                           | —                                                                               |
+| Devil's advocate on the contract | 30 attacks — 8 CRITICAL, 15 HIGH, 7 MEDIUM          | R8, R9, R10, R11, R15, R18, R19, R20, and Amendment 1's carve-out of S9 and S10 |
+
+The round's three most consequential findings were not about the code:
+
+1. **The amendment would have emptied the contract.** RFC-0977's Rule S9 makes the
+   missions wait for the substrate. v0.1's Amendment 1 replaced S1–S10 with a pointer
+   to a set of requirements that were **not themselves blocking**, so the tree's only
+   guard on the substrate would have disappeared at the moment the document was
+   accepted. v0.2 replaces S1–S8 only and leaves S9 and S10 standing.
+2. **The contract's own algorithm reproduced the defect it forbade.** v0.1's algorithm
+   said a table the reader does not replicate is "ignored", and then said the watermark
+   advances to the entry's key — so the watermark stepped over the dropped entry. A
+   scalar watermark cannot express a hole, and v0.2's Rule L2 and the gap set exist
+   because of that.
+3. **The authority story rested on a property no requirement mentioned.** Nothing in
+   v0.1 required the revoker's signature to be verified or the content address to be
+   checked against the row's bytes. R18 requires both, and the substrate needs no
+   knowledge of what a revocation is to satisfy it.
+
+A fourth finding was about the fork's own record rather than its code: RFC-0977
+claimed the requirement "is now filed" as the fork's RFC-0001. **The fork has no
+RFC-0001.** Its `rfcs/` directory holds a template numbered 0000 and the accepted
+documents numbered 0101 upward. The claim was false in three places, and it has been
+corrected — the requirement is written down in this repository, and the fork's own
+process has not yet adopted it, which is what Rule S9 exists to hold.
+
+**Round 2** is the next round: it re-reads v0.2 against the same five lenses, with
+the security and resource lens carried from round 1.
+
+## Adversary Analysis
+
+### Decision Table
+
+| #   | Decision                                                            | Who benefits from breaking it                                                        | Cost to them                         | What they gain                                                                                                 | Our defense                                                                                                 | Cost to legitimate operation                                                            | Residual risk                                                                              | Acceptable?                                                                   |
+| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| D1  | **The apply is keyed, and the key is the row's identity**           | An attacker who wants to overwrite a row the reader wrote                            | Nothing — the entries are ordinary   | The reader's own state, silently                                                                               | R1 and R4: the apply resolves the key and refuses a conflict it cannot order                                | A key resolution per entry, and a key index per replicated table                        | A table with no key cannot be protected by this rule                                       | Yes — and it is the substrate's decision how to key such a table              |
+| D2  | **The ordering key is the writer's LSN**                            | An attacker who replays a stale row                                                  | Nothing                              | A revoked fact, alive again                                                                                    | R2: a row version carries the writer's LSN, and an older entry is refused                                   | One LSN per row version, and a comparison per apply                                     | Two writers on one table make the LSN a partial order                                      | Yes — the registry has one writer                                             |
+| D3  | **Destructive operations are refused against an append-only table** | An attacker who wants to delete a revocation                                         | A peer can send the delete           | The revocation, gone at every peer                                                                             | R7: the table is declared append-only and the delete is refused                                             | A declaration per table, and a refusal the writer may find surprising                   | A table declared append-only that the writer genuinely needs to delete                     | Yes — a table that needs deletes is not declared append-only                  |
+| D4  | **The replicated apply is separate from crash recovery**            | Nobody — this is a clarity requirement                                               | —                                    | —                                                                                                              | R16                                                                                                         | A second entry point, and some shared logic                                             | The two paths can drift apart                                                              | Yes — the separation is what lets each have the semantics it needs            |
+| D5  | **The watermark advances only across a contiguous range**           | An attacker who wants a peer to believe it is caught up                              | Nothing — a dropped entry is free    | A reader that has a hole in its state and claims not to                                                        | R10 and Rule L2: the gap is recorded, and the watermark stays below the hole                                | A gap set per peer, and a re-request of each hole                                       | A hole that is never filled keeps the reader from claiming a completeness it does not have | Yes — the alternative is a watermark that lies                                |
+| D6  | **The integrity check is cryptographic and covers the header**      | An attacker who wants to forge a row's ordering key                                  | Nothing — a header field is one byte | An entry the reader applies in the wrong order, or does not apply at all                                       | R15: the check covers the header and the payload, and the flags that select the parse are inside it         | One keyed verification per entry, and a session key the substrate already holds         | A peer that holds no session key cannot verify, and must refuse                            | Yes — a CRC over the payload is a corruption detector, not a forgery detector |
+| D7  | **The entry's authority is verified before it is applied**          | An attacker who wants a forged revocation to propagate                               | A valid signature, if they have one  | The peers accept a revocation nobody signed, or refuse a real one                                              | R18: the signature is verified over the row's signed bytes, and the content address is checked against them | One verification per row, which the substrate does without knowing what a revocation is | The substrate must be told what the signed bytes are — the registry's own rule             | Yes — a revocation that nobody signed is not a revocation                     |
+| D8  | **The entry is bound to its session, and the key carries an epoch** | An attacker who wants to inject from a stale session, or to confuse a rotated writer | Nothing — a replay is free           | A reader applying an entry from a peer that is no longer the writer, or refusing every entry from a new writer | R19 and R17: the entry is bound to the authenticated session, and a writer epoch resets the number space    | An epoch in the ordering key, and a session identifier per peer                         | A reader that replicates two writers carries two epochs                                    | Yes — the epoch is what makes a rotation a rotation rather than a regression  |
+
+### Decision 1 — the apply is keyed
+
+1. _Who benefits from breaking it?_ An attacker who wants a replicated write to land on
+   a row the reader wrote, or on a row the reader will read.
+2. _What does it cost them?_ Nothing — the entries are ordinary rows.
+3. _What do they gain if successful?_ The reader's own state, silently overwritten.
+4. _Our defense and its cost:_ the apply resolves the row's key and refuses a conflict
+   it cannot order. The cost is a key resolution per entry and a key index per
+   replicated table.
+5. _Residual risk:_ a table with no key cannot be protected by this rule, and the
+   contract says so rather than assuming every table has one.
+
+### Decision 2 — the ordering key is the writer's LSN
+
+1. _Who benefits from breaking it?_ An attacker who can replay a stale row.
+2. _What does it cost them?_ Nothing — a replay is free.
+3. _What do they gain if successful?_ A revoked capability, alive again at the peer.
+4. _Our defense and its cost:_ a row version carries the writer's LSN, so an older
+   entry cannot replace a newer one. The cost is one LSN per row version.
+5. _Residual risk:_ two writers on one table make the LSN a partial order, and the
+   registry's single writer is what makes the rule sufficient.
+
+### Decision 3 — destructive operations are refused
+
+1. _Who benefits from breaking it?_ An attacker who wants a revocation deleted.
+2. _What does it cost them?_ Nothing.
+3. _What do they gain if successful?_ The revocation, gone at every peer.
+4. _Our defense and its cost:_ an append-only table refuses deletes, truncates and
+   drops. The cost is a declaration, and a refusal the writer may find surprising.
+5. _Residual risk:_ a table wrongly declared append-only cannot be cleaned up by the
+   replication path at all.
+
+### Decision 4 — the replicated apply is separate from crash recovery
+
+1. _Who benefits from breaking it?_ Nobody — this is a clarity requirement, and it
+   protects against a future change that would break recovery.
+2. _What does it cost them?_ —.
+3. _What do they gain if successful?_ —.
+4. _Our defense and its cost:_ the separation is explicit, and the cost is a second
+   entry point.
+5. _Residual risk:_ the two paths can drift apart, and a shared helper is what keeps
+   them from.
+
+### Decision 5 — the watermark advances only across a contiguous range
+
+1. _Who benefits from breaking it?_ An attacker who wants a peer to believe it has
+   caught up when it has not — because a peer that believes it is caught up stops
+   asking for what it is missing.
+2. _What does it cost them?_ Nothing. A dropped entry is free, and the fork's serving
+   path drops entries today without an error.
+3. _What do they gain if successful?_ A reader that is permanently behind and does not
+   know it. The fact it is missing is one nobody can prove is absent.
+4. _Our defense and its cost:_ the gap set and Rule L2. The watermark advances only to
+   the last contiguous applied entry, and a hole is recorded and re-requested. The cost
+   is a gap set per peer and a re-request per hole.
+5. _Residual risk:_ a hole that is never filled keeps the reader from claiming a
+   completeness it does not have — which is the correct behaviour, and a liveness
+   cost rather than a safety one.
+
+### Decision 6 — the integrity check is cryptographic and covers the header
+
+1. _Who benefits from breaking it?_ An attacker who wants to change an entry's
+   ordering key, or its flags, without touching its payload.
+2. _What does it cost them?_ Nothing. The header is thirty-two bytes and the flags
+   are one byte of it.
+3. _What do they gain if successful?_ The compressed flag selects the parse and the
+   commit marker selects whether a transaction's rows are applied at all. A single
+   flipped bit changes what the reader does with the entry.
+4. _Our defense and its cost:_ R15. The check covers the header and the payload, and
+   it is keyed with the session key the transport already holds. The cost is one
+   verification per entry.
+5. _Residual risk:_ a peer that holds no session key cannot verify, and must refuse
+   rather than accept unverified. The substrate's design decides where the key lives.
+
+### Decision 7 — the entry's authority is verified before it is applied
+
+1. _Who benefits from breaking it?_ An attacker who wants a forged revocation to
+   propagate, or who wants a real revocation to be rejected so that it never reaches
+   the peers that would have honoured it.
+2. _What does it cost them?_ A valid signature, if they have one. If they do not, the
+   attack is a denial of propagation.
+3. _What do they gain if successful?_ The peers accept a revocation nobody signed, and
+   a capability holder loses it against a peer set that never saw the truth.
+4. _Our defense and its cost:_ R18. The substrate verifies the signature over the
+   row's signed bytes and checks that the row's content address matches those bytes.
+   The cost is one verification per row, and the substrate needs no knowledge of what
+   a revocation is — it needs to know which bytes are signed.
+5. _Residual risk:_ the registry's rule about which bytes are signed has to reach the
+   substrate. That is the registry's rule, and it is where it belongs.
+
+### Decision 8 — the entry is bound to its session, and the key carries an epoch
+
+1. _Who benefits from breaking it?_ An attacker who wants to inject from a session
+   that is no longer the writer's, or who wants a rotated writer's every entry to be
+   refused.
+2. _What does it cost them?_ Nothing. A replay is free, and a stale session costs
+   nothing to keep.
+3. _What do they gain if successful?_ Either an injection, or a reader that refuses
+   every entry from a new writer and never converges again.
+4. _Our defense and its cost:_ R19 and R17. An applied entry is bound to the
+   authenticated session's peer identity, and the ordering key carries a writer epoch
+   so that a rotation resets the number space instead of looking like a regression.
+   The cost is an epoch in the key and a session identifier per peer.
+5. _Residual risk:_ a reader that replicates two writers carries two epochs, and the
+   substrate's design decides where they are held.
+
+## Economic Analysis
+
+A capability is a bearer instrument, and a revocation is the instrument's death. The
+economic attack this contract closes is the double-spend: a holder whose capability was
+revoked on the writer spends it at a peer that has not applied the revocation, or that
+had it cleared by a replayed stale row.
+
+This RFC introduces no role and changes no stake requirement. For any future RFC that
+puts participants behind this path, the dual-stake requirement applies: 1,000 OCTO
+global stake plus the role-specific stake per `docs/04-tokenomics/token-design.md`.
+
+### Token Economics Reference
+
+The dual-stake model is unchanged by this RFC: no new role, no new stake requirement,
+and no change to the existing role tokens.
+
+## Compatibility
+
+**The tree is pre-production**, and so is the fork's replication path: there is no
+deployment to be compatible with.
+
+The breaks this contract requires:
+
+1. **The integrity check covers the header, and it is keyed.** An entry written by an
+   older build does not verify against a newer build, and an entry written without a
+   session key does not verify at all. A writer and a reader must agree before they
+   replicate to each other, and the answer is a clean break with both sides rebuilt —
+   not a dual-write window.
+2. **A replicated `CreateTable` no longer replaces the reader's state** in that table.
+3. **A replicated `Delete` no longer deletes a row the reader wrote.**
+4. **A row version carries the ordering key and the writer's epoch**, so the version's
+   layout changes.
+5. **The replicated apply becomes a separate entry point**, and the recovery path keeps
+   its own semantics.
+6. **The relayed entry keeps the sender's ordering key**, so the reader's local LSN
+   counter is no longer what the peer reads back. A peer that compared acked LSNs
+   across a relay must now compare them in one number space.
+7. **The reader's replication state gains a gap set and a per-peer key**, so the
+   state a reader persists is not the state it keeps today.
+
+**Forward-engineering guidance.** When the deployment arrives, the mechanism will be:
+the writer streams its log; the reader applies it in the writer's ordering order and
+advertises the watermark; a peer that missed the window installs a snapshot at one cut
+and re-requests the gap. The cost is one index lookup, one comparison, one column-name
+lookup per column, and one keyed verification per applied row, plus a snapshot's worth
+of install when a peer falls behind. For it to be safe: the substrate must meet
+R1–R20, the transport must authenticate the writer, and a reader whose watermark is
+behind must not answer authoritatively. None of that is an obligation until a
+deployment exists.
+
+## Test Vectors
+
+**The vectors are written over a TEXT-keyed table, and that matters.** v0.1's vectors
+were specified over `INTEGER PRIMARY KEY` tables, where the physical row id **is** the
+key — so a reader that installs the row at the row id passes them. The defect they were
+meant to catch is invisible to them. A text key makes the row id and the key different
+things, which is the condition the contract is about.
+
+**No vector is executable today.** The adapter trait exposes no reader-state read and
+no writer-LSN accessor, so "the reader holds the writer's state" cannot be asserted by
+any test until the substrate adds that API. That is part of what R17 requires, and it
+is why the substrate's compliance is a cipherocto-side mission rather than the
+substrate's own suite.
+
+| ID         | Input                                                                         | Expected                                                                                                             |
+| ---------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| TV-0978-1  | A writer commits ten rows into a text-keyed table; a reader applies the range | the reader's **contents** equal the writer's, looked up **by key**; the reader's watermark is the writer's LSN       |
+| TV-0978-2  | The same range applied twice                                                  | the state is unchanged and the watermark did not move                                                                |
+| TV-0978-3  | An older post-image applied after a newer one                                 | refused; the newer row stands                                                                                        |
+| TV-0978-4  | A replicated row whose key holds a local row                                  | the local row stands; the peer write does not overwrite it                                                           |
+| TV-0978-5  | A replicated row for a table the reader does not have                         | reported; the range **aborts** there; the watermark does not advance                                                 |
+| TV-0978-6  | A replicated row whose payload does not decode                                | reported; the watermark does not advance                                                                             |
+| TV-0978-7  | A replicated delete of a row the reader wrote                                 | refused                                                                                                              |
+| TV-0978-8  | A replicated delete of an append-only table                                   | refused                                                                                                              |
+| TV-0978-9  | A replicated `CreateTable` for a table the reader has, with a matching schema | the reader's rows in that table survive                                                                              |
+| TV-0978-10 | A replicated `CreateTable` with a different schema                            | reported as a drift; the reader's schema is left alone                                                               |
+| TV-0978-11 | A byte of the entry's header flipped                                          | the integrity check fails; the entry is refused                                                                      |
+| TV-0978-12 | A snapshot installed into a live reader, then a log range applied             | the reader holds the writer's state; the watermark is the snapshot's cut, and the gap is re-requested                |
+| TV-0978-13 | The reader's own local rows and the peer's rows, interleaved                  | neither collides; both are present                                                                                   |
+| TV-0978-14 | A replicated entry at or below the applied watermark, with different content  | reported as a regression; the watermark does not move                                                                |
+| TV-0978-15 | The reader applies entries 1 to 10, then 12 to 20                             | the watermark stops at 10; the hole is recorded; the reader does not claim to hold 20                                |
+| TV-0978-16 | A batch whose third entry names a table the reader lacks                      | the first two are applied; the third is reported; the watermark sits at the boundary; the failure is distinguishable |
+| TV-0978-17 | Two different entries arrive for one writer and one ordering key              | reported as equivocation; neither is applied                                                                         |
+| TV-0978-18 | A row whose revoker's signature does not verify                               | the row is not attributed, and is not applied as though it were                                                      |
+| TV-0978-19 | A row whose content address does not match its bytes                          | refused                                                                                                              |
+| TV-0978-20 | The reader restarts                                                           | the watermark is the one it had before the restart, not zero                                                         |
+| TV-0978-21 | The writer is rotated                                                         | the new writer's first entry is applied, not refused as a regression                                                 |
+| TV-0978-22 | The peer's table has a column the reader's does not                           | the entry is refused or mapped by name; it is never mapped by position                                               |
+
+## Alternatives Considered
+
+| Approach                                                   | Pros                                                                                       | Cons                                                                                                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **The substrate's apply path meets the contract** (chosen) | the protocol does not change; the trait's contract becomes true; the cost is one substrate | the fork must change; the reader's local path and the replicated path share the version store                                             |
+| A consumer-side workaround (the registry's tombstone)      | no substrate change; the registry's revocation is protected                                | it protects one failure class; three others are unreachable from the consumer's side; the substrate stays broken for every other consumer |
+| A new replication protocol with its own envelope           | full control over ordering and keying                                                      | a new wire format, a new session manager, a new consumer; a whole protocol to re-specify for a defect that is one keyed write             |
+| Require an `INTEGER PRIMARY KEY` on every replicated table | the row id _is_ the key, so R1 is nearly free                                              | excludes every table with a composite or text key; the row id still differs between nodes for a text key                                  |
+| Make the writer emit the key explicitly in the entry       | the reader need not derive it                                                              | a wire-format change to the log, and every existing writer must change together                                                           |
+
+## Implementation Phases
+
+The implementation is the substrate's, and it is external. The phases below are stated
+as the contract's phases; the fork owns their design.
+
+**These phases are blocking.** RFC-0977's Rule S9 says the missions do not start until
+the substrate meets the requirements, and this RFC does not soften that: **the
+cipherocto-side phases MUST NOT start until the substrate demonstrates R1–R20.** A
+pointer to a set of requirements is not a prerequisite, and the first review round
+found that the difference between those two things is the difference between a
+guarantee and a hope.
+
+### Phase 1 — the reporting order
+
+The replicated apply becomes its own entry point; every failure is reported with a
+distinguishable cause; the watermark becomes the writer's ordering key, per peer and
+persisted; the integrity check covers the header and is keyed. (R9, R14, R15, R16, R17)
+
+### Phase 2 — the key, the columns and the order
+
+Rows are addressed by their key, their columns are mapped by the names the entry
+carries, and a row version carries the ordering key and the writer's epoch. (R1, R2,
+R3, R4, R19, R20)
+
+### Phase 3 — the destructive operations and the atomicity
+
+The append-only table kind; the refusal of deletes, truncates and drops against it; the
+non-destructive DDL; the definition of a schema match; the all-or-nothing apply. (R5,
+R7, R8, R11, R12)
+
+### Phase 4 — the snapshot and the contiguity
+
+A public install path, one cut across the tables of a snapshot set, the watermark that
+names it, and the gap set that lets the watermark stop below a hole. (R10, R13)
+
+### Phase 5 — the authority
+
+The substrate verifies the revoker's signature over the row's signed bytes and checks
+the content address against them, without needing to know what a revocation is. (R18)
+
+### Phase 6 — the cipherocto side
+
+The substrate's compliance is **verified** from this side: the test vectors above, run
+against a substrate that claims R1–R20, plus the new adapter API they need. That is
+the cipherocto-side mission, and it is the one this tree owns.
+
+## Key Files to Modify
+
+The substrate's files are listed as the contract's subject; the cipherocto-side files
+are listed as this tree's.
+
+| File                                               | Change                                                                                                                                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/octo-storage-core/src/database.rs`         | a sync-aware open that returns the adapter beside the newtype                                                                                                                                          |
+| `octo-sync/src/adapter.rs`                         | the trait's doc-comment table lists all nine declared methods — it lists eight today — and the trait gains a reader-state read and a writer-LSN accessor, without which no test vector can be asserted |
+| `crates/octo-ident-storage/src/holder_registry.rs` | the registry's own file, its insert-only storage                                                                                                                                                       |
+| `crates/octo-cap-macaroon/src/holder_registry.rs`  | the trait's `revoke` and `lookup_active`                                                                                                                                                               |
+| `crates/octo-wallet/src/capability/gc.rs`          | the GC sweep's revocation input moves to the event rows                                                                                                                                                |
+| _the fork's_ `src/storage/mvcc/engine.rs`          | the replicated apply, the error surface, the DDL arms, the relay's ordering                                                                                                                            |
+| _the fork's_ `src/storage/mvcc/version_store.rs`   | the keyed install, the column mapping by name, the ordering key, the append-only kind                                                                                                                  |
+| _the fork's_ `src/storage/mvcc/wal_manager.rs`     | the integrity check's coverage, the ordering key's preservation, the log's write ordering                                                                                                              |
+| _the fork's_ `src/storage/mvcc/registry.rs`        | the separation of the peer's commit sequence from the local one                                                                                                                                        |
+| _the fork's_ `src/sync_adapter.rs`                 | the trait impl's contract, the serving range's contiguity                                                                                                                                              |
+| _the fork's_ `tests/l2_adapter_integration.rs`     | the state assertions the suite lacks, and the inverted assertion at the missing table                                                                                                                  |
+
+## Future Work
+
+- **F1 — where the ordering key lives.** On the row version, or in a parallel per-row
+  structure, is the substrate's design decision, and this contract does not make it.
+- **F2 — a table with no key.** R1 assumes a replicated table has a key. The
+  substrate's answer for a keyless table is not stated here, and the registry's tables
+  all have one.
+- **F3 — multi-writer.** R3 assumes one writer per replicated table. Two writers make
+  the ordering key a partial order; R19's writer epoch is what makes a rotation safe,
+  and a genuine two-writer table is further out.
+- **F4 — the dependency's shape.** The fork declares `octo-sync` as a git dependency,
+  so a consumer carrying `octo-sync` as a path member resolves two packages unless it
+  patches the git URL. This tree's workspace already does; the substrate's dependency
+  must remain patchable, and the fork's own suite must run against a patched trait.
+- **F5 — the vector log operations.** Their apply handlers are placeholders. They are
+  out of scope here, and named so they are not forgotten.
+- **F6 — the substrate's key for the integrity check.** R15 requires a keyed check and
+  leaves the key's home to the substrate. The transport's session key is the obvious
+  candidate, and the substrate's decision is recorded here so it is a decision rather
+  than an accident.
+- **F7 — the peer set's own bounds.** The number of peers, the size of a batch, and
+  the retention of a replicated log are the substrate's and the transport's to bound.
+  The contract states that they must be bounded; it does not set the bounds.
+- **F8 — the fork's own RFC process.** The requirement is written down here. The fork's
+  process has not adopted it, and until it does, Rule S9 holds the missions back.
+
+## Rationale
+
+The tree had two answers to one question, in two repositories, at two seams. The
+review of the first draft of RFC-0977 established that the **row channel is
+byte-agnostic**, so the row alone can carry both the state and the authority, and that
+a second channel bought nothing but a second health check.
+
+That answer left one question open: the substrate's apply path cannot make the
+guarantee the model depends on. The model says a revocation is a row and that the row
+arrives; it does not say the row arrives _correctly_. The apply path drops rows
+silently, applies them in no order, and addresses them by physical slot. So the
+model's guarantee is a promise about a substrate that does not keep it.
+
+This RFC closes that gap by stating the contract the substrate must meet, in the
+terms the substrate can implement: a keyed apply, an ordered apply, an idempotent
+apply, a reporting apply, and a watermark that is the writer's ordering key. The
+requirements are the substrate's to design against; this document says what they must
+achieve and what a peer may then believe.
+
+The first review round found that this document was itself part of the problem, and
+the finding is worth stating plainly. **A contract is only as good as the requirements
+it states, and twelve requirements were not enough.** A conforming implementation
+could satisfy all twelve and still step its watermark over a dropped entry, could
+still apply a forged row, and could still resolve an equivocation by arrival order —
+because none of those behaviours were ruled out. The requirement set grew to twenty
+because the review found twelve ways to satisfy the old set and lose a fact.
+
+The second finding is the one that shaped this document most: **the amendment would
+have emptied the contract.** RFC-0977's Rule S9 makes the missions wait for the
+substrate, and v0.1's Amendment 1 would have replaced it with a pointer to a set of
+requirements that were not themselves blocking. The tree would have kept a guard whose
+guard was a document, and the document would have said the requirements were met. That
+is why Amendment 1 replaces S1–S8 only, and why §Implementation Phases says the
+cipherocto-side phases MUST NOT start until the substrate demonstrates R1–R20.
+
+The third: **the fork's own test suite pins the defect.** A reader applying a
+writer's rows to a reader that has no such table is asserted to succeed, so a
+conforming implementation would fail the fork's suite. The suite is not a witness to
+the contract; it is a witness to the behaviour, and the behaviour is the defect.
+
+## Version History
+
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-eight defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive. |
+| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                  |
+
+## Related RFCs
+
+- RFC-0862 (Networking): Stoolap Data Sync Protocol — the row channel and the trait
+- RFC-0977 (Networking): The Propagation Model — the model this contract serves
+- RFC-0871 (Networking): Specialized Node Protocol Envelope — the envelope
+- RFC-0957-A1 (Economics): Holder Registry and Catalog Storage — the registry whose
+  revocation this contract carries
+
+## Related Use Cases
+
+- [A replicated apply that cannot lose a fact](../../../docs/use-cases/replicated-apply-guarantees.md)
+- [Stoolap Data Sync via CipherOcto Network](../../../docs/use-cases/stoolap-data-sync-via-cipherocto-network.md)
+
+## Appendices
+
+### A. The correspondence with RFC-0977
+
+**Rules S9 and S10 are not replaced.** They stay where they are, and this table records
+what each rule contributes and where it lands. The last column is the honest answer:
+five of the ten rules do not map cleanly, and the table says so rather than rounding
+them up.
+
+| RFC-0977's rule                                   | This RFC's requirement       | Maps cleanly?                                                                                                                           |
+| ------------------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| S1 — the apply is addressed by key                | R1, R2, R5, R6               | Yes                                                                                                                                     |
+| S2 — the apply is LSN-guarded                     | R3, R4, R14                  | Yes                                                                                                                                     |
+| S3 — the apply is idempotent by content           | R5                           | Yes — and R5 **defines** the word "content", which S3 left open                                                                         |
+| S4 — the apply checks the key                     | R1, R6                       | Partly — R6's second clause carries S4's "MUST NOT blind-write the indexes"; R6 does not restate it                                     |
+| S5 — the DDL is non-destructive                   | R7, R8                       | Yes — and R8 defines what a schema match is                                                                                             |
+| S6 — a missing table is an error                  | R9                           | Partly — S6 named a specific error code, and the substrate has no such variant to produce                                               |
+| S7 — a snapshot install exists, with a common cut | R13                          | Yes — R13 carries S7's third limb, that the watermark advertised with a snapshot is the snapshot's cut and not the writer's current LSN |
+| S8 — destructive operations are refused           | R12                          | Yes — R12 is stricter, refusing outright rather than allowing an administrative path                                                    |
+| S9 — the requirements are blocking                | —                            | **Not replaced.** It stays in RFC-0977, and §Implementation Phases carries its blocking semantics forward                               |
+| S10 — the peer tracks the writer's LSN            | R14, R17                     | **Not replaced.** It stays in RFC-0977; R14 and R17 state the substrate-side limbs of it, and the cipherocto-side limbs stay with S10   |
+| —                                                 | R10, R11, R15, R18, R19, R20 | The six requirements RFC-0977 did not name, plus R2, R5, R6, R7, R8, R9, R13, R14, R17                                                  |
+
+**The rules that do not map cleanly are S4, S6, S7, S9 and S10** — and S9 and S10 do
+not map at all, because they are not replaced. S7's third limb and S6's error code are
+carried, but the substrate has no error variant for the latter, and the contract says
+so rather than pretending the code exists.
+
+### B. The defects, by the requirement that closes them
+
+| Defect                                                       | Closed by          |
+| ------------------------------------------------------------ | ------------------ |
+| 1, 2 — a failure is swallowed                                | R9, R16            |
+| 3 — the row lands at the writer's row id                     | R1                 |
+| 4, 5 — the peer's columns are mapped by position             | R2, R6             |
+| 6 — an older version overwrites a newer                      | R3                 |
+| 7 — a relayed row is visible before its commit               | R16, R3            |
+| 8, 10, 11 — the DDL destroys the reader's rows               | R7, R12            |
+| 9 — the reader's store is replaced outright                  | R7                 |
+| 12 — no schema-drift detection                               | R8, R9             |
+| 13 — the vector operations are no-ops                        | — (Future Work F5) |
+| 14 — the apply is not atomic                                 | R11                |
+| 15 — a row's origin is not recorded                          | R12                |
+| 16, 17 — the peer's ordering key is discarded                | R14, R19           |
+| 18 — the relay is not idempotent                             | R4, R5             |
+| 19 — a re-append failure is non-fatal                        | R9, R11            |
+| 20 — memory is reached before the log                        | R11                |
+| 21 — a relayed entry is never fsynced                        | R11                |
+| 22 — the relay's promise is broken                           | R11, R14           |
+| 23 — the log is written in reverse order                     | R3                 |
+| 24, 25 — the chain link is assigned before the bytes         | R3, R14            |
+| 26, 27 — the integrity check misses the header               | R15                |
+| 28, 29 — the lengths are truncated                           | R15, R2            |
+| 30, 31, 34 — a hole is stepped over                          | R10, Rule L2       |
+| 32 — the range is served by the recovery path                | R16                |
+| 33 — the documented idempotence check does not exist         | R5                 |
+| 35 — a log file that cannot be opened is skipped             | R10                |
+| 36 — the peer's commit sequence is merged into the local one | R14                |
+| 37 — the peer's transaction id shares the namespace          | R19                |
+| 38 — the table id is 32 bits wide                            | R17                |
+
+**Defects with no requirement behind them.** Two of the thirty-eight are not closed by
+any requirement in this document, and the table says which: **defect 13**, the vector
+operations that are placeholders, is Future Work F5. **Defect 30's** own consequence —
+a peer that is handed a short range with a hole in it and no error — is closed by R10
+and Rule L2, but the **serving** algorithm's obligation to report the hole is stated in
+§Algorithms rather than in a requirement, because it is an obligation on the range
+rather than on a single entry.
+
+## Amendments
+
+Stated once, here.
+
+### Amendment 1 — RFC-0977 (Networking): The Propagation Model
+
+| amended section                           | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §Substrate Requirements, Rules S1–S8      | _Rules S1–S8 are **replaced** by a pointer: "The substrate's apply path MUST meet RFC-0978's requirements R1–R20, which state this contract in full: the keyed apply and the column mapping (R1, R2), the ordered apply and the epoch (R3, R4, R19), the idempotent apply (R5), the conflict rule (R6), the non-destructive DDL and the definition of a schema match (R7, R8), the reporting apply (R9), the contiguity of the watermark (R10), the atomicity of an apply (R11), the destructive-operation refusals (R12), the snapshot install and its cut (R13), the writer's ordering key as the watermark (R14), the integrity check's coverage (R15), the separation from crash recovery (R16), the reader's statement of what it holds (R17), the relayed row's authority (R18), and the detection of equivocation (R20)."_ |
+| §Substrate Requirements, Rules S9 and S10 | **Not amended.** Rules S9 and S10 remain in force as written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+**Why S9 and S10 are carved out.** The first review round's sharpest finding was that
+v0.1's amendment would have replaced all ten rules with a pointer, and a pointer to a
+set of requirements that are not themselves blocking is not a blocking prerequisite.
+Rule S9 is the tree's only guard on the substrate, and Rule S10 carries the per-peer
+and persistence limbs that a substrate-side requirement cannot state — the adapter has
+one global LSN counter and no peer dimension, so no requirement placed on the
+substrate can discharge it. Replacing either with a pointer would have dropped the
+guarantee without saying so.
+
+**What the amendment does not do.** It does not restate S9's blocking semantics inside
+a requirement here, because a requirement on the substrate cannot make the
+cipherocto-side missions wait; only RFC-0977's own rule can do that, and it still
+stands. §Implementation Phases carries the same sentence on this side, so the
+blocking is stated in both documents rather than in one and implied in the other.

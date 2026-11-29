@@ -1,0 +1,193 @@
+---
+name: 0978-the-replicated-apply-compliance
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty requirements that close thirty-eight defects, and this mission is the proof that the substrate meets them: the twenty-two test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-11-29T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0978
+---
+
+# Mission: the replicated apply's compliance
+
+> **Deferred — the RFC is pending and the substrate's work is external.**
+>
+> RFC-0978 is a Draft, so the contract this mission verifies is not yet a
+> commitment. And the work it verifies is the fork's: the apply path lives in the
+> Stoolap fork, under the fork's own RFC and mission process. Filing this as
+> `deferred` rather than `open` because `docs/BLUEPRINT.md` §Mission Lifecycle
+> names "RFC pending" and "upstream blocker" as triggers for that state, and this
+> is both.
+>
+> **It moves to `open` when RFC-0978 is Accepted**, and its acceptance criteria
+> then become a statement about the substrate rather than about the tree.
+
+## Status
+
+Deferred (2026-11-29) — RFC-0978 is a Draft, and the substrate's compliance with
+its requirements is the fork's work.
+
+RFC-0978 states what the substrate's apply path must do: twenty requirements that
+close thirty-eight defects, of which the ones no consumer can see are the worst — a
+range served to a peer with a hole in it and no error, and a relayed row that
+reaches memory before it reaches the log.
+
+**This mission is the tree's side of that contract.** It is the proof that the
+substrate meets the requirements, written from this side, over a real adapter and a
+real registry file. It is not the substrate's implementation, and it does not change
+the fork's code.
+
+## RFC
+
+RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to
+believe
+
+## Dependencies
+
+Missions that must be completed before this one:
+
+- **The substrate must meet RFC-0978's requirements R1–R20** (**external** — the
+  Stoolap fork, under its own RFC and mission process). The requirement is written
+  down in this repository as RFC-0978; the fork's own process has not yet adopted it,
+  so the requirement is unmet and this mission stays blocked on it.
+- The registry's own file and the signed revocation record, so that the vectors that
+  need a row with authority have one to work with: missions `0977` and `0977a`.
+
+## Scope
+
+### In Scope
+
+- **The twenty-two vectors.** RFC-0978's §Test Vectors, run against a substrate that
+  claims R1–R20, and each of them either passing or **marked as blocked** with the
+  reason written in it.
+- **The adapter API the vectors need.** The trait exposes no reader-state read and no
+  writer-LSN accessor today, so "the reader holds the writer's state" cannot be
+  asserted by any test until the trait gains them. That is R17, and it is the
+  substrate's work — this mission states the API the vectors need and holds the
+  vectors until it lands.
+- **The text-keyed table.** The vectors are specified over a text-keyed table on
+  purpose: over an `INTEGER PRIMARY KEY` table the physical row id _is_ the key, so a
+  reader that installs the row at the row id passes every vector the contract was
+  written to catch.
+- **The fork's own inverted assertion.** `tests/l2_adapter_integration.rs` asserts
+  that an apply to a reader that lacks the table succeeds. A conforming
+  implementation of R9 fails that test, so the suite pins the defect. The vectors
+  invert it.
+- **The proof obligations of the registry side.** That a revocation the reader
+  applies is one the reader can attribute, and that a row whose signature does not
+  verify is kept but not attributed.
+
+### Out of Scope
+
+- **The substrate's implementation.** The apply path, the relay, the log writer and
+  the error surface are the fork's code, and the fork owns their design. This
+  mission writes the proof, not the fix.
+- **The fork's own RFC process.** RFC-0978 is this tree's statement of the
+  requirement; the fork's adoption of it is the fork's business, and Rule S9 holds
+  the missions back until it happens.
+- **The wallet tree's own tests.** The wallet's specs are the other side of this.
+- **The fleet-scale measurement.** The convergence target is RFC-0957-A1's inherited
+  metric; the tree has no fleet to measure it on.
+
+## Acceptance Criteria
+
+- [ ] The trait exposes a reader-state read and a writer-LSN accessor, so that a
+      vector can assert what the reader holds.
+- [ ] A writer commits ten rows into a text-keyed table and a reader applies the
+      range: the reader's **contents**, looked up **by key**, equal the writer's, and
+      the reader's watermark is the writer's ordering key.
+- [ ] The same range applied twice leaves the state unchanged and the watermark
+      unmoved.
+- [ ] An older post-image applied after a newer one is refused, and the newer row
+      stands.
+- [ ] A replicated row whose key holds a local row does not overwrite it.
+- [ ] A replicated row for a table the reader lacks is reported, the range **aborts**
+      there, and the watermark does not advance.
+- [ ] A replicated row whose payload does not decode is reported, and the watermark
+      does not advance.
+- [ ] A replicated delete of a row the reader wrote is refused, and a replicated
+      delete on an append-only table is refused.
+- [ ] A replicated `CreateTable` with a matching schema leaves the reader's rows
+      alone, and one with a different schema is reported as a drift.
+- [ ] A byte of the entry's header flipped fails the integrity check, and the entry
+      is refused.
+- [ ] A snapshot installed into a live reader sets the watermark to the snapshot's
+      cut, and the gap after the cut is re-requestable.
+- [ ] The reader's own local rows and the peer's rows coexist without colliding.
+- [ ] An entry at or below the applied watermark with different content is reported
+      as a regression, and the watermark does not move.
+- [ ] The reader applies entries 1 to 10 and then 12 to 20: the watermark stops at
+      10, the hole is recorded, and the reader does not claim to hold 20.
+- [ ] A batch whose third entry names a table the reader lacks applies the first
+      two, reports the third, sits the watermark at the boundary, and reports a
+      **distinguishable** cause.
+- [ ] Two different entries for one writer and one ordering key are reported as
+      equivocation, and neither is applied.
+- [ ] A row whose revoker's signature does not verify is kept but not attributed,
+      and is not applied as though it were.
+- [ ] A row whose content address does not match its bytes is refused.
+- [ ] The reader restarts and its watermark is the one it had, not zero.
+- [ ] The writer is rotated and the new writer's first entry is applied, not refused
+      as a regression.
+- [ ] A peer whose table has a column the reader's does not is refused or mapped by
+      name, and never mapped by position.
+- [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
+      the requirement it is blocked on written in it.
+- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
+      pass.
+- [ ] `scripts/run-local-checks.sh` passes, and the touched files are prettier clean.
+
+### Type Coverage
+
+This mission implements **no new type**. It is the proof obligation over RFC-0978's
+types, which the substrate owns:
+
+| RFC Type           | Implemented By |
+| ------------------ | -------------- |
+| `RowKey`           | the substrate  |
+| `WriterLsn`        | the substrate  |
+| `WriterEpoch`      | the substrate  |
+| `ReplicationState` | the substrate  |
+| `ReplicationGap`   | the substrate  |
+| `ContentAddress`   | the substrate  |
+
+## Implementation Guide
+
+RFC-0978's §Test Vectors is the list, and the mission's own acceptance criteria are
+the same list in the same order. Two things about it are worth carrying into the
+implementation rather than discovering there:
+
+**A blocked test is a fact, not a failure.** Where the substrate does not yet meet a
+requirement, the honest thing is a test that says it is blocked and why, rather than
+one that is quietly deleted or that passes because the case was never reached. The
+mission `0977b` uses that convention for the same substrate, and this mission uses
+it for the same reason.
+
+**The vectors must be written over a text key.** This is not a detail. Over an
+`INTEGER PRIMARY KEY` table the physical row id _is_ the key, so a reader that
+installs the row at the row id — which is what the substrate does today — passes
+every vector the contract was written to catch. A vector that passes against the
+broken implementation pins the defect, and the fork's suite already contains one.
+
+## Claimant
+
+_unclaimed_
+
+## Pull Request
+
+#
+
+## Notes
+
+**This mission is the tree learning whether the substrate landed.** RFC-0977's Rule
+S9 makes the other missions wait for the substrate, and this is where that wait ends
+or does not. A requirement that is stated and never verified is an assumption, and
+the tree's own §Implicit Assumptions Audit exists to catch exactly that.
+
+**The fork's own suite is not the witness.** It asserts that an apply returns `Ok`,
+that bad magic returns `DecryptionFailed`, that a closed engine returns
+`BackendNotReady`, and that the table id mapping is deterministic. Three of those
+four assert the behaviour the contract calls a defect. The witness is this mission's
+vectors, and they are deliberately harder than the fork's suite.

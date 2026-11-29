@@ -59,6 +59,10 @@ RFCs this mission implements rules from:
 
 - **The record.** `RevocationRecord`, its canonical bytes and the signature over them,
   in the file RFC-0957-A2 names.
+- **The trait's `revoke` signature**, and every implementor it touches. The signed
+  record `revoke` takes is this mission's type, so the signature change is this
+  mission's. Seven implementors change with it, and the wallet's node calls
+  `sync_peers()` — which leaves the trait in the same change.
 - **The writer's check.** The authority check becomes a **precondition of the write**:
   `revoke` takes the signed record and verifies the holder, issuer or delegate before
   it writes. The convenience overload that takes only a `cap_root_hash` and a clock

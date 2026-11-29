@@ -122,6 +122,20 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// binary format is designed for this). The adapter MUST NOT advance the LSN
     /// counter on replay of an already-applied entry.
     ///
+    /// # Refusals
+    ///
+    /// An entry the reader cannot apply MUST be **reported**, not silently
+    /// dropped. A peer that is told an apply succeeded when it did not will
+    /// never ask for that entry again, and the entry it lost is a fact nobody
+    /// can prove is absent.
+    ///
+    /// - [`SyncError::WalAppendFail`] if the entry decoded but the reader
+    ///   could not apply it.
+    /// - [`SyncError::SchemaDrift`] if the reader's schema does not match the
+    ///   entry's.
+    ///
+    /// See RFC-0978 §The requirements, R9.
+    ///
     /// # Chain Relay Semantics
     ///
     /// In a chain relay topology (A → B → C), node B receives entries from A

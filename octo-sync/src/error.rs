@@ -19,6 +19,8 @@
 //! | `SegmentNotFound` | `E_SYNC_SEGMENT_NOT_FOUND` |
 //! | `UnknownCarrier` | `E_SYNC_AUTH_FAIL` |
 //! | `BackendNotReady` | `E_SYNC_RATE_LIMIT` |
+//! | `WalAppendFail` | `E_SYNC_WAL_APPEND_FAIL` |
+//! | `SchemaDrift` | `E_SYNC_SCHEMA_DRIFT` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -27,7 +29,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 11 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 13 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -131,6 +133,38 @@ pub enum SyncError {
     /// `SyncFakeSummary` (0x0021).
     #[error("fake summary: HMAC mismatch")]
     FakeSummary,
+
+    // ── The apply's own refusals (RFC-0978) ────────────────────────────
+    //
+    // These two are the adapter's report of an entry the reader **refused**.
+    // They exist because RFC-0862 §Error Handling names two wire codes for
+    // exactly this — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — and
+    // §Error Model says both are "fired by the engine, not the adapter" and
+    // gives them no `SyncError` variant. That is a gap: the engine's error
+    // has no other route to the wire, so those two codes could not be
+    // produced at all. The adapter is the engine's only way out.
+    //
+    // See RFC-0978 §The requirements, R9.
+    /// The adapter refused a WAL entry: the entry decoded, but the reader
+    /// could not apply it. The recovery is "abort the apply with a clear
+    /// error" — the peer is told the entry was not applied, and the reason.
+    /// Maps to `E_SYNC_WAL_APPEND_FAIL`.
+    #[error("WAL entry refused by the reader: {reason}")]
+    WalAppendFail {
+        /// Why the entry was refused.
+        reason: String,
+    },
+
+    /// The reader's schema does not match the entry's: the table is missing,
+    /// or the shapes differ. The recovery is "abort the apply with a clear
+    /// error". Maps to `E_SYNC_SCHEMA_DRIFT`.
+    #[error("schema drift on table '{table}': {reason}")]
+    SchemaDrift {
+        /// The table the entry names.
+        table: String,
+        /// How the reader's schema differs from the entry's.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -229,6 +263,8 @@ impl From<SyncError> for WireError {
             | SyncError::InvalidStateTransition { .. } => WireError::AuthFailure,
             SyncError::AllCarriersFailed | SyncError::BackendNotReady(_) => WireError::RateLimit,
             SyncError::SegmentNotFound { .. } => WireError::SegmentNotFound,
+            SyncError::WalAppendFail { .. } => WireError::WalAppendFail,
+            SyncError::SchemaDrift { .. } => WireError::SchemaDrift,
             SyncError::CorruptedWalEntry => WireError::CorruptedWalEntry,
             SyncError::FakeSummary => WireError::FakeSummary,
         }
@@ -261,6 +297,32 @@ mod tests {
             actual: 99,
         };
         assert_eq!(WireError::from(e), WireError::LsnRegression);
+    }
+
+    #[test]
+    fn from_wal_append_fail() {
+        let e = SyncError::WalAppendFail {
+            reason: "the reader does not have the table".to_string(),
+        };
+        assert_eq!(WireError::from(e), WireError::WalAppendFail);
+    }
+
+    #[test]
+    fn from_schema_drift() {
+        let e = SyncError::SchemaDrift {
+            table: "users".to_string(),
+            reason: "the reader's schema differs".to_string(),
+        };
+        assert_eq!(WireError::from(e), WireError::SchemaDrift);
+    }
+
+    #[test]
+    fn the_apply_refusals_reach_their_wire_codes() {
+        // RFC-0862 §Error Handling names both codes, and before these two
+        // variants neither could be produced at all: the adapter's error
+        // surface had no variant that mapped to either.
+        assert_eq!(WireError::WalAppendFail.code(), 0x06);
+        assert_eq!(WireError::SchemaDrift.code(), 0x07);
     }
 
     #[test]

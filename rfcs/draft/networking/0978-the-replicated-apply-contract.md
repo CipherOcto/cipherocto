@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.3) — 2026-11-29.**
+**Draft (v0.4) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -53,6 +53,17 @@ v0.1's amendment would have replaced RFC-0977's blocking rule with a pointer to 
 of requirements that were not themselves blocking, so the tree's only guard on the
 substrate would have disappeared at the moment the document was accepted. v0.2 closes
 every one of those findings. §Adversarial Review records the round and its counts.
+
+**What has landed on the substrate.** The substrate's first slice landed on
+2026-11-29, in the fork's own repository and under the fork's own process. It
+closes four of the twenty-one requirements, and it is the slice that stops the
+apply from lying: the apply now **reports** what it refused instead of dropping
+the entry and reporting success, the crash-recovery path and the replicated
+apply are **separate** rather than one behaviour with a flag on it, a replicated
+`CreateTable` no longer **destroys** the reader's own table, and a peer's table
+name is **refused** unless it is an identifier under the fork's own naming rule.
+The remaining requirements are wire-format and state-shape changes, and they are
+Phases 2 and later.
 
 **What v0.3 adds.** The security and resource lens of the first round did not deliver,
 and its scope was covered first-hand instead. That pass found the one defect in the
@@ -1089,6 +1100,29 @@ names it, and the gap set that lets the watermark stop below a hole. (R10, R13)
 The substrate verifies the revoker's signature over the row's signed bytes and checks
 the content address against them, without needing to know what a revocation is. (R18)
 
+### What has landed
+
+| Requirement                                                 | What the substrate now does                                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| R9 — every failure is reported with a distinguishable cause | the substrate's error surface carries a cause per failure, and the replicated apply returns it rather than dropping the entry   |
+| R16 — the replicated apply is separate from crash recovery  | the apply has two modes; recovery keeps the tolerant one, and the replicated apply aborts                                       |
+| R7 — a replicated DDL does not destroy the reader's state   | a replicated `CreateTable` for a table the reader has is a no-op when the schema matches, and a reported drift when it does not |
+| R21 — a peer's name never becomes a path                    | the substrate validates a table name against the lexer's own identifier rule, and refuses one that is not an identifier         |
+
+The remaining seventeen requirements are wire-format and state-shape changes:
+the ordering key on the row version, the keyed integrity check over the header,
+the per-peer watermark, the gap set, the keyed apply, the atomic batch, the
+snapshot install, the session binding, the authority check, the writer epoch and
+the equivocation detection. Those are Phases 2 to 5, and they are not cheap.
+
+One dependency note, because it is a real constraint and not a detail: the
+substrate's `octo-sync` dependency is pinned to a commit of this repository, so
+the substrate cannot see this repository's newer error surface until this
+repository's `next` moves. The two wire codes RFC-0862 §Error Handling names
+for exactly these refusals — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT`
+— became reachable in this repository's v1.4.0 of RFC-0862, and the substrate's
+adapter maps onto them once the dependency follows.
+
 ### Phase 6 — the cipherocto side
 
 The substrate's compliance is **verified** from this side: the test vectors above, run
@@ -1182,11 +1216,12 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one. |
-| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-nine defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive.                                                                                                                                                  |
-| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                                                                                                                                                                  |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4     | 2026-11-29 | **The substrate's first slice landed.** Four of the twenty-one requirements are now met by the fork's own code: the apply reports what it refused instead of dropping the entry and reporting success (R9), the crash-recovery path and the replicated apply are separate modes rather than one behaviour with a flag on it (R16), a replicated create-table no longer destroys the reader's own table (R7), and a peer's table name is refused unless it is an identifier under the fork's own naming rule (R21). The remaining seventeen are wire-format and state-shape changes, and they are Phases 2 to 5. |
+| 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one.                                                                          |
+| 0.2     | 2026-11-29 | The first adversarial review round's findings: twenty requirements instead of twelve, thirty-nine defects instead of fourteen, the gap set and Rule L2, the serving algorithm, the authority and session-binding requirements, the corrected error surface, twenty-two test vectors written over a text key, and Amendment 1 re-cut to replace S1–S8 only so that S9 and S10 survive.                                                                                                                                                                                                                           |
+| 0.1     | 2026-11-29 | Initial draft: the substrate's apply contract as twelve requirements, the fourteen defects that make them necessary, the apply and snapshot algorithms, the error surface, the test vectors, and the amendment to RFC-0977's §Substrate Requirements.                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Related RFCs
 

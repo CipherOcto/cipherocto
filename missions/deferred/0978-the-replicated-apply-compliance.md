@@ -29,9 +29,29 @@ metadata:
 Deferred (2026-11-29) — RFC-0978 is a Draft, and the substrate's compliance with
 its requirements is the fork's work.
 
-RFC-0978 states what the substrate's apply path must do: twenty requirements that
-close thirty-nine defects, of which the ones no consumer can see are the worst — a
-range served to a peer with a hole in it and no error, and a relayed row that
+**The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
+twenty-one requirements: the apply now **reports** what it refused instead of
+dropping the entry and reporting success (R9), the crash-recovery path and the
+replicated apply are **separate** rather than one behaviour with a flag on it (R16),
+a replicated `CreateTable` no longer **destroys** the reader's own table (R7), and a
+peer's table name is **refused** unless it is an identifier under the fork's own
+naming rule (R21).
+
+That is the slice that stops the apply from lying, and it is the slice this
+mission's vectors exist to check. The other seventeen requirements are wire-format
+and state-shape changes — the ordering key on the row version, the keyed integrity
+check over the header, the per-peer watermark, the gap set — and they are Phases 2
+to 5 of RFC-0978.
+
+**What this means for the mission.** The vectors for the refusals can be written
+against the substrate now; the vectors for the ordering, the contiguity and the
+authority cannot, because the substrate does not yet have the state they assert.
+The mission stays deferred until RFC-0978 is Accepted, and it does not stop being
+the proof.
+
+RFC-0978 states what the substrate's apply path must do: twenty-one requirements
+that close thirty-nine defects, of which the ones no consumer can see are the worst
+— a range served to a peer with a hole in it and no error, and a relayed row that
 reaches memory before it reaches the log.
 
 **This mission is the tree's side of that contract.** It is the proof that the

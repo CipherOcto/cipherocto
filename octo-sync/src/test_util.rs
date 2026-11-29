@@ -16,7 +16,7 @@ use parking_lot::Mutex;
 
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId};
+use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
 ///
@@ -119,6 +119,14 @@ impl DatabaseSyncAdapter for MockAdapter {
             .collect())
     }
 
+    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<WalRange, SyncError> {
+        let entries = self.read_wal_range(from_lsn, to_lsn)?;
+        Ok(WalRange {
+            entries,
+            gaps: Vec::new(),
+        })
+    }
+
     fn current_lsn(&self) -> Result<Lsn, SyncError> {
         Ok(self.inner.current_lsn.load(Ordering::SeqCst))
     }
@@ -189,6 +197,28 @@ mod tests {
         let mut nid = [0u8; 32];
         nid[0] = 0xCD;
         (mid, nid)
+    }
+
+    #[test]
+    fn read_wal_range_with_gaps_carries_the_range_and_its_holes() {
+        // The entries and the holes travel together: a peer that receives
+        // the entries without the gaps cannot tell a short range from a whole
+        // one.
+        let (mid, nid) = sample_identity();
+        let a = MockAdapter::new(mid, nid);
+        a.append_wal_entry(1, b"entry1".to_vec());
+        a.append_wal_entry(2, b"entry2".to_vec());
+
+        let r = a.read_wal_range_with_gaps(1, 2).unwrap();
+        assert_eq!(r.entries.len(), 2);
+        assert!(r.gaps.is_empty());
+        assert!(r.is_contiguous());
+
+        // An invalid range is refused, exactly as the plain read refuses it.
+        assert!(matches!(
+            a.read_wal_range_with_gaps(3, 2),
+            Err(SyncError::InvalidLsnRange { from: 3, to: 2 })
+        ));
     }
 
     #[test]

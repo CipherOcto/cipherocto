@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-06-20) — **Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
+Accepted (2026-06-20) — **Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
 
 ## Authors
 
@@ -704,16 +704,61 @@ The cipherocto sync engine does not call Stoolap DB functions directly. Instead,
 ### Trait Surface
 
 ```rust
+// octo-sync/src/types.rs
+
+/// A hole in a served WAL range: the LSNs the writer cannot serve.
+///
+/// The extent is `None` when it is not known: the log stopped being readable,
+/// and the reader has to find out where it starts again.
+///
+/// See RFC-0978 §The requirements, R10.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalGap {
+    /// The first LSN of the hole.
+    pub from_lsn: Lsn,
+    /// The last LSN of the hole, when it is known.
+    pub to_lsn: Option<Lsn>,
+    /// Why the hole is there.
+    pub reason: String,
+}
+
+/// The entries served for a WAL range, and the holes in it.
+///
+/// The entries and the gaps travel together: a peer that receives the entries
+/// without the gaps cannot tell a short range from a whole one.
+///
+/// See RFC-0978 §The requirements, R10.
+#[derive(Clone, Debug, Default)]
+pub struct WalRange {
+    /// The entries, in the writer's order.
+    pub entries: Vec<Vec<u8>>,
+    /// The holes in the range.
+    pub gaps: Vec<WalGap>,
+}
+```
+
+```rust
 // octo-sync/src/adapter.rs
 use crate::error::SyncError;
 use crate::snapshot::SnapshotSegment;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId};
+use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
 
 /// See §DatabaseSyncAdapter Trait (v1.1.0) above for the full design rationale.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
     fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn)
         -> Result<Vec<Vec<u8>>, SyncError>;
+
+    /// Read the WAL entries in the range AND the holes in it.
+    ///
+    /// The serving side is half the contract: a reader that loses an entry on
+    /// the way out is as lossy as one that loses it on the way in. A hole in
+    /// the log MUST be reported as a hole, not skipped.
+    ///
+    /// See RFC-0978 §The requirements, R10 and R12.
+    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn)
+        -> Result<WalRange, SyncError>;
+
     fn current_lsn(&self) -> Result<Lsn, SyncError>;
 
     /// Apply a single WAL entry to the database.
@@ -747,7 +792,9 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
 }
 ```
 
-8 methods total: 5 RFC-0862 ops + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 7 are required.
+9 methods total: 6 RFC-0862 ops + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 8 are required.
+
+`read_wal_range_with_gaps` is the serving side's half of RFC-0978's contract. `read_wal_range` returns the entries of a range and says nothing about the range's completeness, so a peer that receives a short range cannot tell a short range from a whole one — and the entry the writer could not read is lost without anyone knowing it was lost. The two methods differ only in what they say about the holes: `read_wal_range` is the plain read, and it is kept because the range's bytes are what a peer applies.
 
 ### Why sync (not async)?
 
@@ -903,3 +950,4 @@ stateDiagram-v2
 | 1.3.0   | 2026-11-26 | **Amendment — the envelope subtype allocation map is brought up to date with RFC-0850's platform identifiers.** The map allocated `0x01-0x15` to RFC-0850 platform types and reserved `0x16-0x9F` for "future RFC-0850 platform types", on the understanding that RFC-0850 then defined platforms up to `QUIC=0x0015`. RFC-0850 v1.2.0 added the **TCP** and **UDP** transport profiles in June 2026 and assigned `PlatformType::Tcp = 0x0016` and `PlatformType::Udp = 0x0017`, so the two identifiers this map showed as "reserved" had in fact been allocated for four months, and a peer implementing this map would treat two live platform identifiers as unassigned. The allocated range is now `0x01-0x17` and the reserved range starts at `0x18`. The map's ownership was never in conflict — the range was reserved **for** RFC-0850 — but its **status** was stale. The architecture diagram's "21 platform adapters" is corrected to **23**, which is RFC-0850's platform-type count, RFC-0863's count, and the number of adapter crates in the tree. **No envelope field, discriminator, framing or wire format changed** — this is a correction to a recorded allocation status. The table is also **re-ordered by version**: it read `1.2.0` before `1.0`, so the row a reader reached last was not the newest revision. **The rows themselves are unchanged.** |
 | 1.3.1   | 2026-11-26 | **Ratification — the amendment RFC-0858's adversarial review loop made to this RFC is ratified.** The ratified revision is **v1.3.0** (the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers, including `TCP=0x0016` and `UDP=0x0017`, which RFC-0850 assigned in June 2026 — the map had still reserved that range for future platform types). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format — v1.3.0 corrected a map that had fallen behind RFC-0850, and this revision records the ratification of that correction. The Status block's version list now names the **current** revision first, which is the drift the ratification surfaced                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 1.4.0   | 2026-11-29 | **The adapter's error surface gains the two refusals §Error Handling names.** §Error Handling specifies `E_SYNC_WAL_APPEND_FAIL` ("the `MVCCEngine` rejected an applied WAL entry") and `E_SYNC_SCHEMA_DRIFT` ("DDL applied out of order or referenced DDL missing"), and gives both the same recovery: "abort the apply with a clear error". §Error Model then said both originate outside the adapter and have no `SyncError` variant — which was wrong, because the **engine is inside the adapter** and the engine's error has no route to the wire except through the adapter's error type. So the two codes that name exactly the failures the replication guarantee rests on **could not be produced at all**: an engine that rejected an entry had its rejection mapped to `E_SYNC_RATE_LIMIT`, i.e. "slow down and retry", for a failure that will never resolve. `SyncError` gains `WalAppendFail { reason }` and `SchemaDrift { table, reason }`, each mapping to its own wire code, and the substrate's refusal is what produces them. **No envelope field, discriminator, framing or wire format changed** — two codes that already existed and had a stable code value (`0x06`, `0x07`) became reachable. See RFC-0978 §The requirements, R9.                                                                                                                     |
+| 1.5.0   | 2026-11-29 | **The trait gains `read_wal_range_with_gaps`.** `read_wal_range` returns the entries of a range and says nothing about the range's completeness, so a peer that receives a short range cannot tell a short range from a whole one — and an entry the writer could not read is lost with nobody knowing it was lost. The serving side is half of RFC-0978's contract: a reader that loses an entry on the way out is as lossy as one that loses it on the way in. The new method returns the entries **and** the holes, as a `WalRange`. The substrate's rule for what is served follows: an entry of a transaction that **aborted** is not served, because the writer knows it will never commit, and an entry of a transaction with **no marker yet** is served, because the writer does not know that it will not commit and dropping it would lose a fact nobody can prove absent. The method count goes from eight to nine, and the other eight are unchanged. **No envelope field, discriminator, framing or wire format changed** — the holes travel beside the entries the peer already receives. See RFC-0978 §The requirements, R10 and R12.                                                                                                                                                                                                                           |

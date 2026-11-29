@@ -30,7 +30,7 @@
 //! `From<SyncError> for WireError` in [`crate::error`].
 
 use crate::error::SyncError;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId};
+use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
 ///
@@ -90,6 +90,29 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// - [`SyncError::BackendNotReady`] if the DB is shutting down or the apply
     ///   queue is full (the cipherocto sync engine retries with backoff).
     fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<Vec<Vec<u8>>, SyncError>;
+
+    /// Read the WAL entries in the range `[from_lsn, to_lsn]`, **and the holes
+    /// in it**.
+    ///
+    /// The serving side is half the contract: a reader that loses an entry on
+    /// the way out is as lossy as one that loses it on the way in. So a hole
+    /// in the log MUST be reported as a hole, not skipped — a peer that
+    /// receives a short range with no gap told to it cannot tell a short range
+    /// from a whole one.
+    ///
+    /// An entry of a transaction that **aborted** is not served: the writer
+    /// knows it will never commit. An entry of a transaction that has **no
+    /// marker yet** is served: the writer does not know that it will not
+    /// commit, and dropping it would lose a fact that nobody can prove is
+    /// absent.
+    ///
+    /// # Errors
+    ///
+    /// - [`SyncError::InvalidLsnRange`] if `from_lsn > to_lsn`.
+    /// - the same errors as [`read_wal_range`](Self::read_wal_range).
+    ///
+    /// See RFC-0978 §The requirements, R10 and R12.
+    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<WalRange, SyncError>;
 
     /// Return the current LSN of the database (highest LSN that has been committed).
     ///

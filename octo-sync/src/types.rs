@@ -38,6 +38,46 @@ pub type TableId = u32;
 /// on demand by the adapter impl.
 pub type SegmentIndex = u32;
 
+/// A hole in a served WAL range: the LSNs the writer cannot serve.
+///
+/// A reader that loses an entry on the way out is as lossy as one that loses
+/// it on the way in, so a hole in the log is reported as a hole and not
+/// skipped. The extent is `None` when it is not known: the log stopped being
+/// readable, and the reader has to find out where it starts again.
+///
+/// See RFC-0978 §The requirements, R10.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalGap {
+    /// The first LSN of the hole.
+    pub from_lsn: Lsn,
+    /// The last LSN of the hole, when it is known.
+    pub to_lsn: Option<Lsn>,
+    /// Why the hole is there.
+    pub reason: String,
+}
+
+/// The entries served for a WAL range, and the holes in it.
+///
+/// The range's entries and the range's gaps travel together: a peer that
+/// receives the entries without the gaps cannot tell a short range from a
+/// whole one.
+///
+/// See RFC-0978 §The requirements, R10.
+#[derive(Clone, Debug, Default)]
+pub struct WalRange {
+    /// The entries, in the writer's order.
+    pub entries: Vec<Vec<u8>>,
+    /// The holes in the range.
+    pub gaps: Vec<WalGap>,
+}
+
+impl WalRange {
+    /// Whether the range has no hole in it.
+    pub fn is_contiguous(&self) -> bool {
+        self.gaps.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

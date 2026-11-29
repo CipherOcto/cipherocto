@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.6)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.7)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.6) — 2026-11-29.**
+**Draft (v0.7) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -65,7 +65,17 @@ name is **refused** unless it is an identifier under the fork's own naming rule.
 The remaining requirements are wire-format and state-shape changes, and they are
 Phases 2 and later.
 
-**What v0.6 adds.** The substrate's third slice landed on 2026-11-29: the install is
+**What v0.7 adds.** The substrate's fourth slice landed on 2026-11-29: the serving
+side names its **holes** instead of skipping them. The writer can now read a range
+and say where the range has a gap in it, and the trait carries both: a peer that
+receives a short range can tell a short range from a whole one. The rule for what is
+served came with it, and it is the honest one: an entry of a transaction that
+**aborted** is not served, because the writer knows it will never commit, and an
+entry of a transaction with **no marker yet** **is** served, because the writer does
+not know that it will not commit — and dropping it would lose a fact that nobody can
+prove is absent.
+
+**What v0.6 adds.**
 **ordered**, and idempotent **by content**. The row version now carries the ordering
 key of the write that produced it, and the replicated apply installs under the ordering
 rule — an older key does not replace a newer version, the same key with the same
@@ -1185,11 +1195,16 @@ substrate has actually done, requirement by requirement.
 | R14 — the relay keeps the writer's key (the relay limb)     | the entry carries the writer's epoch and the writer's LSN beside this node's own LSN; a relayed entry keeps the key it was given, and a local entry is given the local one                                                                          |
 | R3 — a row version carries the ordering key                 | the installed row version carries the writer's epoch and the writer's LSN of the write that produced it, and a version whose key is older than the installed one does not replace it                                                                |
 | R5 — the apply is idempotent by content                     | the same key with the same content is a replay and a no-op, and the same key with different content is reported as a conflict                                                                                                                       |
+| R10 — the serving side names its holes                      | the writer reads a range and reports the holes in it: an entry it cannot read is a named gap, and the tail the log does not reach is a gap too. An aborted transaction's entries are not served; an in-doubt transaction's entries are              |
 
 The remaining thirteen requirements are wire-format and state-shape changes:
 the keyed apply and the column mapping by name, the atomic batch, the snapshot
 install, the session binding, the authority check, the writer epoch on the wire
 and the equivocation detection. Those are Phases 3 to 5, and they are not cheap.
+
+The serving side's half of R10 landed with the substrate's fourth slice, and the
+trait carries it: `read_wal_range_with_gaps` returns the entries **and** the holes,
+and RFC-0862 v1.5.0 records the trait's change.
 
 Three limbs are still open, and they are named rather than rounded away. R4's
 **refusal** limb: the substrate compares an entry's key against the **installed
@@ -1304,6 +1319,7 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7     | 2026-11-29 | **The substrate's fourth slice landed: the serving side names its holes.** The writer reads a range and reports the holes in it — an entry it cannot read is a named gap, and the tail the log does not reach is a gap too. The rule for what is served is the honest one: an entry of a transaction that **aborted** is not served, because the writer knows it will never commit, and an entry of a transaction with **no marker yet** **is** served, because the writer does not know that it will not commit, and dropping it would lose a fact that nobody can prove absent. The trait carries both: `read_wal_range_with_gaps` returns the entries **and** the holes, and RFC-0862 v1.5.0 records the trait's change.                                                                                                                                                                                                                                                                                                                                |
 | 0.6     | 2026-11-29 | **The substrate's third slice landed: the install is ordered, and idempotent by content.** The row version carries the ordering key of the write that produced it (R3), and the replicated apply installs under the ordering rule: an older key does not replace a newer version, the same key with the same content is a replay and a no-op (R5), and the same key with different content is reported as a conflict. The rule applies to a delete as well, and a delete for a table the reader lacks is reported rather than dropped. Writing the slice sharpened the algorithm: v0.5's step 8 checked the content before the key, so a late row that happened to agree was swallowed and a late row that disagreed was called a conflict rather than a regression. v0.6 checks the key first, and says that a key from another writer is not orderable at all.                                                                                                                                                                                           |
 | 0.5     | 2026-11-29 | **The substrate's second slice landed, and it closed a gap in this contract.** The reader now tracks the writer's keys per writer epoch: the watermark it reports is the last **contiguous** key it applied, the holes are recorded beside it, and it advances only after the apply succeeded and the entry was written (R10). The entry carries the writer's epoch and the writer's LSN beside this node's own LSN, and a relayed entry keeps the key it was given (R14's relay limb). Writing that slice exposed a gap in v0.4: the contract said how the watermark advances but never said what the applied LSN **starts** at. v0.5 states the base of the run — the snapshot's cut, or the first entry the reader applied — and says that the keys below it are not missing, because a reader that joined a writer's stream partway through does not hold them and must not ask for them. It also states that the entry carries two ordering numbers in two different spaces, and that the watermark moves after the durability rather than before it. |
 | 0.4     | 2026-11-29 | **The substrate's first slice landed.** Four of the twenty-one requirements are now met by the fork's own code: the apply reports what it refused instead of dropping the entry and reporting success (R9), the crash-recovery path and the replicated apply are separate modes rather than one behaviour with a flag on it (R16), a replicated create-table no longer destroys the reader's own table (R7), and a peer's table name is refused unless it is an identifier under the fork's own naming rule (R21). The remaining seventeen are wire-format and state-shape changes, and they are Phases 2 to 5.                                                                                                                                                                                                                                                                                                                                                                                                                                            |

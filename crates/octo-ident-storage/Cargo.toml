@@ -51,7 +51,7 @@ octo-cap-macaroon = { path = "../octo-cap-macaroon" }
 quota-router-storage = { path = "../quota-router-storage" }
 
 # Borsh encoding for rich-document columns (mission 0010-f8-rich-did-storage).
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 
 # Standard workspace deps.
 thiserror.workspace = true

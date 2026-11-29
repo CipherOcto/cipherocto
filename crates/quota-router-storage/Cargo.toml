@@ -10,7 +10,7 @@ description = "Cipherocto-side persistence for the quota-router domain (Ask + As
 # Mission 0010-f8-rich-did-storage: borsh encoding for rich-document columns
 # (matches `octo-ident/borsh` feature + the `CapabilityBundleV2` borsh
 # precedent from mission 0957-f-v2-bundle).
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # Schema types + persistence — moved from octo-core 2026-07-21.
 # Cipherocto owns consumer schema; fork is a general-purpose DB.
 # Phase 2.6 (RFC-0206 §Substrate Re-export Block, mission 0206-008b):

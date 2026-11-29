@@ -23,7 +23,7 @@ octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 octo-ident = { path = "../octo-ident" }
 # Typed-discriminator serialization helpers (Borsh canonical BE bytes per
 # RFC-0126). Used by HandoverReasonTypeId canonical_ser.
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # thiserror for SlashReasonCode parse + SlashReasonCodeError derives.
 thiserror = "2.0"
 # Serde derives for slash tally + reason code types (debug + cross-crate

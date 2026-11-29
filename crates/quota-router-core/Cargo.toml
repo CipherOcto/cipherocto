@@ -111,7 +111,7 @@ ed25519-dalek = { version = "2.2", features = ["serde"] }
 # RFC-0871 §Data Structures: NodeEnvelope uses borsh-serialized wire
 # form. Pulled in for the 0870-b envelope adoption (`envelope_v2.rs`)
 # where `NodeEnvelope::build` round-trips via borsh.
-borsh = "=1.5.0"
+borsh = "=1.6.0"
 # RFC-0870 §NodeEnvelope Adoption: `signer_did` wire form
 # `did:octo:z<base58btc(verifying_key)>` (see `envelope_v2.rs::node_canonical_did`).
 bs58 = { version = "0.5", default-features = false, features = ["alloc"] }

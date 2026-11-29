@@ -82,7 +82,7 @@ base64 = "0.22"
 # substrate for `Macaroon` / `CapabilityToken` / `Caveat` (RFC-0126
 # + RFC-0957 §Wire Format). Borsh is required by the wallet-node + paid-query
 # envelope layer (Layer C / Layer E) which sit above the substrate.
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # Mission D substrate primitives (`AssetRegistry`, `NonceRegistry`,
 # newtypes `Nonce`/`Epoch`/`GovernanceSignature`/`AssetId`/`ChainId`/`VaultId`/)
 # live in `crate::substrate` per RFC-0105 §3.1/§3.11/§3.12

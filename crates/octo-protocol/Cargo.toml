@@ -13,7 +13,7 @@ crate-type = ["rlib"]
 # BLAKE3-256 per RFC-0853 — envelope_id derivation + signature preimage domain separation.
 blake3 = "1.5"
 # Canonical serialization per RFC-0126 (Class A determinism required for envelope_id parity).
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # Ed25519 signature verification per RFC-0853 §F1.
 ed25519-dalek = { version = "2.2", features = ["serde", "zeroize"] }
 # Canonical DID codec per RFC-0010 — every `from_did` validated via CanonicalCodec::parse.

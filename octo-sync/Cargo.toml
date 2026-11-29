@@ -38,7 +38,7 @@ futures = "0.3"
 
 # Borsh serialization (RFC-0862 v1.3 §Substrate types: newtypes derive BorshSerialize / BorshDeserialize).
 # Same pin as octo-protocol / quota-router-core.
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 
 # octo-ident (Layer B). Per RFC-0862 v1.3 R12 M19 + v1.4 §Concrete Impl:
 # octo-sync consumes ChainId, DidDocument, DidWriteCoordinator (sealed),

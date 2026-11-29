@@ -94,7 +94,7 @@ borsh = ["dep:borsh"]
 serde = ["dep:serde", "uuid/serde"]
 
 [dependencies.borsh]
-version = "=1.5.0"
+version = "=1.6.0"
 features = ["derive"]
 optional = true
 
@@ -115,7 +115,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 # Borsh for the rich_did_document_tv round-trip tests. Re-uses the same
 # version pinned in `[dependencies.borsh]` so the dev-dep serializes
 # identically to what production consumers see.
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 
 # The rich_did_document_tv suite exercises borsh round-trips on
 # `octo_ident::DidDocument` + the rich document field types. Per

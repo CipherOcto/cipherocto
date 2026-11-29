@@ -39,7 +39,7 @@ octo-settlement = { path = "../octo-settlement" }
 # Dqa is re-exported by octo-cap-macaroon (Layer B additive substrate).
 # octo-determin = { git = "https://github.com/CipherOcto/cipherocto", branch = "next" }
 # Mission G wire form (RFC-0959 §3 borsh encoding).
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # Mission B (RFC-0960 §2.5): SettlementEventProducer lives at Layer C
 # (quota-router-sm-engine) and depends on Layer B (octo-vault).
 octo-vault = { path = "../octo-vault" }

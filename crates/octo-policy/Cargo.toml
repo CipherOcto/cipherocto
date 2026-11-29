@@ -25,7 +25,7 @@ octo-cap-macaroon = { path = "../octo-cap-macaroon" }
 # Mission F amount-bearing field (RFC-0960 Dqa wire form).
 octo-determin = { git = "https://github.com/CipherOcto/cipherocto", branch = "next" }
 # Mission F wire form (RFC-0960 §3 borsh encoding).
-borsh = { version = "=1.5.0", features = ["derive"] }
+borsh = { version = "=1.6.0", features = ["derive"] }
 # Mission B (RFC-0960 §2.5): BurnEventProducer impl lives in
 # Layer C (octo-policy). Dep on Layer B substrate crate (octo-vault).
 octo-vault = { path = "../octo-vault" }

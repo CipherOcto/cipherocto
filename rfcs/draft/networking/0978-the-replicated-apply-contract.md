@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.9)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.10)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.9) — 2026-11-29.**
+**Draft (v0.10) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -65,7 +65,7 @@ name is **refused** unless it is an identifier under the fork's own naming rule.
 The remaining requirements are wire-format and state-shape changes, and they are
 Phases 2 and later.
 
-**What v0.9 adds.** The last requirement in this document's plan — the authority
+**What v0.10 adds.** The dependency moved. The fork's pin on this repository now points at this branch, so the substrate sees the trait's range read and the two refusal codes, and the substrate's adapter maps its refusals onto the wire codes that **name** them: a schema drift reaches `E_SYNC_SCHEMA_DRIFT`, a failed WAL append reaches `E_SYNC_WAL_APPEND_FAIL`, and an ordering regression reaches `E_SYNC_LSN_REGRESSION`. Until now every refusal was reported as `E_SYNC_RATE_LIMIT` — "slow down and retry" — for failures that do not resolve by retrying. RFC-0862 moves to v1.6.0 for that.
 check — turns out to need something this document did not say: a rule that **both
 trees** can read. The substrate has to verify a signature over the row's signed bytes
 and check the content address against those bytes, and the signed bytes are the
@@ -1223,7 +1223,7 @@ substrate has actually done, requirement by requirement.
 
 | Requirement                                                 | What the substrate now does                                                                                                                                                                                                                         |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R9 — every failure is reported with a distinguishable cause | the substrate's error surface carries a cause per failure, and the replicated apply returns it rather than dropping the entry                                                                                                                       |
+| R9 — every failure is reported with a distinguishable cause | the substrate's error surface carries a cause per failure, and the replicated apply returns it rather than dropping the entry — and the cause reaches the wire code that names it                                                                   |
 | R16 — the replicated apply is separate from crash recovery  | the apply has two modes; recovery keeps the tolerant one, and the replicated apply aborts                                                                                                                                                           |
 | R7 — a replicated DDL does not destroy the reader's state   | a replicated `CreateTable` for a table the reader has is a no-op when the schema matches, and a reported drift when it does not                                                                                                                     |
 | R21 — a peer's name never becomes a path                    | the substrate validates a table name against the lexer's own identifier rule, and refuses one that is not an identifier                                                                                                                             |
@@ -1255,13 +1255,13 @@ makes possible, because a relayed entry is written to that log with its key
 intact, but which no test exercises yet. And R17: the watermark is not yet
 **advertised** to a peer.
 
-One dependency note, because it is a real constraint and not a detail: the
-substrate's `octo-sync` dependency is pinned to a commit of this repository, so
-the substrate cannot see this repository's newer error surface until this
-repository's `next` moves. The two wire codes RFC-0862 §Error Handling names
-for exactly these refusals — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT`
-— became reachable in this repository's v1.4.0 of RFC-0862, and the substrate's
-adapter maps onto them once the dependency follows.
+The dependency note is **resolved** (2026-11-29). The substrate's `octo-sync`
+dependency was pinned to an old commit of this repository, so the substrate could not
+see this repository's newer error surface until this repository's `next` moved. It has
+moved, the pin has followed, and the substrate's adapter maps onto the two wire codes
+RFC-0862 §Error Handling names for exactly these refusals —
+`E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — and onto `E_SYNC_LSN_REGRESSION`
+for a regression.
 
 ### Phase 6 — the cipherocto side
 
@@ -1358,6 +1358,7 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.10    | 2026-11-29 | **The dependency moved, and the refusals reach the wire.** The fork's pin on this repository now points at this branch, so the substrate sees the trait's range read and the two refusal codes, and the substrate's adapter maps its refusals onto the wire codes that **name** them: a schema drift reaches `E_SYNC_SCHEMA_DRIFT`, a failed WAL append reaches `E_SYNC_WAL_APPEND_FAIL`, and an ordering regression reaches `E_SYNC_LSN_REGRESSION`. Until now every refusal was reported as `E_SYNC_RATE_LIMIT` — "slow down and retry" — for failures that do not resolve by retrying. The dependency note in §Implementation Phases is resolved rather than carried. RFC-0862 moves to v1.6.0 for the same change.                                                                                                                                                                                                                                                                                                                                     |
 | 0.9     | 2026-11-29 | **The last requirement in the plan needs a rule that both trees can read.** R18 — the authority check — asks the substrate to verify a signature over the row's signed bytes and to check the content address against those bytes. Both need a rule the fork can see: the signed bytes are the record's canonical encoding with the signature slot zeroed (RFC-0957-A2 Rule R6, on the cipherocto side), and the content address function is not named at all. The fork has SHA-2 and BLAKE3 and no Ed25519, so a signature primitive is a dependency decision for the fork's own process. v0.9 says so, names what the shared rule has to be, and says what the substrate needs in order to check it. Guessing at the encoding is worse than waiting: a revocation whose address the fork computes differently is refused, and that failure looks exactly like a forgery.                                                                                                                                                                                 |
 | 0.8     | 2026-11-29 | **The substrate's fifth slice landed: a snapshot installs into a live reader.** A reader could be given a snapshot file and hold it as a file — the rows never reached the reader's state, so the reader held neither the snapshot nor the writer's state at its cut, and it could not say which of the two it held. There is now a public install path: the rows go in exactly as the apply puts them in, so a segment and a log range cannot disagree about a row's identity; the reader's own table is not replaced by the segment's, and a schema that differs is a drift; and every table of one snapshot set shares **one cut**, which is what the reader advertises afterwards — never the writer's current LSN. A segment whose own cut is not the set's cut is refused, because a reader that holds two cuts does not hold the writer's state at any of them.                                                                                                                                                                                     |
 | 0.7     | 2026-11-29 | **The substrate's fourth slice landed: the serving side names its holes.** The writer reads a range and reports the holes in it — an entry it cannot read is a named gap, and the tail the log does not reach is a gap too. The rule for what is served is the honest one: an entry of a transaction that **aborted** is not served, because the writer knows it will never commit, and an entry of a transaction with **no marker yet** **is** served, because the writer does not know that it will not commit, and dropping it would lose a fact that nobody can prove absent. The trait carries both: `read_wal_range_with_gaps` returns the entries **and** the holes, and RFC-0862 v1.5.0 records the trait's change.                                                                                                                                                                                                                                                                                                                                |

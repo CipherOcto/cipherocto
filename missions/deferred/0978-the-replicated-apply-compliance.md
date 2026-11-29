@@ -63,6 +63,15 @@ checked the **content** before the **key**, so a late row that happened to agree
 swallowed, and a late row that disagreed was called a conflict rather than a
 regression. v0.6 checks the key first.
 
+**The dependency moved, and the refusals reach the wire (2026-11-29).** The
+substrate's pin on this repository now points at this branch, so it sees the trait's
+range read and the two refusal codes, and its adapter maps its refusals onto the
+wire codes that **name** them: a schema drift reaches `E_SYNC_SCHEMA_DRIFT`, a failed
+WAL append reaches `E_SYNC_WAL_APPEND_FAIL`, and an ordering regression reaches
+`E_SYNC_LSN_REGRESSION`. Until now every refusal was reported as
+`E_SYNC_RATE_LIMIT` — "slow down and retry" — for failures that do not resolve by
+retrying. RFC-0862 moves to v1.6.0 for the same change.
+
 **The substrate's fifth slice has landed (2026-11-29).** A snapshot installs into a
 **live** reader (R13). Before it, a reader could be given a snapshot file and hold
 it as a file: the rows never reached the reader's state, so the reader held neither

@@ -14,12 +14,27 @@ changed since the survey, what is actually missing, what it would cost, and what
 would _not_ buy.
 
 > **Update, later the same day.** The seam this document leaves open has been decided, and
-> the work is opened: **RFC-0977** (Draft, v0.1) states the propagation model — the row
-> channel carries the state, the notice channel carries the authority — and the missions
-> `0977`, `0977a` and `0977b` own the build, the notice channel and the proofs. The
-> decision took **both** channels: the two sides were answering different halves of one
-> question, and the tombstone is what keeps them convergent. This note remains what it
-> was — the survey of the build state, and the reasoning the RFC rests on.
+> the work is opened: **RFC-0977** (Draft, v0.3) states the propagation model — how a
+> revocation crosses a node boundary, and what the receiving node believes when it
+> arrives. The missions `0977`, `0977a` and `0977b` own the substrate, the authority
+> and the proofs.
+>
+> **The first draft of RFC-0977 took both channels** — the row channel and a
+> signed-record fan-out — and its adversarial review withdrew that. The review found
+> that the row channel carries **opaque bytes**, so the revoker's signature can ride
+> _inside_ the row; that the fork addresses rows by physical row id, so two channels
+> writing one fact into one table alias and destroy revocations; and that the draft's
+> own rules contradicted each other. The model that survived is one channel, an
+> **insert-only registry**, and a revocation that is a **signed, content-addressed
+> event row**.
+>
+> The review also found the substrate gap this note could only see from the outside:
+> RFC-0862's trait contract already requires an apply that is idempotent and does not
+> advance the LSN on a replay, and the fork does neither. RFC-0977 now states the
+> substrate's requirements as **blocking prerequisites** rather than assuming them.
+>
+> This note remains what it was — the survey of the build state, and the reasoning the
+> RFC rests on.
 
 ---
 

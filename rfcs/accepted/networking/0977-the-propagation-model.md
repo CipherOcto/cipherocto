@@ -152,6 +152,21 @@ credential-free file, and the allowlist is a list of tables permitted in a synce
 - RFC-0873 (Networking): DID String Forms — the rule that keeps the signature form out
   of a stored record, and the canonical DID the revocation row stores.
 
+**External dependency, outside this repository.** The substrate's apply semantics must
+meet §Substrate Requirements. The Stoolap fork is a dependency with its own RFC and
+mission process; the work belongs there, and this RFC states the requirement it must
+meet. CipherOcto does not specify the fork's storage semantics, and this RFC does not
+try to.
+
+**That requirement is now filed.** The fork's RFC-0001, _Replicated Apply Guarantees_,
+states it as twelve requirements (R1–R12) against the fork's own apply path, with the
+fourteen defects of that path written down with their evidence, and five missions carry
+it. The correspondence is one to one: this RFC's Rules S1–S8 are the substrate-side
+statement of the same guarantees, and RFC-0001 is where they are implemented. The
+fork's RFC process runs a draft through community discussion before acceptance, so the
+fork's side is not yet a commitment — but the requirement is no longer only stated
+here.
+
 > **A note on the number 0862.** Four documents carry it: the data-sync protocol named
 > above, the writer-election bootstrap, the draft spend-ledger document, and a
 > writer-election draft. A bare reference to "RFC-0862" is therefore ambiguous, and
@@ -478,6 +493,9 @@ apply is the last place that can say so.
 §Implementation Phases do not start until the substrate meets S1–S8. Until then the row
 channel propagates a revocation in a way that can lose it, and the RFC says so rather
 than assuming otherwise.
+
+The requirement is filed on the substrate's side as the fork's RFC-0001, with its own
+missions; S1–S8 and its R1–R10 are the same guarantees stated from each side.
 
 **Rule S10 (the peer tracks the writer's LSN).** The peer MUST track the **writer's**
 LSN per peer, taken from the protocol's own fields — the WAL tail chunk's `to_lsn` and

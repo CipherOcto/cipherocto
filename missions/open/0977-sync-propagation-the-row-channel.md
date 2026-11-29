@@ -47,7 +47,9 @@ authority
 Missions that must be completed before this one:
 
 - The fork's apply semantics must meet RFC-0977's Rules S1–S8 (**external** — the
-  Stoolap fork, under its own RFC and mission process).
+  Stoolap fork, under its own RFC and mission process). The requirement is **filed**:
+  the fork's RFC-0001, _Replicated Apply Guarantees_, states it as R1–R12 with the
+  fork's fourteen apply-path defects written down, and five missions carry it.
 
 Missions that build on this one:
 

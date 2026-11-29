@@ -71,6 +71,14 @@ Missions that build on this one:
   dual-write period is specified, because there is no deployment to be compatible with.
 - **The registry's database.** The registry gets a file-backed, sync-enabled database, and
   an in-memory registry says plainly that it is a cache (Rule W1).
+- **The tier allowlist.** The stores that may be opened with the sync become an
+  allowlist, and a lint fails the build when a table with secret-bearing columns joins
+  one of them (Rules T2, T4, T6). The WAL is table-agnostic — `read_wal_range` takes no
+  table filter and each entry carries the row's post-image — so opening a store with
+  the sync replicates **every row of every table in that file**. The tree's session
+  stores (the Matrix access and refresh tokens, the Telegram `auth_key`, the WhatsApp
+  noise, identity and advanced-secret keys and message secrets) are local-tier and must
+  never appear on the allowlist.
 - **The text.** RFC-0977's amendment set is applied to RFC-0957-A2 §3.5 and to RFC-0862's
   §Key Files to Modify, and RFC-0957-A1's artifact description records the tombstone.
 
@@ -106,6 +114,12 @@ Missions that build on this one:
       and does not propagate.
 - [ ] RFC-0957-A2 carries RFC-0977's amendment to §3.5; RFC-0862 carries the amendment
       to its §Key Files to Modify; RFC-0977's §Status names the replacement text once.
+- [ ] The tier allowlist exists, and a lint fails the build when a secret-bearing table
+      is added to a store on it — checked against the tier table in RFC-0977's §Data
+      sovereignty (Rules T2, T4, T6).
+- [ ] No local-tier store — the Matrix session store, the Telegram MTProto session, the
+      WhatsApp adapter store, the WhatsApp query store — can be opened with the sync
+      (Rule T4).
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
       pass.
 - [ ] The eight lint gates pass, and the touched files are prettier clean.

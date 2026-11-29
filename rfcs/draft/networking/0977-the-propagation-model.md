@@ -1,6 +1,6 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state, the notice carries the authority
 
-> **Status:** **Draft (v0.1)** (2026-11-29). This document states the model that
+> **Status:** **Draft (v0.2)** (2026-11-29). This document states the model that
 > answers a question two drafts in two repositories answered differently: **where does a
 > revocation cross a node boundary, and what does the receiving node believe when it
 > arrives?** It specifies the model, not the wiring; the wiring lands with the missions
@@ -10,10 +10,17 @@
 
 ## Status
 
-**Draft (v0.1) — 2026-11-29.** This RFC is a **draft** because it is a design decision, and
+**Draft (v0.2) — 2026-11-29.** This RFC is a **draft** because it is a design decision, and
 because two of the documents it sits between are themselves drafts: RFC-0957-A2 (the
 revocation authority and convergence amendment) has never been reviewed, and the
 propagation model here changes what its §3.5 means.
+
+**v0.2 adds the data-sovereignty rule** — the tier that decides whether a database is
+opened with the sync at all. It was added because the propagation model has a security
+consequence the first draft left implicit: the WAL is table-agnostic, so opening a
+database with the sync replicates **every row of every table in that file**, and the tree
+holds stores whose rows are credentials. Rules T1–T6 state the tier, and the amendment
+set below is **unchanged** — v0.2 amends nothing new.
 
 On acceptance, this RFC makes **two amendments**, and no other document is amended:
 
@@ -59,6 +66,15 @@ enabled in exactly one manifest in the tree, and that package is excluded from t
 workspace; and the build carries **two** `stoolap` packages, the same commit under two
 URLs, so an adapter built over one copy cannot be handed a ledger built over the other.
 
+And it answers the question the data-sovereignty vocabulary asks: **which database is
+opened with the sync at all?** A ledger needs some of its data replicated — the
+revocation tombstone, the holder record, the audit trail — or it cannot verify, refuse a
+revoked capability, or be audited. Other data must never be replicated at all: a private
+key, a session token, a message body. The tree documents that vocabulary and implements
+none of it, and the WAL is table-agnostic, so opening a database with the sync replicates
+**every row of every table in that file**. The tier therefore decides the open, and a
+synced database holds no secret.
+
 ## Dependencies
 
 **Requires:**
@@ -99,6 +115,8 @@ URLs, so an adapter built over one copy cannot be handed a ledger built over the
 | G5   | The apply path stays fail-closed                      | a stale, forged or duplicate revocation is refused                |
 | G6   | The build carries exactly one `stoolap` package       | one `stoolap` in `Cargo.lock`                                     |
 | G7   | The revocation is a tombstone                         | no write path can set a revocation back to "not revoked"          |
+| G8   | A synced database holds no secret                     | no replicated row carries secret material                         |
+| G9   | Every store's tier is stated                          | no store is replicated or local without saying which it is        |
 
 ## Motivation
 
@@ -409,6 +427,101 @@ doc-comment table lists eight methods; the trait has nine — `regenerate_snapsh
 missing from the table. The table is corrected to match the trait. A trait whose own
 documentation miscounts its methods is a defect an implementer reads as a specification.
 
+### Data sovereignty: which database is opened with sync
+
+The tree documents a data-classification vocabulary and never implements it. The
+whitepaper names four classifications and an execution policy for each, the
+system architecture's privacy-container table adds a **Storage** column, and a
+deferred mission records the absence in the tree's own words:
+
+> "A repo-wide search for a privacy-level enum (`PrivacyLevel`, `DataLevel`,
+> `Confidential`, `SHARED`) finds nothing in Rust. […] Nothing in the tree can
+> represent the distinction. The specification has a vocabulary the implementation
+> never adopted."
+> — `missions/deferred/rfc-0960-security-section-names-a-constraint-evaluator-nobody-built.md`
+
+**Rule T1 (the tier is a property of the data, not of the node).** Every stored
+artifact is in exactly one tier, and the tier is decided by what the data **is**:
+
+| Tier           | Meaning                                       | Carries                               |
+| -------------- | --------------------------------------------- | ------------------------------------- |
+| **local**      | belongs to one node and is never replicated   | secrets, credentials, private content |
+| **replicated** | replicated to a mission's peer set            | verifiable state a peer needs         |
+| **public**     | part of the ledger's shared, auditable record | the audit trail and the evidence      |
+
+The whitepaper's classifications map onto these tiers: **PRIVATE** and
+**CONFIDENTIAL** are local; **SHARED** is replicated; **PUBLIC** is public. The
+mapping is this RFC's, because the tree's own Storage column
+(`docs/03-technology/system-architecture.md` §Privacy Containers) names encryption at
+rest, which is a different question from replication.
+
+**Rule T2 (a synced database holds no secret).** A database opened with the sync
+enabled MUST contain **no secret material** — no private key, no seed, no bearer
+token, no session credential, no capability secret.
+
+> **Why this is a hard rule and not a preference.** The WAL is **table-agnostic**:
+> `read_wal_range` takes no table filter, and each `WALEntry` carries a
+> `table_name` and the row's **post-image**. Opening a database with the sync
+> enabled therefore replicates **every row of every table in that file** to every
+> peer in the mission. The list of tables a node subscribes to
+> (`crates/quota-router-storage/src/sync.rs`) is a subscription hint, not an
+> enforcement boundary in the fork. There is no way to sync one table of a file and
+> leave another behind.
+
+**Rule T3 (the ledger requires some data to be replicated).** Replication is not only
+a disclosure; it is a **requirement**, and for some artifacts it is the whole point
+of the tree:
+
+- The **revocation tombstone** MUST be replicated, or a peer cannot refuse a revoked
+  capability — which is the wallet tree's own spec ("a revocation that cannot cross a
+  node boundary is a revocation on one node").
+- The **holder record** MUST be replicated, or a mint on one node is not verifiable on
+  another, which RFC-0957-A1 states as its own goal.
+- The **audit chain and the slash evidence** MUST be replicated, or the ledger cannot
+  be audited after the fact — RFC-0855p-b requires the evidence to be gossiped to all
+  mission participants and stored for a stated retention.
+
+What these rows hold is public key material, hashes and signatures. Replicating them
+discloses nothing that was not already verifiable by anyone who holds the capability.
+
+**Rule T4 (the tier decides the open).** A database is opened with the sync enabled
+**iff** its tier is replicated or public. A local-tier database is opened without it,
+always, and no configuration may turn it on. A database whose tier is **not stated**
+is local until it is stated: the default is the safe one.
+
+**Rule T5 (the tree has no classification type, and this RFC does not invent one).**
+The four-flag vocabulary exists in the whitepaper, in `CLAUDE.md` and in three RFCs,
+and in no Rust type. The only implemented privacy-level type is
+`MissionPrivacy { Private, Public }` (`octo-sync/src/mission_crypto.rs`), and it is a
+**carrier**-level switch — a private mission's payloads are encrypted in transit —
+not a storage-tier decision. This RFC therefore states the tier rule in terms of
+**secret material versus verifiable state**, which is checkable today, and names the
+missing classification type as Future Work F6.
+
+**Rule T6 (the tier is enforced, not documented).** The set of stores that may be
+opened with the sync enabled is an **allowlist**, and a lint fails the build when a
+table with secret-bearing columns is added to a store on it. The allowlist and the
+lint are the machine-checkable form of Rules T2 and T4.
+
+The tier of the tree's stores, as it stands:
+
+| Store                                                                                              | Tier       | Opened with sync?                                            |
+| -------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| Holder registry (`holder_registry`, tombstone)                                                     | replicated | **yes** — the subject of this RFC                            |
+| DID registry, reputation, vault, audit, policy                                                     | replicated | **yes** — verifiable state only                              |
+| Spend ledger (`spend_ledger`)                                                                      | replicated | **yes** — balances and hashes only                           |
+| Wallet identity index (`store.json`)                                                               | replicated | it is a file, not a database; it holds public keys only      |
+| Matrix session store (`access_token`, `refresh_token`)                                             | local      | **never**                                                    |
+| Telegram MTProto session (`auth_key`)                                                              | local      | **never**                                                    |
+| WhatsApp adapter store (`noise_key`, `identity_key`, `adv_secret_key`, `msg_secrets`, `tc_tokens`) | local      | **never**                                                    |
+| WhatsApp query store (message bodies)                                                              | local      | **never**                                                    |
+| `outbox.payload` (typed to carry a capability token and a bearer capsule)                          | local      | **never** — until the credential-bearing bytes are split out |
+
+The last row is a latent sink rather than a live one: no writer for the outbox
+exists in the tree, and the crate's own `Debug` implementation already redacts the
+payload as credential-bearing. The table gives a secret a home in a store whose
+sibling tables are replicated, and that is exactly the shape Rule T2 forbids.
+
 ### Convergence and terminality
 
 **Rule C1 (the state after both equals the state after the row).** Let `n` be a notice and
@@ -593,6 +706,7 @@ fact, and the tombstone's insert-only shape is what it would have to change.
 | The fork's `sync` feature implements the current trait        | Rules B3, B4            | the adapter does not compile against the trait, and the binding does not land                 | the fork's adapter implements every method of the trait as it stands; the trait's surface is corrected by Rule B5 before the feature is enabled                    |
 | The WAL's retention is longer than the longest outage         | Rule W5                 | a peer that was away too long must resync from a snapshot, which is slower                    | RFC-0862's snapshot catch-up; stated here as a risk, not a hidden one                                                                                              |
 | The registry's table set is stable across nodes               | Rule W1                 | a schema drift aborts the apply (RFC-0862's schema-drift error)                               | RFC-0862's `E_SYNC_SCHEMA_DRIFT` terminates the session; schema migration is RFC-0862's Future Work                                                                |
+| Every store's tier is stated, and the tier is the right one   | Rules T1, T4            | a credential-bearing store is replicated to every peer in the mission                         | the tier defaults to local until it is stated (Rule T4), and the allowlist lint fails the build when a secret-bearing table joins a synced store (Rule T6)         |
 | Peers run a version that understands the notice               | Rules N1, N6            | an old peer ignores the notice kind and converges by the row channel only                     | the notice is an envelope payload kind; the kind is the version, and an unknown kind is refused by the envelope path                                               |
 | The peer set's members are reachable                          | Rule S1                 | a notice does not arrive; the row channel still converges                                     | the two channels are independent by design (G4)                                                                                                                    |
 
@@ -630,6 +744,16 @@ discovered.
 **The one new attack surface this model opens.** Two channels mean two paths by which a
 stale copy can arrive. The tombstone is the answer, and Rule W2 is where it is stated.
 
+**The disclosure surface the tier rule closes.** The sync's disclosure surface is not
+the notice and it is not the envelope: it is **the database file**. The WAL is
+table-agnostic and carries post-images, so opening a store with the sync replicates
+every row of every table in it to every peer in the mission. The tree holds such
+stores — the Matrix session store with its access and refresh tokens, the Telegram
+MTProto session with its 256-byte `auth_key`, the WhatsApp adapter store with the noise,
+identity and advanced-secret keys and the message secrets. None of them is a ledger
+artifact, and none of them may ever be replicated. Rule T2 says so; Rule T4 makes the
+tier decide the open; Rule T6 makes the rule a lint rather than a sentence.
+
 ## Adversarial Review
 
 | Threat                                           | Impact | Mitigation                                                                                                        |
@@ -644,6 +768,7 @@ stale copy can arrive. The tombstone is the answer, and Rule W2 is where it is s
 | A notice replays after a restore                 | Medium | the replay re-applies a tombstone the restore removed — the notice is signed and the revocation is true (Rule N4) |
 | Two `stoolap` copies make the adapter useless    | Medium | Rule B1 settles the pin before the binding is attempted                                                           |
 | A stale peer cannot understand the notice        | Low    | the notice is a payload kind; the envelope refuses an unknown kind; the row channel carries the peer              |
+| A secret-bearing table joins a synced store      | High   | the allowlist lint fails the build (Rule T6); the tier is local until it is stated (Rule T4)                      |
 
 ## Adversary Analysis
 
@@ -747,23 +872,26 @@ envelope kind: the notice rides the envelope RFC-0871 defines.
 
 ## Test Vectors
 
-| ID         | Input                                                                                 | Expected                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| TV-0977-1  | A revokes capability C; the writer's WAL holds the tombstone row; the peer applies it | the peer's `lookup_active(C)` refuses; the peer holds one tombstone                      |
-| TV-0977-2  | The same revocation, delivered as a notice first, then the row                        | one tombstone; the state equals the state from TV-0977-1 (Rule C1)                       |
-| TV-0977-3  | The same revocation, delivered as the row first, then the notice                      | one tombstone; the state is unchanged by the notice (Rule C3)                            |
-| TV-0977-4  | The peer applies a **pre-revocation** holder row after the tombstone exists           | the tombstone survives; the capability stays revoked (Rule C2)                           |
-| TV-0977-5  | A notice whose signature does not verify                                              | refused; the capability stays **active**; no tombstone is written (Rule N6)              |
-| TV-0977-6  | A notice from a delegate whose caveat has expired                                     | refused; the capability stays **active** (Rule N6)                                       |
-| TV-0977-7  | A notice for a capability the peer does not hold                                      | refused; no row and no tombstone are written (Rule N5)                                   |
-| TV-0977-8  | The same notice delivered twice                                                       | one tombstone; the second delivery changes nothing (Rule N4)                             |
-| TV-0977-9  | A stale **active** holder row gossiped to a peer that holds the tombstone             | refused or applied as a row; the tombstone survives (Rule P5, Rule C2)                   |
-| TV-0977-10 | The peer is offline across the revocation and catches up by snapshot                  | the peer converges to the writer's state, including the tombstone (Rule W5)              |
-| TV-0977-11 | The peer is offline and the WAL's retention has passed; it catches up by snapshot     | the peer converges; the tombstone is present (Rule W5, Rule C2)                          |
-| TV-0977-12 | The notice's `revoked_at_millis_unix` is in the future by a year                      | accepted; the timestamp changes nothing; the revocation holds (Determinism Requirements) |
-| TV-0977-13 | The peer set contains a peer that cannot authenticate against the mission key         | the peer is not served; the session terminates (Rule S2)                                 |
-| TV-0977-14 | `cargo metadata` over the workspace                                                   | exactly one `stoolap` package in the graph (Rule B1)                                     |
-| TV-0977-15 | The trait's doc-comment table versus the trait's methods                              | the table lists every method (Rule B5)                                                   |
+| ID         | Input                                                                                    | Expected                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| TV-0977-1  | A revokes capability C; the writer's WAL holds the tombstone row; the peer applies it    | the peer's `lookup_active(C)` refuses; the peer holds one tombstone                                   |
+| TV-0977-2  | The same revocation, delivered as a notice first, then the row                           | one tombstone; the state equals the state from TV-0977-1 (Rule C1)                                    |
+| TV-0977-3  | The same revocation, delivered as the row first, then the notice                         | one tombstone; the state is unchanged by the notice (Rule C3)                                         |
+| TV-0977-4  | The peer applies a **pre-revocation** holder row after the tombstone exists              | the tombstone survives; the capability stays revoked (Rule C2)                                        |
+| TV-0977-5  | A notice whose signature does not verify                                                 | refused; the capability stays **active**; no tombstone is written (Rule N6)                           |
+| TV-0977-6  | A notice from a delegate whose caveat has expired                                        | refused; the capability stays **active** (Rule N6)                                                    |
+| TV-0977-7  | A notice for a capability the peer does not hold                                         | refused; no row and no tombstone are written (Rule N5)                                                |
+| TV-0977-8  | The same notice delivered twice                                                          | one tombstone; the second delivery changes nothing (Rule N4)                                          |
+| TV-0977-9  | A stale **active** holder row gossiped to a peer that holds the tombstone                | refused or applied as a row; the tombstone survives (Rule P5, Rule C2)                                |
+| TV-0977-10 | The peer is offline across the revocation and catches up by snapshot                     | the peer converges to the writer's state, including the tombstone (Rule W5)                           |
+| TV-0977-11 | The peer is offline and the WAL's retention has passed; it catches up by snapshot        | the peer converges; the tombstone is present (Rule W5, Rule C2)                                       |
+| TV-0977-12 | The notice's `revoked_at_millis_unix` is in the future by a year                         | accepted; the timestamp changes nothing; the revocation holds (Determinism Requirements)              |
+| TV-0977-13 | The peer set contains a peer that cannot authenticate against the mission key            | the peer is not served; the session terminates (Rule S2)                                              |
+| TV-0977-14 | `cargo metadata` over the workspace                                                      | exactly one `stoolap` package in the graph (Rule B1)                                                  |
+| TV-0977-15 | The trait's doc-comment table versus the trait's methods                                 | the table lists every method (Rule B5)                                                                |
+| TV-0977-16 | A table with a secret-bearing column is added to a store on the sync allowlist           | the build fails (Rule T6)                                                                             |
+| TV-0977-17 | Every store in the tree, checked against the tier table                                  | each is local or replicated as the table states, and no local store is opened with the sync (Rule T4) |
+| TV-0977-18 | A database holding the Matrix, Telegram or WhatsApp session stores, opened with the sync | the store is not on the allowlist and cannot be opened with the sync (Rules T2, T4)                   |
 
 ## Alternatives Considered
 
@@ -783,6 +911,10 @@ envelope kind: the notice rides the envelope RFC-0871 defines.
 - Correct the trait's method table (Rule B5).
 - Create `crates/octo-sync-binding`, which owns the fork's `sync` feature (Rule B2), and
   hand the adapter to the sync session manager (Rule B4).
+- **The allowlist.** The stores that may be opened with the sync become an allowlist,
+  and a lint fails the build when a secret-bearing table joins one of them (Rules T2,
+  T4, T6). This lands with the feature, not after it: the feature is what makes a
+  store's tier load-bearing.
 
 ### Phase 2 — The registry's storage
 
@@ -825,6 +957,8 @@ envelope kind: the notice rides the envelope RFC-0871 defines.
 | `octo-sync/src/adapter.rs`                                             | the trait's doc-comment table (Rule B5); the trait itself is unchanged                   |
 | `crates/octo-network/src/sync/`                                        | the bridge that carries the notice, and the production adapter it is handed              |
 | `Cargo.toml`                                                           | the `stoolap` pin (Rule B1)                                                              |
+| `crates/quota-router-storage/src/sync.rs`                              | the replicated-table list becomes an enforcement allowlist, not a hint (Rule T6)         |
+| `scripts/`                                                             | the lint that fails when a secret-bearing table joins a synced store (Rule T6)           |
 | `rfcs/draft/economics/0957-a2-revocation-authority-and-convergence.md` | the amendment to §3.5                                                                    |
 | `rfcs/accepted/networking/0862-stoolap-data-sync.md`                   | the amendment to §Key Files to Modify                                                    |
 
@@ -844,6 +978,19 @@ envelope kind: the notice rides the envelope RFC-0871 defines.
   indexer; it is a separate mission there and is not re-opened here.
 - **F5 — the second fact.** Rule D3 says the model is generic. A second fact — a paid
   query's answer, a settlement receipt — is a second application of these rules.
+- **F6 — the classification type.** The whitepaper's four flags have no Rust type, and
+  the tree's own deferred mission records the absence. Rule T5 states the tier rule in
+  terms of secret material so that it is enforceable today, but the type — a
+  `DataClassification` of PRIVATE / CONFIDENTIAL / SHARED / PUBLIC, and the execution
+  policy that rides on it — belongs to the RFC that owns data classification, which does
+  not exist yet. The whitepaper's v0.1 draft and its v1.0 revision disagree on the
+  vocabulary as well: v0.1 has two buckets and v1.0 has four, and the tree's own
+  `CLAUDE.md` follows the four. That divergence is a fact for that RFC to settle.
+- **F7 — the outbox payload.** The `outbox` table's `payload` column is typed to carry
+  a capability token and a bearer capsule, in a store whose sibling tables are
+  replicated. Rule T2 says the credential-bearing bytes must be split out of a
+  replicated store; doing it is a change to the outbox's schema and to RFC-0955's
+  payload rules, and it is not this RFC's to make.
 
 ## Rationale
 
@@ -865,9 +1012,10 @@ rows. The tombstone is not a nicety; it is the reason the two channels can both 
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | 2026-11-29 | Initial draft: the two-channel propagation model, the tombstone, the peer set, the build requirements, and the amendment set for RFC-0957-A2 §3.5 and RFC-0862's §Key Files to Modify. |
+| Version | Date       | Changes                                                                                                                                                                                                 |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | 2026-11-29 | Initial draft: the two-channel propagation model, the tombstone, the peer set, the build requirements, and the amendment set for RFC-0957-A2 §3.5 and RFC-0862's §Key Files to Modify.                  |
+| 0.2     | 2026-11-29 | Adds the data-sovereignty rule: Rules T1–T6, the store tier table, the two design goals G8 and G9, the vectors TV-0977-16 to TV-0977-18, and the future work F6 and F7. The amendment set is unchanged. |
 
 ## Related RFCs
 

@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.5)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.6)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.5) — 2026-11-29.**
+**Draft (v0.6) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -64,6 +64,17 @@ apply are **separate** rather than one behaviour with a flag on it, a replicated
 name is **refused** unless it is an identifier under the fork's own naming rule.
 The remaining requirements are wire-format and state-shape changes, and they are
 Phases 2 and later.
+
+**What v0.6 adds.** The substrate's third slice landed on 2026-11-29: the install is
+**ordered**, and idempotent **by content**. The row version now carries the ordering
+key of the write that produced it, and the replicated apply installs under the ordering
+rule — an older key does not replace a newer version, the same key with the same
+content is a replay and a no-op, and the same key with different content is a
+conflict and is reported. Writing it sharpened the algorithm: v0.5's step 8 checked
+the **content** before the **key**, which meant that a late row that happened to
+agree was silently swallowed, and a late row that disagreed was called a conflict
+rather than a regression. v0.6 checks the key first, and says that a key from another
+writer is not orderable at all.
 
 **What v0.5 adds.** The substrate's second slice landed on 2026-11-29: the reader's
 watermark, the writer's ordering key on the entry, and the gap set. Writing it forced
@@ -518,14 +529,24 @@ match the bytes somebody signed, and that the signature over them verifies.
 8. If the operation is an insert or an update:
    a. Look up the row at the key.
    b. If there is none, install the post-image at that key.
-   c. If there is one and its content is identical, it is a replay: no-op.
-   d. If there is one and its content differs, it is a key conflict unless the
-      entry's ordering key is greater than the installed version's, in which case the
-      entry replaces it and the installed version records the ordering key it
+   c. If there is one and the entry's ordering key is **older** than the installed
+      version's, the entry is a **regression**: it is refused and reported, and the
+      installed version stays. The content does not enter into it — a row that
+      arrives late does not get to say that it happens to agree.
+   d. If there is one and the ordering keys are the **same**: the content is
+      identical, so it is a replay and a no-op; the content differs, so it is a
+      **key conflict** — reported, and neither version is applied.
+   e. Otherwise the entry's ordering key is greater, so the entry replaces the
+      installed version, and the installed version records the ordering key it
       superseded.
+   f. A key from **another writer** is not orderable against this one: the two
+      number spaces are separate, and neither is older than the other. It is
+      reported, not resolved by guesswork.
 9. If the operation is a delete:
    a. If the table is append-only, refuse it.
-   b. Otherwise delete the row at the key — never at a physical row id, and never a
+   b. If the ordering key is older than the installed version's, it is a regression:
+      refused and reported, and the row stays.
+   c. Otherwise delete the row at the key — never at a physical row id, and never a
       row the reader wrote.
 10. If the operation creates a table:
    a. If the table exists and the schema differs, report the drift.
@@ -1162,18 +1183,23 @@ substrate has actually done, requirement by requirement.
 | R21 — a peer's name never becomes a path                    | the substrate validates a table name against the lexer's own identifier rule, and refuses one that is not an identifier                                                                                                                             |
 | R10 — the watermark advances only over a contiguous run     | the reader tracks the writer's keys per writer epoch, and the watermark it reports is the last **contiguous** key it applied; the holes are recorded beside it, and the watermark advances only after the apply succeeded and the entry was written |
 | R14 — the relay keeps the writer's key (the relay limb)     | the entry carries the writer's epoch and the writer's LSN beside this node's own LSN; a relayed entry keeps the key it was given, and a local entry is given the local one                                                                          |
+| R3 — a row version carries the ordering key                 | the installed row version carries the writer's epoch and the writer's LSN of the write that produced it, and a version whose key is older than the installed one does not replace it                                                                |
+| R5 — the apply is idempotent by content                     | the same key with the same content is a replay and a no-op, and the same key with different content is reported as a conflict                                                                                                                       |
 
-The remaining fifteen requirements are wire-format and state-shape changes:
-the ordering key on the row version, the keyed apply and its content check,
-the atomic batch, the snapshot install, the session binding, the authority
-check, the writer epoch on the wire and the equivocation detection. Those are
-Phases 3 to 5, and they are not cheap.
+The remaining thirteen requirements are wire-format and state-shape changes:
+the keyed apply and the column mapping by name, the atomic batch, the snapshot
+install, the session binding, the authority check, the writer epoch on the wire
+and the equivocation detection. Those are Phases 3 to 5, and they are not cheap.
 
-Two limbs of R14 are still open: the watermark is not yet **advertised** to a peer
-(R17), and its survival across a restart rests on the recovery path rebuilding it
-from the reader's own log — which the substrate now makes possible, because a
-relayed entry is written to that log with its key intact, but which no test
-exercises yet.
+Three limbs are still open, and they are named rather than rounded away. R4's
+**refusal** limb: the substrate compares an entry's key against the **installed
+version's** key, not against the **watermark**, so an entry below the watermark
+whose row is not installed yet is still applied — the refusal is open. R14's
+**persistence** limb: the watermark's survival across a restart rests on the
+recovery path rebuilding it from the reader's own log — which the substrate now
+makes possible, because a relayed entry is written to that log with its key
+intact, but which no test exercises yet. And R17: the watermark is not yet
+**advertised** to a peer.
 
 One dependency note, because it is a real constraint and not a detail: the
 substrate's `octo-sync` dependency is pinned to a commit of this repository, so
@@ -1278,6 +1304,7 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6     | 2026-11-29 | **The substrate's third slice landed: the install is ordered, and idempotent by content.** The row version carries the ordering key of the write that produced it (R3), and the replicated apply installs under the ordering rule: an older key does not replace a newer version, the same key with the same content is a replay and a no-op (R5), and the same key with different content is reported as a conflict. The rule applies to a delete as well, and a delete for a table the reader lacks is reported rather than dropped. Writing the slice sharpened the algorithm: v0.5's step 8 checked the content before the key, so a late row that happened to agree was swallowed and a late row that disagreed was called a conflict rather than a regression. v0.6 checks the key first, and says that a key from another writer is not orderable at all.                                                                                                                                                                                           |
 | 0.5     | 2026-11-29 | **The substrate's second slice landed, and it closed a gap in this contract.** The reader now tracks the writer's keys per writer epoch: the watermark it reports is the last **contiguous** key it applied, the holes are recorded beside it, and it advances only after the apply succeeded and the entry was written (R10). The entry carries the writer's epoch and the writer's LSN beside this node's own LSN, and a relayed entry keeps the key it was given (R14's relay limb). Writing that slice exposed a gap in v0.4: the contract said how the watermark advances but never said what the applied LSN **starts** at. v0.5 states the base of the run — the snapshot's cut, or the first entry the reader applied — and says that the keys below it are not missing, because a reader that joined a writer's stream partway through does not hold them and must not ask for them. It also states that the entry carries two ordering numbers in two different spaces, and that the watermark moves after the durability rather than before it. |
 | 0.4     | 2026-11-29 | **The substrate's first slice landed.** Four of the twenty-one requirements are now met by the fork's own code: the apply reports what it refused instead of dropping the entry and reporting success (R9), the crash-recovery path and the replicated apply are separate modes rather than one behaviour with a flag on it (R16), a replicated create-table no longer destroys the reader's own table (R7), and a peer's table name is refused unless it is an identifier under the fork's own naming rule (R21). The remaining seventeen are wire-format and state-shape changes, and they are Phases 2 to 5.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 0.3     | 2026-11-29 | The security and resource lens of the first round did not deliver, and its scope was covered first-hand instead. That pass found the one defect that reaches outside the database: a peer-supplied table name is joined into a filesystem path with no validation anywhere in the fork, so a replicated `CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates directories outside the database's own. That is defect 39, R21, and TV-0978-23, and the requirement count goes from twenty to twenty-one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

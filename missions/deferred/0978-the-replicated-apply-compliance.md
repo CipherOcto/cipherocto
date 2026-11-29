@@ -52,10 +52,21 @@ contract said how the watermark advances but never said what the applied LSN
 **starts** at. The base of the run is now stated — the snapshot's cut, or the first
 entry the reader applied — and the keys below it are not missing.
 
-The other fifteen requirements are wire-format and state-shape changes — the ordering
-key on the row version, the keyed apply and its content check, the atomic batch, the
-snapshot install, the session binding, the authority check, the equivocation
-detection — and they are Phases 3 to 5 of RFC-0978.
+**The substrate's third slice has landed (2026-11-29).** The install is **ordered**,
+and idempotent **by content** (R3, R5): the row version carries the ordering key of
+the write that produced it, an older key does not replace a newer version, the same
+key with the same content is a replay and a no-op, and the same key with different
+content is reported as a conflict. The rule applies to a delete as well.
+
+Writing that slice sharpened the contract, and RFC-0978 v0.6 says so: v0.5's step 8
+checked the **content** before the **key**, so a late row that happened to agree was
+swallowed, and a late row that disagreed was called a conflict rather than a
+regression. v0.6 checks the key first.
+
+The other thirteen requirements are wire-format and state-shape changes — the keyed
+apply and the column mapping by name, the atomic batch, the snapshot install, the
+session binding, the authority check, the equivocation detection — and they are
+Phases 3 to 5 of RFC-0978.
 
 **What this means for the mission.** The vectors for the refusals can be written
 against the substrate now; the vectors for the ordering, the contiguity and the

@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.8)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.9)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.8) — 2026-11-29.**
+**Draft (v0.9) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -65,7 +65,17 @@ name is **refused** unless it is an identifier under the fork's own naming rule.
 The remaining requirements are wire-format and state-shape changes, and they are
 Phases 2 and later.
 
-**What v0.8 adds.** The substrate's fifth slice landed on 2026-11-29: a snapshot
+**What v0.9 adds.** The last requirement in this document's plan — the authority
+check — turns out to need something this document did not say: a rule that **both
+trees** can read. The substrate has to verify a signature over the row's signed bytes
+and check the content address against those bytes, and the signed bytes are the
+registry's canonical encoding with the signature slot zeroed. That rule lives in
+RFC-0957-A2, on this side of the wall, and the fork cannot see it: the fork has no
+Ed25519, and it does not have the record's canonical encoding. v0.9 says so, names
+what the shared rule has to be, and says what the substrate needs in order to check
+it. Implementing R18 before that rule is pinned would mean the fork guessing at an
+encoding, and a revocation that the fork computes a different address for is a
+revocation the fork refuses — a failure that looks like a forgery and is not one.
 installs into a **live** reader. Before it, a reader could be given a snapshot file
 and hold it as a file: the rows never reached the reader's state, so the reader held
 neither the snapshot nor the writer's state at its cut, and it could not say which of
@@ -1185,6 +1195,25 @@ names it, and the gap set that lets the watermark stop below a hole. (R10, R13)
 The substrate verifies the revoker's signature over the row's signed bytes and checks
 the content address against them, without needing to know what a revocation is. (R18)
 
+**What this phase needs before it can start.** The substrate checks two things: that the
+signature over the row's signed bytes verifies, and that the content address matches
+those bytes. Both need a rule that **both trees** can read:
+
+- the **signed bytes**: the record's canonical encoding with the signature slot
+  zeroed. RFC-0957-A2 Rule R6 defines that convention on the cipherocto side, and
+  the fork cannot see it today.
+- the **content address function**: the hash, the domain prefix, and the byte order.
+  RFC-0978 names the type; it does not name the function.
+
+And the fork needs a **signature primitive**. It has SHA-2 and BLAKE3 — BLAKE3
+behind the `sync` feature — and no Ed25519. Adding one is a dependency decision for
+the fork's own process, not a detail of this contract.
+
+So this phase is not a substrate slice until the shared rule is pinned in a place both
+trees read, and the fork's dependency on a signature primitive is settled. Guessing at
+the encoding is worse than waiting: a revocation whose address the fork computes
+differently is refused, and that failure looks exactly like a forgery.
+
 ### What has landed
 
 The substrate cuts its own slices, and they do not line up one-for-one with this
@@ -1329,6 +1358,7 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.9     | 2026-11-29 | **The last requirement in the plan needs a rule that both trees can read.** R18 — the authority check — asks the substrate to verify a signature over the row's signed bytes and to check the content address against those bytes. Both need a rule the fork can see: the signed bytes are the record's canonical encoding with the signature slot zeroed (RFC-0957-A2 Rule R6, on the cipherocto side), and the content address function is not named at all. The fork has SHA-2 and BLAKE3 and no Ed25519, so a signature primitive is a dependency decision for the fork's own process. v0.9 says so, names what the shared rule has to be, and says what the substrate needs in order to check it. Guessing at the encoding is worse than waiting: a revocation whose address the fork computes differently is refused, and that failure looks exactly like a forgery.                                                                                                                                                                                 |
 | 0.8     | 2026-11-29 | **The substrate's fifth slice landed: a snapshot installs into a live reader.** A reader could be given a snapshot file and hold it as a file — the rows never reached the reader's state, so the reader held neither the snapshot nor the writer's state at its cut, and it could not say which of the two it held. There is now a public install path: the rows go in exactly as the apply puts them in, so a segment and a log range cannot disagree about a row's identity; the reader's own table is not replaced by the segment's, and a schema that differs is a drift; and every table of one snapshot set shares **one cut**, which is what the reader advertises afterwards — never the writer's current LSN. A segment whose own cut is not the set's cut is refused, because a reader that holds two cuts does not hold the writer's state at any of them.                                                                                                                                                                                     |
 | 0.7     | 2026-11-29 | **The substrate's fourth slice landed: the serving side names its holes.** The writer reads a range and reports the holes in it — an entry it cannot read is a named gap, and the tail the log does not reach is a gap too. The rule for what is served is the honest one: an entry of a transaction that **aborted** is not served, because the writer knows it will never commit, and an entry of a transaction with **no marker yet** **is** served, because the writer does not know that it will not commit, and dropping it would lose a fact that nobody can prove absent. The trait carries both: `read_wal_range_with_gaps` returns the entries **and** the holes, and RFC-0862 v1.5.0 records the trait's change.                                                                                                                                                                                                                                                                                                                                |
 | 0.6     | 2026-11-29 | **The substrate's third slice landed: the install is ordered, and idempotent by content.** The row version carries the ordering key of the write that produced it (R3), and the replicated apply installs under the ordering rule: an older key does not replace a newer version, the same key with the same content is a replay and a no-op (R5), and the same key with different content is reported as a conflict. The rule applies to a delete as well, and a delete for a table the reader lacks is reported rather than dropped. Writing the slice sharpened the algorithm: v0.5's step 8 checked the content before the key, so a late row that happened to agree was swallowed and a late row that disagreed was called a conflict rather than a regression. v0.6 checks the key first, and says that a key from another writer is not orderable at all.                                                                                                                                                                                           |

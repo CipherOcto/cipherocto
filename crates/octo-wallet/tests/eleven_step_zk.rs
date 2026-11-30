@@ -39,17 +39,18 @@ fn holder_key() -> [u8; 32] {
     octo_ident::test_helpers::sample_public_key(86)
 }
 
-/// Build a 11-signer batch envelope and verify it.
-#[test]
-fn eleven_step_batch_zk_round_trip() {
-    // 11 signers (matches the 11-step exercise).
-    let signers: Vec<[u8; 32]> = (0..11)
+/// The 11 signers the 11-step exercise uses.
+fn eleven_signers() -> Vec<[u8; 32]> {
+    (0..11)
         .map(|i| [u8::try_from(i).expect("11 signers fit in u8"); 32])
-        .collect();
+        .collect()
+}
 
-    // Sample witness (RFC-0958 §Data Structures).
-    // **v1.2 M5:** SelfHost requires `inference_trace: Some(_)` (carries the PoI).
-    let witness = PrivateWitness {
+/// The sample witness (RFC-0958 §`Data Structures`) for a `SelfHost` mint.
+///
+/// **v1.2 M5:** `SelfHost` requires `inference_trace: Some(_)` (carries the `PoI`).
+fn sample_selfhost_witness() -> PrivateWitness {
+    PrivateWitness {
         cap_root_secret: [0x42; 32],
         holder_sig: Signature::from_bytes(&[0xab; 64]),
         caveats_full: vec![],
@@ -62,7 +63,17 @@ fn eleven_step_batch_zk_round_trip() {
                 output_hash: [0x44; 32],
             }],
         }),
-    };
+    }
+}
+
+/// Build a 11-signer batch envelope and verify it.
+#[test]
+fn eleven_step_batch_zk_round_trip() {
+    // 11 signers (matches the 11-step exercise).
+    let signers = eleven_signers();
+
+    // Sample witness (RFC-0958 §Data Structures).
+    let witness = sample_selfhost_witness();
 
     // Capability public inputs (RFC-0958 §Data Structures).
     let public_inputs = PublicInputs {
@@ -173,9 +184,7 @@ fn eleven_step_batch_zk_round_trip() {
 /// RFC-0958 §`NodeType` Gating Rule).
 #[test]
 fn eleven_step_wholesale_mint_fails_closed() {
-    let signers: Vec<[u8; 32]> = (0..11)
-        .map(|i| [u8::try_from(i).expect("11 signers fit in u8"); 32])
-        .collect();
+    let signers = eleven_signers();
     let witness = PrivateWitness {
         cap_root_secret: [0x42; 32],
         holder_sig: Signature::from_bytes(&[0xab; 64]),
@@ -212,24 +221,8 @@ fn eleven_step_wholesale_mint_fails_closed() {
 /// Determinism: same inputs → same proof bytes (mock path).
 #[test]
 fn eleven_step_batch_proof_is_deterministic() {
-    let signers: Vec<[u8; 32]> = (0..11)
-        .map(|i| [u8::try_from(i).expect("11 signers fit in u8"); 32])
-        .collect();
-    let witness = PrivateWitness {
-        cap_root_secret: [0x42; 32],
-        holder_sig: Signature::from_bytes(&[0xab; 64]),
-        caveats_full: vec![],
-        discharges_full: vec![],
-        // SelfHost → inference_trace required (v1.2 M5 rename, AC-6)
-        inference_trace: Some(octo_cap_zk::ExecutionTrace {
-            step_count: 1,
-            step_records: vec![octo_cap_zk::TraceStep {
-                op_code: 0,
-                input_hash: [0x33; 32],
-                output_hash: [0x44; 32],
-            }],
-        }),
-    };
+    let signers = eleven_signers();
+    let witness = sample_selfhost_witness();
     let public_inputs = PublicInputs {
         ask_id: [0x11; 32],
         axes_consumed: vec![],

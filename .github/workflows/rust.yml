@@ -21,6 +21,20 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         rust: [stable, beta, nightly]
+        # The macOS runners are capacity-constrained on GitHub's side, and
+        # a job that cannot acquire one is cancelled with
+        #   The job was not acquired by Runner of type hosted even after
+        #   multiple attempts
+        # which fails the whole run for a reason that has nothing to do with
+        # the code. Every push queued three macOS jobs, and two of them were
+        # legs the Linux jobs already cover: the beta and nightly toolchains
+        # of a crate that is not platform-specific. The macOS leg that
+        # matters — the platform's own stable toolchain — stays.
+        exclude:
+          - os: macos-latest
+            rust: beta
+          - os: macos-latest
+            rust: nightly
 
     steps:
       - uses: actions/checkout@v7

@@ -60,16 +60,18 @@ pub use error::ProtocolError;
 pub use hop_signature::HopSignature;
 pub use node::{
     build_announce_envelope, build_response_envelope, canonical_did_from_key, derive_network_key,
-    node_id_from_canonical_did, node_id_from_signature_did, signature_did_from_key,
-    IdentityForm, NetworkId, NodeAnnounceBuilder, NodeAnnounceExtension, NodeId,
-    RouterAnnouncePayload, SignedPayload, SpecializedNode, ANNOUNCE_PAYLOAD_VERSION,
+    node_id_from_canonical_did, node_id_from_signature_did, signature_did_from_key, IdentityForm,
+    NetworkId, NodeAnnounceBuilder, NodeAnnounceExtension, NodeId, RouterAnnouncePayload,
+    SignedPayload, SpecializedNode, ANNOUNCE_PAYLOAD_VERSION,
 };
 pub use payload_kind::PayloadKindId;
 pub use recipient::RecipientRef;
-pub use revocation::{content_address, ContentAddress, RevocationRecord, AUTHORITY_COLUMN, CONTENT_ADDRESS_DOMAIN};
+pub use revocation::{
+    content_address, ContentAddress, RevocationRecord, AUTHORITY_COLUMN, CONTENT_ADDRESS_DOMAIN,
+};
 pub use signing::{
-    compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID, DOMAIN_RESPONSE_NONCE,
-    DOMAIN_SIGNATURE,
+    compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID,
+    DOMAIN_RESPONSE_NONCE, DOMAIN_SIGNATURE,
 };
 pub use time::{Clock, SystemClock};
 
@@ -101,9 +103,7 @@ pub fn validate_canonical_did(input: &str) -> Result<WireDid, ProtocolError> {
     // dual-parse window and rewrites it into the canonical form — which
     // would silently accept a spelling this boundary has retired.
     if input.starts_with("did:octo:b") {
-        return Err(ProtocolError::from(
-            octo_ident::DidError::LegacyFormExpired,
-        ));
+        return Err(ProtocolError::from(octo_ident::DidError::LegacyFormExpired));
     }
     CanonicalCodec::parse(input, false).map_err(ProtocolError::from)
 }

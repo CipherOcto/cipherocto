@@ -175,6 +175,35 @@ impl RevocationRecord {
     }
 }
 
+/// The bytes of one fixed, signed revocation record.
+///
+/// This is the **fixture** both trees check: the cipherocto tree asserts that
+/// these are the bytes a signed record encodes to, and the substrate asserts
+/// that these are the bytes a row's authority holds. If the encoding changes,
+/// the fixture stops matching on both sides at once — which is the point. A
+/// change to the encoding must be a deliberate act on both sides, not a
+/// silent drift.
+///
+/// The record revokes the capability root `07 07 ... 07`, was made at
+/// 1700000000000, and is signed by the DID its own bytes carry. The key is a
+/// test key, published here on purpose: the fixture is only useful if both
+/// sides can rebuild it.
+pub const REVOCATION_TV_FIXTURE: &[u8] = &[
+    0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+    0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+    0x36, 0x00, 0x00, 0x00, 0x64, 0x69, 0x64, 0x3a, 0x6f, 0x63, 0x74, 0x6f, 0x3a, 0x7a, 0x47, 0x79,
+    0x47, 0x4b, 0x78, 0x4d, 0x79, 0x67, 0x31, 0x70, 0x39, 0x53, 0x73, 0x48, 0x66, 0x6d, 0x31, 0x35,
+    0x4d, 0x6b, 0x4e, 0x55, 0x75, 0x31, 0x75, 0x39, 0x54, 0x4e, 0x32, 0x4a, 0x74, 0x54, 0x73, 0x70,
+    0x63, 0x64, 0x6d, 0x72, 0x74, 0x47, 0x55, 0x64, 0x73, 0x65, 0x00, 0x68, 0xe5, 0xcf, 0x8b, 0x01,
+    0x00, 0x00, 0xff, 0x94, 0x4a, 0xf1, 0x89, 0xc9, 0xb4, 0x5d, 0xf0, 0xc4, 0xbd, 0xca, 0x82, 0x4f,
+    0x46, 0x00, 0x2f, 0x83, 0x65, 0x00, 0x4c, 0x2b, 0x47, 0x9d, 0x0d, 0x9c, 0x0b, 0x83, 0x21, 0x96,
+    0xb9, 0x5f, 0xf4, 0xb8, 0x6c, 0x12, 0x86, 0xc6, 0x8c, 0x9d, 0xfd, 0x49, 0xb6, 0xd4, 0x89, 0x0c,
+    0x46, 0xac, 0x7d, 0xa7, 0x26, 0xc9, 0xd6, 0x06, 0x17, 0x84, 0x77, 0x82, 0x4f, 0xd3, 0x86, 0x0d,
+    0x94, 0xe8, 0x5c, 0x6b, 0x98, 0xf1, 0xd7, 0xda, 0x06, 0x77, 0xa7, 0x9e, 0xfd, 0xd6, 0x5f, 0xd7,
+    0xe6, 0x31, 0x9b, 0xe0, 0xaa, 0x28, 0x45, 0xab, 0xde, 0x84, 0xf6, 0x55, 0x74, 0x40, 0xab, 0xe7,
+    0x03, 0x0e,
+];
+
 /// Check the authority a row carries, given the bytes it carries.
 ///
 /// The bytes are the authority record's canonical encoding. The record is
@@ -214,8 +243,7 @@ mod tests {
         };
         if sign {
             let bytes = record.canonical_signed_bytes();
-            record.signature =
-                Ed25519SignatureBytes::from_signature(&signing.sign(&bytes));
+            record.signature = Ed25519SignatureBytes::from_signature(&signing.sign(&bytes));
             record.content_address = content_address(&bytes);
         }
         record
@@ -227,7 +255,10 @@ mod tests {
         let unsigned = sample_record(3, false);
 
         // The signature is the only difference.
-        assert_eq!(signed.canonical_signed_bytes(), unsigned.canonical_signed_bytes());
+        assert_eq!(
+            signed.canonical_signed_bytes(),
+            unsigned.canonical_signed_bytes()
+        );
         assert_ne!(signed.signature, unsigned.signature);
     }
 
@@ -261,8 +292,12 @@ mod tests {
     fn a_signed_record_verifies() {
         let record = sample_record(3, true);
         let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
-        record.verify(&algorithm).expect("a signed record must verify");
-        record.check().expect("a signed record must pass the full check");
+        record
+            .verify(&algorithm)
+            .expect("a signed record must verify");
+        record
+            .check()
+            .expect("a signed record must pass the full check");
     }
 
     #[test]
@@ -272,11 +307,10 @@ mod tests {
         // A changed address is caught by the check, not by the signature.
         let mut record = sample_record(3, true);
         record.content_address = ContentAddress([1u8; 32]);
-        let err = record.check().expect_err("a changed address must be refused");
-        assert!(
-            err.to_string().contains("content address"),
-            "got: {err}"
-        );
+        let err = record
+            .check()
+            .expect_err("a changed address must be refused");
+        assert!(err.to_string().contains("content address"), "got: {err}");
     }
 
     #[test]
@@ -300,13 +334,30 @@ mod tests {
     fn a_tampered_record_does_not_verify() {
         let mut record = sample_record(3, true);
         let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
-        record.verify(&algorithm).expect("the untampered record verifies");
+        record
+            .verify(&algorithm)
+            .expect("the untampered record verifies");
 
         record.cap_root_hash = [8u8; 32];
         assert!(
             record.verify(&algorithm).is_err(),
             "a changed capability must not verify against the old signature"
         );
+    }
+
+    #[test]
+    fn the_fixture_is_the_bytes_a_signed_record_encodes_to() {
+        // The fixture is rebuilt from its inputs, so a change to the encoding
+        // shows up here as a change to these bytes — and the committed fixture
+        // stops matching.
+        let record = sample_record(3, true);
+        assert_eq!(borsh::to_vec(&record).unwrap(), REVOCATION_TV_FIXTURE);
+    }
+
+    #[test]
+    fn the_fixture_passes_the_check() {
+        verify_authority_bytes(REVOCATION_TV_FIXTURE)
+            .expect("the fixture is a signed record, so it must pass the check");
     }
 
     #[test]

@@ -21,6 +21,7 @@
 //! | `BackendNotReady` | `E_SYNC_RATE_LIMIT` |
 //! | `WalAppendFail` | `E_SYNC_WAL_APPEND_FAIL` |
 //! | `SchemaDrift` | `E_SYNC_SCHEMA_DRIFT` |
+//! | `AuthorityInvalid { table, reason }` | `E_SYNC_AUTH_FAIL` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -29,7 +30,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 13 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 14 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -165,6 +166,29 @@ pub enum SyncError {
         /// How the reader's schema differs from the entry's.
         reason: String,
     },
+
+    /// The row's **authority** did not verify: the revoker's signature over
+    /// the row's signed bytes does not verify, or the row's content address
+    /// does not match those bytes.
+    ///
+    /// This is an authentication failure and not a storage failure: the row
+    /// reached the reader through the log, and what it carries says who made
+    /// it. A row nobody signed, or a row whose address was changed, is
+    /// exactly what `E_SYNC_AUTH_FAIL` names — and that code's recovery
+    /// (terminate the session, emit `AuthFailed`, slash-tally the peer) is
+    /// the right one, because a retry of a forged row fails the same way.
+    ///
+    /// No new wire code was needed: the code already existed, and the cause
+    /// was one the code already covered.
+    ///
+    /// See RFC-0978 §The requirements, R18.
+    #[error("the row's authority for table '{table}' did not verify: {reason}")]
+    AuthorityInvalid {
+        /// The table the row belongs to.
+        table: String,
+        /// Why the authority did not verify.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -265,6 +289,10 @@ impl From<SyncError> for WireError {
             SyncError::SegmentNotFound { .. } => WireError::SegmentNotFound,
             SyncError::WalAppendFail { .. } => WireError::WalAppendFail,
             SyncError::SchemaDrift { .. } => WireError::SchemaDrift,
+            // A row whose authority did not verify is an authentication
+            // failure: the row claims who made it, and the claim does not
+            // hold.
+            SyncError::AuthorityInvalid { .. } => WireError::AuthFailure,
             SyncError::CorruptedWalEntry => WireError::CorruptedWalEntry,
             SyncError::FakeSummary => WireError::FakeSummary,
         }
@@ -323,6 +351,18 @@ mod tests {
         // surface had no variant that mapped to either.
         assert_eq!(WireError::WalAppendFail.code(), 0x06);
         assert_eq!(WireError::SchemaDrift.code(), 0x07);
+    }
+
+    #[test]
+    fn an_authority_that_does_not_verify_is_an_auth_failure() {
+        // The row's authority did not verify. The wire code that names it
+        // already existed, so no code value changed.
+        let e = SyncError::AuthorityInvalid {
+            table: "revocations".to_string(),
+            reason: "the signature does not verify over the signed bytes".to_string(),
+        };
+        assert_eq!(WireError::from(e), WireError::AuthFailure);
+        assert_eq!(WireError::AuthFailure.code(), 0x01);
     }
 
     #[test]

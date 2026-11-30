@@ -341,7 +341,16 @@ mod tests {
         Dqa::new(n, 0).expect("scale=0 always valid")
     }
 
+    /// The purpose this module's proofs are made under.
+    ///
+    /// Installing the verification requirements here keeps every test in
+    /// this module independent of the order the harness happens to run them
+    /// in. The purpose registry and the algorithm registry are **process-wide**,
+    /// and a test that verifies a proof must not depend on another test
+    /// having installed the algorithm first — that dependence is a race, and
+    /// it loses under a different scheduler.
     fn purpose() -> octo_ident::ProofPurpose {
+        crate::holder::install_verification_requirements();
         paid_query_purpose()
     }
 

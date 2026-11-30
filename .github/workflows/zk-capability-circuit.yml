@@ -52,9 +52,7 @@ jobs:
       - name: Install system deps
         # Same set as exercise-path.yml: libdbus-1-dev + pkg-config for
         # octo-cable -> bluer -> dbus transitive build.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Build workspace (R4 F-25 — dropped --features full phantom flag)
         run: cargo build --workspace
 
@@ -66,9 +64,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Install scarb 2.20.0 (Cairo 2.x build orchestrator)
         # Required by `bundled_casm_hash()` invoked transitively from the
         # zk_vectors integration tests via `capability::zk_mint::*` paths.
@@ -88,9 +84,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Install scarb 2.20.0 (Cairo 2.x build orchestrator)
         # Required by `bundled_casm_hash()` invoked transitively from the
         # wire_v2_roundtrip tests via `capability::zk_mint::proof_bundle_wire_roundtrip`
@@ -171,9 +165,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Release-build fail-closed gate
         # Mission 0958-a R3 review fix-up: BLAKE3 stub verifier is
         # forgeable by design. Production builds MUST return
@@ -190,9 +182,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Install scarb 2.20.0 (Cairo 2.x build orchestrator)
         # Required by `bundled_casm_hash()` invoked by the 3 bench tests
         # (`proof_gen_latency_self_host_under_2s_10k_trace`,
@@ -216,9 +206,7 @@ jobs:
         with:
           components: clippy
       - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
       - name: Lint with -D warnings (R4 F-25 — dropped --features full)
         run: cargo clippy --workspace --all-targets -- -D warnings
 

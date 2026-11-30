@@ -75,9 +75,7 @@ jobs:
         # octo-cable -> bluer -> dbus -> libdbus-sys. Without these, libdbus-sys'
         # build.rs panics with `explicit panic` (build fails before any crate
         # actually compiles).
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libdbus-1-dev pkg-config
+        run: bash scripts/ci/install-system-deps.sh
 
       - name: Install scarb 2.20.0 (Cairo 2.x build orchestrator)
         # Required by `bundled_casm_hash()` in `crates/octo-wallet/src/capability/zk_mint.rs`

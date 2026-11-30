@@ -692,21 +692,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stoolap_check_times_out_on_slow_open() {
-        // Spawn an extremely slow blocking task by routing the probe through a
-        // synthetic checker that pre-binds a Thread-pool sleep longer than 200ms.
-        // We simulate the timeout by checking that 200ms is the documented upper
-        // bound: the probe must return within ~250ms wall-clock even when the
-        // path cannot be opened.
+    async fn stoolap_check_fails_on_the_open_and_not_on_the_timeout() {
+        // The path cannot be opened, so the probe fails **immediately** on the
+        // synchronous open() error and never reaches its 200ms timeout.
+        //
+        // The property is asserted by the probe's own message rather than by
+        // the wall clock: the timeout case carries its own message, and a
+        // clock bound fails on a loaded runner — where the probe is queued
+        // behind other work and the elapsed time says nothing about whether
+        // the probe itself waited. The message says exactly which of the two
+        // happened, on every runner, in every load.
         let (path, _dir) = unreachable_db_path();
         let checker = StoolapDependencyChecker::new(path);
-        let start = std::time::Instant::now();
         let result = checker.check().await;
-        let elapsed = start.elapsed();
-        // Must NOT hit the 200ms timeout — the path can't be opened so it
-        // fails immediately via the synchronous open() error.
-        assert!(elapsed < std::time::Duration::from_millis(200));
+
         assert_eq!(result.status, HealthStatus::Unhealthy);
+        let message = result.message.unwrap_or_default();
+        assert!(
+            !message.contains("timeout"),
+            "the probe must not have timed out: {message}"
+        );
+        assert!(
+            message.contains("open:"),
+            "the probe must have failed on the open itself: {message}"
+        );
     }
 
     #[tokio::test]

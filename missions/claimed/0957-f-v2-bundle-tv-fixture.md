@@ -61,7 +61,7 @@ closing the gap left by 17 inline structural tests in
 4. Each TV is a single `assert_eq!` (mirrors `chain_namespace_tv::tv10` template).
 5. On future borsh schema drift, regenerate + commit new bytes via the helper.
 
-RFC-0008 Class A determinism + pinned `borsh = "=1.5.0"` (per `Cargo.toml`) guarantees identical bytes across platforms.
+RFC-0008 Class A determinism + pinned `borsh = "=1.6.0"` (per `Cargo.toml`) guarantees identical bytes across platforms. The pin moved from 1.5.0 on 2026-11-29 with byte-exact evidence, and the TV bytes did not move.
 
 ## Cross-references
 

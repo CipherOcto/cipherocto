@@ -30,7 +30,9 @@
 //! `From<SyncError> for WireError` in [`crate::error`].
 
 use crate::error::SyncError;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
+use crate::types::{
+    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange, WriterEpoch, WriterState,
+};
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
 ///
@@ -56,17 +58,22 @@ pub struct SnapshotSegment {
 /// | Method | Direction | Purpose |
 /// |---|---|---|
 /// | [`read_wal_range`](Self::read_wal_range) | writer | Ship raw WAL entries |
+/// | [`read_wal_range_with_gaps`](Self::read_wal_range_with_gaps) | writer | Ship raw entries **and** the holes in them |
 /// | [`current_lsn`](Self::current_lsn) | both | Monotonic LSN counter |
 /// | [`apply_wal_entry`](Self::apply_wal_entry) | reader | Idempotent WAL apply |
 /// | [`read_snapshot_segment`](Self::read_snapshot_segment) | reader | Merkle tree descent |
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
+/// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
+/// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 8 methods total: 5 RFC-0862 ops + 1 backpressure + 2 auxiliary. The default
-/// no-op `set_paused` allows databases that don't support writer-side pause to
-/// opt out; the cipherocto sync engine falls back to per-peer rate-limiting.
+/// 11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
+/// databases that don't support writer-side pause to opt out; the cipherocto
+/// sync engine falls back to per-peer rate-limiting. The other 10 are
+/// required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -248,6 +255,47 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     fn set_paused(&self, _paused: bool) -> Result<(), SyncError> {
         Ok(())
     }
+
+    // ── E. The reader's statement of what it holds (RFC-0978 R17) ────
+
+    /// State which writer LSN this reader holds, for one writer epoch.
+    ///
+    /// This is the substrate's half of RFC-0978 R17. A reader that cannot
+    /// say which writer LSN it holds cannot be told "you are behind" and
+    /// cannot be told "you are complete" — and a peer that takes such a
+    /// reader's silence for completeness believes a state the reader does
+    /// not have.
+    ///
+    /// # What the answer says
+    ///
+    /// The answer is a [`WriterState`], and it says two things that are not
+    /// the same thing:
+    ///
+    /// - `held_lsn` — the last **contiguous** writer LSN the reader applied.
+    ///   This is the cut the reader can honestly claim. It does not advance
+    ///   over a hole: a reader with a hole states a cut **below** it rather
+    ///   than a state it does not have.
+    /// - `holds_state` — whether the reader holds the writer's **state** at
+    ///   that cut. A reader with a hole below its cut holds a *cut* of the
+    ///   writer's state, not the state itself, and says so.
+    ///
+    /// `None` means the reader holds nothing of that writer at all — a
+    /// writer it has never seen an entry from. That is different from
+    /// holding a cut of it, and the difference matters: the first is an
+    /// empty reader, the second is a reader that has a hole.
+    ///
+    /// # Per peer
+    ///
+    /// The reader's statement is **per peer**, and the peer is the one that
+    /// established it. The cipherocto sync engine holds the per-peer
+    /// binding; the substrate reports the state it actually holds, and the
+    /// engine states it for the peer whose session established it.
+    ///
+    /// See RFC-0978 §The requirements, R10 and R17.
+    fn held_writer_state(
+        &self,
+        writer_epoch: WriterEpoch,
+    ) -> Result<Option<WriterState>, SyncError>;
 
     // ── D. Identity, key hierarchy, and trust (RFC-0862 §4.3.1) ──────
 

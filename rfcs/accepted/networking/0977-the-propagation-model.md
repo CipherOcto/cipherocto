@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.8) — 2026-11-29.**
+**Accepted (v0.9) — 2026-11-30.**
 
 **Promoted on the maintainer's instruction.** Three rounds of adversarial review ran,
 and the reports are in `docs/reviews/`:
@@ -1126,6 +1126,31 @@ each one against the target document.
 | §Architecture and §Phase 0, the `octo-sync` statements           | _"octo-sync (leaf workspace, excluded from main cipherocto workspace)" MUST be replaced with "octo-sync (a workspace member of this repository)", in every place the phrase appears, and the dependency on it MUST be stated as a **path** dependency rather than a git one._                                                                                                                                                              |
 | §Key Files to Modify, the `octo-sync` rows                       | _`octo-sync` is a **workspace member** of this repository; it is no longer excluded. The rows' file inventory is unchanged._                                                                                                                                                                                                                                                                                                               |
 
+### Amendment 4 — RFC-0862 (Networking): the writer-LSN accessor
+
+Amendment 3's method-count row is **superseded**: RFC-0862 v1.8.0 gives the trait a
+writer-LSN accessor, so the count it mandates no longer holds. This amendment restates
+the row against the trait as it now stands.
+
+| amended section                                               | the replacement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| §Trait Surface, the method list and count (Amendment 3's row) | _The trait surface code block MUST list every declared method — `regenerate_snapshot` and `held_writer_state` among them — and the count MUST read "**11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary. The other 10 are required**", `set_paused` being the defaulted one._                                                                                                                                                                                                               |
+| §Trait Surface, a new section on the accessor                 | _The trait MUST expose a reader's statement of what it holds: given a **writer epoch**, the adapter MUST report the writer LSN the reader holds and whether it holds that writer's **state** at that cut. The two claims MUST travel together, `None` MUST mean that the reader holds nothing of that writer at all, and the accessor MUST be keyed by the writer's epoch rather than by peer. The reader's state is looked up **by key**, so the reader-state read this statement needs is **deferred** until RFC-0978's R1 and R2 land._ |
+
+**Why the accessor is keyed by the epoch and not by the peer.** A writer rotation
+resets the number space the writer's LSNs live in, so a cut from one rotation cannot
+be compared against a cut from another. The per-peer binding — which peer this
+statement is about, and the authenticated session that established it — is the
+cipherocto engine's to hold, because the engine is what knows which session
+established which peer's stream. The substrate reports what it holds; it does not
+claim to know who asked.
+
+**What this amendment does not do.** It does not discharge Rule S10. S10's
+per-peer and persistence limbs stay where they are: the accessor is a read of state
+the substrate already holds, and it says nothing to a peer that the peer did not ask
+for. The reader-state read that would make a test vector assertable is deferred, and
+the deferral is recorded in RFC-0978 as an open limb rather than rounded away.
+
 ## Key Files to Modify
 
 | File                                                                                              | Change                                                                                                                                  |
@@ -1227,6 +1252,8 @@ to.
 | 0.6     | 2026-11-29 | Closes round 3's findings: the signed bytes are settled on the content address with a domain constant that has a value and a home, the signature-form DID is removed everywhere, the peer's apply names `revoker_pub`, Amendment 1 gains the gossip sweep, the `Revoked` transition and the `revoked_at_millis_unix` leftovers, Amendment 2's §7 gains the `HolderRecord` bullet, and Rule F2.1 makes the second-revoke no-op a MUST.                                                                                                                                                                                                                                                   |
 | 0.7     | 2026-11-29 | **Promoted to Accepted** on the maintainer's instruction, after three rounds of adversarial review. One maintainer approval is recorded here; the second approval the house process asks for is outstanding and is to be recorded by the organisation account. The file moved to `rfcs/accepted/networking/`.                                                                                                                                                                                                                                                                                                                                                                           |
 | 0.8     | 2026-11-29 | **The filing claim is corrected.** v0.7 said the substrate's requirement "is now filed" as the fork's RFC-0001, in three places. The fork has no RFC-0001: its `rfcs/` directory holds the template at 0000 and the accepted documents at 0101 upward, and the fork's convention puts a draft at 0001. The requirement is written down in this repository as RFC-0978, which states it as R1–R20; the fork's own process has not adopted it. Rule S9's blocking semantics therefore stand, and the requirement is stated rather than filed — the difference the correction turns on. The three places are §Dependencies, §Substrate Requirements and the mission `0977`'s dependencies. |
+
+| 0.9 | 2026-11-30 | **Amendment 4: RFC-0862's trait surface is restated against the trait as it now stands.** RFC-0862 v1.8.0 gives the trait a writer-LSN accessor, so Amendment 3's mandated method count — "9 methods total", which was itself wrong, because the trait surface block omitted `regenerate_snapshot` — no longer held. The count is restated as **11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary**, and the accessor gets its own row: given a writer epoch, the adapter reports the writer LSN the reader holds and whether it holds the writer's **state** at that cut, with the two claims travelling together and `None` meaning the reader holds nothing of that writer at all. The accessor is keyed by the **writer's epoch** rather than by peer, because a writer rotation resets the number space; the per-peer binding stays with the cipherocto engine, which is what knows which session established which peer's stream. The **reader-state read** is deferred until RFC-0978's R1 and R2 land, and the deferral is recorded there as an open limb. Rule S10 is not discharged. |
 
 ## Related RFCs
 

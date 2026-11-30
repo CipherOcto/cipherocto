@@ -31,9 +31,9 @@
 //!                │   ├── identity (SyncNodeId, SyncPeerId)
 //!                │   └── config (SyncConfig, SyncRole)
 //!                ├── integration
-//!                │   ├── adapter (DatabaseSyncAdapter trait — 9 methods)
+//!                │   ├── adapter (DatabaseSyncAdapter trait — 11 methods)
 //!                │   ├── error (SyncError → WireError mapping)
-//!                │   ├── types (Lsn, MissionId, NodeId, TableId, SegmentIndex)
+//!                │   ├── types (Lsn, WriterEpoch, WriterState, MissionId, NodeId, TableId)
 //!                │   └── test_util (MockAdapter, gated on test-util feature)
 //!                        ▲                  ▲
 //!                        │ trait bound      │ impl
@@ -54,7 +54,7 @@
 //!
 //! # Modules
 //!
-//! - [`adapter`] — the [`DatabaseSyncAdapter`] trait (9 methods: 8 RFC-0862 ops + 1 regeneration)
+//! - [`adapter`] — the [`DatabaseSyncAdapter`] trait (11 methods: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary)
 //! - [`config`] — [`SyncConfig`] and [`SyncRole`]
 //! - [`envelope`] — the 13 envelope types and [`EnvelopeKind`] discriminator
 //! - [`error`] — the internal [`SyncError`] enum and the wire-level [`WireError`] enum
@@ -120,4 +120,6 @@ pub use session::{PeerSession, SyncSessionManager, TickAction};
 pub use state::{Peer, StateTransition, SyncLifecycle, TransitionTrigger};
 pub use stream::{CommitError, RateLimiter, SubscriberChannel, WalTailStreamer};
 pub use summary::{MerkleSegmentTree, SegmentMetadata, SyncSummary};
-pub use types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalGap, WalRange};
+pub use types::{
+    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalGap, WalRange, WriterEpoch, WriterState,
+};

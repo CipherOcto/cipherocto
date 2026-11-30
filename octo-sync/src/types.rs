@@ -38,6 +38,40 @@ pub type TableId = u32;
 /// on demand by the adapter impl.
 pub type SegmentIndex = u32;
 
+/// A writer epoch: the number space a writer's LSNs live in.
+///
+/// A writer rotation resets the number space — the next writer starts again
+/// at one — so an LSN alone does not say which writer produced it. The epoch
+/// is what makes a rotation a rotation rather than a regression.
+///
+/// See RFC-0978 §The requirements, R19.
+pub type WriterEpoch = u64;
+
+/// What the reader holds of one writer.
+///
+/// This is the reader's own statement, and it is the substrate's half of
+/// RFC-0978 R17: the reader states which writer LSN it holds, and says
+/// whether it holds the writer's **state** there. The two are different
+/// claims, and a reader that conflated them would advertise a completeness
+/// it does not have.
+///
+/// See RFC-0978 §The requirements, R10 and R17.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriterState {
+    /// The writer epoch this statement is about.
+    pub writer_epoch: WriterEpoch,
+    /// The last **contiguous** writer LSN the reader applied for this writer.
+    /// This is the cut the reader can honestly claim to hold: it does not
+    /// advance over a hole, so a reader with a hole states a cut below it
+    /// rather than a state it does not have.
+    pub held_lsn: Lsn,
+    /// Whether the reader holds the writer's state at [`held_lsn`](Self::held_lsn).
+    ///
+    /// `false` means there is a hole below the cut: the reader holds a **cut**
+    /// of the writer's state, not the state itself.
+    pub holds_state: bool,
+}
+
 /// A hole in a served WAL range: the LSNs the writer cannot serve.
 ///
 /// A reader that loses an entry on the way out is as lossy as one that loses
@@ -89,5 +123,20 @@ mod tests {
         assert_eq!(std::mem::size_of::<NodeId>(), 32);
         assert_eq!(std::mem::size_of::<TableId>(), 4);
         assert_eq!(std::mem::size_of::<SegmentIndex>(), 4);
+        assert_eq!(std::mem::size_of::<WriterEpoch>(), 8);
+    }
+
+    #[test]
+    fn a_writer_state_carries_its_epoch_and_its_two_claims() {
+        // The epoch is part of the statement: the same LSN means different
+        // things in different writers' number spaces.
+        let state = WriterState {
+            writer_epoch: 7,
+            held_lsn: 4,
+            holds_state: false,
+        };
+        assert_eq!(state.writer_epoch, 7);
+        assert_eq!(state.held_lsn, 4);
+        assert!(!state.holds_state);
     }
 }

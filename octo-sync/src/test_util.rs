@@ -16,7 +16,9 @@ use parking_lot::Mutex;
 
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
+use crate::types::{
+    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange, WriterEpoch, WriterState,
+};
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
 ///
@@ -45,6 +47,9 @@ struct MockAdapterInner {
     current_lsn: AtomicU64,
     /// Per-table, per-segment-index snapshot payloads.
     snapshots: Mutex<HashMap<(TableId, SegmentIndex), Vec<u8>>>,
+    /// The writer state the reader holds, per writer epoch. A writer that is
+    /// not in this map is one the reader holds nothing of at all.
+    writer_states: Mutex<HashMap<WriterEpoch, WriterState>>,
     /// Pause flag.
     paused: AtomicBool,
     /// Identity.
@@ -62,6 +67,7 @@ impl MockAdapter {
                 wal: Mutex::new(Vec::new()),
                 current_lsn: AtomicU64::new(0),
                 snapshots: Mutex::new(HashMap::new()),
+                writer_states: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
                 mission_id,
                 node_id,
@@ -100,6 +106,18 @@ impl MockAdapter {
     /// Test-only helper: read the pause flag.
     pub fn is_paused(&self) -> bool {
         self.inner.paused.load(Ordering::SeqCst)
+    }
+
+    /// Test-only helper: record the writer state the reader holds.
+    ///
+    /// The mock's `apply_wal_entry` does not parse entries, so it cannot
+    /// derive a writer's state from them. A test that needs the reader to
+    /// hold a writer's state says so here.
+    pub fn set_held_writer_state(&self, state: WriterState) {
+        self.inner
+            .writer_states
+            .lock()
+            .insert(state.writer_epoch, state);
     }
 }
 
@@ -176,6 +194,13 @@ impl DatabaseSyncAdapter for MockAdapter {
     fn set_paused(&self, paused: bool) -> Result<(), SyncError> {
         self.inner.paused.store(paused, Ordering::SeqCst);
         Ok(())
+    }
+
+    fn held_writer_state(
+        &self,
+        writer_epoch: WriterEpoch,
+    ) -> Result<Option<WriterState>, SyncError> {
+        Ok(self.inner.writer_states.lock().get(&writer_epoch).copied())
     }
 
     fn mission_id(&self) -> Result<MissionId, SyncError> {
@@ -302,6 +327,56 @@ mod tests {
         let a = MockAdapter::new(mid, nid);
         assert_eq!(a.mission_id().unwrap(), mid);
         assert_eq!(a.node_id().unwrap(), nid);
+    }
+
+    #[test]
+    fn a_writer_the_reader_holds_nothing_of_is_absent() {
+        // A writer the reader has never seen an entry from is not a writer it
+        // holds a cut of. The two are different statements, and conflating
+        // them would let an empty reader claim to hold a writer's state.
+        //
+        // See RFC-0978 §The requirements, R17.
+        let (mid, nid) = sample_identity();
+        let a = MockAdapter::new(mid, nid);
+        assert_eq!(a.held_writer_state(7).unwrap(), None);
+    }
+
+    #[test]
+    fn the_statement_says_whether_the_state_is_held() {
+        // A reader that holds a cut of a writer's state says so: it reports
+        // the cut it holds and that it does not hold the state itself. The
+        // two travel together, because a reader that reported the cut alone
+        // would let a peer read it as completeness.
+        //
+        // See RFC-0978 §The requirements, R10 and R17.
+        let (mid, nid) = sample_identity();
+        let a = MockAdapter::new(mid, nid);
+
+        a.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 4,
+            holds_state: false,
+        });
+        let state = a.held_writer_state(7).unwrap().expect("the writer is held");
+        assert_eq!(state.writer_epoch, 7);
+        assert_eq!(state.held_lsn, 4);
+        assert!(
+            !state.holds_state,
+            "a reader with a hole below its cut must not claim to hold the state"
+        );
+
+        // And a reader that holds the whole run says that instead.
+        a.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 9,
+            holds_state: true,
+        });
+        let state = a.held_writer_state(7).unwrap().expect("the writer is held");
+        assert_eq!(state.held_lsn, 9);
+        assert!(state.holds_state);
+
+        // A different writer is a different statement.
+        assert_eq!(a.held_writer_state(8).unwrap(), None);
     }
 
     #[test]

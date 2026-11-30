@@ -33,6 +33,29 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # The repo pins the toolchain in `rust-toolchain.toml`, so every cargo
+      # invocation resolves that file and rustup installs its components on
+      # the spot. A runner whose toolchain directory is in a mixed state —
+      # which a cancelled job on the same runner leaves behind — makes that
+      # install fail with
+      #   error: failed to install component: 'clippy-preview-x86_64-unknown-linux-gnu',
+      #          detected conflict: 'bin/cargo-clippy'
+      # and the wheel never builds. The `Install Rust` step above does not
+      # prevent it: it installs the *stable* toolchain, while the pinned one
+      # is what the toolchain file names.
+      #
+      # Removing the half-installed toolchain first makes the install
+      # deterministic. The channel is read from the file rather than written
+      # here, so the two cannot drift apart.
+      - name: Install the pinned toolchain cleanly
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust-toolchain.toml)"
+          if [ -n "$channel" ]; then
+            rustup toolchain uninstall "$channel" || true
+            rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
+          fi
+
       # NOTE: actions/setup-python@v6's `virtual-environment` parameter
       # has been observed to silently fail to create the venv in some
       # cases, leaving subsequent `source .venv/bin/activate` steps with
@@ -105,6 +128,29 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # The repo pins the toolchain in `rust-toolchain.toml`, so every cargo
+      # invocation resolves that file and rustup installs its components on
+      # the spot. A runner whose toolchain directory is in a mixed state —
+      # which a cancelled job on the same runner leaves behind — makes that
+      # install fail with
+      #   error: failed to install component: 'clippy-preview-x86_64-unknown-linux-gnu',
+      #          detected conflict: 'bin/cargo-clippy'
+      # and the wheel never builds. The `Install Rust` step above does not
+      # prevent it: it installs the *stable* toolchain, while the pinned one
+      # is what the toolchain file names.
+      #
+      # Removing the half-installed toolchain first makes the install
+      # deterministic. The channel is read from the file rather than written
+      # here, so the two cannot drift apart.
+      - name: Install the pinned toolchain cleanly
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust-toolchain.toml)"
+          if [ -n "$channel" ]; then
+            rustup toolchain uninstall "$channel" || true
+            rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
+          fi
+
       # See note above on explicit venv creation.
       - name: Create venv and install mypy
         run: |
@@ -157,6 +203,29 @@ jobs:
       # supported input, not `profile:`.
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      # The repo pins the toolchain in `rust-toolchain.toml`, so every cargo
+      # invocation resolves that file and rustup installs its components on
+      # the spot. A runner whose toolchain directory is in a mixed state —
+      # which a cancelled job on the same runner leaves behind — makes that
+      # install fail with
+      #   error: failed to install component: 'clippy-preview-x86_64-unknown-linux-gnu',
+      #          detected conflict: 'bin/cargo-clippy'
+      # and the wheel never builds. The `Install Rust` step above does not
+      # prevent it: it installs the *stable* toolchain, while the pinned one
+      # is what the toolchain file names.
+      #
+      # Removing the half-installed toolchain first makes the install
+      # deterministic. The channel is read from the file rather than written
+      # here, so the two cannot drift apart.
+      - name: Install the pinned toolchain cleanly
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' rust-toolchain.toml)"
+          if [ -n "$channel" ]; then
+            rustup toolchain uninstall "$channel" || true
+            rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
+          fi
 
       - name: Install maturin
         run: pip install --upgrade pip && pip install maturin

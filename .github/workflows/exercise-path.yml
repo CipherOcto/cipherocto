@@ -40,7 +40,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -51,7 +50,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Build with all features (--features full per RFC-0917 mutex)
         run: cargo build -p quota-router-core --features full
@@ -64,7 +65,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -75,7 +75,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Run 11-step exercise under --features full (per RFC-0917 mutex; litellm-mode + any-llm-mode mutually exclusive)
         run: cargo test -p quota-router-core --test eleven_step --features full
@@ -88,7 +90,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -99,7 +100,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Run body-field linter via gating egress_boundary integration tests
         # Mission 0957-b AC-1 + RFC-0957 §Adversary A5 body-leakage defense.
@@ -154,7 +157,6 @@ jobs:
         with:
           components: clippy
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -165,7 +167,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Install system deps
         # libdbus-1-dev + pkg-config for bluer/dbus transitives pulled in via
@@ -184,7 +188,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -195,7 +198,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Verify goldens match (RFC-0959 v1.0 settlement_hash + receipt_id check-ins)
         run: cargo test -p quota-router-core --test goldens --features full
@@ -208,7 +213,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -219,7 +223,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: Run cross-impl ZK vectors (RFC-0958 §Test Vectors TV1+TV2 + RFC-0959 v1.0 settlement hash)
         run: cargo test -p quota-router-core --test zk_vectors --features full
@@ -232,7 +238,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v6
-        id: setup-python
         with:
           python-version: '3.12'
 
@@ -243,7 +248,9 @@ jobs:
         # under test. Pinning the interpreter makes the build independent of
         # the runner image's default, which is what broke it. Same pin as
         # quota-router-python.yml.
-        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+        run: |
+          echo "PYO3_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          python3 --version
 
       - name: 8 RFC-0958 test vectors + RFC-0959 settlement hash replay defense
         # cargo-fuzz target `capability_verify` is NOT yet wired (TBD by

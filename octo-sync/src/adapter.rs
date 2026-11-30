@@ -31,7 +31,8 @@
 
 use crate::error::SyncError;
 use crate::types::{
-    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange, WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange,
+    WriterEpoch, WriterState,
 };
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
@@ -61,6 +62,7 @@ pub struct SnapshotSegment {
 /// | [`read_wal_range_with_gaps`](Self::read_wal_range_with_gaps) | writer | Ship raw entries **and** the holes in them |
 /// | [`current_lsn`](Self::current_lsn) | both | Monotonic LSN counter |
 /// | [`apply_wal_entry`](Self::apply_wal_entry) | reader | Idempotent WAL apply |
+/// | [`apply_wal_entries`](Self::apply_wal_entries) | reader | Batch apply, all-or-nothing or bounded by the first failure |
 /// | [`read_snapshot_segment`](Self::read_snapshot_segment) | reader | Merkle tree descent |
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
@@ -69,11 +71,11 @@ pub struct SnapshotSegment {
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
-/// 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
-/// databases that don't support writer-side pause to opt out; the cipherocto
-/// sync engine falls back to per-peer rate-limiting. The other 10 are
-/// required.
+/// 12 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 1 RFC-0978 batch apply + 1 backpressure + 2 auxiliary. The default no-op
+/// `set_paused` allows databases that don't support writer-side pause to opt
+/// out; the cipherocto sync engine falls back to per-peer rate-limiting. The
+/// other 11 are required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -178,6 +180,47 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// If the adapter only applies to in-memory state without WAL persistence,
     /// chain relay will fail silently (downstream peers receive no entries).
     fn apply_wal_entry(&self, entry: &[u8]) -> Result<(), SyncError>;
+
+    /// Apply a **batch** of WAL entries, in the order they are given.
+    ///
+    /// The entries are the raw `WALEntry::encode()` outputs, one per element,
+    /// exactly as [`apply_wal_entry`](Self::apply_wal_entry) takes them.
+    ///
+    /// # Atomicity
+    ///
+    /// A batch MUST be applied **all-or-nothing**, or the applied prefix MUST
+    /// end **exactly at the first failure** and the reader's watermark MUST
+    /// sit at that boundary. An implementation that applies the first two
+    /// entries of a three-entry batch, fails on the third, and then applies
+    /// the fourth is not implementing this method: the prefix has to end
+    /// where the failure is.
+    ///
+    /// The watermark sits **at** the boundary rather than above it. The entry
+    /// that failed was not applied, so the reader does not hold it, and a
+    /// watermark that claimed it would advertise a state the reader does not
+    /// have — and would never ask for that entry again.
+    ///
+    /// # Detecting a partial apply
+    ///
+    /// A partial apply MUST be **detectable**. This method says so in its
+    /// return type: `Ok` means every entry was applied, and `Err` carries the
+    /// count that was applied, the index of the entry that failed, and the
+    /// failure itself. A caller that gets an `Err` therefore knows exactly
+    /// how much of the batch is held and where the batch stopped, without
+    /// having to count the entries it sent.
+    ///
+    /// # Errors
+    ///
+    /// The error is the failure of the entry at `failed_at`, mapped onto the
+    /// wire codes the single-entry path uses — the batch does not invent a
+    /// code of its own, because a peer that cannot tell a batch failure from
+    /// an entry failure cannot act on either.
+    ///
+    /// See RFC-0978 §The requirements, R11.
+    fn apply_wal_entries(
+        &self,
+        entries: &[Vec<u8>],
+    ) -> Result<BatchApplyOutcome, BatchApplyFailure>;
 
     // ── B. Anti-entropy Merkle summary (RFC-0862 §4.3.4) ─────────────
 
@@ -320,10 +363,49 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::MockAdapter;
 
     /// Compile-time check: the trait can be used as a trait object.
     #[test]
     fn trait_object_compiles() {
         fn _accepts_trait_object(_a: Box<dyn DatabaseSyncAdapter>) {}
+    }
+
+    /// A batch that fails on its third entry applies the first two and stops.
+    ///
+    /// The prefix ends exactly at the failure: the fourth entry is not
+    /// applied, and the failure says how much of the batch the reader holds
+    /// and where the batch stopped. A partial apply that cannot be counted is
+    /// a partial apply nobody can reason about.
+    #[test]
+    fn a_batch_stops_at_the_first_failure_and_says_where() {
+        let adapter = MockAdapter::new([1u8; 32], [2u8; 32]);
+        adapter.set_batch_failure_at(Some(2));
+
+        let entries: Vec<Vec<u8>> = vec![vec![1], vec![2], vec![3], vec![4]];
+        let failure = adapter.apply_wal_entries(&entries).unwrap_err();
+
+        assert_eq!(failure.applied, 2, "the first two entries were applied");
+        assert_eq!(
+            failure.failed_at, 2,
+            "the third entry is the one that failed"
+        );
+        assert_eq!(
+            adapter.wal_entry_count(),
+            2,
+            "the entry after the failure was not applied"
+        );
+    }
+
+    /// A batch that applies cleanly says how much of it was applied.
+    #[test]
+    fn a_batch_that_applies_says_what_it_applied() {
+        let adapter = MockAdapter::new([1u8; 32], [2u8; 32]);
+
+        let entries: Vec<Vec<u8>> = vec![vec![1], vec![2], vec![3]];
+        let outcome = adapter.apply_wal_entries(&entries).unwrap();
+
+        assert_eq!(outcome.applied, 3);
+        assert_eq!(adapter.wal_entry_count(), 3);
     }
 }

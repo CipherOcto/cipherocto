@@ -17,7 +17,8 @@ use parking_lot::Mutex;
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
 use crate::types::{
-    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange, WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange,
+    WriterEpoch, WriterState,
 };
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
@@ -52,6 +53,12 @@ struct MockAdapterInner {
     writer_states: Mutex<HashMap<WriterEpoch, WriterState>>,
     /// Pause flag.
     paused: AtomicBool,
+    /// The index of the entry a batch apply fails on, when a test says so.
+    ///
+    /// The mock's single-entry apply never fails, because the mock does not
+    /// parse entries. A test that needs a batch to stop at a boundary says
+    /// which entry fails here.
+    fail_at: Mutex<Option<usize>>,
     /// Identity.
     mission_id: MissionId,
     node_id: NodeId,
@@ -69,6 +76,7 @@ impl MockAdapter {
                 snapshots: Mutex::new(HashMap::new()),
                 writer_states: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
+                fail_at: Mutex::new(None),
                 mission_id,
                 node_id,
             }),
@@ -119,6 +127,15 @@ impl MockAdapter {
             .lock()
             .insert(state.writer_epoch, state);
     }
+
+    /// Test-only helper: make the batch apply fail on the entry at this index.
+    ///
+    /// The index is the position within the batch, so a test can say "the
+    /// third entry fails" and then check that the first two were applied and
+    /// that the fourth was not.
+    pub fn set_batch_failure_at(&self, index: Option<usize>) {
+        *self.inner.fail_at.lock() = index;
+    }
 }
 
 impl DatabaseSyncAdapter for MockAdapter {
@@ -155,6 +172,37 @@ impl DatabaseSyncAdapter for MockAdapter {
         let lsn = self.inner.current_lsn.fetch_add(1, Ordering::SeqCst) + 1;
         self.inner.wal.lock().push((lsn, entry.to_vec()));
         Ok(())
+    }
+
+    fn apply_wal_entries(
+        &self,
+        entries: &[Vec<u8>],
+    ) -> Result<BatchApplyOutcome, BatchApplyFailure> {
+        // The batch stops exactly at the first failure: the entries after it
+        // are not applied, and the count says how much of the batch the
+        // reader holds.
+        let fail_at = *self.inner.fail_at.lock();
+        for (index, entry) in entries.iter().enumerate() {
+            if fail_at == Some(index) {
+                return Err(BatchApplyFailure {
+                    applied: index as u32,
+                    failed_at: index as u32,
+                    error: SyncError::WalAppendFail {
+                        reason: format!("the mock was told to fail at entry {index}"),
+                    },
+                });
+            }
+            if let Err(error) = self.apply_wal_entry(entry) {
+                return Err(BatchApplyFailure {
+                    applied: index as u32,
+                    failed_at: index as u32,
+                    error,
+                });
+            }
+        }
+        Ok(BatchApplyOutcome {
+            applied: entries.len() as u32,
+        })
     }
 
     fn read_snapshot_segment(

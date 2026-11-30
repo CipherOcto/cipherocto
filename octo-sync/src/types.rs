@@ -4,6 +4,8 @@
 //! newtypes around primitive types; they preserve strong typing at the trait
 //! boundary without imposing runtime cost.
 
+use crate::error::SyncError;
+
 /// WAL Logical Sequence Number (monotonic per writer; per RFC-0862 §4.3.2).
 ///
 /// The LSN counter is append-only per the WAL V2 binary format at
@@ -111,6 +113,54 @@ impl WalRange {
     /// Whether the range has no hole in it.
     pub fn is_contiguous(&self) -> bool {
         self.gaps.is_empty()
+    }
+}
+
+/// What a batch apply that applied every entry of the batch did.
+///
+/// The count is here so that a caller can say what the batch did without
+/// counting the entries itself: the batch's length is the caller's to know,
+/// but the count the substrate applied is the substrate's to state.
+///
+/// See RFC-0978 §The requirements, R11.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatchApplyOutcome {
+    /// How many entries of the batch were applied.
+    pub applied: u32,
+}
+
+/// Why a batch apply stopped where it did.
+///
+/// A batch is applied all-or-nothing, or the applied prefix ends exactly at
+/// the first failure and the watermark sits at that boundary. Either way the
+/// partial apply has to be **detectable**: a reader that applied two entries
+/// of three and then said nothing is a reader whose state nobody can reason
+/// about. This says how much was applied, which entry failed, and why.
+///
+/// See RFC-0978 §The requirements, R11.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchApplyFailure {
+    /// How many entries were applied before the failure.
+    pub applied: u32,
+    /// The index, within the batch, of the entry that failed.
+    pub failed_at: u32,
+    /// Why it failed.
+    pub error: SyncError,
+}
+
+impl BatchApplyFailure {
+    /// The writer key the watermark sits at, when the batch's entries carry
+    /// one and the boundary is known.
+    ///
+    /// The boundary is the last entry that was applied: the watermark sits
+    /// there and not below it, and not above it either — the entry that failed
+    /// was not applied, so the reader does not hold it.
+    pub fn boundary(&self) -> Option<u32> {
+        if self.applied == 0 {
+            None
+        } else {
+            Some(self.applied - 1)
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-06-20) — **Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
+Accepted (2026-06-20) — **Updated v1.9.0 (2026-11-30): the trait gains a batch apply, so a partial apply is detectable and the watermark sits at the failure boundary.** Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
 
 ## Authors
 
@@ -735,13 +735,42 @@ pub struct WalRange {
     /// The holes in the range.
     pub gaps: Vec<WalGap>,
 }
+
+/// What a batch apply that applied every entry of the batch did.
+///
+/// See RFC-0978 §The requirements, R11.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatchApplyOutcome {
+    /// How many entries of the batch were applied.
+    pub applied: u32,
+}
+
+/// Why a batch apply stopped where it did.
+///
+/// A partial apply has to be detectable: a reader that applied two entries of
+/// three and then said nothing is a reader whose state nobody can reason
+/// about.
+///
+/// See RFC-0978 §The requirements, R11.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchApplyFailure {
+    /// How many entries were applied before the failure.
+    pub applied: u32,
+    /// The index, within the batch, of the entry that failed.
+    pub failed_at: u32,
+    /// Why it failed.
+    pub error: SyncError,
+}
 ```
 
 ```rust
 // octo-sync/src/adapter.rs
 use crate::error::SyncError;
 use crate::snapshot::SnapshotSegment;
-use crate::types::{Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange};
+use crate::types::{
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId,
+    WalRange,
+};
 
 /// See §DatabaseSyncAdapter Trait (v1.1.0) above for the full design rationale.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
@@ -777,6 +806,23 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// MUST NOT advance the LSN counter on replay of an already-applied entry.
     fn apply_wal_entry(&self, entry: &[u8]) -> Result<(), SyncError>;
 
+    /// Apply a **batch** of WAL entries, in the order they are given.
+    ///
+    /// # Atomicity (MUST)
+    /// A batch MUST be applied all-or-nothing, or the applied prefix MUST end
+    /// exactly at the first failure and the reader's watermark MUST sit at
+    /// that boundary. The watermark sits AT the boundary and not above it: the
+    /// entry that failed was not applied, so the reader does not hold it.
+    ///
+    /// # Detectability (MUST)
+    /// A partial apply MUST be detectable. `Ok` means every entry was
+    /// applied; `Err` carries the count that was applied, the index of the
+    /// entry that failed, and the failure itself.
+    ///
+    /// See RFC-0978 §The requirements, R11.
+    fn apply_wal_entries(&self, entries: &[Vec<u8>])
+        -> Result<BatchApplyOutcome, BatchApplyFailure>;
+
     // ── B. Anti-entropy Merkle summary (RFC-0862 §4.3.4) ─────────────
     fn read_snapshot_segment(&self, table_id: TableId, segment_index: SegmentIndex)
         -> Result<Option<SnapshotSegment>, SyncError>;
@@ -797,9 +843,11 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
 }
 ```
 
-11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 10 are required.
+12 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 RFC-0978 batch apply + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 11 are required.
 
 `read_wal_range_with_gaps` is the serving side's half of RFC-0978's contract. `read_wal_range` returns the entries of a range and says nothing about the range's completeness, so a peer that receives a short range cannot tell a short range from a whole one — and the entry the writer could not read is lost without anyone knowing it was lost. The two methods differ only in what they say about the holes: `read_wal_range` is the plain read, and it is kept because the range's bytes are what a peer applies.
+
+`apply_wal_entries` is the substrate's half of RFC-0978 R11. The single-entry path cannot say what a **batch** did: a peer that sends three entries and gets an error back cannot tell whether the reader holds none of them, the first, or the first two. The reader's state is then a matter of interpretation, and the interpretation can be wrong in the reader's favour. The batch method answers it in the return type — `Ok` says every entry was applied, `Err` says how many were, which one failed, and why — and it fixes where the batch **stops**: the prefix ends exactly at the first failure, so the entry after the failure is not applied and the reader's watermark sits at the boundary rather than above it.
 
 `held_writer_state` is the substrate's half of RFC-0978 R17. A reader that cannot say which writer LSN it holds cannot be told "you are behind" and cannot be told "you are complete" — and a peer that takes such a reader's silence for completeness believes a state the reader does not have. The answer says two things that are not the same thing: the last **contiguous** writer LSN applied (the cut the reader can honestly claim — it does not advance over a hole), and whether the reader holds the writer's **state** or only a **cut** of it (a reader that applied an entry past a hole holds a torn state — the cut below the hole, plus a fragment above it). `None` means the reader holds nothing of that writer at all, which is a different statement from holding a cut of it. See RFC-0978 §The requirements, R10 and R17.
 
@@ -997,3 +1045,4 @@ stateDiagram-v2
 | 1.7.0   | 2026-11-29 | **A row whose authority does not verify reaches the wire as an authentication failure.** A relayed row carries the revoker's signature and the row's content address, and the substrate checks both before it installs the row. When the check fails, the peer must be told in words the wire already has — and `E_SYNC_AUTH_FAIL` names exactly that: a signature that does not hold. Its recovery (terminate the session, emit `AuthFailed`, slash-tally the peer) is the right one, because a retry of a forged row fails the same way. `SyncError` gains `AuthorityInvalid { table, reason }` and maps onto it. **No new wire code was needed and no code value changed** — the cause was one the code already covered; what was missing was the route to it. See RFC-0978 §The requirements, R18.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 1.8.0   | 2026-11-30 | **The trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** A reader that cannot say which writer LSN it holds cannot be told "you are behind" and cannot be told "you are complete" — and a peer that takes such a reader's silence for completeness believes a state the reader does not have. The new method `held_writer_state(writer_epoch)` returns the substrate's own statement, and the statement says **two** things that are not the same thing: the last **contiguous** writer LSN applied (the cut the reader can honestly claim — it does not advance over a hole, so a reader with a hole states a cut _below_ it rather than a state it does not have), and whether the reader holds the writer's **state** at that cut (a reader with a hole below its cut holds a _cut_ of the state, not the state itself). `None` means the reader holds nothing of that writer at all, which is a different statement from holding a cut of it. Two types come with it, in `octo-sync/src/types.rs`: `WriterEpoch` (the number space a writer's LSNs live in — a writer rotation resets it) and `WriterState` (the statement itself). The **method count was wrong before this revision**: the trait surface block omitted `regenerate_snapshot`, so it read "9 methods total" while the trait declared ten. The count now reads **11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary**, of which the other 10 are required — `regenerate_snapshot` is one of the seven ops. **No envelope field, discriminator, framing or wire format changed** — the accessor is a read of state the substrate already holds, and it says nothing to a peer that the peer did not ask for. See RFC-0978 §The requirements, R10 and R17. |
 | 1.8.1   | 2026-11-30 | **The accessor's second claim is stated against the substrate's actual model, and v1.8.0's row had it backwards.** v1.8.0 said "a reader with a hole **below** its cut holds a cut of the state". The substrate's model is the other way round: the watermark is the last **contiguous** writer LSN applied, so a hole always sits **above** the cut — the cut is what the reader holds, and the hole is what it has not got. A reader that applied an entry past the hole therefore holds a **torn** state: the cut below the hole, plus a fragment above it, and not the writer's state. The corrected wording says so, and the trait's doc comment and `WriterState::holds_state`'s doc comment say so with it. The meaning of the flag is unchanged — it still says "not merely a cut" — but a reader that implemented v1.8.0's sentence literally would have built the check the wrong way round. **No signature, no wire format and no method count changed**: `held_writer_state` still returns `Option<WriterState>`, and `WriterState` still carries `writer_epoch`, `held_lsn` and `holds_state`. See RFC-0978 §The requirements, R10 and R17.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 1.9.0   | 2026-11-30 | **The trait gains a batch apply, so a partial apply is detectable.** The trait had a single-entry apply and no way to say what a **batch** did. A peer that sends three entries and gets an error back cannot tell whether the reader holds none of them, the first, or the first two — and the reader's state becomes a matter of interpretation, and the interpretation can be wrong in the reader's favour. The trait now carries `apply_wal_entries`: the entries are applied in the order they are given, the batch stops **exactly at the first failure**, the entries after the failure are not applied, and the failure carries the count that was applied, the index of the entry that failed, and the failure itself. The reader's watermark therefore sits **at** the boundary rather than above it: the entry that failed was not applied, so the reader does not hold it, and a watermark that claimed it would advertise a state the reader does not have — and would never ask for that entry again. This is the substrate's half of RFC-0978 R11. The method is **required**: a substrate that cannot state its batch semantics says so by not implementing it, rather than by implementing it in a way that leaves the boundary to the caller. See RFC-0978 §The requirements, R11.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

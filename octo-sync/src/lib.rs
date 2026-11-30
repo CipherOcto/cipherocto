@@ -121,5 +121,6 @@ pub use state::{Peer, StateTransition, SyncLifecycle, TransitionTrigger};
 pub use stream::{CommitError, RateLimiter, SubscriberChannel, WalTailStreamer};
 pub use summary::{MerkleSegmentTree, SegmentMetadata, SyncSummary};
 pub use types::{
-    Lsn, MissionId, NodeId, SegmentIndex, TableId, WalGap, WalRange, WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId, WalGap,
+    WalRange, WriterEpoch, WriterState,
 };

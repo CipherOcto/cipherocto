@@ -49,6 +49,7 @@ pub mod hop_signature;
 pub mod node;
 pub mod payload_kind;
 pub mod recipient;
+pub mod revocation;
 pub mod signing;
 pub mod time;
 
@@ -65,6 +66,7 @@ pub use node::{
 };
 pub use payload_kind::PayloadKindId;
 pub use recipient::RecipientRef;
+pub use revocation::{content_address, ContentAddress, RevocationRecord, AUTHORITY_COLUMN, CONTENT_ADDRESS_DOMAIN};
 pub use signing::{
     compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID, DOMAIN_RESPONSE_NONCE,
     DOMAIN_SIGNATURE,

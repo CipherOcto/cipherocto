@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (2026-11-27).** Amendment to RFC-0957-A1 (the holder registry).
+**Draft (2026-11-29, A2.1).** Amendment to RFC-0957-A1 (the holder registry). The revocation record's canonical encoding has one home, in `crates/octo-protocol`, and the substrate reaches it.
 
 **Why it is a draft and not a mission:** the mechanism is implemented and
 correct; the **authority** rule and the **propagation** rule are not written
@@ -234,7 +234,7 @@ which node revoked the capability, and can check the claim.
 > `RevocationRecord`, with this shape:
 >
 > ```rust
-> // crates/octo-cap-macaroon/src/revocation.rs (new)
+> // crates/octo-protocol/src/revocation.rs
 > #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 > pub struct RevocationRecord {
 >     /// The capability being revoked — the registry's primary key.
@@ -245,6 +245,8 @@ which node revoked the capability, and can check the claim.
 >     pub revoked_by_did: WireDid,
 >     /// When the revocation was made, in unix milliseconds.
 >     pub revoked_at_millis_unix: u64,
+>     /// The record's content address: the address of its signed bytes.
+>     pub content_address: ContentAddress,
 >     /// The revoker's signature over the canonical bytes of the record
 >     /// with the signature slot zeroed.
 >     pub signature: Ed25519SignatureBytes,
@@ -254,11 +256,35 @@ which node revoked the capability, and can check the claim.
 > **Rule R6 (the canonical bytes).** The signed bytes are the record's
 > canonical encoding with the signature slot zeroed — the same shape as the
 > rest of the tree's signed payloads (`SignedPayload::canonical_bytes`), so
-> one signing convention holds across the substrate.
+> one signing convention holds across the substrate. The **content address**
+> slot is zeroed as well, because the address is derived from the signed
+> bytes and a derived value cannot live inside its own preimage.
+>
+> **The encoding has one home, and the substrate reaches it.** The canonical
+> encoding lives in `crates/octo-protocol`, and the substrate depends on that
+> crate the way it depends on everything else the two trees share: by git.
+> The reason is not tidiness. A peer that computed the signed bytes
+> differently would compute a different content address for the same
+> revocation and refuse it, and that failure looks exactly like a forgery.
+> The holder registry's crate was not an option — it depends on the storage
+> substrate, so a substrate that depended on it would close a cycle — and the
+> capability crate was not an option either, because it carries the ZK
+> library and a database has no business inheriting it to check a
+> signature.
 >
 > **Rule R7 (the check).** A peer MUST verify the record's signature under
 > the key `revoked_by_did` names before it applies it, and MUST refuse a
-> record whose signature does not verify. A record whose `revoked_by_did`
+> record whose signature does not verify. It MUST also check that the
+> record's **content address** matches the address of its signed bytes, and
+> MUST refuse a record whose address does not match.
+>
+> The two clauses are not the same check, and neither is vacuous. The
+> signature covers the signed bytes, with the signature slot zeroed. The
+> address is **derived** from those bytes, with the address slot zeroed, and
+> the carried address is compared against the derived one. The carried
+> address is therefore not covered by the signature — it is covered by being
+> derived from the bytes the signature does cover — and a changed address is
+> caught by the second clause, not by the first. A record whose `revoked_by_did`
 > is neither the holder (R1) nor the issuer (R2) nor a delegate (R3) MUST
 > be refused.
 >
@@ -447,9 +473,10 @@ collision.
 
 ## 8. Version History
 
-| Version | Date       | Change                                                                                                                                                                                                   |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A2      | 2026-11-27 | Initial draft of this amendment: the authority rules (R1–R4), the revocation record (R5–R8), the delegation caveat (R9–R10), the apply and terminality rules (R11–R13), and the fan-out rules (R14–R16). |
+| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A2.1    | 2026-11-29 | **The revocation record's canonical encoding gets one home, and the substrate reaches it.** The record moves from `crates/octo-cap-macaroon/src/revocation.rs` to `crates/octo-protocol/src/revocation.rs`, because the **substrate verifies these bytes**: a peer that computed them differently would compute a different content address for the same revocation and refuse it, and that failure looks exactly like a forgery. The holder registry's crate was not an option (it depends on the storage substrate, so a substrate depending on it would close a cycle), and the capability crate was not an option either (it carries the ZK library, and a database has no business inheriting it to check a signature). The substrate depends on `octo-protocol` by git, the way it depends on everything else the two trees share. The record gains a **content address** field, and Rule R6 now zeroes **two** derived slots — the signature and the address — because a derived value cannot live inside its own preimage. Rule R7 gains the second clause (the carried address must match the derived one) and says why the two clauses are not the same check: the carried address is not covered by the signature, it is covered by being derived from the bytes the signature does cover. No design change to the authority rules. |
+| A2      | 2026-11-27 | Initial draft of this amendment: the authority rules (R1–R4), the revocation record (R5–R8), the delegation caveat (R9–R10), the apply and terminality rules (R11–R13), and the fan-out rules (R14–R16).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## 9. The ask this answers
 

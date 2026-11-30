@@ -65,10 +65,12 @@ pub struct WriterState {
     /// advance over a hole, so a reader with a hole states a cut below it
     /// rather than a state it does not have.
     pub held_lsn: Lsn,
-    /// Whether the reader holds the writer's state at [`held_lsn`](Self::held_lsn).
+    /// Whether the reader holds the writer's **state**, or only a **cut** of
+    /// it.
     ///
-    /// `false` means there is a hole below the cut: the reader holds a **cut**
-    /// of the writer's state, not the state itself.
+    /// `false` means the reader's state is torn: it holds the cut below the
+    /// hole, plus whatever fragment it applied above the hole, and not the
+    /// writer's state itself.
     pub holds_state: bool,
 }
 

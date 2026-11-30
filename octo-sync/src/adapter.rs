@@ -273,11 +273,13 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     ///
     /// - `held_lsn` — the last **contiguous** writer LSN the reader applied.
     ///   This is the cut the reader can honestly claim. It does not advance
-    ///   over a hole: a reader with a hole states a cut **below** it rather
-    ///   than a state it does not have.
-    /// - `holds_state` — whether the reader holds the writer's **state** at
-    ///   that cut. A reader with a hole below its cut holds a *cut* of the
-    ///   writer's state, not the state itself, and says so.
+    ///   over a hole: a reader with a hole states a cut **below** the hole
+    ///   rather than a state it does not have.
+    /// - `holds_state` — whether the reader holds the writer's **state**, or
+    ///   only a **cut** of it. A reader that applied an entry past a hole
+    ///   holds a torn state — the cut below the hole, plus a fragment above
+    ///   it — and says so rather than letting a peer read the cut as
+    ///   completeness.
     ///
     /// `None` means the reader holds nothing of that writer at all — a
     /// writer it has never seen an entry from. That is different from

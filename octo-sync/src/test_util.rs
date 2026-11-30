@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(state.held_lsn, 4);
         assert!(
             !state.holds_state,
-            "a reader with a hole below its cut must not claim to hold the state"
+            "a reader whose run is torn by a hole must not claim to hold the state"
         );
 
         // And a reader that holds the whole run says that instead.

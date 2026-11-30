@@ -1323,7 +1323,10 @@ mod tests {
             false,
         )
         .expect("the first vote is accepted");
-        assert_eq!(receipt.voter_did, canonical, "the receipt carries the canonical form");
+        assert_eq!(
+            receipt.voter_did, canonical,
+            "the receipt carries the canonical form"
+        );
 
         // The second vote names the same identity in the **canonical**
         // spelling. It is the same voter, so it is a duplicate — and the
@@ -1345,7 +1348,10 @@ mod tests {
                 proposal_id: refused_proposal,
                 voter_did,
             } => {
-                assert_eq!(voter_did, canonical, "the refusal names the canonical voter");
+                assert_eq!(
+                    voter_did, canonical,
+                    "the refusal names the canonical voter"
+                );
                 assert_eq!(
                     refused_proposal,
                     proposal_id(),

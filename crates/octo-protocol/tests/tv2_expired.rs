@@ -6,7 +6,6 @@
 // test-only helpers.
 #![allow(deprecated)]
 
-
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{
     DispatcherConfig, EnvelopeDispatcher, ReferenceDispatcher, ValidationCache,

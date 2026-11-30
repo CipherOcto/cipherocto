@@ -552,7 +552,8 @@ mod tests {
         // The canonical derivation does not: one owner, one address.
         assert_eq!(
             vault_id_canonical(chain, &legacy, asset).expect("the legacy spelling canonicalizes"),
-            vault_id_canonical(chain, &canonical, asset).expect("the canonical spelling is accepted"),
+            vault_id_canonical(chain, &canonical, asset)
+                .expect("the canonical spelling is accepted"),
             "two spellings of one owner address the same vault"
         );
 

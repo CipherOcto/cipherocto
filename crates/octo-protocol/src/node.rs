@@ -505,9 +505,9 @@ pub fn node_id_from_signature_did(did: &crate::WireDid) -> Result<NodeId, Protoc
             "signature-form DID must start with did:octo:z; got {s:?}"
         ))
     })?;
-    let bytes = bs58::decode(suffix)
-        .into_vec()
-        .map_err(|_| ProtocolError::InvalidDid("signature-form DID base58btc decode failed".into()))?;
+    let bytes = bs58::decode(suffix).into_vec().map_err(|_| {
+        ProtocolError::InvalidDid("signature-form DID base58btc decode failed".into())
+    })?;
     if bytes.len() != 32 {
         return Err(ProtocolError::InvalidDid(format!(
             "signature-form DID payload must be 32 bytes; got {}",
@@ -770,7 +770,8 @@ mod tests {
         assert_ne!(signature_did, canonical_did);
         // Both payloads are 43-44 base58btc characters: the two forms are
         // syntactically identical, and the field is the only disambiguator.
-        let payload_len = |d: &crate::WireDid| d.as_str().strip_prefix("did:octo:z").expect("prefix").len();
+        let payload_len =
+            |d: &crate::WireDid| d.as_str().strip_prefix("did:octo:z").expect("prefix").len();
         assert!((43..=44).contains(&payload_len(&signature_did)));
         assert!((43..=44).contains(&payload_len(&canonical_did)));
     }
@@ -779,7 +780,10 @@ mod tests {
     fn signature_did_reverses_to_the_node_id() {
         let key = pk(9);
         let did = signature_did_from_key(&key);
-        assert_eq!(node_id_from_signature_did(&did).expect("reverse"), NodeId(key));
+        assert_eq!(
+            node_id_from_signature_did(&did).expect("reverse"),
+            NodeId(key)
+        );
     }
 
     #[test]

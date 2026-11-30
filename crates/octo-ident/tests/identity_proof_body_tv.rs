@@ -18,9 +18,7 @@
 //! follows RFC-0976 §The canonical body produces the same bytes, and one
 //! that does not fails here rather than in production.
 
-use octo_ident::{
-    identity_proof_body, AlgorithmId, DerivedIdentity, ProofContext, ProofPurpose,
-};
+use octo_ident::{identity_proof_body, AlgorithmId, DerivedIdentity, ProofContext, ProofPurpose};
 
 /// The byte-exact expected body.
 const EXPECTED_BODY_HEX: &str = concat!(

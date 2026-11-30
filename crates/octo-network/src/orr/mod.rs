@@ -35,4 +35,6 @@ pub mod session;
 pub mod types;
 
 pub use error::OrrError;
-pub use types::{PROTOCOL_VERSION, DestinationDescriptor, HopRecord, NextHopInstructions, OuterHeader};
+pub use types::{
+    DestinationDescriptor, HopRecord, NextHopInstructions, OuterHeader, PROTOCOL_VERSION,
+};

@@ -77,9 +77,15 @@ fn eleven_step_batch_zk_round_trip() {
     };
 
     let casm = bundled_casm_hash();
-    let bundle =
-        mint_with_zk_and_signers(NodeType::SelfHost, &witness, &public_inputs, &holder_key(), casm, &signers)
-            .expect("11-signer batch mint succeeds");
+    let bundle = mint_with_zk_and_signers(
+        NodeType::SelfHost,
+        &witness,
+        &public_inputs,
+        &holder_key(),
+        casm,
+        &signers,
+    )
+    .expect("11-signer batch mint succeeds");
     assert_eq!(
         bundle.stark_proof.len(),
         32,
@@ -236,23 +242,23 @@ fn eleven_step_batch_proof_is_deterministic() {
     };
     let casm = bundled_casm_hash();
     let a = mint_with_zk_and_signers(
-            NodeType::SelfHost,
-            &witness,
-            &public_inputs,
-            &octo_ident::test_helpers::sample_public_key(86),
-            casm,
-            &signers,
-        )
-        .unwrap();
+        NodeType::SelfHost,
+        &witness,
+        &public_inputs,
+        &octo_ident::test_helpers::sample_public_key(86),
+        casm,
+        &signers,
+    )
+    .unwrap();
     let b = mint_with_zk_and_signers(
-            NodeType::SelfHost,
-            &witness,
-            &public_inputs,
-            &octo_ident::test_helpers::sample_public_key(86),
-            casm,
-            &signers,
-        )
-        .unwrap();
+        NodeType::SelfHost,
+        &witness,
+        &public_inputs,
+        &octo_ident::test_helpers::sample_public_key(86),
+        casm,
+        &signers,
+    )
+    .unwrap();
     assert_eq!(
         a.stark_proof, b.stark_proof,
         "mock proofer is deterministic"

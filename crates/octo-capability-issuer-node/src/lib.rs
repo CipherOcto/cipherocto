@@ -78,10 +78,11 @@ pub mod node;
 pub use handlers::{
     HandlerOutput, IssueHandler, IssueRequest, RevokeHandler, RevokeRequest, RevokeResponse,
 };
-#[allow(deprecated)] // `default_dispatcher` is a deprecated test-only helper; the re-export keeps its path stable.
+#[allow(deprecated)]
+// `default_dispatcher` is a deprecated test-only helper; the re-export keeps its path stable.
 pub use node::{
-    default_dispatcher, CapabilityIssuerNode, CapabilityIssuerNodeConfig, CapabilityIssuerNodeError,
-    CapabilityIssuerNodeHandle,
+    default_dispatcher, CapabilityIssuerNode, CapabilityIssuerNodeConfig,
+    CapabilityIssuerNodeError, CapabilityIssuerNodeHandle,
 };
 
 /// Payload kinds served by the capability issuer node.

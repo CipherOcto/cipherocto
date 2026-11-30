@@ -110,8 +110,6 @@ pub struct StealthConfig {
     pub blocked_asn_prefixes: Vec<u32>,
 }
 
-
-
 /// Check if a relay satisfies mission route constraints.
 pub fn relay_satisfies_constraints(
     relay_trust: u64,
@@ -474,5 +472,4 @@ mod tests {
         let cost_with_discount = compute_route_cost(3, BandwidthClass::Medium, 0, 1000);
         assert!(cost_with_discount < cost_no_discount);
     }
-
 }

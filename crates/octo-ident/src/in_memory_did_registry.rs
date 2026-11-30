@@ -42,11 +42,7 @@ impl std::fmt::Debug for InMemoryDidRegistry {
 }
 
 impl DidRegistry for InMemoryDidRegistry {
-    fn register(
-        &self,
-        public_key: &[u8; 32],
-        doc: DidDocument,
-    ) -> Result<(), DidRegistryError> {
+    fn register(&self, public_key: &[u8; 32], doc: DidDocument) -> Result<(), DidRegistryError> {
         // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what
         // makes the check structural: the row's key is **derived** from
         // the key, so a caller cannot file a record under a spelling.

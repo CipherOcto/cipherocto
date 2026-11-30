@@ -81,7 +81,10 @@ pub enum OrrError {
     /// identifier — and it carries **no reason name**
     /// (§Operational Requirements -> Monitoring).
     #[error("Domain isolation violation: source {source_domain:?}, target {target_domain:?}")]
-    DomainIsolationViolation { source_domain: [u8; 32], target_domain: [u8; 32] },
+    DomainIsolationViolation {
+        source_domain: [u8; 32],
+        target_domain: [u8; 32],
+    },
     /// A key-lifetime invariant was violated: a session, MAC or destination key
     /// was used outside the scope it was derived for. The variant NAME is
     /// retained from v1.1.0 for wire and code compatibility, but this RFC
@@ -108,7 +111,10 @@ pub enum OrrError {
     /// implementation that read only this doc comment would implement the collision check
     /// and not the rewind check.)
     #[error("Message id collision on route {route_id:?}")]
-    MessageIdCollision { route_id: [u8; 32], message_id: [u8; 32] },
+    MessageIdCollision {
+        route_id: [u8; 32],
+        message_id: [u8; 32],
+    },
 
     /// Added in v1.4.7: the envelope exceeded the ceiling of the carrier it was
     /// received on (§2.7.7). The operator-visible reason name is `oversize`.

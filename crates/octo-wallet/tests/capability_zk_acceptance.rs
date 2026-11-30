@@ -395,7 +395,13 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     // ---- AC-9: Slot-binding drift → PublicInputMismatch ----
     let pi_slot = selfhost_pub();
     let w_slot = selfhost_witness();
-    let bundle_slot = mint_with_stub_proof(NodeType::SelfHost, &w_slot, &pi_slot, &holder_key(200), casm);
+    let bundle_slot = mint_with_stub_proof(
+        NodeType::SelfHost,
+        &w_slot,
+        &pi_slot,
+        &holder_key(200),
+        casm,
+    );
     let qr_slot = qr_bundle_from(&bundle_slot);
     let mut exp_slot = qr_slot.public_inputs.clone();
     exp_slot.provider_slot_id = "slot-drift-mismatch".to_owned();
@@ -419,7 +425,13 @@ fn closure_acceptance_all_vectors_emitting_structured_report() {
     let pi_casm = selfhost_pub();
     let w_casm = selfhost_witness();
     let wrong = [0u8; 32];
-    let err_casm = mint_with_zk(NodeType::SelfHost, &w_casm, &pi_casm, &holder_key(200), wrong);
+    let err_casm = mint_with_zk(
+        NodeType::SelfHost,
+        &w_casm,
+        &pi_casm,
+        &holder_key(200),
+        wrong,
+    );
     report.push(VectorReport {
         name: "AC-10 CASM drift at mint",
         outcome: if matches!(

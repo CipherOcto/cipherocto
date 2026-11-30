@@ -16,7 +16,6 @@
 // test-only helpers.
 #![allow(deprecated)]
 
-
 use ed25519_dalek::{Signer, SigningKey};
 use octo_protocol::authorization::{Authorization, CapabilityToken, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{

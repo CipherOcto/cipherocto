@@ -820,10 +820,12 @@ pub struct HolderDidMigration {
 pub fn canonicalize_holder_did(
     public_inputs: &mut PublicInputs,
 ) -> Result<Option<HolderDidMigration>, ZkMintError> {
-    let canonical = octo_ident::did_forms::parse_identity_did(&public_inputs.holder_did)
-        .map_err(|e| ZkMintError::HolderDidNotCanonical {
-            holder_did: public_inputs.holder_did.clone(),
-            reason: e.to_string(),
+    let canonical =
+        octo_ident::did_forms::parse_identity_did(&public_inputs.holder_did).map_err(|e| {
+            ZkMintError::HolderDidNotCanonical {
+                holder_did: public_inputs.holder_did.clone(),
+                reason: e.to_string(),
+            }
         })?;
     let canonical = canonical.as_str().to_owned();
     if canonical == public_inputs.holder_did {
@@ -831,7 +833,10 @@ pub fn canonicalize_holder_did(
     }
     let from = public_inputs.holder_did.clone();
     public_inputs.holder_did = canonical.clone();
-    Ok(Some(HolderDidMigration { from, to: canonical }))
+    Ok(Some(HolderDidMigration {
+        from,
+        to: canonical,
+    }))
 }
 
 impl ProofBundle {
@@ -909,9 +914,19 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let mut pi = sample_public_inputs(NodeType::SelfHost);
         pi.holder_did = octo_ident::test_helpers::sample_did(77);
-        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash())
-            .expect_err("a holder the key does not derive must be refused");
-        let ZkMintError::HolderDidNotDerived { holder_did, derived } = err else {
+        let err = mint_with_zk(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .expect_err("a holder the key does not derive must be refused");
+        let ZkMintError::HolderDidNotDerived {
+            holder_did,
+            derived,
+        } = err
+        else {
             panic!("expected a derivation refusal, got {err:?}");
         };
         assert_eq!(holder_did, octo_ident::test_helpers::sample_did(77));
@@ -927,8 +942,14 @@ mod tests {
     fn wholesale_mint_rejected() {
         let witness = sample_witness(NodeType::Wholesale);
         let pi = sample_public_inputs(NodeType::Wholesale);
-        let err =
-            mint_with_zk(NodeType::Wholesale, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap_err();
+        let err = mint_with_zk(
+            NodeType::Wholesale,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .unwrap_err();
         assert!(matches!(err, ZkMintError::NodeTypeCannotMintZKCap));
     }
 
@@ -936,7 +957,14 @@ mod tests {
     fn selfhost_mint_succeeds_with_output_hash() {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
-        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .unwrap();
         assert_eq!(bundle.security_bits, zk_circuit::stwo_security_bits() as u8);
         assert_eq!(bundle.output_hash(), pi.output_hash);
     }
@@ -1002,7 +1030,14 @@ mod tests {
         let witness = sample_witness(NodeType::Hybrid);
         let mut pi = sample_public_inputs(NodeType::Hybrid);
         pi.output_hash = Some([0x44; 32]);
-        let err = mint_with_zk(NodeType::Hybrid, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap_err();
+        let err = mint_with_zk(
+            NodeType::Hybrid,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .unwrap_err();
         assert!(matches!(err, ZkMintError::HybridCannotEmitPoI));
     }
 
@@ -1010,7 +1045,14 @@ mod tests {
     fn hybrid_mint_succeeds_without_output_hash() {
         let witness = sample_witness(NodeType::Hybrid);
         let pi = sample_public_inputs(NodeType::Hybrid);
-        let bundle = mint_with_zk(NodeType::Hybrid, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(
+            NodeType::Hybrid,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .unwrap();
         assert!(bundle.output_hash().is_none());
     }
 
@@ -1019,7 +1061,8 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
         let wrong_casm = [0xff; 32];
-        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), wrong_casm).unwrap_err();
+        let err =
+            mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), wrong_casm).unwrap_err();
         assert!(matches!(err, ZkMintError::CasmHashMismatch { .. }));
     }
 
@@ -1027,7 +1070,14 @@ mod tests {
     fn proof_bundle_wire_roundtrip() {
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
-        let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash()).unwrap();
+        let bundle = mint_with_zk(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .unwrap();
         let bytes = proof_bundle_to_wire(&bundle).unwrap();
         let back = proof_bundle_from_wire(&bytes).unwrap();
         assert_eq!(back.public_inputs, bundle.public_inputs);
@@ -1051,8 +1101,15 @@ mod tests {
         let signers: Vec<[u8; 32]> = (0..11)
             .map(|i| [u8::try_from(i).expect("11 signers fit in u8"); 32])
             .collect();
-        let bundle =
-            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, &holder_key(), casm, &signers).unwrap();
+        let bundle = mint_with_zk_and_signers(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            casm,
+            &signers,
+        )
+        .unwrap();
         // Batch proof path emits a non-empty stark_proof (32-byte BLAKE3
         // commitment from the mock prover).
         assert_eq!(bundle.stark_proof.len(), 32);
@@ -1089,9 +1146,15 @@ mod tests {
         // Empty signers list → backward-compat path; stark_proof empty.
         let witness = sample_witness(NodeType::SelfHost);
         let pi = sample_public_inputs(NodeType::SelfHost);
-        let bundle =
-            mint_with_zk_and_signers(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash(), &[])
-                .unwrap();
+        let bundle = mint_with_zk_and_signers(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+            &[],
+        )
+        .unwrap();
         assert!(bundle.stark_proof.is_empty());
     }
 
@@ -1101,8 +1164,14 @@ mod tests {
         let witness = sample_witness(NodeType::SelfHost);
         let mut pi = sample_public_inputs(NodeType::SelfHost);
         pi.provider_slot_id = String::new();
-        let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(), bundled_casm_hash())
-            .expect_err("empty provider_slot_id must be rejected");
+        let err = mint_with_zk(
+            NodeType::SelfHost,
+            &witness,
+            &pi,
+            &holder_key(),
+            bundled_casm_hash(),
+        )
+        .expect_err("empty provider_slot_id must be rejected");
         assert!(
             matches!(err, ZkMintError::EmptySlotId),
             "expected EmptySlotId, got {err:?}"

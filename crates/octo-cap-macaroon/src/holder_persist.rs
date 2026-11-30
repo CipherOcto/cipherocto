@@ -311,9 +311,13 @@ fn load_registry(wallet_root: &Path) -> Result<PersistedRegistry, PersistError> 
     // the same entries. The file simply keeps its legacy spelling
     // until a write succeeds.
     let migrated = migrate_registry_to_canonical(&registry);
-    if !migrated.registry.entries.iter().zip(registry.entries.iter()).all(|(a, b)| {
-        a.holder_did == b.holder_did
-    }) {
+    if !migrated
+        .registry
+        .entries
+        .iter()
+        .zip(registry.entries.iter())
+        .all(|(a, b)| a.holder_did == b.holder_did)
+    {
         let _ = save_registry(wallet_root, &migrated.registry);
     }
     Ok(migrated.registry)
@@ -533,13 +537,8 @@ mod tests {
         let sk = SigningKey::from_bytes(&FIXTURE_KEY);
         let signer = FixtureSigner(sk);
         let root_secret = [0x42u8; 32];
-        let token = CapabilityToken::mint(
-            &root_secret,
-            &signer,
-            "did:octo:zPersist",
-            &[],
-        )
-        .expect("fixture mint");
+        let token = CapabilityToken::mint(&root_secret, &signer, "did:octo:zPersist", &[])
+            .expect("fixture mint");
         let err = register_mint(&token, &tmp, 1_700_000_000)
             .expect_err("an unreadable holder DID must be refused");
         assert!(

@@ -320,12 +320,7 @@ pub fn ephemeral_private(
 ///
 /// Every AAD binds the purpose, the hop, the route and the message, so a
 /// ciphertext sealed for one of them cannot be opened for another.
-pub fn aad(
-    hop_index: u16,
-    route_id: &[u8; 32],
-    message_id: &[u8; 32],
-    purpose: u8,
-) -> Vec<u8> {
+pub fn aad(hop_index: u16, route_id: &[u8; 32], message_id: &[u8; 32], purpose: u8) -> Vec<u8> {
     let mut out = Vec::with_capacity(86);
     out.extend_from_slice(LABEL_AAD.as_bytes());
     out.extend_from_slice(&hop_index.to_be_bytes());
@@ -344,11 +339,7 @@ pub fn aad(
 ///
 /// It is a **keyed** digest, so no peer can recompute it, and the counter
 /// travels on the wire as the header's `freshness_witness`.
-pub fn message_id(
-    source_onion_secret: &[u8; 32],
-    route_id: &[u8; 32],
-    counter: u64,
-) -> [u8; 32] {
+pub fn message_id(source_onion_secret: &[u8; 32], route_id: &[u8; 32], counter: u64) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new_keyed(source_onion_secret);
     hasher.update(LABEL_MESSAGE_ID.as_bytes());
     hasher.update(route_id);
@@ -570,12 +561,7 @@ impl RelayReplayState {
 
     /// Whether the freshness witness is a replay: the mark exists and the
     /// witness is not above it.
-    pub fn is_freshness_replay(
-        &self,
-        route_id: &[u8; 32],
-        hop_index: u16,
-        witness: u64,
-    ) -> bool {
+    pub fn is_freshness_replay(&self, route_id: &[u8; 32], hop_index: u16, witness: u64) -> bool {
         match self.high_water_mark(route_id, hop_index) {
             Some(mark) => witness <= mark,
             None => false,
@@ -592,7 +578,13 @@ impl RelayReplayState {
     ///
     /// This runs **only** after the hop MAC has verified and the layer has
     /// opened.
-    pub fn record(&mut self, route_id: &[u8; 32], hop_index: u16, witness: u64, replay_key: [u8; 32]) {
+    pub fn record(
+        &mut self,
+        route_id: &[u8; 32],
+        hop_index: u16,
+        witness: u64,
+        replay_key: [u8; 32],
+    ) {
         self.insert_replay_key(replay_key, route_id, witness);
         let entry = (*route_id, hop_index);
         let mark = self.marks.entry(entry).or_insert(0);
@@ -817,7 +809,9 @@ impl SourceCounterStore {
             return Err(CounterError::Exhausted);
         }
         let reserved = *counter;
-        *counter = counter.checked_add(1).expect("counter is below the maximum");
+        *counter = counter
+            .checked_add(1)
+            .expect("counter is below the maximum");
         Ok(reserved)
     }
 

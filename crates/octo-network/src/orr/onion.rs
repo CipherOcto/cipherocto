@@ -114,7 +114,12 @@ pub struct ConstructedOnion {
     pub envelope: Vec<u8>,
 }
 
-fn seal(key: &[u8; 32], nonce: &[u8; 12], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, OrrError> {
+fn seal(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    plaintext: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>, OrrError> {
     let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
     cipher
         .encrypt(
@@ -196,7 +201,9 @@ pub fn hop_mac_preimage(
     payload_blob: &[u8],
     encrypted_next_hop: &[u8; ENCRYPTED_NEXT_HOP_LEN],
 ) -> Vec<u8> {
-    let mut preimage = Vec::with_capacity(19 + 2 + 32 + 32 + 8 + 32 + 2 + 32 + 32 + 32 + 96 + 4 + payload_blob.len() + 128);
+    let mut preimage = Vec::with_capacity(
+        19 + 2 + 32 + 32 + 8 + 32 + 2 + 32 + 32 + 32 + 96 + 4 + payload_blob.len() + 128,
+    );
     preimage.extend_from_slice(MAC_LABEL);
     preimage.extend_from_slice(&hop_index.to_be_bytes());
     preimage.extend_from_slice(route_id);
@@ -356,7 +363,8 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
                 })?,
         );
         let ephemeral_public = x25519_base(&ephemeral_private);
-        let shared_secret = Zeroizing::new(x25519_agree(&ephemeral_private, &hop.relay_static_public));
+        let shared_secret =
+            Zeroizing::new(x25519_agree(&ephemeral_private, &hop.relay_static_public));
         if is_all_zero(shared_secret.as_slice()) {
             return Err(OrrError::InvalidSharedSecret { hop_index });
         }
@@ -367,21 +375,16 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
                 },
             )?,
         );
-        let nonce_payload =
-            session::payload_nonce(&session_key, hop_index, &route_id, &message_id).map_err(|_| {
-                OrrError::ForwardSecrecyViolation {
-                    detail: "payload nonce derivation failed".into(),
-                }
+        let nonce_payload = session::payload_nonce(&session_key, hop_index, &route_id, &message_id)
+            .map_err(|_| OrrError::ForwardSecrecyViolation {
+                detail: "payload nonce derivation failed".into(),
             })?;
-        let nonce_instructions = session::instructions_nonce(
-            &session_key,
-            hop_index,
-            &route_id,
-            &message_id,
-        )
-        .map_err(|_| OrrError::ForwardSecrecyViolation {
-            detail: "instructions nonce derivation failed".into(),
-        })?;
+        let nonce_instructions =
+            session::instructions_nonce(&session_key, hop_index, &route_id, &message_id).map_err(
+                |_| OrrError::ForwardSecrecyViolation {
+                    detail: "instructions nonce derivation failed".into(),
+                },
+            )?;
         let mac_key = Zeroizing::new(
             session::mac_key(&session_key, hop_index, &route_id, &message_id).map_err(|_| {
                 OrrError::ForwardSecrecyViolation {
@@ -414,7 +417,12 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
             &session_key,
             &nonce_instructions,
             &instructions_plaintext,
-            &session::aad(hop_index, &route_id, &message_id, session::PURPOSE_INSTRUCTIONS),
+            &session::aad(
+                hop_index,
+                &route_id,
+                &message_id,
+                session::PURPOSE_INSTRUCTIONS,
+            ),
         )?;
         if encrypted_instructions.len() != INSTRUCTION_BLOCK_LEN + 16 {
             return Err(OrrError::ForwardSecrecyViolation {
@@ -459,15 +467,18 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         );
         let mac = hop_mac(&mac_key, &preimage);
 
-        records.insert(0, HopRecord {
-            hop_index,
-            relay_gateway: hop.relay_gateway,
-            transport_vector_root: transport_vector_roots[i],
-            ephemeral_public_key: ephemeral_public,
-            inclusion_path: inclusion_paths[i],
-            encrypted_next_hop,
-            hop_mac: mac,
-        });
+        records.insert(
+            0,
+            HopRecord {
+                hop_index,
+                relay_gateway: hop.relay_gateway,
+                transport_vector_root: transport_vector_roots[i],
+                ephemeral_public_key: ephemeral_public,
+                inclusion_path: inclusion_paths[i],
+                encrypted_next_hop,
+                hop_mac: mac,
+            },
+        );
         blobs.insert(0, payload_blob);
     }
 
@@ -648,32 +659,51 @@ pub fn peel(
     // §3.3 Key Freshness: the shared secret, the session key and the MAC key
     // MUST be zeroized after use, on every path including error paths. The
     // `Zeroizing` wrappers give that, whether the peel succeeds or fails.
-    let shared_secret = Zeroizing::new(x25519_agree(relay_static_private, &record.ephemeral_public_key));
+    let shared_secret = Zeroizing::new(x25519_agree(
+        relay_static_private,
+        &record.ephemeral_public_key,
+    ));
     if is_all_zero(shared_secret.as_slice()) {
         return Err(OrrError::InvalidSharedSecret { hop_index });
     }
     let session_key = Zeroizing::new(
-        session::hop_session_key(&shared_secret, hop_index, &header.route_id, &header.message_id)
-            .map_err(|_| OrrError::ForwardSecrecyViolation {
-                detail: "session key derivation failed".into(),
-            })?,
+        session::hop_session_key(
+            &shared_secret,
+            hop_index,
+            &header.route_id,
+            &header.message_id,
+        )
+        .map_err(|_| OrrError::ForwardSecrecyViolation {
+            detail: "session key derivation failed".into(),
+        })?,
     );
-    let nonce_payload =
-        session::payload_nonce(&session_key, hop_index, &header.route_id, &header.message_id).map_err(
-            |_| OrrError::ForwardSecrecyViolation {
-                detail: "payload nonce derivation failed".into(),
-            },
-        )?;
-    let nonce_instructions =
-        session::instructions_nonce(&session_key, hop_index, &header.route_id, &header.message_id)
-            .map_err(|_| OrrError::ForwardSecrecyViolation {
-                detail: "instructions nonce derivation failed".into(),
-            })?;
+    let nonce_payload = session::payload_nonce(
+        &session_key,
+        hop_index,
+        &header.route_id,
+        &header.message_id,
+    )
+    .map_err(|_| OrrError::ForwardSecrecyViolation {
+        detail: "payload nonce derivation failed".into(),
+    })?;
+    let nonce_instructions = session::instructions_nonce(
+        &session_key,
+        hop_index,
+        &header.route_id,
+        &header.message_id,
+    )
+    .map_err(|_| OrrError::ForwardSecrecyViolation {
+        detail: "instructions nonce derivation failed".into(),
+    })?;
     let mac_key = Zeroizing::new(
-        session::mac_key(&session_key, hop_index, &header.route_id, &header.message_id).map_err(|_| {
-            OrrError::ForwardSecrecyViolation {
-                detail: "mac key derivation failed".into(),
-            }
+        session::mac_key(
+            &session_key,
+            hop_index,
+            &header.route_id,
+            &header.message_id,
+        )
+        .map_err(|_| OrrError::ForwardSecrecyViolation {
+            detail: "mac key derivation failed".into(),
         })?,
     );
 
@@ -701,7 +731,10 @@ pub fn peel(
     // Step 11: the instruction block, a distinct AEAD from the payload's.
     let ciphertext_len = INSTRUCTION_BLOCK_LEN + 16;
     let instructions_ciphertext = &record.encrypted_next_hop[..ciphertext_len];
-    if record.encrypted_next_hop[ciphertext_len..].iter().any(|b| *b != 0) {
+    if record.encrypted_next_hop[ciphertext_len..]
+        .iter()
+        .any(|b| *b != 0)
+    {
         // The sixteen padding bytes MUST be zero.
         return Err(OrrError::InvalidInstructionBlock { hop_index });
     }
@@ -709,7 +742,12 @@ pub fn peel(
         &session_key,
         &nonce_instructions,
         instructions_ciphertext,
-        &session::aad(hop_index, &header.route_id, &header.message_id, session::PURPOSE_INSTRUCTIONS),
+        &session::aad(
+            hop_index,
+            &header.route_id,
+            &header.message_id,
+            session::PURPOSE_INSTRUCTIONS,
+        ),
     )
     .map_err(|_| OrrError::InstructionDecryptionFailed { hop_index })?;
     let instructions = NextHopInstructions::from_bytes(&instructions_plaintext)
@@ -752,7 +790,12 @@ pub fn peel(
         &session_key,
         &nonce_payload,
         payload_blob,
-        &session::aad(hop_index, &header.route_id, &header.message_id, session::PURPOSE_PAYLOAD),
+        &session::aad(
+            hop_index,
+            &header.route_id,
+            &header.message_id,
+            session::PURPOSE_PAYLOAD,
+        ),
     )
     .map_err(|_| OrrError::DecryptionFailed { hop_index })?;
     let is_exit = hop_index == header.hop_count - 1;
@@ -895,11 +938,11 @@ pub fn open_destination(
         })?,
     );
     let nonce_destination =
-        session::destination_nonce(&dest_key, &header.route_id, &header.message_id).map_err(|_| {
-            OrrError::ForwardSecrecyViolation {
+        session::destination_nonce(&dest_key, &header.route_id, &header.message_id).map_err(
+            |_| OrrError::ForwardSecrecyViolation {
                 detail: "destination nonce derivation failed".into(),
-            }
-        })?;
+            },
+        )?;
 
     let plaintext = open(
         &dest_key,

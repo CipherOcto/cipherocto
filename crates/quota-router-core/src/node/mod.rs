@@ -21,8 +21,8 @@ pub use octo_protocol::node::derive_network_key;
 
 use std::sync::{Arc, Mutex};
 
-use octo_protocol::time::Clock;
 use octo_protocol::recipient::RecipientRef;
+use octo_protocol::time::Clock;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext};
 
@@ -307,9 +307,7 @@ impl PeerCache {
         self.direct
             .keys()
             .chain(self.discovered.keys())
-            .find(|node_id| {
-                octo_protocol::node::canonical_did_from_key(node_id.as_bytes()) == *did
-            })
+            .find(|node_id| octo_protocol::node::canonical_did_from_key(node_id.as_bytes()) == *did)
             .copied()
     }
 
@@ -524,11 +522,11 @@ impl QuotaRouterNode {
         did: &octo_protocol::WireDid,
     ) -> Result<RouterNodeId, RouterNodeError> {
         let cache = self.peer_cache.lock().unwrap();
-        cache.node_id_for_named(did).ok_or_else(|| {
-            RouterNodeError::NamedRecipientUnresolved {
+        cache
+            .node_id_for_named(did)
+            .ok_or_else(|| RouterNodeError::NamedRecipientUnresolved {
                 did: did.as_str().to_string(),
-            }
-        })
+            })
     }
 
     /// Resolve an envelope's recipient to an addressable peer.
@@ -1273,7 +1271,9 @@ mod tests {
         let network_id = NetworkId([2u8; 32]);
         let peer = RouterNodeId([7u8; 32]);
         let named = octo_protocol::node::canonical_did_from_key(peer.as_bytes());
-        let kind = octo_protocol::payload_kind::PayloadKindId::from_bytes([0x00, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+        let kind = octo_protocol::payload_kind::PayloadKindId::from_bytes([
+            0x00, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+        ]);
 
         let encoded = envelope_v2::wrap_outbound_envelope_to(
             &identity_key,
@@ -1285,8 +1285,7 @@ mod tests {
             1_700_000_000_000,
         )
         .expect("the envelope is built");
-        let decoded = envelope_v2::decode_node_envelope(&encoded)
-            .expect("the envelope decodes");
+        let decoded = envelope_v2::decode_node_envelope(&encoded).expect("the envelope decodes");
         assert_eq!(
             decoded.to_node_id,
             RecipientRef::Named(named),

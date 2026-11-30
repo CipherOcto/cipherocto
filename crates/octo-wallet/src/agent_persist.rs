@@ -200,29 +200,28 @@ pub fn migrate_registry_to_canonical(
         // by spelling would rewrite one of them and leave the other —
         // which is the two-spellings-one-identity defect the row exists
         // to prevent.
-        let canonical = if let Some(key) =
-            octo_ident::did_forms::legacy_hex_did_to_key(&record.holder_did)
-        {
-            let key_hex = hex_of(&key);
-            if let Some(canonical) = key_source.get(&key_hex) {
-                canonical.clone()
+        let canonical =
+            if let Some(key) = octo_ident::did_forms::legacy_hex_did_to_key(&record.holder_did) {
+                let key_hex = hex_of(&key);
+                if let Some(canonical) = key_source.get(&key_hex) {
+                    canonical.clone()
+                } else {
+                    // The key is not one the index knows — left untouched,
+                    // and reported.
+                    untouched_holder_dids.push(record.holder_did.clone());
+                    record.holder_did.clone()
+                }
             } else {
-                // The key is not one the index knows — left untouched,
-                // and reported.
-                untouched_holder_dids.push(record.holder_did.clone());
+                // Not a legacy hex form: a canonical DID (already canonical)
+                // or a value that is not a DID form at all (a placeholder
+                // such as `did:octo:determinism-<uuid>`; no production
+                // path writes one). Both are left untouched, and the value
+                // that is not a DID form is reported.
+                if octo_ident::did_forms::parse_identity_did(&record.holder_did).is_err() {
+                    untouched_holder_dids.push(record.holder_did.clone());
+                }
                 record.holder_did.clone()
-            }
-        } else {
-            // Not a legacy hex form: a canonical DID (already canonical)
-            // or a value that is not a DID form at all (a placeholder
-            // such as `did:octo:determinism-<uuid>`; no production
-            // path writes one). Both are left untouched, and the value
-            // that is not a DID form is reported.
-            if octo_ident::did_forms::parse_identity_did(&record.holder_did).is_err() {
-                untouched_holder_dids.push(record.holder_did.clone());
-            }
-            record.holder_did.clone()
-        };
+            };
         // The manifest carries the holder DID too, and the manifest's
         // **digest** is computed over the manifest's canonical JSON, which
         // contains that field. RFC-0873's inventory row for this artifact

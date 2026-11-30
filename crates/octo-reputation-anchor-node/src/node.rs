@@ -111,7 +111,9 @@ pub enum ReputationAnchorNodeError {
     /// The injected dispatcher does not carry this node's own node id
     /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
     /// dispatcher MUST carry that node's own node id).
-    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    #[error(
+        "the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)"
+    )]
     DispatcherNodeIdMismatch,
     /// The node's announce could not be built or broadcast.
     #[error("announce failed: {0}")]
@@ -128,7 +130,6 @@ pub enum ReputationAnchorNodeError {
 /// config field exposes a ceiling today.
 pub const MAX_TTL_SECS: u64 = 3600;
 
-
 /// The node id the receiver role requires.
 ///
 /// RFC-0875 Rule G5.12: the receiver path's dispatcher carries this node's
@@ -136,7 +137,9 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// `None`. The node id is the 32-byte public key, so an absent identity —
 /// or one whose key is any other length — leaves the receiver role without
 /// one. That is a misconfiguration, and it is reported at construction.
-fn required_node_id(config: &ReputationAnchorNodeConfig) -> Result<[u8; 32], ReputationAnchorNodeError> {
+fn required_node_id(
+    config: &ReputationAnchorNodeConfig,
+) -> Result<[u8; 32], ReputationAnchorNodeError> {
     config
         .identity
         .as_ref()
@@ -520,11 +523,10 @@ impl octo_protocol::node::SpecializedNode for ReputationAnchorNode {
         })?;
         // RFC-0872 A6: the response carries the pairing's response kind, not
         // the request's kind.
-        let response_kind =
-            octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
-                .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
-                    envelope.payload_kind.0,
-                ))?;
+        let response_kind = octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
+            .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
+                envelope.payload_kind.0,
+            ))?;
         let node_id = self.node_id().ok_or_else(|| {
             octo_protocol::ProtocolError::AuthorizationFailed(
                 "this node has no node id and cannot answer".to_owned(),
@@ -810,7 +812,8 @@ mod tests {
             identity: Some(identity),
             network_id: octo_protocol::node::NetworkId([1u8; 32]),
             network_secret: [0x42u8; 32],
-        }).expect("node");
+        })
+        .expect("node");
 
         assert_eq!(
             node.broadcast_announce()
@@ -947,6 +950,4 @@ mod tests {
             "got {err:?}"
         );
     }
-
-
 }

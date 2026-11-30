@@ -29,7 +29,8 @@ use octo_protocol::recipient::RecipientRef;
 /// retired form's shape (RFC-0010 §`parse` step 2). The bytes are not a valid
 /// key — the point of the vector is the **prefix**, which is what makes the
 /// shape detectable before anything is decoded.
-const RETIRED_BASE32_DID: &str = "did:octo:baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const RETIRED_BASE32_DID: &str =
+    "did:octo:baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// `validate_canonical_did` refuses the retired base32 spelling, and the
 /// refusal names the retired form rather than reporting a generic shape

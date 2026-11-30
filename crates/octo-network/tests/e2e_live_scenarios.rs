@@ -938,12 +938,8 @@ async fn scenario10_onion_routed_delivery_3_hops() {
 
     // The destination alone recovers the payload.
     let mut duplicates = DestinationDuplicateSet::new();
-    let opened = onion::open_destination(
-        &current,
-        &destination_secret.to_bytes(),
-        &mut duplicates,
-    )
-    .expect("the destination opens the destination layer");
+    let opened = onion::open_destination(&current, &destination_secret.to_bytes(), &mut duplicates)
+        .expect("the destination opens the destination layer");
     assert_eq!(opened.payload, payload);
     assert_eq!(opened.route_id, built.route.route_id);
 

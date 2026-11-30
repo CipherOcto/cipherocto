@@ -410,7 +410,10 @@ mod wire_tests {
         };
         let bytes = instructions.to_bytes();
         assert_eq!(bytes.len(), 96);
-        assert_eq!(NextHopInstructions::from_bytes(&bytes).unwrap(), instructions);
+        assert_eq!(
+            NextHopInstructions::from_bytes(&bytes).unwrap(),
+            instructions
+        );
         let mut bad = bytes;
         bad[95] = 1;
         assert!(matches!(
@@ -983,24 +986,10 @@ mod types_tests {
     #[test]
     fn test_onion_route_derive_id_deterministic() {
         let id1 = OnionRoute::derive_route_id(
-            &[1u8; 32],
-            100,
-            3,
-            &[2u8; 32],
-            &[3u8; 32],
-            500,
-            &[4u8; 32],
-            &[5u8; 32],
+            &[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500, &[4u8; 32], &[5u8; 32],
         );
         let id2 = OnionRoute::derive_route_id(
-            &[1u8; 32],
-            100,
-            3,
-            &[2u8; 32],
-            &[3u8; 32],
-            500,
-            &[4u8; 32],
-            &[5u8; 32],
+            &[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500, &[4u8; 32], &[5u8; 32],
         );
         assert_eq!(id1, id2);
     }
@@ -1008,24 +997,10 @@ mod types_tests {
     #[test]
     fn test_onion_route_derive_id_different_inputs() {
         let id1 = OnionRoute::derive_route_id(
-            &[1u8; 32],
-            100,
-            3,
-            &[2u8; 32],
-            &[3u8; 32],
-            500,
-            &[4u8; 32],
-            &[5u8; 32],
+            &[1u8; 32], 100, 3, &[2u8; 32], &[3u8; 32], 500, &[4u8; 32], &[5u8; 32],
         );
         let id2 = OnionRoute::derive_route_id(
-            &[1u8; 32],
-            100,
-            4,
-            &[2u8; 32],
-            &[3u8; 32],
-            500,
-            &[4u8; 32],
-            &[5u8; 32],
+            &[1u8; 32], 100, 4, &[2u8; 32], &[3u8; 32], 500, &[4u8; 32], &[5u8; 32],
         );
         assert_ne!(id1, id2);
     }

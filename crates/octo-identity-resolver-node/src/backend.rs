@@ -385,11 +385,9 @@ impl ResolverBackend for RemoteResolverBackend {
                             .to_owned(),
                     )
                 }
-                other => {
-                    octo_ident::ResolverBackendError::Backing(format!(
-                        "request_response_to_peer: {other}"
-                    ))
-                }
+                other => octo_ident::ResolverBackendError::Backing(format!(
+                    "request_response_to_peer: {other}"
+                )),
             })?;
 
         // 6. Decode the reply envelope. The remote resolver replies

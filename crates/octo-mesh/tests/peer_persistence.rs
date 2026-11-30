@@ -173,11 +173,7 @@ fn a_legacy_spelling_is_rekeyed_to_the_canonical_form() {
     // second one.
     add_peer(&canonical, &uri, home, 2).unwrap();
     let peers = list_peers(&PeerFilter::default(), home).unwrap();
-    assert_eq!(
-        peers.len(),
-        1,
-        "two spellings of one peer are one record"
-    );
+    assert_eq!(peers.len(), 1, "two spellings of one peer are one record");
 }
 
 /// RFC-0873 Rule F8: the retired base32 spelling is refused at the

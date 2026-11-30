@@ -283,14 +283,12 @@ fn canonicalize_attestation_did(did: &str) -> Result<String, GovernanceError> {
     //   unverified (Rule F8) rather than guessing a form for it.
     match octo_ident::did_forms::parse_identity_did(did) {
         Ok(canonical) => Ok(canonical.as_str().to_owned()),
-        Err(octo_ident::DidError::LegacyFormExpired) => {
-            Err(GovernanceError::InvalidArgument {
-                reason: format!(
-                    "{did}: the retired base32 spelling must not be recorded in an attestation \
+        Err(octo_ident::DidError::LegacyFormExpired) => Err(GovernanceError::InvalidArgument {
+            reason: format!(
+                "{did}: the retired base32 spelling must not be recorded in an attestation \
                      envelope"
-                ),
-            })
-        }
+            ),
+        }),
         Err(_) => Ok(did.to_owned()),
     }
 }
@@ -863,7 +861,10 @@ mod tests {
         // — the shape RFC-0874 §A2 pins.
         let retired = format!("did:octo:b{}", "a".repeat(52));
         let (session, signer) = attest_session_with_signer(signer_did(), 1_700_000_000);
-        let before = session.attestation_log().len().expect("the log is readable");
+        let before = session
+            .attestation_log()
+            .len()
+            .expect("the log is readable");
 
         let err = attest_v2(
             &session,
@@ -883,7 +884,10 @@ mod tests {
             "the refusal names the retired spelling: {err:?}"
         );
         assert_eq!(
-            session.attestation_log().len().expect("the log is readable"),
+            session
+                .attestation_log()
+                .len()
+                .expect("the log is readable"),
             before,
             "a refused attestation writes no record: the refusal happens before the append"
         );
@@ -910,7 +914,10 @@ mod tests {
         }
 
         let (session, _) = attest_session_with_signer(signer_did(), 1_700_000_000);
-        let before = session.attestation_log().len().expect("the log is readable");
+        let before = session
+            .attestation_log()
+            .len()
+            .expect("the log is readable");
 
         let err = attest_v2(
             &session,
@@ -930,7 +937,10 @@ mod tests {
             "the refusal names the signer: {err:?}"
         );
         assert_eq!(
-            session.attestation_log().len().expect("the log is readable"),
+            session
+                .attestation_log()
+                .len()
+                .expect("the log is readable"),
             before,
             "the refusal writes no record"
         );

@@ -128,7 +128,6 @@ pub trait CapabilitySigner {
     fn public_key_bytes(&self) -> Vec<u8>;
 }
 
-
 /// Blanket impl for `Box<dyn CapabilitySigner>` — enables `Arc<dyn CapabilitySigner>`
 /// to be passed through generic helpers without re-wrapping.
 impl CapabilitySigner for Box<dyn CapabilitySigner + '_> {

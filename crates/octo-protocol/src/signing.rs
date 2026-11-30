@@ -78,8 +78,7 @@ pub fn response_nonce(
     response_payload_kind: &crate::payload_kind::PayloadKindId,
     response_payload: &[u8],
 ) -> [u8; 32] {
-    let mut input =
-        Vec::with_capacity(32 + 32 + 16 + response_payload.len());
+    let mut input = Vec::with_capacity(32 + 32 + 16 + response_payload.len());
     input.extend_from_slice(responder_node_id);
     input.extend_from_slice(request_envelope_id);
     input.extend_from_slice(response_payload_kind.as_bytes());

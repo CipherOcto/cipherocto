@@ -455,9 +455,7 @@ impl WalletIndex {
     /// readable in its pre-migration form — and a panic is neither an
     /// abort nor a readable artifact: it takes the process down and names
     /// nothing the operator can act on.
-    pub(crate) fn check_no_lookup_bearing_legacy_spelling(
-        &self,
-    ) -> Result<(), WalletError> {
+    pub(crate) fn check_no_lookup_bearing_legacy_spelling(&self) -> Result<(), WalletError> {
         for record in &self.records {
             // A **marked** record keeps its spelling by design: its
             // identity could not be re-derived, so there is nothing to

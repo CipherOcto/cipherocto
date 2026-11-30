@@ -376,7 +376,9 @@ async fn remote_backend_addresses_the_resolved_peer_only() {
     let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc_with_peers(
         transport_a,
         resolver_identity(),
-        Arc::new(OnePeer { did: hop_did.clone() }),
+        Arc::new(OnePeer {
+            did: hop_did.clone(),
+        }),
     );
 
     let handler = ResolveChainHandler::new(backend_a);
@@ -404,11 +406,8 @@ async fn remote_backend_refuses_an_unresolvable_hop() {
     let canned = CannedReplySender::new(reply_for_hop(&canonical_did(20)));
     let transport_a = Arc::new(octo_transport::NodeTransport::new(vec![canned.clone()]));
     // The directory knows no peer by that name.
-    let backend_a: Arc<dyn ResolverBackend> = RemoteResolverBackend::arc_with_peers(
-        transport_a,
-        resolver_identity(),
-        Arc::new(NoPeers),
-    );
+    let backend_a: Arc<dyn ResolverBackend> =
+        RemoteResolverBackend::arc_with_peers(transport_a, resolver_identity(), Arc::new(NoPeers));
 
     let handler = ResolveChainHandler::new(backend_a);
     let req = ChainResolveRequest {

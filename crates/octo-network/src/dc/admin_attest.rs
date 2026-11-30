@@ -647,8 +647,7 @@ mod tests {
         let proof = fresh_proof(operator_pk, 100);
         let gb = bound_binding([0xFFu8; 32]);
 
-        let result =
-            bind_domain_coordinator("not-a-canonical-did", &operator_pk, &gb, &proof, 150);
+        let result = bind_domain_coordinator("not-a-canonical-did", &operator_pk, &gb, &proof, 150);
         let updated = result.expect("bind on the supplied key");
         assert_eq!(updated.domain_coordinator_id, operator_pk);
     }

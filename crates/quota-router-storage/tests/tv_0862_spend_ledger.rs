@@ -1042,7 +1042,12 @@ fn marked_rows(ledger: &StoolapSpendLedger) -> Vec<(String, String)> {
         .unverified_markers()
         .expect("the markers are readable")
         .into_iter()
-        .map(|marker| (marker.stored_identity.clone(), marker.reason.as_str().to_owned()))
+        .map(|marker| {
+            (
+                marker.stored_identity.clone(),
+                marker.reason.as_str().to_owned(),
+            )
+        })
         .collect()
 }
 
@@ -1306,7 +1311,9 @@ fn tv_0862_14c_a_row_that_cannot_be_canonicalized_is_marked_and_the_migration_co
     // And the marked row is **excluded from the verified aggregate** and
     // **reported**.
     assert_eq!(
-        ledger.verified_balance_total().expect("the verified aggregate"),
+        ledger
+            .verified_balance_total()
+            .expect("the verified aggregate"),
         222,
         "the marked row's balance is not in the verified aggregate"
     );

@@ -283,13 +283,13 @@ fn tv_id8_identity_rotate_dry_run_bypasses_confirmation() {
 /// continues.
 #[test]
 fn tv_id14_identity_list_reports_the_marked_records() {
-    let home = std::env::temp_dir().join(format!(
-        "octo-cli-marked-{}",
-        std::process::id()
-    ));
+    let home = std::env::temp_dir().join(format!("octo-cli-marked-{}", std::process::id()));
     std::fs::create_dir_all(&home).expect("create the home");
     let wide: Vec<u8> = vec![0x77u8; 48];
-    let did = format!("did:octo:{}", wide.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let did = format!(
+        "did:octo:{}",
+        wide.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    );
     let index = serde_json::json!({
         "version": 1,
         "active_did": null,
@@ -344,7 +344,8 @@ fn tv_id14_identity_list_reports_the_marked_records() {
         "the reason names the classification: {stdout}"
     );
     assert_eq!(
-        unverified[0]["did"], did.as_str(),
+        unverified[0]["did"],
+        did.as_str(),
         "the report names the record: {stdout}"
     );
 

@@ -77,9 +77,10 @@ pub fn carrier_max_payload(platform: PlatformType) -> Option<usize> {
         PlatformType::Bluesky => 221,
         PlatformType::Twitter => 206,
         // No finite ceiling.
-        PlatformType::Webhook | PlatformType::NativeP2P | PlatformType::Quic | PlatformType::Tcp => {
-            return None
-        }
+        PlatformType::Webhook
+        | PlatformType::NativeP2P
+        | PlatformType::Quic
+        | PlatformType::Tcp => return None,
         // Character-valued ceilings, not byte ceilings.
         PlatformType::Reddit
         | PlatformType::WeChat

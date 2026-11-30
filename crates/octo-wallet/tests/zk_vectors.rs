@@ -317,7 +317,8 @@ fn tv4_public_input_mismatch_detected() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV4");
+    let bundle =
+        mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV4");
 
     let qr = qr_bundle_from(&bundle);
     // Corrupt the expected ask_id and call verify.
@@ -349,8 +350,14 @@ fn tv5_casm_drift_detected_at_mint() {
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
     let wrong_casm = [0u8; 32];
-    let err = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), wrong_casm)
-        .expect_err("TV5 mint must reject on casm drift");
+    let err = mint_with_zk(
+        NodeType::SelfHost,
+        &witness,
+        &pi,
+        &holder_key(118),
+        wrong_casm,
+    )
+    .expect_err("TV5 mint must reject on casm drift");
     assert!(
         matches!(err, octo_cap_zk::ZkMintError::CasmHashMismatch { .. }),
         "TV5 mint expected CasmHashMismatch, got {err:?}"
@@ -363,7 +370,8 @@ fn tv5_casm_drift_detected_at_verify() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let bundle = mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV5v");
+    let bundle =
+        mint_with_zk(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm).expect("mint TV5v");
 
     let qr = qr_bundle_from(&bundle);
     let wrong_casm = [0u8; 32];
@@ -391,7 +399,8 @@ fn tv6_tampered_stark_proof_rejected() {
     let casm = bundled_casm_hash();
     let witness = witness_from_tv1_fixture();
     let pi = public_inputs_tv1();
-    let mut bundle = mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
+    let mut bundle =
+        mint_with_stub_proof(NodeType::SelfHost, &witness, &pi, &holder_key(118), casm);
     assert_eq!(
         bundle.stark_proof.len(),
         32,
@@ -510,7 +519,7 @@ fn tv8_cross_impl_two_prover_paths_byte_equivalent() {
         casm,
         &[[0x42; 32]],
     )
-        .expect("A");
+    .expect("A");
     assert_eq!(
         path_a.stark_proof.len(),
         32,
@@ -962,13 +971,13 @@ fn tv9_ed25519_holder_signature_verify() {
     let mut msg = Vec::with_capacity(32 + 32 + 32);
     msg.extend_from_slice(&[0x22; 32]); // cap_root_hash
     msg.extend_from_slice(&[0x33; 32]); // invocation_hash
-    // 32-byte holder field. RFC-0873 Rule F8: this used to be 31 bytes of
-    // the made-up name `did:octo:holder-vector-tv9-ed25519` padded with a
-    // zero byte — a bare literal that no identity form owns, and a DID
-    // truncated to 31 bytes is not a DID at all. The field is now the
-    // BLAKE3 digest of a real canonical identity DID, which is a
-    // deterministic 32-byte value derived from an identity the substrate
-    // owns.
+                                        // 32-byte holder field. RFC-0873 Rule F8: this used to be 31 bytes of
+                                        // the made-up name `did:octo:holder-vector-tv9-ed25519` padded with a
+                                        // zero byte — a bare literal that no identity form owns, and a DID
+                                        // truncated to 31 bytes is not a DID at all. The field is now the
+                                        // BLAKE3 digest of a real canonical identity DID, which is a
+                                        // deterministic 32-byte value derived from an identity the substrate
+                                        // owns.
     let holder_field = blake3::hash(sample_did(120).as_bytes());
     let did_bytes: [u8; 32] = *holder_field.as_bytes();
     msg.extend_from_slice(&did_bytes);

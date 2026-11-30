@@ -125,7 +125,9 @@ pub enum CapabilityIssuerNodeError {
     /// The injected dispatcher does not carry this node's own node id
     /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
     /// dispatcher MUST carry that node's own node id).
-    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    #[error(
+        "the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)"
+    )]
     DispatcherNodeIdMismatch,
     /// The node's announce could not be built or broadcast.
     #[error("announce failed: {0}")]
@@ -142,7 +144,6 @@ pub enum CapabilityIssuerNodeError {
 /// config field exposes a ceiling today.
 pub const MAX_TTL_SECS: u64 = 3600;
 
-
 /// The node id the receiver role requires.
 ///
 /// RFC-0875 Rule G5.12: the receiver path's dispatcher carries this node's
@@ -150,7 +151,9 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// `None`. The node id is the 32-byte public key, so an absent identity —
 /// or one whose key is any other length — leaves the receiver role without
 /// one. That is a misconfiguration, and it is reported at construction.
-fn required_node_id(config: &CapabilityIssuerNodeConfig) -> Result<[u8; 32], CapabilityIssuerNodeError> {
+fn required_node_id(
+    config: &CapabilityIssuerNodeConfig,
+) -> Result<[u8; 32], CapabilityIssuerNodeError> {
     config
         .identity
         .as_ref()
@@ -540,11 +543,10 @@ impl octo_protocol::node::SpecializedNode for CapabilityIssuerNode {
         })?;
         // RFC-0872 A6: the response carries the pairing's response kind, not
         // the request's kind.
-        let response_kind =
-            octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
-                .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
-                    envelope.payload_kind.0,
-                ))?;
+        let response_kind = octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
+            .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
+                envelope.payload_kind.0,
+            ))?;
         let node_id = self.node_id().ok_or_else(|| {
             octo_protocol::ProtocolError::AuthorizationFailed(
                 "this node has no node id and cannot answer".to_owned(),
@@ -705,7 +707,6 @@ mod tests {
             network_secret: [0x42u8; 32],
         }
     }
-
 
     /// The holder's signing key — a fixed seed, so the fixture is the same
     /// on every run.
@@ -917,8 +918,7 @@ mod tests {
             fixture_from_did(),
             RecipientRef::Direct(fixture_node_id()),
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            signed_issue_request([0xab; 32]).to_borsh()
-            .unwrap(),
+            signed_issue_request([0xab; 32]).to_borsh().unwrap(),
             vec![],
             next_nonce(),
             0, // expired: the epoch is in the past
@@ -939,8 +939,7 @@ mod tests {
             fixture_from_did(),
             RecipientRef::Direct([0xEE; 32]),
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            signed_issue_request([0xab; 32]).to_borsh()
-            .unwrap(),
+            signed_issue_request([0xab; 32]).to_borsh().unwrap(),
             vec![],
             next_nonce(),
             live_expiry(),
@@ -985,8 +984,7 @@ mod tests {
         let node = CapabilityIssuerNode::new(test_config()).expect("node");
         let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_ISSUE,
-            signed_issue_request([0xab; 32]).to_borsh()
-            .unwrap(),
+            signed_issue_request([0xab; 32]).to_borsh().unwrap(),
         );
         node.handle_envelope(&envelope)
             .expect("the first delivery reaches the handler");

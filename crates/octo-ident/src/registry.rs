@@ -140,8 +140,7 @@ pub fn canonical_hash_for_key(public_key: &[u8; 32]) -> [u8; 32] {
 #[must_use]
 pub fn hash_key_pair_is_consistent(canonical_hash: &[u8; 32], public_key: &[u8; 32]) -> bool {
     use crate::DidCodec;
-    canonical_hash == public_key
-        || crate::CanonicalCodec::mint(public_key).hash == *canonical_hash
+    canonical_hash == public_key || crate::CanonicalCodec::mint(public_key).hash == *canonical_hash
 }
 
 /// Errors returned by `DidRegistry` operations.
@@ -221,8 +220,7 @@ pub trait DidRegistry: Send + Sync + 'static {
     ///   the key passed.
     /// - `DidRegistryError::AlreadyRevoked` if a revoked record exists.
     /// - `DidRegistryError::Storage` on underlying storage failure.
-    fn register(&self, public_key: &[u8; 32], doc: DidDocument)
-        -> Result<(), DidRegistryError>;
+    fn register(&self, public_key: &[u8; 32], doc: DidDocument) -> Result<(), DidRegistryError>;
 
     /// Resolve a `canonical_hash` to its `DidDocument`.
     ///

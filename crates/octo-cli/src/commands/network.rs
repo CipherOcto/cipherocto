@@ -3768,9 +3768,7 @@ fn network_node_bind(args: &NodeBindArgs, cli: &Octo) -> Result<(), OctoCliError
                     .to_string(),
             });
         }
-        let holder = octo_network::specialized::node_record::HolderDid::from_key(
-            &node_own_key()?,
-        );
+        let holder = octo_network::specialized::node_record::HolderDid::from_key(&node_own_key()?);
         match store.bind_to_did(&args.node_id, &holder) {
             Ok(()) => {}
             Err(node_err) => {

@@ -75,7 +75,8 @@ fn register_resolve_round_trip_preserves_rich_fields() {
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let hash = sample_hash(0x10);
     let doc = rich_doc(0x10);
-    reg.register(&sample_pk(0x10), doc.clone()).expect("register");
+    reg.register(&sample_pk(0x10), doc.clone())
+        .expect("register");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     assert_eq!(resolved.public_key, doc.public_key);
     assert_eq!(resolved.service_endpoints, doc.service_endpoints);
@@ -96,7 +97,8 @@ fn migrated_document_still_resolves_with_a_verification_method() {
     first.revoked_at = Some(1_700_000_000);
     doc.verification_methods[0] = first;
 
-    reg.register(&sample_pk(0x30), doc.clone()).expect("register");
+    reg.register(&sample_pk(0x30), doc.clone())
+        .expect("register");
     let resolved = reg.resolve(&hash).expect("resolve").expect("present");
     assert_eq!(resolved.verification_methods.len(), 2);
     assert_eq!(
@@ -117,7 +119,8 @@ fn listed_documents_carry_their_verification_methods() {
     // downgrade as the resolver path, reached by a shorter route.
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let doc = rich_doc(0x40);
-    reg.register(&sample_pk(0x40), doc.clone()).expect("register");
+    reg.register(&sample_pk(0x40), doc.clone())
+        .expect("register");
 
     let listed = reg.list().expect("list");
     assert_eq!(listed.len(), 1);
@@ -142,7 +145,8 @@ fn listed_documents_report_per_key_revocation() {
     revoked_first.revoked_at = Some(1_700_000_000);
     doc.verification_methods[0] = revoked_first;
 
-    reg.register(&sample_pk(0x50), doc.clone()).expect("register");
+    reg.register(&sample_pk(0x50), doc.clone())
+        .expect("register");
     let listed = reg.list().expect("list");
     assert!(listed[0].verification_methods[0].is_revoked());
     assert!(!listed[0].verification_methods[1].is_revoked());
@@ -152,7 +156,8 @@ fn listed_documents_report_per_key_revocation() {
 fn register_upsert_overwrites_rich_fields() {
     let reg = StoolapDidRegistry::open_in_memory().expect("open");
     let hash = sample_hash(0x20);
-    reg.register(&sample_pk(0x20), rich_doc(0x20)).expect("register #1");
+    reg.register(&sample_pk(0x20), rich_doc(0x20))
+        .expect("register #1");
     // The upsert keeps the **same key** and changes the rich fields. A
     // different key under the same hash is refused by A5 (RFC-0873 Rule F7),
     // so the "second registration wins" vector has to move the rich fields
@@ -168,10 +173,7 @@ fn register_upsert_overwrites_rich_fields() {
     // Second registration wins on all rich fields.
     assert_eq!(resolved.service_endpoints, updated.service_endpoints);
     assert_eq!(resolved.controllers, updated.controllers);
-    assert_eq!(
-        resolved.verification_methods,
-        updated.verification_methods
-    );
+    assert_eq!(resolved.verification_methods, updated.verification_methods);
     assert_eq!(
         resolved.capability_delegations,
         updated.capability_delegations
@@ -237,7 +239,8 @@ fn register_with_max_service_endpoints() {
             .unwrap(),
         );
     }
-    reg.register(&sample_pk(0x40), doc.clone()).expect("register max");
+    reg.register(&sample_pk(0x40), doc.clone())
+        .expect("register max");
     let resolved = reg
         .resolve(&sample_hash(0x40))
         .expect("resolve")
@@ -262,7 +265,8 @@ fn register_with_max_verification_methods() {
             CustodyPosture::Hardware,
         ));
     }
-    reg.register(&sample_pk(0x50), doc.clone()).expect("register max");
+    reg.register(&sample_pk(0x50), doc.clone())
+        .expect("register max");
     let resolved = reg
         .resolve(&sample_hash(0x50))
         .expect("resolve")

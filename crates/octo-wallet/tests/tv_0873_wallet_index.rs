@@ -166,8 +166,7 @@ fn tv_0873_07_the_wallet_index_migration_is_idempotent() {
     let outcome = octo_wallet::index_migration::migrate_index_to_v2(&index_after_first)
         .expect("migrate an already-migrated index");
     assert_eq!(
-        outcome.index.version,
-        WALLET_INDEX_VERSION,
+        outcome.index.version, WALLET_INDEX_VERSION,
         "the migrated index stays at the current version"
     );
     let twice = serde_json::to_vec(&outcome.index).expect("serialize the twice-migrated index");
@@ -467,7 +466,10 @@ fn the_active_pointer_is_rewritten_to_the_canonical_did() {
     let _ = WalletStore::open_at(&tmp.0).expect("open migrates");
     let index = store_index(&tmp.0);
 
-    let active = index.active_did.as_ref().expect("the active pointer survives");
+    let active = index
+        .active_did
+        .as_ref()
+        .expect("the active pointer survives");
     assert_eq!(
         active.as_str(),
         canonical_did(&KEY_A),
@@ -535,7 +537,10 @@ fn the_old_to_new_mapping_is_recorded_in_the_index_file() {
     let index = store_index(&tmp.0);
 
     assert_eq!(
-        index.old_to_new.get(&legacy_did(&KEY_A)).map(String::as_str),
+        index
+            .old_to_new
+            .get(&legacy_did(&KEY_A))
+            .map(String::as_str),
         Some(canonical_did(&KEY_A).as_str()),
         "the mapping records the legacy DID and the canonical DID"
     );

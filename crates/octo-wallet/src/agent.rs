@@ -103,23 +103,21 @@ static AGENT_REGISTRY: OnceLock<Mutex<AgentRegistryState>> = OnceLock::new();
 /// in-memory map starts empty and the first mutation's persist step
 /// re-resolves the wallet root lazily).
 pub(crate) fn registry() -> &'static Mutex<AgentRegistryState> {
-    AGENT_REGISTRY.get_or_init(|| {
-        match hydrate_from_disk() {
-            Ok(hydrated) => Mutex::new(AgentRegistryState {
-                records: hydrated.records,
-                wallet_root: Some(hydrated.wallet_root),
-                old_to_new_agent_id: hydrated.old_to_new_agent_id,
-                untouched_holder_dids: hydrated.untouched_holder_dids,
-                hydration_error: None,
-            }),
-            Err(e) => Mutex::new(AgentRegistryState {
-                records: BTreeMap::new(),
-                wallet_root: None,
-                old_to_new_agent_id: BTreeMap::new(),
-                untouched_holder_dids: Vec::new(),
-                hydration_error: Some(e.to_string()),
-            }),
-        }
+    AGENT_REGISTRY.get_or_init(|| match hydrate_from_disk() {
+        Ok(hydrated) => Mutex::new(AgentRegistryState {
+            records: hydrated.records,
+            wallet_root: Some(hydrated.wallet_root),
+            old_to_new_agent_id: hydrated.old_to_new_agent_id,
+            untouched_holder_dids: hydrated.untouched_holder_dids,
+            hydration_error: None,
+        }),
+        Err(e) => Mutex::new(AgentRegistryState {
+            records: BTreeMap::new(),
+            wallet_root: None,
+            old_to_new_agent_id: BTreeMap::new(),
+            untouched_holder_dids: Vec::new(),
+            hydration_error: Some(e.to_string()),
+        }),
     })
 }
 
@@ -158,10 +156,8 @@ fn hydrate_from_disk() -> Result<HydratedRegistry, WalletError> {
     // `did:octo:determinism-<uuid>` is not an identity, and rewriting
     // it would break the agent path's own equality check. No production
     // path writes such a value; it appears in test fixtures only.
-    let migrated = agent_persist::migrate_registry_to_canonical(
-        &persisted,
-        &store.canonical_did_by_key(),
-    );
+    let migrated =
+        agent_persist::migrate_registry_to_canonical(&persisted, &store.canonical_did_by_key());
     let persisted = migrated.registry;
     let untouched_holder_dids = migrated.untouched_holder_dids;
 
@@ -887,19 +883,17 @@ pub(crate) fn register_into_state(
 /// holder that cannot be read as an identity compares as "not the same",
 /// so a non-identity placeholder never blocks a registration.
 #[must_use]
-pub fn existing_agent_id<'a, I>(
-    entries: I,
-    manifest_id: Uuid,
-    holder_did: &str,
-) -> Option<Uuid>
+pub fn existing_agent_id<'a, I>(entries: I, manifest_id: Uuid, holder_did: &str) -> Option<Uuid>
 where
     I: IntoIterator<Item = (Uuid, &'a AgentManifest, &'a str)>,
 {
-    entries.into_iter().find_map(|(key, manifest, record_holder)| {
-        (manifest.manifest_id == manifest_id
-            && octo_ident::did_forms::identity_dids_equal(record_holder, holder_did))
-        .then_some(key)
-    })
+    entries
+        .into_iter()
+        .find_map(|(key, manifest, record_holder)| {
+            (manifest.manifest_id == manifest_id
+                && octo_ident::did_forms::identity_dids_equal(record_holder, holder_did))
+            .then_some(key)
+        })
 }
 
 /// The agents whose stored manifest carries a **stale signature**.
@@ -923,7 +917,12 @@ pub fn stale_signature_agents() -> Vec<(Uuid, String)> {
                 .records
                 .values()
                 .filter(|record| record.signature_stale)
-                .map(|record| (record.manifest.manifest_id, record.holder_did.as_str().to_owned()))
+                .map(|record| {
+                    (
+                        record.manifest.manifest_id,
+                        record.holder_did.as_str().to_owned(),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default()

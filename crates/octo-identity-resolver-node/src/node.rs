@@ -198,7 +198,9 @@ pub enum IdentityResolverNodeError {
     /// The injected dispatcher does not carry this node's own node id
     /// (RFC-0875 Rule G5.12, second paragraph: the receiver path's
     /// dispatcher MUST carry that node's own node id).
-    #[error("the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)")]
+    #[error(
+        "the injected dispatcher does not carry this node's own node id (RFC-0875 Rule G5.12)"
+    )]
     DispatcherNodeIdMismatch,
     /// The node's announce could not be built or broadcast.
     #[error("announce failed: {0}")]
@@ -223,7 +225,9 @@ pub const MAX_TTL_SECS: u64 = 3600;
 /// `None`. The node id is the 32-byte public key, so an absent identity —
 /// or one whose key is any other length — leaves the receiver role without
 /// one. That is a misconfiguration, and it is reported at construction.
-fn required_node_id(config: &IdentityResolverNodeConfig) -> Result<[u8; 32], IdentityResolverNodeError> {
+fn required_node_id(
+    config: &IdentityResolverNodeConfig,
+) -> Result<[u8; 32], IdentityResolverNodeError> {
     config
         .identity
         .as_ref()
@@ -771,11 +775,10 @@ impl octo_protocol::node::SpecializedNode for IdentityResolverNode {
         })?;
         // RFC-0872 A6: the response carries the pairing's response kind, not
         // the request's kind.
-        let response_kind =
-            octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
-                .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
-                    envelope.payload_kind.0,
-                ))?;
+        let response_kind = octo_protocol::payload_kind::response_kind_for(&envelope.payload_kind)
+            .ok_or(octo_protocol::ProtocolError::UnknownPayloadKind(
+                envelope.payload_kind.0,
+            ))?;
         let node_id = self.node_id().ok_or_else(|| {
             octo_protocol::ProtocolError::AuthorizationFailed(
                 "this node has no node id and cannot answer".to_owned(),
@@ -945,7 +948,8 @@ mod tests {
             transport: fresh_transport(),
             identity: Some(active_identity()),
             ..IdentityResolverNodeConfig::default()
-        }).expect("node")
+        })
+        .expect("node")
     }
 
     /// Put a DID straight into the node's registry, bypassing the write
@@ -993,7 +997,6 @@ mod tests {
             "the refusal must name the missing coordinator, got: {message}"
         );
     }
-
 
     /// The revoker's signing key — a fixed seed, so the fixture is the same
     /// on every run.

@@ -356,7 +356,10 @@ fn an_already_canonical_holder_did_is_left_untouched_and_not_reported() {
         .records
         .get(&old_agent_id)
         .expect("the entry keeps its id");
-    assert_eq!(record.holder_did, canonical, "the canonical form is unchanged");
+    assert_eq!(
+        record.holder_did, canonical,
+        "the canonical form is unchanged"
+    );
 }
 
 /// A **signature-form** holder DID is left untouched — and is not

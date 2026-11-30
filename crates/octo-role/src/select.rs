@@ -894,14 +894,10 @@ mod tests {
         );
         let store = BindingStore::new();
 
-        let binding = select_with_chain_id(
-            "builder",
-            &legacy,
-            &signer,
-            &default_chain_id(),
-            &store,
-        )
-        .expect("the role-selection path must read a did:octo:b… operator DID without error");
+        let binding =
+            select_with_chain_id("builder", &legacy, &signer, &default_chain_id(), &store).expect(
+                "the role-selection path must read a did:octo:b… operator DID without error",
+            );
 
         // The binding carries the **canonical** form (Rule F11), not the
         // spelling that arrived.
@@ -913,7 +909,8 @@ mod tests {
 
     #[test]
     fn select_returns_role_not_found_on_missing() {
-        let pk = [1u8; 32];        let signer = TestSigner { pk };
+        let pk = [1u8; 32];
+        let signer = TestSigner { pk };
         let did = octo_ident::did_forms::canonical_did_from_key(&pk).to_string();
         let store = BindingStore::new();
 

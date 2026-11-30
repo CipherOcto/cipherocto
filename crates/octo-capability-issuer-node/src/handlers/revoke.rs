@@ -163,10 +163,11 @@ impl<'a> RevokeHandler<'a> {
                 req.cap_root_hash
             )
         };
-        Ok(
-            HandlerOutput::response(payload, octo_protocol::payload_kind::CAPABILITY_REVOKE_RESPONSE)
-                .with_note(note),
+        Ok(HandlerOutput::response(
+            payload,
+            octo_protocol::payload_kind::CAPABILITY_REVOKE_RESPONSE,
         )
+        .with_note(note))
     }
 }
 

@@ -220,11 +220,7 @@ impl std::error::Error for CoverPolicyError {}
 /// `Burst` has **no** defined behaviour: §6.3 specifies no burst model and
 /// no detection threshold, and `sensitivity` carries no defined meaning
 /// until §Future Work's F15 specifies it. A source MUST NOT invent one.
-pub fn cover_rate(
-    live_traffic_rate: u32,
-    min_rate: u32,
-    cover_ratio: u16,
-) -> u32 {
+pub fn cover_rate(live_traffic_rate: u32, min_rate: u32, cover_ratio: u16) -> u32 {
     // The product is computed in 64 bits and the result is **saturated**,
     // not truncated: `live_traffic_rate * cover_ratio / 10000` can exceed
     // `u32::MAX` (a live rate of 1e9 with the largest ratio gives about
@@ -240,10 +236,7 @@ pub fn cover_rate(
 ///
 /// The `Burst` variant yields **zero**: this revision specifies no burst
 /// model, so there is no burst traffic to emit.
-pub fn cover_rate_for_policy(
-    policy: &CoverPolicy,
-    live_traffic_rate: u32,
-) -> u32 {
+pub fn cover_rate_for_policy(policy: &CoverPolicy, live_traffic_rate: u32) -> u32 {
     use CoverPolicy;
     match policy {
         CoverPolicy::Constant { min_rate } => cover_rate(live_traffic_rate, *min_rate, 0),

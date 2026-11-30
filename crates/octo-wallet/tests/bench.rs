@@ -137,14 +137,14 @@ fn proof_gen_latency_self_host_under_2s_10k_trace() {
 
     let start = Instant::now();
     let bundle = mint_with_zk_and_signers(
-            NodeType::SelfHost,
-            &witness,
-            &pi,
-            &octo_ident::test_helpers::sample_public_key(179),
-            casm,
-            &signers,
-        )
-        .expect("batch mint");
+        NodeType::SelfHost,
+        &witness,
+        &pi,
+        &octo_ident::test_helpers::sample_public_key(179),
+        casm,
+        &signers,
+    )
+    .expect("batch mint");
     let elapsed_ms = start.elapsed().as_millis();
     let proof_size = bundle.stark_proof.len();
 
@@ -198,15 +198,15 @@ fn verify_latency_under_100ms() {
     let pi = build_public_inputs();
     let signers: Vec<[u8; 32]> = vec![[0x42; 32]];
 
-    let bundle =
-        mint_with_zk_and_signers(
-            NodeType::SelfHost,
-            &witness,
-            &pi,
-            &octo_ident::test_helpers::sample_public_key(179),
-            casm,
-            &signers,
-        ).expect("mint");
+    let bundle = mint_with_zk_and_signers(
+        NodeType::SelfHost,
+        &witness,
+        &pi,
+        &octo_ident::test_helpers::sample_public_key(179),
+        casm,
+        &signers,
+    )
+    .expect("mint");
     let qr = qr_bundle_from(&bundle);
 
     let start = Instant::now();
@@ -247,15 +247,15 @@ fn proof_size_50_to_500kb() {
     let pi = build_public_inputs();
     let signers: Vec<[u8; 32]> = vec![[0x42; 32]];
 
-    let bundle =
-        mint_with_zk_and_signers(
-            NodeType::SelfHost,
-            &witness,
-            &pi,
-            &octo_ident::test_helpers::sample_public_key(179),
-            casm,
-            &signers,
-        ).expect("mint");
+    let bundle = mint_with_zk_and_signers(
+        NodeType::SelfHost,
+        &witness,
+        &pi,
+        &octo_ident::test_helpers::sample_public_key(179),
+        casm,
+        &signers,
+    )
+    .expect("mint");
     let proof_size = bundle.stark_proof.len();
 
     // **Mission 0958-b S2 (2026-08-05):** runtime dispatch on

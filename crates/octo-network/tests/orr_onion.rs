@@ -30,15 +30,18 @@ use octo_network::orr::route;
 use octo_network::orr::session::{self, RelayReplayState};
 use octo_network::orr::types::{
     self, DestinationDescriptor, DiversityScores, HopRecord, NextHopInstructions, OnionRoute,
-    OuterHeader, RouteCommitment, TransportVector, HOP_RECORD_LEN,
-    INSTRUCTION_BLOCK_LEN, OUTER_HEADER_LEN, PROTOCOL_VERSION,
+    OuterHeader, RouteCommitment, TransportVector, HOP_RECORD_LEN, INSTRUCTION_BLOCK_LEN,
+    OUTER_HEADER_LEN, PROTOCOL_VERSION,
 };
 
 // ---------------------------------------------------------------- helpers
 
 fn hex(s: &str) -> Vec<u8> {
     let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    assert!(clean.len().is_multiple_of(2), "hex string has an odd length");
+    assert!(
+        clean.len().is_multiple_of(2),
+        "hex string has an odd length"
+    );
     (0..clean.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).expect("valid hex"))
@@ -296,10 +299,7 @@ fn vector_1_the_route_id_binds_the_ordered_hop_list() {
 
     // The negative half: hop 1's gateway id changes, and the route id changes.
     let mut broken = leaves.clone();
-    broken[1] = types::hop_leaf(
-        &repeated(0x07),
-        &transport_vector_roots(&common)[1],
-    );
+    broken[1] = types::hop_leaf(&repeated(0x07), &transport_vector_roots(&common)[1]);
     let broken_root = types::layered_route_root(&broken);
     assert_eq!(
         hex32("87fda88bfb5e71d2d87a2146b7036649a6fc08473dcf79401367d15863bf140b"),
@@ -564,13 +564,8 @@ fn vector_5_the_route_commitment() {
     let leaves = leaves(&common);
     let tvrs = transport_vector_roots(&common);
     let root = types::layered_route_root(&leaves);
-    let commitment = types::route_commitment(
-        &leaves,
-        &tvrs,
-        &common.diversity,
-        &root,
-        common.route_epoch,
-    );
+    let commitment =
+        types::route_commitment(&leaves, &tvrs, &common.diversity, &root, common.route_epoch);
     assert_eq!(
         hex32("166efb0e211bf2f199117b5fa5822bcbcd037f64efef739cca1fa31ff70604e1"),
         commitment
@@ -851,13 +846,10 @@ fn a_relay_opens_its_layer_and_the_destination_opens_the_payload() {
         ));
         secret.diffie_hellman(&peer).to_bytes()
     };
-    let dest_key = session::destination_key(
-        &dest_shared,
-        &built.route.route_id,
-        &built.message_id,
-    )
-    .unwrap();
-    let nonce = session::destination_nonce(&dest_key, &built.route.route_id, &built.message_id).unwrap();
+    let dest_key =
+        session::destination_key(&dest_shared, &built.route.route_id, &built.message_id).unwrap();
+    let nonce =
+        session::destination_nonce(&dest_key, &built.route.route_id, &built.message_id).unwrap();
     let aad = session::aad(
         session::DESTINATION_HOP_INDEX,
         &built.route.route_id,
@@ -903,7 +895,10 @@ fn a_replayed_envelope_is_refused_before_any_decryption() {
         &mut state,
         None,
     );
-    assert!(matches!(second, Err(octo_network::orr::OrrError::ReplayDetected { .. })));
+    assert!(matches!(
+        second,
+        Err(octo_network::orr::OrrError::ReplayDetected { .. })
+    ));
 }
 
 #[test]
@@ -1416,16 +1411,26 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
 
     // The destination alone opens the destination layer.
     let mut duplicates = session::DestinationDuplicateSet::new();
-    let opened = onion::open_destination(&current, &common.destination_static_private, &mut duplicates)
-        .expect("the destination opens the destination layer");
+    let opened = onion::open_destination(
+        &current,
+        &common.destination_static_private,
+        &mut duplicates,
+    )
+    .expect("the destination opens the destination layer");
     assert_eq!(opened.payload, common.payload);
     assert_eq!(opened.route_id, built.route.route_id);
 
     // The pair is now spent: a second delivery is a duplicate.
-    let again =
-        onion::open_destination(&current, &common.destination_static_private, &mut duplicates);
+    let again = onion::open_destination(
+        &current,
+        &common.destination_static_private,
+        &mut duplicates,
+    );
     assert!(
-        matches!(again, Err(octo_network::orr::OrrError::ReplayDetected { .. })),
+        matches!(
+            again,
+            Err(octo_network::orr::OrrError::ReplayDetected { .. })
+        ),
         "a delivered message MUST be delivered once"
     );
 }
@@ -1933,7 +1938,10 @@ fn the_relay_read_floor_is_the_rfc_s_670_bytes() {
         None,
     );
     assert!(
-        matches!(result, Err(octo_network::orr::OrrError::MalformedEnvelope { .. })),
+        matches!(
+            result,
+            Err(octo_network::orr::OrrError::MalformedEnvelope { .. })
+        ),
         "an envelope under the read floor MUST be a malformed-envelope drop"
     );
     assert_eq!(state.cache_len(), 0);

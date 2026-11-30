@@ -302,7 +302,10 @@ mod tests {
             canonical_did_from_key(&PK)
         );
         assert!(identity_dids_equal(&marked, &unmarked));
-        assert!(identity_dids_equal(&marked, canonical_did_from_key(&PK).as_str()));
+        assert!(identity_dids_equal(
+            &marked,
+            canonical_did_from_key(&PK).as_str()
+        ));
     }
 
     /// TV-0873-3 — the signature form is not the canonical form.
@@ -328,10 +331,19 @@ mod tests {
     /// The legacy forms embed the key; the canonical form does not.
     #[test]
     fn legacy_forms_embed_the_key() {
-        assert_eq!(legacy_hex_did_to_key(&legacy_marked_hex_did_from_key(&PK)), Some(PK));
-        assert_eq!(legacy_hex_did_to_key(&legacy_unmarked_hex_did_from_key(&PK)), Some(PK));
+        assert_eq!(
+            legacy_hex_did_to_key(&legacy_marked_hex_did_from_key(&PK)),
+            Some(PK)
+        );
+        assert_eq!(
+            legacy_hex_did_to_key(&legacy_unmarked_hex_did_from_key(&PK)),
+            Some(PK)
+        );
         // A canonical DID's payload is a hash — not a key.
-        assert_eq!(legacy_hex_did_to_key(canonical_did_from_key(&PK).as_str()), None);
+        assert_eq!(
+            legacy_hex_did_to_key(canonical_did_from_key(&PK).as_str()),
+            None
+        );
     }
 
     /// A non-hex, non-DID string is rejected, not guessed at.
@@ -341,9 +353,18 @@ mod tests {
             parse_identity_did("did:octo:determinism-abc"),
             Err(DidError::UnrecognizedShape)
         );
-        assert_eq!(parse_identity_did("not-a-did"), Err(DidError::UnrecognizedShape));
-        assert_eq!(parse_identity_did("did:octo:0xzz"), Err(DidError::UnrecognizedShape));
-        assert!(!identity_dids_equal("did:octo:determinism-abc", "did:octo:determinism-abc"));
+        assert_eq!(
+            parse_identity_did("not-a-did"),
+            Err(DidError::UnrecognizedShape)
+        );
+        assert_eq!(
+            parse_identity_did("did:octo:0xzz"),
+            Err(DidError::UnrecognizedShape)
+        );
+        assert!(!identity_dids_equal(
+            "did:octo:determinism-abc",
+            "did:octo:determinism-abc"
+        ));
     }
 
     /// A comparison between two different keys is false, in every spelling.

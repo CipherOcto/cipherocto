@@ -515,10 +515,7 @@ impl DidRegistry for StoolapDidRegistry {
         }
     }
 
-    fn revoke(
-        &self,
-        public_key: &[u8; 32],
-    ) -> Result<(), octo_ident::DidRegistryError> {
+    fn revoke(&self, public_key: &[u8; 32]) -> Result<(), octo_ident::DidRegistryError> {
         // RFC-0975 Rule P3 and Rule G1, on the revoke path too: the row
         // is named by the **derived** identity, so the binding is
         // discharged where the record is stored and not only in the

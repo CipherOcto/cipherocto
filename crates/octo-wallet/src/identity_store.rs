@@ -3736,7 +3736,10 @@ mod tests {
             )
             .expect("register");
         let bystander = rotation_key([0xB1u8; 32]);
-        let bystander_did = bystander.did().expect("the test key is 32 bytes wide, so it has an identity").clone();
+        let bystander_did = bystander
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity")
+            .clone();
         store
             .register(
                 bystander,
@@ -3816,7 +3819,9 @@ mod tests {
             )
             .expect("register the active identity");
         let successor_key = IdentityKey::from_seed([0xB4u8; 32]);
-        let successor_did = successor_key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor_key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         store
             .register(
                 successor_key,
@@ -3842,7 +3847,9 @@ mod tests {
             rotation_id: [0x33u8; 32],
             started_at_unix: 1_700_000_010,
             grace_expires_at_unix: 1_700_000_010 + 86_400,
-            successor_did: IdentityKey::from_seed([0xB6u8; 32]).did().expect("the test key is 32 bytes wide, so it has an identity"),
+            successor_did: IdentityKey::from_seed([0xB6u8; 32])
+                .did()
+                .expect("the test key is 32 bytes wide, so it has an identity"),
             signature_proof: vec![0u8; 64],
         }];
         write_index_atomically(dir.path(), &store.index).expect("persist the target state");
@@ -3957,7 +3964,9 @@ mod tests {
             .unlock("correct-horse-battery-staple", &mut seed_out)
             .expect("unlock");
         let successor = rotation_key([0xACu8; 32]);
-        let successor_did_obj = successor.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did_obj = successor
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         let successor_did = successor_did_obj.clone();
         let proof = handle
             .begin_rotation(successor, "correct-horse-battery-staple", 1_700_000_010)
@@ -4145,7 +4154,9 @@ mod tests {
             )
             .expect("register predecessor");
         let successor_key = IdentityKey::from_seed([0xC2u8; 32]);
-        let successor_did = successor_key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor_key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         // Register the successor too, WITHOUT activating it, so the
         // predecessor stays the active identity and can be rotated.
         store
@@ -4249,7 +4260,9 @@ mod tests {
             .unlock("correct-horse-battery-staple", &mut seed_out)
             .expect("unlock");
         let successor_key = rotation_key([0xD2u8; 32]);
-        let successor_did = successor_key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor_key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         // A REAL rotation, so the event carries a proof that verifies
         // against the rehydrated successor at unlock.
         handle
@@ -4472,7 +4485,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut store = WalletStore::open_at(dir.path()).expect("open_at");
         let key = IdentityKey::from_seed([0xE1u8; 32]);
-        let did = key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let did = key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         store
             .register(key, "correct-horse-battery-staple", true, 1_700_000_000)
             .expect("register");
@@ -4543,7 +4558,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut store = WalletStore::open_at(dir.path()).expect("open_at");
         let key = IdentityKey::from_seed([0xE2u8; 32]);
-        let real_did = key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let real_did = key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         store
             .register(key, "correct-horse-battery-staple", true, 1_700_000_000)
             .expect("register");
@@ -4597,7 +4614,13 @@ mod tests {
         );
         let err = err.to_string();
         assert!(
-            err.contains("public key") && err.contains(impostor.did().expect("the test key is 32 bytes wide, so it has an identity").as_str()),
+            err.contains("public key")
+                && err.contains(
+                    impostor
+                        .did()
+                        .expect("the test key is 32 bytes wide, so it has an identity")
+                        .as_str()
+                ),
             "the refusal must name both DIDs so the operator can see which row is inconsistent. \
              Got {err:?}"
         );
@@ -4706,7 +4729,9 @@ mod tests {
             .expect("register predecessor");
         let predecessor_did = store.active_did().expect("predecessor DID").clone();
         let successor_key = rotation_key([0xE7u8; 32]);
-        let successor_did = successor_key.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor_key
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
 
         let mut seed_out = Vec::new();
         let mut handle = store
@@ -4786,9 +4811,13 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut store = WalletStore::open_at(dir.path()).expect("open_at");
         let key_a = IdentityKey::from_seed([0xA1u8; 32]);
-        let did_a = key_a.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let did_a = key_a
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         let key_b = IdentityKey::from_seed([0xB2u8; 32]);
-        let did_b = key_b.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let did_b = key_b
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         store
             .register(key_a, "correct-horse-battery-staple", true, 1_700_000_000)
             .expect("register A");
@@ -4889,7 +4918,10 @@ mod tests {
         let self_as_successor = IdentityKey::from_seed(seed);
         let active = store.active_did().expect("active DID").clone();
         assert_eq!(
-            self_as_successor.did().expect("the test key is 32 bytes wide, so it has an identity").as_str(),
+            self_as_successor
+                .did()
+                .expect("the test key is 32 bytes wide, so it has an identity")
+                .as_str(),
             active.as_str(),
             "setup: the successor must be the SAME identity as the predecessor, or this \
              vector is not testing self-rotation"
@@ -4967,7 +4999,9 @@ mod tests {
         let other = rotation_key([0xB2u8; 32]);
         let other_pubkey = other.public_key_bytes().to_vec();
         let successor = rotation_key([0xB3u8; 32]);
-        let successor_did = successor.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         store
             .register(
                 predecessor,
@@ -5048,7 +5082,9 @@ mod tests {
             )
             .expect("register predecessor");
         let successor = rotation_key([0xB5u8; 32]);
-        let successor_did = successor.did().expect("the test key is 32 bytes wide, so it has an identity");
+        let successor_did = successor
+            .did()
+            .expect("the test key is 32 bytes wide, so it has an identity");
         let mut seed_out = Vec::new();
         let mut handle = store
             .unlock("correct-horse-battery-staple", &mut seed_out)

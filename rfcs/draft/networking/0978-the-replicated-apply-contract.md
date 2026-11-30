@@ -1,6 +1,6 @@
 # RFC-0978 (Networking): The Replicated Apply Contract — what a peer must be able to believe
 
-> **Status:** **Draft (v0.13)** (2026-11-29). This document states the contract
+> **Status:** **Draft (v0.14)** (2026-11-29). This document states the contract
 > CipherOcto requires of the replication apply path in the Stoolap fork: what a peer
 > must be able to believe about the state it holds after it applies a writer's log.
 > It specifies the requirement, not the fork's internals; the fork implements it under
@@ -22,7 +22,7 @@
 
 ## Status
 
-**Draft (v0.13) — 2026-11-29.**
+**Draft (v0.14) — 2026-11-29.**
 
 **What this RFC is.** RFC-0977 states the propagation model and, in its
 §Substrate Requirements, states ten requirements (S1–S10) on the replication apply
@@ -54,24 +54,65 @@ of requirements that were not themselves blocking, so the tree's only guard on t
 substrate would have disappeared at the moment the document was accepted. v0.2 closes
 every one of those findings. §Adversarial Review records the round and its counts.
 
-**What has landed on the substrate.** The substrate's first slice landed on
-2026-11-29, in the fork's own repository and under the fork's own process. It
-closes four of the twenty-one requirements, and it is the slice that stops the
-apply from lying: the apply now **reports** what it refused instead of dropping
-the entry and reporting success, the crash-recovery path and the replicated
-apply are **separate** rather than one behaviour with a flag on it, a replicated
-`CreateTable` no longer **destroys** the reader's own table, and a peer's table
-name is **refused** unless it is an identifier under the fork's own naming rule.
-The remaining requirements are wire-format and state-shape changes, and they are
-Phases 2 and later.
+**What has landed on the substrate.** The substrate's work lands in the fork's own
+repository and under the fork's own process, one slice at a time. The slices are
+recorded here in the order they landed, and each one names the version that
+recorded it.
 
-**What v0.11 adds.** The authority check's blocker is closed, and it was closed the way everything else the two trees share is closed: the cipherocto tree is the canonical reference, and the substrate depends on it. The revocation record's canonical encoding has **one home** — `crates/octo-protocol`, a leaf that carries neither the storage substrate nor the ZK library — and the substrate reaches it by git, exactly as it reaches `octo-sync`. The two candidate homes were both ruled out: the holder registry's crate depends on the storage substrate, so a substrate depending on it would close a cycle, and the capability crate carries the ZK library, which a database has no business inheriting to check a signature.
+**What v0.4 adds.** The substrate's first slice landed. Four of the twenty-one
+requirements are now met by the fork's own code: the apply reports what it refused
+instead of dropping the entry and reporting success (R9), the crash-recovery path
+and the replicated apply are separate modes rather than one behaviour with a flag
+on it (R16), a replicated create-table no longer destroys the reader's own table
+(R7), and a peer's table name is refused unless it is an identifier under the
+fork's own naming rule (R21). The remaining seventeen are wire-format and
+state-shape changes, and they are Phases 2 to 5.
 
-The **content address function** is pinned at the same time, because it was the last unnamed thing: BLAKE3-256 over a domain-separated prefix, in the shared crate. A record's signed bytes are its canonical encoding with **two** derived slots zeroed — the signature and the address — because a derived value cannot live inside its own preimage. R18's two clauses are now both checkable and neither is vacuous, and v0.11 says which is which.
+**What v0.5 adds.** The substrate's second slice landed, and it closed a gap in
+this contract. The reader now tracks the writer's keys per writer epoch: the
+watermark it reports is the last **contiguous** key it applied, the holes are
+recorded beside it, and it advances only after the apply succeeded and the entry
+was written (R10). The entry carries the writer's epoch and the writer's LSN
+beside this node's own LSN, and a relayed entry keeps the key it was given (R14's
+relay limb). Writing that slice exposed a gap in v0.4: the contract said how the
+watermark advances but never said what the applied LSN **starts** at. v0.5 states
+the base of the run — the snapshot's cut, or the first entry the reader applied —
+and says that the keys below it are not missing, because a reader that joined a
+writer's stream partway through does not hold them and must not ask for them. It
+also states that the entry carries two ordering numbers in two different spaces,
+and that the watermark moves after the durability rather than before it.
 
-**What v0.12 adds.** The authority check **lands**. The substrate's replicated apply now looks the row's authority up — by the column name the shared crate publishes — and hands the bytes over to the shared tree, which checks both clauses: the signature over the signed bytes, and the carried content address against the derived one. The check runs **before** the install, because an installed row is a fact the peer holds, and a check that comes after the install comes too late.
+**What v0.6 adds.** The substrate's third slice landed: the install is **ordered**,
+and idempotent **by content**. The row version now carries the ordering key of
+the write that produced it (R3), and the replicated apply installs under the
+ordering rule — an older key does not replace a newer version, the same key with
+the same content is a replay and a no-op (R5), and the same key with different
+content is a conflict and is reported. Writing it sharpened the algorithm: v0.5's
+step 8 checked the **content** before the **key**, which meant that a late row
+that happened to agree was silently swallowed, and a late row that disagreed was
+called a conflict rather than a regression. v0.6 checks the key first, and says
+that a key from another writer is not orderable at all.
 
-Two rules came out of writing the check. The first is that the column may be **empty only where the table says it may be**: a table that declares the authority column not nullable must arrive with a value in it, so a peer cannot drop the authority out of a row to get past the check. The second is that the bytes are **pinned by a fixture both trees check** — one signed revocation record, committed as bytes, asserted by the cipherocto tree to be what a signed record encodes to and asserted by the substrate to be the bytes the shared crate publishes. A change to the encoding therefore breaks both trees at once and has to be regenerated on both sides deliberately. That is what makes "one home" a checkable claim rather than an assertion.
+**What v0.7 adds.** The substrate's fourth slice landed: the serving
+side names its **holes** instead of skipping them. The writer can now read a
+range and say where the range has a gap in it, and the trait carries both: a peer
+that receives a short range can tell a short range from a whole one. The rule for
+what is served came with it, and it is the honest one: an entry of a transaction
+that **aborted** is not served, because the writer knows it will never commit, and
+an entry of a transaction with **no marker yet** **is** served, because the writer
+does not know that it will not commit — and dropping it would lose a fact that
+nobody can prove is absent.
+
+**What v0.8 adds.** The substrate's fifth slice landed: a snapshot
+installs into a **live** reader. Before it, a reader could be given a snapshot file
+and hold it as a file: the rows never reached the reader's state, so the reader held
+neither the snapshot nor the writer's state at its cut, and it could not say which of
+the two it held. The install puts the rows in exactly as the apply puts them in, the
+reader's own table is not replaced by the segment's, and every table of one set
+shares **one cut** — the cut the reader advertises afterwards, never the writer's
+current LSN.
+
+**What v0.9 adds.** The last requirement in the plan — the authority
 check — turns out to need something this document did not say: a rule that **both
 trees** can read. The substrate has to verify a signature over the row's signed bytes
 and check the content address against those bytes, and the signed bytes are the
@@ -82,53 +123,26 @@ what the shared rule has to be, and says what the substrate needs in order to ch
 it. Implementing R18 before that rule is pinned would mean the fork guessing at an
 encoding, and a revocation that the fork computes a different address for is a
 revocation the fork refuses — a failure that looks like a forgery and is not one.
-installs into a **live** reader. Before it, a reader could be given a snapshot file
-and hold it as a file: the rows never reached the reader's state, so the reader held
-neither the snapshot nor the writer's state at its cut, and it could not say which of
-the two it held. The install puts the rows in exactly as the apply puts them in, the
-reader's own table is not replaced by the segment's, and every table of one set
-shares **one cut** — the cut the reader advertises afterwards, never the writer's
-current LSN.
-side names its **holes** instead of skipping them. The writer can now read a range
-and say where the range has a gap in it, and the trait carries both: a peer that
-receives a short range can tell a short range from a whole one. The rule for what is
-served came with it, and it is the honest one: an entry of a transaction that
-**aborted** is not served, because the writer knows it will never commit, and an
-entry of a transaction with **no marker yet** **is** served, because the writer does
-not know that it will not commit — and dropping it would lose a fact that nobody can
-prove is absent.
+
+**What v0.10 adds.** The dependency moved, and the refusals reach the **wire**.
+The fork's pin on this repository now points at this branch, so the substrate sees
+the trait's range read and the two refusal codes, and the substrate's adapter maps
+its refusals onto the wire codes that **name** them: a schema drift reaches
+`E_SYNC_SCHEMA_DRIFT`, a failed WAL append reaches `E_SYNC_WAL_APPEND_FAIL`, and an
+ordering regression reaches `E_SYNC_LSN_REGRESSION`. Until now every refusal was
+reported as `E_SYNC_RATE_LIMIT` — "slow down and retry" — for failures that do not
+resolve by retrying. The dependency note in §Implementation Phases is resolved
+rather than carried. RFC-0862 moves to v1.6.0 for the same change.
+
+**What v0.11 adds.** The authority check's blocker is closed, and it was closed the way everything else the two trees share is closed: the cipherocto tree is the canonical reference, and the substrate depends on it. The revocation record's canonical encoding has **one home** — `crates/octo-protocol`, a leaf that carries neither the storage substrate nor the ZK library — and the substrate reaches it by git, exactly as it reaches `octo-sync`. The two candidate homes were both ruled out: the holder registry's crate depends on the storage substrate, so a substrate depending on it would close a cycle, and the capability crate carries the ZK library, which a database has no business inheriting to check a signature.
+
+The **content address function** is pinned at the same time, because it was the last unnamed thing: BLAKE3-256 over a domain-separated prefix, in the shared crate. A record's signed bytes are its canonical encoding with **two** derived slots zeroed — the signature and the address — because a derived value cannot live inside its own preimage. R18's two clauses are now both checkable and neither is vacuous, and v0.11 says which is which.
+
+**What v0.12 adds.** The authority check **lands**. The substrate's replicated apply now looks the row's authority up — by the column name the shared crate publishes — and hands the bytes over to the shared tree, which checks both clauses: the signature over the signed bytes, and the carried content address against the derived one. The check runs **before** the install, because an installed row is a fact the peer holds, and a check that comes after the install comes too late.
+
+Two rules came out of writing the check. The first is that the column may be **empty only where the table says it may be**: a table that declares the authority column not nullable must arrive with a value in it, so a peer cannot drop the authority out of a row to get past the check. The second is that the bytes are **pinned by a fixture both trees check** — one signed revocation record, committed as bytes, asserted by the cipherocto tree to be what a signed record encodes to and asserted by the substrate to be the bytes the shared crate publishes. A change to the encoding therefore breaks both trees at once and has to be regenerated on both sides deliberately. That is what makes "one home" a checkable claim rather than an assertion.
 
 **What v0.13 adds.** The authority refusal reaches the **wire**. A forged row is not a storage failure and not a backpressure signal: it is a signature that does not hold, and the wire already has a code that says exactly that — `E_SYNC_AUTH_FAIL`. `SyncError` gains `AuthorityInvalid { table, reason }` and maps onto it, so the peer is told the row was forged rather than told "slow down and retry" for a failure that will never resolve. **No new wire code was needed and no code value changed**: the cause was one the code already covered, and what was missing was the route to it. RFC-0862 moves to v1.7.0 for the same change.
-
-**What v0.6 adds.**
-**ordered**, and idempotent **by content**. The row version now carries the ordering
-key of the write that produced it, and the replicated apply installs under the ordering
-rule — an older key does not replace a newer version, the same key with the same
-content is a replay and a no-op, and the same key with different content is a
-conflict and is reported. Writing it sharpened the algorithm: v0.5's step 8 checked
-the **content** before the **key**, which meant that a late row that happened to
-agree was silently swallowed, and a late row that disagreed was called a conflict
-rather than a regression. v0.6 checks the key first, and says that a key from another
-writer is not orderable at all.
-
-**What v0.5 adds.** The substrate's second slice landed on 2026-11-29: the reader's
-watermark, the writer's ordering key on the entry, and the gap set. Writing it forced
-one gap in this document, and it is a gap in the **contract**, not in the code: v0.4
-said the watermark advances to the last contiguous entry, and never said what the
-applied LSN **starts** at. A reader that joined a writer's stream partway through
-would have reported every key below its first entry as missing, and asked for a range
-the writer had already retired. v0.5 states the **base of the run** — the snapshot's cut,
-or the first entry the reader applied — and says that the keys below it are not missing.
-It also states that the entry carries **two** ordering numbers, this node's local LSN
-and the writer's key, in two different spaces, and that the watermark moves after the
-durability rather than before it.
-
-**What v0.3 adds.** The security and resource lens of the first round did not deliver,
-and its scope was covered first-hand instead. That pass found the one defect in the
-whole set that reaches **outside** the database: a peer-supplied table name is joined
-into a filesystem path with no validation anywhere in the fork, so a replicated
-`CreateIndex` reads an arbitrary path and a snapshot of a peer-created table creates
-directories outside the database's own. That is defect 39, R21, and TV-0978-23.
 
 **What it does not do.** It does not specify the fork's storage semantics, and it does
 not implement them. The fork implements the contract under its own RFC and mission
@@ -1276,10 +1290,6 @@ The remaining eleven requirements are wire-format and state-shape changes:
 the keyed apply and the column mapping by name, the atomic batch, the
 session binding, the writer epoch on the wire
 and the equivocation detection. Those are Phases 3 to 5, and they are not cheap.
-session binding, the authority check, the writer epoch on the wire
-and the equivocation detection. Those are Phases 3 to 5, and they are not cheap.
-install, the session binding, the authority check, the writer epoch on the wire
-and the equivocation detection. Those are Phases 3 to 5, and they are not cheap.
 
 The serving side's half of R10 landed with the substrate's fourth slice, and the
 trait carries it: `read_wal_range_with_gaps` returns the entries **and** the holes,
@@ -1398,6 +1408,7 @@ the contract; it is a witness to the behaviour, and the behaviour is the defect.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.14    | 2026-11-29 | **The summary block is rebuilt.** The prose summary of what each version added had been damaged by an editing pass: several paragraphs had lost their opening, so three of them began mid-sentence, and two paragraphs had been written three times over. The **version history** was intact, and it was the record the summary was rebuilt from — v0.4 through v0.13, in the order they landed, each with the wording the history carries. The paragraph that named the remaining requirements had been left with three overlapping sentences; it now says once what it says, and the count it gives is the true one: eleven requirements remain, ten have landed. No requirement, algorithm, test vector or amendment changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.13    | 2026-11-29 | **The authority refusal reaches the wire.** A forged row is not a storage failure and not a backpressure signal — it is a signature that does not hold, and the wire already has a code that says exactly that. `SyncError` gains `AuthorityInvalid { table, reason }` and maps onto `E_SYNC_AUTH_FAIL`, so the peer is told the row was forged instead of being told "slow down and retry" for a failure that will never resolve. **No new wire code was needed and no code value changed**: the cause was one the code already covered, and what was missing was the route to it. RFC-0862 moves to v1.7.0 for the same change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.12    | 2026-11-29 | **The authority check lands.** The substrate's replicated apply now finds the row's authority — by the column name the shared crate publishes — and hands the bytes to the shared tree, which checks both of R18's clauses: the signature over the signed bytes, and the carried content address against the derived one. The check runs **before** the install, because an installed row is a fact the peer holds and a check that comes after the install comes too late. The column may be empty only where the table says it may be, so a peer cannot drop the authority out of a row to get past the check. The bytes are pinned by a **fixture both trees check** (`tests/fixtures/revocation_tv_0957a2.hex`): the cipherocto tree asserts that these bytes are what a signed record encodes to, and the substrate asserts that its copy is the bytes the shared crate publishes, that a row carrying them is accepted, and that a tampered copy is refused. A change to the encoding breaks both trees at once. The substrate's dependency on the shared crate is **not optional**: the replicated apply is reachable without the `sync` feature, and a requirement that can be switched off is not a requirement. RFC-0957-A2 moves to A2.2 for the fixture. |
 | 0.11    | 2026-11-29 | **The authority check's blocker is closed.** The revocation record's canonical encoding has **one home** — `crates/octo-protocol`, a leaf carrying neither the storage substrate nor the ZK library — and the substrate depends on it by git, the way it depends on everything else the two trees share. The holder registry's crate was ruled out (it depends on the storage substrate, so a substrate depending on it would close a cycle) and the capability crate was ruled out (it carries the ZK library, and a database has no business inheriting it to check a signature). The **content address function** is pinned at the same time — it was the last unnamed thing: BLAKE3-256 over a domain-separated prefix, in the shared crate. A record's signed bytes are its canonical encoding with **two** derived slots zeroed, the signature and the address, because a derived value cannot live inside its own preimage. R18's two clauses are both checkable and neither is vacuous: the signature covers the signed bytes, the carried address is covered by being derived from them, and a changed address is caught by the second clause. RFC-0957-A2 moves to A2.1 for the same change.                                                               |

@@ -191,6 +191,20 @@ jobs:
         with:
           components: llvm-tools-preview
 
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - uses: taiki-e/install-action@cargo-llvm-cov
 
       - uses: Swatinem/rust-cache@v2

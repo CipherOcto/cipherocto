@@ -39,6 +39,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Build with all features (--features full per RFC-0917 mutex)
         run: cargo build -p quota-router-core --features full
 
@@ -49,6 +63,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Run 11-step exercise under --features full (per RFC-0917 mutex; litellm-mode + any-llm-mode mutually exclusive)
         run: cargo test -p quota-router-core --test eleven_step --features full
 
@@ -59,6 +87,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Run body-field linter via gating egress_boundary integration tests
         # Mission 0957-b AC-1 + RFC-0957 §Adversary A5 body-leakage defense.
         # Realized as the unit + regex assertion suite in
@@ -111,6 +153,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Install system deps
         # libdbus-1-dev + pkg-config for bluer/dbus transitives pulled in via
         # octo-cable -> bluer -> dbus -> libdbus-sys (same as coverage.yml).
@@ -127,6 +183,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Verify goldens match (RFC-0959 v1.0 settlement_hash + receipt_id check-ins)
         run: cargo test -p quota-router-core --test goldens --features full
 
@@ -137,6 +207,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: Run cross-impl ZK vectors (RFC-0958 §Test Vectors TV1+TV2 + RFC-0959 v1.0 settlement hash)
         run: cargo test -p quota-router-core --test zk_vectors --features full
 
@@ -147,6 +231,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.12'
+
+      - name: Point PyO3 at the pinned interpreter
+        # The runner image's default Python moved to 3.14, and PyO3 0.21.2
+        # refuses to build against anything newer than 3.12 — so the build
+        # stopped working for a reason that has nothing to do with the code
+        # under test. Pinning the interpreter makes the build independent of
+        # the runner image's default, which is what broke it. Same pin as
+        # quota-router-python.yml.
+        run: echo "PYO3_PYTHON=${{ steps.setup-python.outputs.python-path }}/bin/python3.12" >> "$GITHUB_ENV"
+
       - name: 8 RFC-0958 test vectors + RFC-0959 settlement hash replay defense
         # cargo-fuzz target `capability_verify` is NOT yet wired (TBD by
         # mission 0958-a S05 task D). For now, run zk_vectors + goldens

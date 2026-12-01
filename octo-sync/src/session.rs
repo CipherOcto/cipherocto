@@ -84,6 +84,18 @@ pub struct SyncSessionManager {
     replay_caches: Mutex<ReplayCacheManager>,
     /// Per-peer session state (lifecycle + LSN watermark).
     peers: Mutex<HashMap<SyncPeerId, PeerSession>>,
+    /// The peer that **established** each writer, by writer epoch.
+    ///
+    /// An applied entry is bound to the session that established it, and the
+    /// binding is to the peer that first delivered that writer's entries. A
+    /// peer that delivers the same writer's entries later does not take the
+    /// binding over: the state the reader holds of that writer was
+    /// established by the peer that first delivered it, and a reader that
+    /// let a later peer take it over would be saying that a state it holds
+    /// was established by whoever spoke last.
+    ///
+    /// See RFC-0978 §The requirements, R19.
+    writer_owners: Mutex<HashMap<crate::types::WriterEpoch, SyncPeerId>>,
 }
 
 impl SyncSessionManager {
@@ -107,6 +119,8 @@ impl SyncSessionManager {
         let keyring = Arc::new(MissionKeyRing::derive(mission_root_key, config.mission_id));
         let streamer = WalTailStreamer::new(adapter.clone());
         let segment_indexer = SegmentIndexer::new(adapter.clone());
+        let writer_owners: Mutex<HashMap<crate::types::WriterEpoch, SyncPeerId>> =
+            Mutex::new(HashMap::new());
 
         // The substrate authenticates the entries it serves and the entries
         // it applies, with the transport's session key — this tree's mission
@@ -126,6 +140,7 @@ impl SyncSessionManager {
             keyring,
             replay_caches: Mutex::new(ReplayCacheManager::new()),
             peers: Mutex::new(HashMap::new()),
+            writer_owners,
         })
     }
 
@@ -313,8 +328,34 @@ impl SyncSessionManager {
         if let Some(session) = self.peers.lock().get_mut(&peer_id) {
             session.writer_epoch = Some(chunk.writer_epoch);
         }
+        // The peer that **establishes** a writer is the one that first
+        // delivers its entries. A peer that delivers the same writer's
+        // entries later does not take the binding over.
+        //
+        // See RFC-0978 §The requirements, R19.
+        self.writer_owners
+            .lock()
+            .entry(chunk.writer_epoch)
+            .or_insert(peer_id);
 
         Ok(applied)
+    }
+
+    /// The peer that established a writer: the peer whose session first
+    /// delivered that writer's entries.
+    ///
+    /// An applied entry is bound to the session that established it, and the
+    /// chain runs from the entry — which carries the writer's epoch — to the
+    /// peer that established the writer, and from there to the authenticated
+    /// session that peer holds. A reader that holds a writer's state can
+    /// therefore say which peer's session established it.
+    ///
+    /// `None` means the reader holds nothing of that writer: no peer has
+    /// delivered its entries.
+    ///
+    /// See RFC-0978 §The requirements, R19.
+    pub fn writer_owner(&self, writer_epoch: crate::types::WriterEpoch) -> Option<SyncPeerId> {
+        self.writer_owners.lock().get(&writer_epoch).copied()
     }
 
     /// The reader's statement of what it holds **of the writer this peer
@@ -782,6 +823,72 @@ mod tests {
         // so it has no writer to state a cut of.
         assert!(mgr.peer_held_state(peer_a).unwrap().is_some());
         assert_eq!(mgr.peer_held_state(peer_b).unwrap(), None);
+    }
+
+    /// The peer that first delivered a writer's entries is the peer the
+    /// reader's state of that writer is bound to.
+    ///
+    /// An applied entry is bound to the session that established it, and the
+    /// chain runs from the entry — which carries the writer's epoch — to the
+    /// peer that established the writer, and from there to the authenticated
+    /// session that peer holds.
+    ///
+    /// A peer that delivers the same writer's entries later does **not**
+    /// take the binding over: the state the reader holds of that writer was
+    /// established by the peer that first delivered it, and a reader that
+    /// let a later peer take it over would be saying that a state it holds
+    /// was established by whoever spoke last.
+    ///
+    /// See RFC-0978 §The requirements, R19.
+    #[test]
+    fn the_state_of_a_writer_is_bound_to_the_peer_that_established_it() {
+        let (mgr, _adapter) = make_manager(SyncRole::Replicator);
+        let first_peer = SyncPeerId([0x11u8; 32]);
+        let second_peer = SyncPeerId([0x22u8; 32]);
+        mgr.subscribe_peer(first_peer).unwrap();
+        mgr.subscribe_peer(second_peer).unwrap();
+
+        // Nothing has been delivered: the reader holds nothing of any
+        // writer.
+        assert_eq!(mgr.writer_owner(7), None);
+
+        // The first peer to deliver a writer's entries establishes it.
+        let chunk = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(first_peer, &chunk).unwrap();
+        assert_eq!(mgr.writer_owner(7), Some(first_peer));
+
+        // A peer that delivers the same writer's entries later does not take
+        // the binding over.
+        let again = crate::envelope::WalTailChunk {
+            from_lsn: 2,
+            to_lsn: 2,
+            writer_epoch: 7,
+            entries: vec![b"entry2".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(second_peer, &again).unwrap();
+        assert_eq!(
+            mgr.writer_owner(7),
+            Some(first_peer),
+            "the state was established by the peer that first delivered it"
+        );
+
+        // And a different writer is a different binding.
+        let other = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 9,
+            entries: vec![b"entry3".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(second_peer, &other).unwrap();
+        assert_eq!(mgr.writer_owner(9), Some(second_peer));
     }
 
     /// The reader's statement names the writer's cut, not the reader's own

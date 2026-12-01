@@ -46,7 +46,7 @@ algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:357
 algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:358
 algorithms a	rfcs/draft/networking/0850p-e-kick-detection.md:326
 algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:806
-algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:455
+algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:456
 algorithms §authenticate(	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:685
 algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:113
 algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641

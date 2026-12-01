@@ -58,24 +58,6 @@ fn free_port() -> u16 {
         .port()
 }
 
-async fn wait_for_status(path: &str, timeout: Duration) -> Option<i64> {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        if let Ok(content) = std::fs::read_to_string(path) {
-            let trimmed = content.trim();
-            if let Ok(n) = trimmed.parse::<i64>() {
-                if n > 0 {
-                    return Some(n);
-                }
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return None;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
 // ─── Recording adapter ──────────────────────────────────────────────
 
 struct RecordingAdapter {
@@ -98,15 +80,23 @@ impl RecordingAdapter {
 
 #[async_trait]
 impl PlatformAdapter for RecordingAdapter {
-    async fn send_envelope(
+    async fn send_message(
         &self,
         _domain: &BroadcastDomainId,
         envelope: &DeterministicEnvelope,
+        payload: &[u8],
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
+        // One entry per message: what travelled. The payload when the
+        // gateway carried one, and the envelope's own bytes when it did not.
         let wire = envelope.to_wire_bytes();
-        self.payloads.lock().push(wire);
+        let captured = if payload.is_empty() { wire } else { payload.to_vec() };
+        let count = {
+            let mut payloads = self.payloads.lock();
+            payloads.push(captured);
+            payloads.len()
+        };
         Ok(DeliveryReceipt {
-            platform_message_id: format!("rec-{}", self.payloads.lock().len()),
+            platform_message_id: format!("rec-{count}"),
             delivered_at: 1000,
         })
     }
@@ -133,6 +123,7 @@ impl PlatformAdapter for RecordingAdapter {
             supports_raw_binary: true,
             rate_limit_per_second: 1000,
             media_capabilities: None,
+            ..Default::default()
         }
     }
 

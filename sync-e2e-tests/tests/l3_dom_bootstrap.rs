@@ -84,10 +84,11 @@ impl MockDomainAdapter {
 
 #[async_trait::async_trait]
 impl PlatformAdapter for MockDomainAdapter {
-    async fn send_envelope(
+    async fn send_message(
         &self,
         _domain: &BroadcastDomainId,
         _envelope: &DeterministicEnvelope,
+        _payload: &[u8],
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         Ok(DeliveryReceipt {
             platform_message_id: "mock".to_string(),

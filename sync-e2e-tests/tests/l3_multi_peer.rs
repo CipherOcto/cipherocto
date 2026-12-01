@@ -24,6 +24,7 @@ struct RecordingHandler {
     summaries: parking_lot::Mutex<Vec<([u8; 32], Vec<u8>)>>,
     segments: parking_lot::Mutex<Vec<([u8; 32], Vec<u8>)>>,
     wal_tails: parking_lot::Mutex<Vec<([u8; 32], Vec<u8>)>>,
+    held_writers: parking_lot::Mutex<Vec<([u8; 32], Vec<u8>)>>,
 }
 
 impl RecordingHandler {
@@ -32,6 +33,7 @@ impl RecordingHandler {
             summaries: parking_lot::Mutex::new(Vec::new()),
             segments: parking_lot::Mutex::new(Vec::new()),
             wal_tails: parking_lot::Mutex::new(Vec::new()),
+            held_writers: parking_lot::Mutex::new(Vec::new()),
         }
     }
 
@@ -42,11 +44,13 @@ impl RecordingHandler {
         Vec<([u8; 32], Vec<u8>)>,
         Vec<([u8; 32], Vec<u8>)>,
         Vec<([u8; 32], Vec<u8>)>,
+        Vec<([u8; 32], Vec<u8>)>,
     ) {
         let s = self.summaries.lock().drain(..).collect();
         let sg = self.segments.lock().drain(..).collect();
         let w = self.wal_tails.lock().drain(..).collect();
-        (s, sg, w)
+        let hw = self.held_writers.lock().drain(..).collect();
+        (s, sg, w, hw)
     }
 }
 
@@ -60,9 +64,12 @@ impl SyncHandler for RecordingHandler {
     fn on_wal_tail(&self, peer_id: [u8; 32], payload: Vec<u8>) {
         self.wal_tails.lock().push((peer_id, payload));
     }
+    fn on_held_writers(&self, peer_id: [u8; 32], payload: Vec<u8>) {
+        self.held_writers.lock().push((peer_id, payload));
+    }
 }
 
-/// MP-T1: DGP bridge routes all three envelope subtypes to handler.
+/// MP-T1: DGP bridge routes all four envelope subtypes to handler.
 #[test]
 fn dgp_bridge_routes_all_subtypes() {
     let handler = Arc::new(RecordingHandler::new());
@@ -81,7 +88,11 @@ fn dgp_bridge_routes_all_subtypes() {
     let frag = GossipSnapshotFragment::new(0xB1, [3u8; 32], mission_id, vec![0x30, 0x31, 0x32]);
     bridge.dispatch(&frag).unwrap();
 
-    let (s, sg, w) = handler.drain();
+    // HeldWriters (0xB4)
+    let frag = GossipSnapshotFragment::new(0xB4, [4u8; 32], mission_id, vec![0x40]);
+    bridge.dispatch(&frag).unwrap();
+
+    let (s, sg, w, hw) = handler.drain();
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].0, [1u8; 32]);
     assert_eq!(s[0].1, vec![0x10]);
@@ -91,6 +102,9 @@ fn dgp_bridge_routes_all_subtypes() {
     assert_eq!(w.len(), 1);
     assert_eq!(w[0].0, [3u8; 32]);
     assert_eq!(w[0].1, vec![0x30, 0x31, 0x32]);
+    assert_eq!(hw.len(), 1);
+    assert_eq!(hw[0].0, [4u8; 32]);
+    assert_eq!(hw[0].1, vec![0x40]);
 }
 
 /// MP-T2: DGP bridge ignores fragments from other missions.
@@ -103,10 +117,11 @@ fn dgp_bridge_ignores_other_mission() {
     let frag = GossipSnapshotFragment::new(0xA1, [1u8; 32], [0xFFu8; 32], vec![0x10]);
     bridge.dispatch(&frag).unwrap();
 
-    let (s, sg, w) = handler.drain();
+    let (s, sg, w, hw) = handler.drain();
     assert!(s.is_empty());
     assert!(sg.is_empty());
     assert!(w.is_empty());
+    assert!(hw.is_empty());
 }
 
 /// MP-T3: DGP bridge rejects unknown subtypes.

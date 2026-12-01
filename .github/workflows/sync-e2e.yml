@@ -58,8 +58,23 @@ jobs:
       - name: Build stoolap-node
         run: cargo build
         working-directory: sync-e2e-tests/stoolap-node
+      # EVERY L3 binary, and the crate's own unit tests. The workflow used
+      # to run one binary of the eight, and the other seven were compiled by
+      # nothing at all: a file that no job builds is a file whose green is a
+      # claim. The drift that accumulated in them — a renamed trait method, a
+      # field added to a struct — was invisible for exactly that reason.
       - name: Run L3 tests
-        run: cargo test --test l3_in_process
+        run: |
+          cargo test --lib
+          cargo test \
+            --test l3_in_process \
+            --test l3_bootstrap \
+            --test l3_cross_carrier \
+            --test l3_dom_bootstrap \
+            --test l3_governed_transport \
+            --test l3_multi_peer \
+            --test l3_phase3_convergence \
+            --test l3_transport_wiring
         working-directory: sync-e2e-tests
 
   l4-cross-process:
@@ -74,8 +89,17 @@ jobs:
       - name: Build stoolap-node
         run: cargo build
         working-directory: sync-e2e-tests/stoolap-node
+      # EVERY L4 binary, for the reason the L3 job gives.
       - name: Run L4 tests
-        run: cargo test --test l4_cross_process
+        run: |
+          cargo test \
+            --test l4_cross_process \
+            --test l4_bootstrap \
+            --test l4_bridge_integration \
+            --test l4_cairo_interop \
+            --test l4_cross_transport \
+            --test l4_discovery \
+            --test l4_transport_integration
         working-directory: sync-e2e-tests
 
   l5-container:
@@ -91,8 +115,15 @@ jobs:
       - name: Build stoolap-node
         run: cargo build
         working-directory: sync-e2e-tests/stoolap-node
+      # EVERY L5 binary, for the reason the L3 job gives. The container
+      # tests are the ones that need Docker, and the cleanup below runs
+      # whatever this job leaves behind.
       - name: Run L5 tests
-        run: cargo test --test l5_container
+        run: |
+          cargo test \
+            --test l5_container \
+            --test l5_bootstrap \
+            --test l5_cross_transport
         working-directory: sync-e2e-tests
       - name: Cleanup Docker
         if: always()

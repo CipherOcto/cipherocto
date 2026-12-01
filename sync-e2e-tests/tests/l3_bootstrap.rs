@@ -2,8 +2,9 @@
 //!
 //! Exercises the full RFC-0851p-a Mode A bootstrap path using mock
 //! senders and in-process `BootstrapOrchestrator`. No network
-//! transport is involved; responses are simulated by a
-//! `RespondingSender` that returns pre-configured `BootstrapResponse`s.
+//! transport is involved; the senders record what the orchestrator asked
+//! them, and the orchestrator's own logic decides what it does with the
+//! answers.
 //!
 //! Test matrix (13 tests):
 //!
@@ -35,7 +36,7 @@ use octo_network::mon::bootstrap::{
 };
 use octo_transport::bootstrap::{
     BootstrapClientLifecycle, BootstrapConfig, BootstrapError, BootstrapOrchestrator,
-    BootstrapPeerEntry, BootstrapRequest, BootstrapResponse, PEER_LIST_INTERSECTION_THRESHOLD,
+    BootstrapRequest, PEER_LIST_INTERSECTION_THRESHOLD,
 };
 use octo_transport::discovery::TransportDiscovery;
 use octo_transport::node_transport::NodeTransport;
@@ -90,41 +91,21 @@ fn make_discovery() -> (TransportDiscovery, DiscoveryState) {
     (disc, state)
 }
 
-/// A sender that records requests and optionally returns responses.
+/// A sender that records the requests it is given, and can be unhealthy.
 struct RespondingSender {
     name: String,
     healthy: bool,
-    /// Pre-configured responses to return (consumed in order).
-    responses: parking_lot::Mutex<Vec<BootstrapResponse>>,
     /// Recorded requests.
     requests: parking_lot::Mutex<Vec<BootstrapRequest>>,
 }
 
 impl RespondingSender {
-    fn new(name: &str, responses: Vec<BootstrapResponse>) -> Self {
+    fn healthy_only(name: &str) -> Self {
         Self {
             name: name.to_string(),
             healthy: true,
-            responses: parking_lot::Mutex::new(responses),
             requests: parking_lot::Mutex::new(Vec::new()),
         }
-    }
-
-    fn healthy_only(name: &str) -> Self {
-        Self::new(name, vec![])
-    }
-
-    fn unhealthy() -> Self {
-        Self {
-            name: "unhealthy".into(),
-            healthy: false,
-            responses: parking_lot::Mutex::new(vec![]),
-            requests: parking_lot::Mutex::new(vec![]),
-        }
-    }
-
-    fn recorded_requests(&self) -> Vec<BootstrapRequest> {
-        self.requests.lock().clone()
     }
 }
 
@@ -150,23 +131,6 @@ impl NetworkSender for RespondingSender {
 
 fn make_responding_transport(sender: Arc<RespondingSender>) -> NodeTransport {
     NodeTransport::new(vec![sender as Arc<dyn NetworkSender>])
-}
-
-/// Build a BootstrapResponse with N peers.
-fn make_response(responder_id: u8, peer_ids: &[[u8; 32]]) -> BootstrapResponse {
-    BootstrapResponse {
-        requester_id: [0x42; 32],
-        request_nonce: [0; 16],
-        epoch: 100,
-        responder_id: [responder_id; 32],
-        peer_entries: peer_ids
-            .iter()
-            .map(|id| BootstrapPeerEntry {
-                peer_id: *id,
-                multiaddr: format!("/ip4/10.0.0.1/tcp/4001/p2p/{}", hex::encode(&id[..4])),
-            })
-            .collect(),
-    }
 }
 
 /// Shared peer set for tests.

@@ -14,6 +14,21 @@
 # This package is built independently — the workflow builds it from this
 # directory and then runs the test suite from `sync-e2e-tests`, and neither
 # declares the other as a path dependency.
+#
+# **The paths are relative, and that is the point.** They used to be absolute
+# paths into one developer's machine (`/home/mmacedoeu/_w/...`), so the
+# package resolved on that machine and on no other: the CI runner has no such
+# directory, and the `Build stoolap-node` step failed there for every run
+# since the path was written. The crates that live in **this** repository are
+# two levels up from here — `../../octo-sync`, `../../octo-transport`,
+# `../../crates/octo-network` — and those paths are the same on a laptop and
+# on the runner, because the repository's own layout is the same.
+#
+# The **fork** lives outside this repository, so no relative path reaches it
+# from both places. It is therefore taken from git, at the branch the
+# replication line lives on. The fork's own branch CI checks that branch, and
+# the fork depends on `octo-sync` the same way — from this repository's `next`
+# branch — so the two are consistent.
 [workspace]
 
 [package]
@@ -28,10 +43,11 @@ name = "stoolap-node"
 path = "src/main.rs"
 
 [dependencies]
-stoolap = { path = "/home/mmacedoeu/_w/databases/stoolap", features = ["sync"] }
-octo-sync = { path = "/home/mmacedoeu/_w/ai/cipherocto/octo-sync" }
-octo-network = { path = "/home/mmacedoeu/_w/ai/cipherocto/crates/octo-network" }
-octo-transport = { path = "/home/mmacedoeu/_w/ai/cipherocto/octo-transport" }
+# The substrate, from the fork's replication branch. See the note above.
+stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql", features = ["sync"] }
+octo-sync = { path = "../../octo-sync" }
+octo-network = { path = "../../crates/octo-network" }
+octo-transport = { path = "../../octo-transport" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net", "time", "sync", "fs", "signal"] }
 clap = { version = "4", features = ["derive"] }
 tracing = "0.1"
@@ -40,5 +56,8 @@ hex = "0.4"
 blake3 = "1"
 serde_json = "1"
 
+# The fork takes `octo-sync` from this repository's `next` branch; the patch
+# points it at the checkout this build is running in, so the node and the
+# tests that drive it speak the same protocol.
 [patch."https://github.com/CipherOcto/cipherocto"]
-octo-sync = { path = "/home/mmacedoeu/_w/ai/cipherocto/octo-sync" }
+octo-sync = { path = "../../octo-sync" }

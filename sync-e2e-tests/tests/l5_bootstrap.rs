@@ -203,6 +203,8 @@ async fn lb07_container_starts_with_seed_list_flag() {
 
     let writer_port = free_port();
     let _writer_dir = tempfile::tempdir().unwrap();
+    // The data location inside the container.
+    let data_dsn = "file:///data/db";
 
     // Writer with commit
     let mut writer = docker_run(
@@ -211,7 +213,7 @@ async fn lb07_container_starts_with_seed_list_flag() {
         None,
         &[
             "--dsn",
-            &format!("file:///data/db"),
+            data_dsn,
             "--listen",
             &writer_port.to_string(),
             "--commit",

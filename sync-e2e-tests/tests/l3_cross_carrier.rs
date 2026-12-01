@@ -3,6 +3,16 @@
 //! Tests the `MultiCarrierSync` broadcaster with multiple carriers,
 //! failover, health degradation, crypto integration, and combined
 //! sync + carrier scenarios.
+//!
+//! `MultiCarrierSync` is deprecated in favour of `octo_transport::NodeTransport`,
+//! which is what the transport layer uses today. This file is the regression
+//! suite for the carrier path itself — the fan-out, the failover and the
+//! per-mission crypto it does that `NodeTransport` does not — so the
+//! deprecation is silenced here rather than left as noise in every build.
+//! The carrier path is withdrawn when the tree withdraws it, and not before:
+//! a deprecated path that still has a test suite is still a path.
+
+#![allow(deprecated)]
 
 use std::sync::Arc;
 

@@ -8,8 +8,7 @@ use async_trait::async_trait;
 use octo_transport::dom_bootstrap::{BroadcastDomainHint, DcTrustLevel};
 use octo_transport::governed_transport::{
     derive_trust_levels, find_domain_for_platform, AdapterConfig, Credentials, DcLifecycleEvent,
-    DomainRole, GovernedTransport, GovernedTransportLifecycle, ReceivedMessage,
-    FLAG_DEGRADED_DOMAIN,
+    DomainRole, GovernedTransport, GovernedTransportLifecycle, FLAG_DEGRADED_DOMAIN,
 };
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext, TransportError};

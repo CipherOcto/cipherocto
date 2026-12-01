@@ -63,6 +63,7 @@ pub struct SnapshotSegment {
 /// | [`current_lsn`](Self::current_lsn) | both | Monotonic LSN counter |
 /// | [`apply_wal_entry`](Self::apply_wal_entry) | reader | Idempotent WAL apply |
 /// | [`apply_wal_entries`](Self::apply_wal_entries) | reader | Batch apply, all-or-nothing or bounded by the first failure |
+/// | [`set_integrity_key`](Self::set_integrity_key) | both | The key the entries are authenticated with |
 /// | [`read_snapshot_segment`](Self::read_snapshot_segment) | reader | Merkle tree descent |
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
@@ -71,11 +72,11 @@ pub struct SnapshotSegment {
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 12 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
-/// 1 RFC-0978 batch apply + 1 backpressure + 2 auxiliary. The default no-op
-/// `set_paused` allows databases that don't support writer-side pause to opt
-/// out; the cipherocto sync engine falls back to per-peer rate-limiting. The
-/// other 11 are required.
+/// 13 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 backpressure +
+/// 2 auxiliary. The default no-op `set_paused` allows databases that don't
+/// support writer-side pause to opt out; the cipherocto sync engine falls
+/// back to per-peer rate-limiting. The other 12 are required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -221,6 +222,36 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
         &self,
         entries: &[Vec<u8>],
     ) -> Result<BatchApplyOutcome, BatchApplyFailure>;
+
+    /// Set the key the adapter authenticates the entries it serves and the
+    /// entries it applies with.
+    ///
+    /// The key is the **transport's session key** — this tree's mission
+    /// `transport_key`, derived from the mission root key. The transport
+    /// holds it, and the substrate holds it too, because the check that
+    /// travels with an entry is verified by whoever applies it.
+    ///
+    /// # What the check covers
+    ///
+    /// The check covers the entry's **header** as well as its payload. The
+    /// header holds the flags that select the parse and the LSN that orders
+    /// the entry, so a check over the payload alone leaves both free to be
+    /// changed without detection. The check is **cryptographic** — a keyed
+    /// MAC — because a bare CRC is a corruption detector and not a forgery
+    /// detector: a peer that wants to change the header computes a valid CRC
+    /// over the changed bytes as easily as over the original ones.
+    ///
+    /// # What an adapter without a key does
+    ///
+    /// An adapter that holds no key **cannot verify** an entry, and an
+    /// adapter that cannot verify must **refuse** rather than accept: an
+    /// entry that arrives unverified is an entry whose flags and whose
+    /// ordering key are the sender's to choose. So an adapter with no key
+    /// refuses the entries it applies, and serves the entries it hands out
+    /// without a check — which a reader that holds a key will refuse.
+    ///
+    /// See RFC-0978 §The requirements, R15.
+    fn set_integrity_key(&self, key: [u8; 32]) -> Result<(), SyncError>;
 
     // ── B. Anti-entropy Merkle summary (RFC-0862 §4.3.4) ─────────────
 

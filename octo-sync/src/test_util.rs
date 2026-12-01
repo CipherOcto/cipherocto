@@ -53,6 +53,8 @@ struct MockAdapterInner {
     writer_states: Mutex<HashMap<WriterEpoch, WriterState>>,
     /// Pause flag.
     paused: AtomicBool,
+    /// The key the entries are authenticated with, when a test says so.
+    integrity_key: Mutex<Option<[u8; 32]>>,
     /// The index of the entry a batch apply fails on, when a test says so.
     ///
     /// The mock's single-entry apply never fails, because the mock does not
@@ -77,6 +79,7 @@ impl MockAdapter {
                 writer_states: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
+                integrity_key: Mutex::new(None),
                 mission_id,
                 node_id,
             }),
@@ -128,6 +131,11 @@ impl MockAdapter {
             .insert(state.writer_epoch, state);
     }
 
+    /// Test-only helper: the key the adapter authenticates the entries with.
+    pub fn integrity_key(&self) -> Option<[u8; 32]> {
+        *self.inner.integrity_key.lock()
+    }
+
     /// Test-only helper: make the batch apply fail on the entry at this index.
     ///
     /// The index is the position within the batch, so a test can say "the
@@ -171,6 +179,11 @@ impl DatabaseSyncAdapter for MockAdapter {
         // LSN is current_lsn + 1.
         let lsn = self.inner.current_lsn.fetch_add(1, Ordering::SeqCst) + 1;
         self.inner.wal.lock().push((lsn, entry.to_vec()));
+        Ok(())
+    }
+
+    fn set_integrity_key(&self, key: [u8; 32]) -> Result<(), SyncError> {
+        *self.inner.integrity_key.lock() = Some(key);
         Ok(())
     }
 

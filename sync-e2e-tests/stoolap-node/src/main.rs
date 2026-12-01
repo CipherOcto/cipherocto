@@ -125,10 +125,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Create SyncSessionManager for the transport path
     let session_config = SyncConfig::new(mission_id, SyncRole::Replicator, vec![0x01; 32]);
+    // The mission root key: the key every node of the mission shares, and
+    // the key the entries are authenticated with. A deployment distributes a
+    // real secret; this harness has none to distribute, so it derives the
+    // root key from the mission id, which every node of the mission is
+    // given. Two nodes of the same mission therefore hold the same key, and
+    // two nodes of different missions do not.
+    let mut mission_root_key = [0u8; 32];
+    blake3::Hasher::new()
+        .update(b"stoolap-node:mission-root:v1")
+        .update(&mission_id)
+        .finalize()
+        .fill(&mut mission_root_key);
     let session = Arc::new(SyncSessionManager::new(
         adapter_arc.clone(),
         session_config,
-        &node_id,
+        &mission_root_key,
     )?);
 
     // Shared discovery state for TCP advertisement exchange

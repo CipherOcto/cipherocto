@@ -99,6 +99,15 @@ impl SyncSessionManager {
         let streamer = WalTailStreamer::new(adapter.clone());
         let segment_indexer = SegmentIndexer::new(adapter.clone());
 
+        // The substrate authenticates the entries it serves and the entries
+        // it applies, with the transport's session key — this tree's mission
+        // `transport_key`. The transport holds the key; the substrate has to
+        // hold it too, because a reader that cannot verify an entry must
+        // refuse it rather than apply it unverified.
+        //
+        // See RFC-0978 §The requirements, R15.
+        adapter.set_integrity_key(*keyring.transport_key())?;
+
         Ok(Self {
             adapter,
             config,
@@ -235,12 +244,20 @@ impl SyncSessionManager {
     ///
     /// For each WAL entry in the chunk:
     /// 1. Check the replay cache (skip if already applied).
-    /// 2. Validate CRC32 of the entry payload (skip on corruption, log slash).
-    /// 3. Call `adapter.apply_wal_entry(entry)`.
-    /// 4. Insert the envelope_id into the replay cache.
+    /// 2. Call `adapter.apply_wal_entry(entry)`.
+    /// 3. Insert the envelope_id into the replay cache.
     ///
-    /// Corrupted entries are skipped (not applied) but do NOT halt the batch.
+    /// The entry's integrity check is verified by the substrate, which is
+    /// where the entry's format is known. An entry that does not verify is
+    /// **refused**, and the refusal stops the batch: the applied prefix ends
+    /// exactly at the failure and the reader's watermark sits at that
+    /// boundary. The transport does not parse the entry's bytes, so it cannot
+    /// check the entry itself, and a CRC it computed would say less about a
+    /// changed header than the substrate's keyed check does.
+    ///
     /// Returns the number of entries successfully applied.
+    ///
+    /// See RFC-0978 §The requirements, R11 and R15.
     pub fn apply_wal_tail(
         &self,
         peer_id: SyncPeerId,
@@ -255,13 +272,17 @@ impl SyncSessionManager {
             if cache.contains(&envelope_id) {
                 continue;
             }
-            // CRC32 validation (mission 0862m: skip corrupted entries).
-            if !validate_wal_entry_crc32(entry) {
-                // Corrupted entry — skip and continue with remaining entries.
-                // A slash event should be emitted by the caller via the
-                // DomainCoordinator (RFC-0855p-c).
-                continue;
-            }
+            // The transport does not parse the entry's bytes. The entry's
+            // integrity check lives with the entry and is verified by the
+            // substrate, which is where the entry's format is known — and
+            // the check is cryptographic, so it says more than a CRC ever
+            // could about an entry whose header was changed on the way.
+            //
+            // A failure here is the substrate's refusal, and it stops the
+            // batch: the applied prefix ends exactly at the failure, and the
+            // reader's watermark sits at that boundary.
+            //
+            // See RFC-0978 §The requirements, R11 and R15.
             self.adapter.apply_wal_entry(entry)?;
             cache.insert(envelope_id, 0); // timestamp not critical for dedup
             applied += 1;
@@ -562,34 +583,6 @@ fn blake3_hash(data: &[u8]) -> [u8; 32] {
 }
 
 /// Validate the CRC32 checksum of a WAL V2 entry.
-///
-/// The WAL V2 format embeds a CRC32 checksum in the entry trailer.
-/// This function verifies the checksum to detect corruption or tampering.
-/// Returns `true` if the entry is valid, `false` if CRC32 mismatches.
-///
-/// Only validates entries that have the WAL V2 magic number (0x454C4157 = "WALE").
-/// Non-WAL entries (e.g., test data) are accepted without CRC32 validation.
-///
-/// Per mission 0862m: CRC32 validation before applying entries.
-/// A mismatch triggers `SyncError::CorruptedWalEntry` (slash code 0x0020).
-fn validate_wal_entry_crc32(entry: &[u8]) -> bool {
-    // WAL V2 minimum size: header (32 bytes) + data + CRC32 (4 bytes)
-    if entry.len() < 36 {
-        return true; // Too short to be WAL V2 — accept (test data)
-    }
-    // Check for WAL V2 magic: 0x454C4157 ("WALE" in little-endian)
-    let magic = u32::from_le_bytes(entry[0..4].try_into().unwrap_or([0; 4]));
-    const WAL_MAGIC: u32 = 0x454C4157; // "WALE"
-    if magic != WAL_MAGIC {
-        return true; // Not a WAL V2 entry — accept (test data)
-    }
-    // WAL V2 entry: validate CRC32
-    let crc_offset = entry.len() - 4;
-    let stored_crc = u32::from_le_bytes(entry[crc_offset..].try_into().unwrap_or([0; 4]));
-    let computed_crc = crc32fast::hash(&entry[..crc_offset]);
-    stored_crc == computed_crc
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,6 +616,25 @@ mod tests {
     fn new_manager_succeeds_for_valid_roles() {
         let (mgr, _) = make_manager(SyncRole::Replicator);
         assert_eq!(mgr.config().role, SyncRole::Replicator);
+    }
+
+    /// The session hands the substrate the key the entries are authenticated
+    /// with.
+    ///
+    /// The transport holds the key and the substrate has to hold it too: the
+    /// check that travels with an entry is verified by whoever applies it,
+    /// and a reader that cannot verify must refuse the entry rather than
+    /// apply it unverified.
+    ///
+    /// See RFC-0978 §The requirements, R15.
+    #[test]
+    fn the_session_hands_the_substrate_the_session_key() {
+        let (mgr, adapter) = make_manager(SyncRole::Replicator);
+        assert_eq!(
+            adapter.integrity_key(),
+            Some(*mgr.keyring().transport_key()),
+            "the substrate must hold the transport's session key"
+        );
     }
 
     #[test]

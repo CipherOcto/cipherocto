@@ -89,7 +89,11 @@ impl PlatformAdapter for RecordingAdapter {
         // One entry per message: what travelled. The payload when the
         // gateway carried one, and the envelope's own bytes when it did not.
         let wire = envelope.to_wire_bytes();
-        let captured = if payload.is_empty() { wire } else { payload.to_vec() };
+        let captured = if payload.is_empty() {
+            wire
+        } else {
+            payload.to_vec()
+        };
         let count = {
             let mut payloads = self.payloads.lock();
             payloads.push(captured);

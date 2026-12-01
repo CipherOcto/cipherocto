@@ -190,7 +190,10 @@ async fn three_node_full_mesh_sync() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
+        let served = cluster
+            .adapter(0)
+            .read_wal_range(0, from_lsn, to_lsn)
+            .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -238,7 +241,10 @@ async fn five_node_fan_out() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
+        let served = cluster
+            .adapter(0)
+            .read_wal_range(0, from_lsn, to_lsn)
+            .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -305,7 +311,10 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
+        let served = cluster
+            .adapter(0)
+            .read_wal_range(0, from_lsn, to_lsn)
+            .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -328,7 +337,10 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(1).read_wal_range(0, from_lsn, to_lsn).unwrap();
+        let served = cluster
+            .adapter(1)
+            .read_wal_range(0, from_lsn, to_lsn)
+            .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -378,7 +390,10 @@ async fn writer_chain_a_to_b_to_c() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
+        let served = cluster
+            .adapter(0)
+            .read_wal_range(0, from_lsn, to_lsn)
+            .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -581,7 +596,7 @@ fn wal_tail_deduplication_across_peers() {
     let chunk = WalTailChunk {
         from_lsn: 1,
         writer_epoch: 1,
-            to_lsn: 1,
+        to_lsn: 1,
         entries: vec![b"duplicate-entry".to_vec()],
         is_last: true,
     };

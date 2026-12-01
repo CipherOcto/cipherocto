@@ -238,11 +238,15 @@ async fn b04_all_seeds_slashed() {
 
 #[tokio::test]
 async fn b05_dao_authority_before_fork_rejected() {
+    // The seed list is **healthy** at the current epoch, so the run reaches
+    // the authority check: a seed signed in the future is refused as stale
+    // before the authority is ever looked at, and then the test would be
+    // testing the seed list's health rather than the authority.
     let env = make_envelope(vec![make_seed_entry("seed-1", 100)]);
     let config = BootstrapConfig {
         authority: SeedListAuthority::Dao,
-        current_epoch: 0, // Before EPOCH_GOVERNANCE_TAKEOVER
-        ..make_config(0)
+        current_epoch: 100, // Before EPOCH_GOVERNANCE_TAKEOVER
+        ..make_config(100)
     };
     let mut orch = BootstrapOrchestrator::new(env, config);
     let sender = Arc::new(RespondingSender::healthy_only("mock"));

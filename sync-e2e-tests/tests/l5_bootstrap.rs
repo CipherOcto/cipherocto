@@ -173,6 +173,36 @@ fn write_seed_list(dir: &std::path::Path, peers: Vec<(&str, &str)>, epoch: u64) 
 
 // ── LB07: Container starts with --seed-list flag ─────────────────
 
+/// Wait for a container to have an IP address on its network.
+///
+/// A container that has been created is not yet running and not yet
+/// attached, and `docker inspect` answers with an empty address until it
+/// is. Polling for the address is the difference between a test that waits
+/// for what it needs and a test that hopes.
+async fn wait_for_container_ip(name: &str, timeout: Duration) -> Option<String> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let inspect = Command::new("docker")
+            .args([
+                "inspect",
+                "-f",
+                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                name,
+            ])
+            .output();
+        if let Ok(out) = inspect {
+            let ip = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !ip.is_empty() {
+                return Some(ip);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 #[tokio::test]
 async fn lb07_container_starts_with_seed_list_flag() {
     if !docker_available() {
@@ -431,18 +461,16 @@ async fn lb10_container_seed_list_peer_precedence() {
 
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    // Get writer's container IP for --peer
-    let inspect = Command::new("docker")
-        .args([
-            "inspect",
-            "-f",
-            "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
-            &writer_name,
-        ])
-        .output()
-        .expect("docker inspect failed");
-    let writer_ip = String::from_utf8_lossy(&inspect.stdout).trim().to_string();
-    assert!(!writer_ip.is_empty(), "writer should have an IP");
+    // Get writer's container IP for --peer.
+    //
+    // The container is **waited for**, not slept on: a container that has
+    // been created is not yet attached to the network, and an address read
+    // in that window is an empty string. The reader would then be told to
+    // peer with nothing, and the test would fail for a reason that has
+    // nothing to do with what it is about.
+    let writer_ip = wait_for_container_ip(&writer_name, Duration::from_secs(15))
+        .await
+        .expect("the writer container must have an IP on the network");
 
     // Reader with both --peer and --seed-list
     let mut reader = docker_run(

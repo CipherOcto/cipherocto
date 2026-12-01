@@ -207,7 +207,7 @@ impl RustWriterSide {
             }
         } else {
             self.adapter
-                .read_wal_range(1, to_lsn)
+                .read_wal_range(0, 1, to_lsn)
                 .expect("read_wal_range")
         };
         WalTailChunk {

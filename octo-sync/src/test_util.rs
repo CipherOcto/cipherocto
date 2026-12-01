@@ -161,11 +161,31 @@ impl MockAdapter {
 }
 
 impl DatabaseSyncAdapter for MockAdapter {
-    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<ServedRange, SyncError> {
+    fn read_wal_range(
+        &self,
+        writer_epoch: WriterEpoch,
+        from_lsn: Lsn,
+        to_lsn: Lsn,
+    ) -> Result<ServedRange, SyncError> {
         if from_lsn > to_lsn {
             return Err(SyncError::InvalidLsnRange {
                 from: from_lsn,
                 to: to_lsn,
+            });
+        }
+        let served_epoch = *self.inner.served_epoch.lock();
+        // The mock holds one writer's entries. A request for another writer
+        // is answered with an empty range that **names** that writer: the
+        // peer says which writer it is about, and that it has nothing of it.
+        let epoch = if writer_epoch == 0 {
+            served_epoch
+        } else {
+            writer_epoch
+        };
+        if epoch != served_epoch {
+            return Ok(ServedRange {
+                writer_epoch: epoch,
+                entries: Vec::new(),
             });
         }
         let wal = self.inner.wal.lock();
@@ -175,13 +195,18 @@ impl DatabaseSyncAdapter for MockAdapter {
             .map(|(_, entry)| entry.clone())
             .collect();
         Ok(ServedRange {
-            writer_epoch: *self.inner.served_epoch.lock(),
+            writer_epoch: epoch,
             entries,
         })
     }
 
-    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<WalRange, SyncError> {
-        let served = self.read_wal_range(from_lsn, to_lsn)?;
+    fn read_wal_range_with_gaps(
+        &self,
+        writer_epoch: WriterEpoch,
+        from_lsn: Lsn,
+        to_lsn: Lsn,
+    ) -> Result<WalRange, SyncError> {
+        let served = self.read_wal_range(writer_epoch, from_lsn, to_lsn)?;
         Ok(WalRange {
             writer_epoch: served.writer_epoch,
             entries: served.entries,
@@ -283,6 +308,13 @@ impl DatabaseSyncAdapter for MockAdapter {
         Ok(self.inner.writer_states.lock().get(&writer_epoch).copied())
     }
 
+    fn held_writers(&self) -> Result<Vec<WriterState>, SyncError> {
+        let mut writers: Vec<WriterState> =
+            self.inner.writer_states.lock().values().copied().collect();
+        writers.sort_by_key(|writer| writer.writer_epoch);
+        Ok(writers)
+    }
+
     fn mission_id(&self) -> Result<MissionId, SyncError> {
         Ok(self.inner.mission_id)
     }
@@ -314,14 +346,14 @@ mod tests {
         a.append_wal_entry(1, b"entry1".to_vec());
         a.append_wal_entry(2, b"entry2".to_vec());
 
-        let r = a.read_wal_range_with_gaps(1, 2).unwrap();
+        let r = a.read_wal_range_with_gaps(0, 1, 2).unwrap();
         assert_eq!(r.entries.len(), 2);
         assert!(r.gaps.is_empty());
         assert!(r.is_contiguous());
 
         // An invalid range is refused, exactly as the plain read refuses it.
         assert!(matches!(
-            a.read_wal_range_with_gaps(3, 2),
+            a.read_wal_range_with_gaps(0, 3, 2),
             Err(SyncError::InvalidLsnRange { from: 3, to: 2 })
         ));
     }
@@ -334,7 +366,7 @@ mod tests {
         a.append_wal_entry(2, b"entry2".to_vec());
         a.append_wal_entry(3, b"entry3".to_vec());
 
-        let r = a.read_wal_range(1, 2).unwrap();
+        let r = a.read_wal_range(0, 1, 2).unwrap();
         assert_eq!(r.entries.len(), 2);
         assert_eq!(r.entries[0], b"entry1");
         assert_eq!(r.entries[1], b"entry2");
@@ -346,7 +378,7 @@ mod tests {
     fn read_wal_range_invalid_returns_err() {
         let (mid, nid) = sample_identity();
         let a = MockAdapter::new(mid, nid);
-        let err = a.read_wal_range(5, 2).unwrap_err();
+        let err = a.read_wal_range(0, 5, 2).unwrap_err();
         assert_eq!(err, SyncError::InvalidLsnRange { from: 5, to: 2 });
     }
 
@@ -367,7 +399,7 @@ mod tests {
         let a = MockAdapter::new(mid, nid);
         a.apply_wal_entry(b"hello").unwrap();
         a.apply_wal_entry(b"world").unwrap();
-        let served = a.read_wal_range(1, 2).unwrap();
+        let served = a.read_wal_range(0, 1, 2).unwrap();
         assert_eq!(served.entries.len(), 2);
         assert_eq!(served.entries[0], b"hello");
         assert_eq!(served.entries[1], b"world");

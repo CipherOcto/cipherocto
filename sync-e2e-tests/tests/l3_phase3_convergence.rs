@@ -79,7 +79,7 @@ fn commit_and_fan_out(
             .unwrap();
         let served = cluster
             .adapter(writer_idx)
-            .read_wal_range(from_lsn, to_lsn)
+            .read_wal_range(0, from_lsn, to_lsn)
             .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
@@ -323,7 +323,7 @@ async fn five_node_replay_cache_dedup() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -347,7 +347,7 @@ async fn five_node_replay_cache_dedup() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(1).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -366,7 +366,7 @@ async fn five_node_replay_cache_dedup() {
     assert_eq!(cluster.adapter(2).current_lsn().unwrap(), 20);
 
     // Send same chunk again from writer A — should be deduped
-    let served = cluster.adapter(0).read_wal_range(1, 10).unwrap();
+    let served = cluster.adapter(0).read_wal_range(0, 1, 10).unwrap();
     let chunk = WalTailChunk {
         from_lsn: 1,
         writer_epoch: 1,

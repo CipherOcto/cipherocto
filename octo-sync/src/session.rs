@@ -54,6 +54,15 @@ pub struct PeerSession {
     ///
     /// See RFC-0978 §The requirements, R17.
     pub writer_epoch: Option<crate::types::WriterEpoch>,
+    /// The writers the peer says it holds, and what it holds of each.
+    ///
+    /// The peer states this for itself; the reader keeps it so that it can
+    /// ask that peer for a writer's entries — a peer that holds another
+    /// writer's entries serves them under that writer's epoch, and a reader
+    /// that does not know the peer holds it would never ask.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    pub held_writers: Vec<WriterState>,
 }
 
 /// The sync session manager.
@@ -199,6 +208,7 @@ impl SyncSessionManager {
             replay_cache: crate::replay_cache::ReplayCache::default(),
             relay_score: None,
             writer_epoch: None,
+            held_writers: Vec::new(),
         };
         self.peers.lock().insert(peer_id, session);
         Ok(())
@@ -432,6 +442,75 @@ impl SyncSessionManager {
         self.streamer.on_lsn_ack(peer_id, applied_lsn)
     }
 
+    // ── The statement of which writers this node holds (RFC-0978 R14) ──
+
+    /// This node's statement of which writers it holds.
+    ///
+    /// The statement is the substrate's own claim, one per writer: the
+    /// writer's epoch, the cut this node holds of it, and whether that hold
+    /// is the writer's **state** or only a **cut** of it.
+    ///
+    /// A node that relays another writer's entries holds that writer as well
+    /// as its own, and a peer that has to ask this node for the other
+    /// writer's entries needs to know that it is there.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    pub fn build_held_writers(&self) -> Result<crate::envelope::HeldWriters, SyncError> {
+        Ok(crate::envelope::HeldWriters {
+            writers: self.adapter.held_writers()?,
+        })
+    }
+
+    /// Record the statement a peer made about the writers it holds.
+    ///
+    /// The peer states this for itself, and the reader keeps it in that
+    /// peer's session: the statement is **per peer**, and a reader that
+    /// mixed two peers' statements would be asking the wrong peer for a
+    /// writer's entries.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    pub fn on_held_writers(
+        &self,
+        peer_id: SyncPeerId,
+        writers: Vec<WriterState>,
+    ) -> Result<(), SyncError> {
+        let mut peers = self.peers.lock();
+        let session = peers
+            .get_mut(&peer_id)
+            .ok_or(SyncError::UnknownPeer(peer_id.0))?;
+        session.held_writers = writers;
+        Ok(())
+    }
+
+    /// The writers a peer says it holds, and what it holds of each.
+    pub fn peer_held_writers(&self, peer_id: SyncPeerId) -> Vec<WriterState> {
+        self.peers
+            .lock()
+            .get(&peer_id)
+            .map(|session| session.held_writers.clone())
+            .unwrap_or_default()
+    }
+
+    /// The peer that holds a writer, if this node knows of one.
+    ///
+    /// A peer that states that it holds a writer is a peer that can serve
+    /// that writer's entries.
+    pub fn peer_holding_writer(
+        &self,
+        writer_epoch: crate::types::WriterEpoch,
+    ) -> Option<SyncPeerId> {
+        let peers = self.peers.lock();
+        peers
+            .iter()
+            .find(|(_, session)| {
+                session
+                    .held_writers
+                    .iter()
+                    .any(|writer| writer.writer_epoch == writer_epoch)
+            })
+            .map(|(peer_id, _)| *peer_id)
+    }
+
     // ── Snapshot segment operations ────────────────────────────────────
 
     /// Handle a `SegmentRequest` from a reader.
@@ -538,14 +617,25 @@ impl SyncSessionManager {
     ///
     /// The cipherocto sync engine sends this to the writer after a reconnect.
     /// The writer responds with a `WalTailChunk` via [`handle_wal_tail_request`].
+    ///
+    /// The request names the **writer** whose entries are asked for, and the
+    /// range is in that writer's number space. A writer epoch of **zero**
+    /// means "the writer you are": the reader asks for the serving side's own
+    /// writer, and the chunk that comes back names it.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
     pub fn request_wal_tail_from(
         &self,
+        writer_epoch: crate::types::WriterEpoch,
         from_lsn: Lsn,
     ) -> Result<crate::envelope::WalTailRequest, SyncError> {
         if from_lsn == 0 {
             return Err(SyncError::InvalidLsnRange { from: 0, to: 0 });
         }
-        Ok(crate::envelope::WalTailRequest { from_lsn })
+        Ok(crate::envelope::WalTailRequest {
+            from_lsn,
+            writer_epoch,
+        })
     }
 
     // ── Periodic orchestration (tick) ──────────────────────────────────
@@ -1100,10 +1190,92 @@ mod tests {
         assert!(timeouts.contains(&peer));
     }
 
+    /// The request names the writer it asks for.
+    ///
+    /// The entries the reader wants live in the **writer's** number space,
+    /// and the serving side may not be the writer — so the request names the
+    /// writer and not only a range. Zero means "the writer you are": the
+    /// reader that does not know the writer's epoch yet asks for the serving
+    /// side's own writer, and the chunk that comes back names it.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    #[test]
+    fn the_request_names_the_writer_it_asks_for() {
+        let (mgr, _) = make_manager(SyncRole::Replicator);
+        let request = mgr.request_wal_tail_from(42, 7).unwrap();
+        assert_eq!(request.from_lsn, 7);
+        assert_eq!(request.writer_epoch, 42);
+        // And the request for the writer you are names no writer in
+        // particular.
+        let own = mgr.request_wal_tail_from(0, 1).unwrap();
+        assert_eq!(own.writer_epoch, 0);
+    }
+
+    /// The session remembers the writers a peer says it holds.
+    ///
+    /// A node that holds another writer's entries serves them under that
+    /// writer's epoch, and a reader that does not know the peer holds it
+    /// would never ask. The statement is **per peer**: it belongs to that
+    /// peer's session, and a reader that mixed two peers' statements would
+    /// be asking the wrong peer.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    #[test]
+    fn the_session_remembers_the_writers_a_peer_says_it_holds() {
+        let (mgr, _) = make_manager(SyncRole::Replicator);
+        let peer = SyncPeerId([0x11u8; 32]);
+        let other = SyncPeerId([0x22u8; 32]);
+        mgr.subscribe_peer(peer).unwrap();
+        mgr.subscribe_peer(other).unwrap();
+
+        mgr.on_held_writers(
+            peer,
+            vec![WriterState {
+                writer_epoch: 42,
+                held_lsn: 100,
+                holds_state: true,
+            }],
+        )
+        .unwrap();
+
+        let held = mgr.peer_held_writers(peer);
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].writer_epoch, 42);
+        assert_eq!(held[0].held_lsn, 100);
+        assert!(held[0].holds_state);
+        // The other peer said nothing, so it holds nothing that is known.
+        assert!(mgr.peer_held_writers(other).is_empty());
+        // And the peer that holds the writer is the one that said it does.
+        assert_eq!(mgr.peer_holding_writer(42), Some(peer));
+    }
+
+    /// The node states the writers it holds.
+    ///
+    /// The statement is the substrate's own claim, and it is made to the
+    /// peers that may have to ask this node for a writer's entries.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    #[test]
+    fn the_node_states_the_writers_it_holds() {
+        let (mgr, adapter) = make_manager(SyncRole::Replicator);
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 50,
+            holds_state: true,
+        });
+        let statement = mgr.build_held_writers().unwrap();
+        assert_eq!(statement.writers.len(), 1);
+        assert_eq!(statement.writers[0].writer_epoch, 7);
+        assert_eq!(statement.writers[0].held_lsn, 50);
+        // And it travels on the wire.
+        let decoded = crate::envelope::HeldWriters::decode(&statement.encode()).unwrap();
+        assert_eq!(decoded, statement);
+    }
+
     #[test]
     fn request_wal_tail_from_rejects_zero() {
         let (mgr, _) = make_manager(SyncRole::Replicator);
-        let err = mgr.request_wal_tail_from(0).unwrap_err();
+        let err = mgr.request_wal_tail_from(0, 0).unwrap_err();
         assert!(matches!(err, SyncError::InvalidLsnRange { .. }));
     }
 

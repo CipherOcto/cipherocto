@@ -1,9 +1,10 @@
 //! Sync protocol envelope types (per RFC-0862 §Envelope Payload Discriminators).
 //!
-//! 13 envelope types total:
+//! 14 envelope types total:
 //! - 0xA0–0xA5: Sync envelope types (SummaryRequest, SummaryResponse, SegmentRequest,
 //!   SegmentResponse, SegmentNotFound, NodeStatus)
-//! - 0xB0–0xB3: WAL streaming (WalTailRequest, WalTailResponse, WalTailEnd, LsnAck)
+//! - 0xB0–0xB4: WAL streaming (WalTailRequest, WalTailResponse, WalTailEnd, LsnAck,
+//!   HeldWriters)
 //! - 0xC0–0xC2: Liveness + auth (Heartbeat, AuthChallenge, AuthResponse)
 //!
 //! Each envelope type is a Rust struct with `encode()` / `decode()` methods that
@@ -42,6 +43,8 @@ pub enum EnvelopeKind {
     WalTailEnd = 0xB2,
     /// 0xB3: LsnAck
     LsnAck = 0xB3,
+    /// 0xB4: HeldWriters
+    HeldWriters = 0xB4,
     /// 0xC0: Heartbeat
     Heartbeat = 0xC0,
     /// 0xC1: AuthChallenge
@@ -64,6 +67,7 @@ impl EnvelopeKind {
             0xB1 => Ok(EnvelopeKind::WalTailResponse),
             0xB2 => Ok(EnvelopeKind::WalTailEnd),
             0xB3 => Ok(EnvelopeKind::LsnAck),
+            0xB4 => Ok(EnvelopeKind::HeldWriters),
             0xC0 => Ok(EnvelopeKind::Heartbeat),
             0xC1 => Ok(EnvelopeKind::AuthChallenge),
             0xC2 => Ok(EnvelopeKind::AuthResponse),
@@ -352,8 +356,23 @@ pub struct NodeStatus {
 /// The reader sends this to request WAL entries from a given LSN.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WalTailRequest {
-    /// The first LSN the reader wants.
+    /// The first LSN the reader wants, **in the named writer's number
+    /// space**.
     pub from_lsn: Lsn,
+    /// The writer whose entries are asked for.
+    ///
+    /// The reader asks for a **writer**, not for a range of this node's log:
+    /// the entries it wants live in the writer's number space, and the
+    /// serving side may not be the writer — a node that holds another
+    /// writer's entries serves them under that writer's epoch.
+    ///
+    /// Zero means "the writer you are": the reader that does not know the
+    /// writer's epoch yet asks for the serving side's own writer, and the
+    /// chunk that comes back names it. Zero is never a writer's epoch — it
+    /// is reserved for "this entry carries no writer key".
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    pub writer_epoch: crate::types::WriterEpoch,
 }
 
 /// A `WalTailEnd` envelope payload (RFC-0862 §4.3.3, type 0xB2).
@@ -364,6 +383,13 @@ pub struct WalTailRequest {
 pub struct WalTailEnd {
     /// The writer's final LSN (highest committed at the time of this end signal).
     pub final_lsn: Lsn,
+    /// The writer the batch was about.
+    ///
+    /// The end names the writer whose entries the batch carried, so a reader
+    /// that asked for one writer and was answered about another can tell.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    pub writer_epoch: crate::types::WriterEpoch,
 }
 
 /// An `AuthChallenge` envelope payload (RFC-0862 §4.3.1, type 0xC1).
@@ -433,6 +459,80 @@ pub struct LsnAck {
     /// Whether the reader holds the writer's **state**, or only a **cut** of
     /// it.
     pub holds_state: bool,
+}
+
+/// A `HeldWriters` envelope payload (RFC-0862 §4.3, type 0xB4).
+///
+/// The sender states **which writers it holds**, and what it holds of each.
+///
+/// The statement is a statement and not a request: a peer pushes it, and the
+/// peer that receives it learns which writer's entries the sender can serve.
+/// Without it a reader cannot know that a node holds another writer's
+/// entries, and would have to ask for them to find out — and a node that
+/// holds nothing of a writer would answer that question with a chunk with
+/// no entries in it, which is a worse way to learn it than being told.
+///
+/// Each writer's statement is a [`crate::types::WriterState`]: the writer's
+/// epoch, the cut the sender holds of it, and whether that hold is the
+/// writer's **state** or only a **cut** of it.
+///
+/// See RFC-0978 §The requirements, R14 and R17.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldWriters {
+    /// The writers the sender holds, one statement per writer.
+    pub writers: Vec<crate::types::WriterState>,
+}
+
+impl HeldWriters {
+    /// Encode to binary wire format.
+    ///
+    /// The shape is the count and then, per writer, the epoch, the cut and
+    /// the flag.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&(self.writers.len() as u32).to_le_bytes());
+        for writer in &self.writers {
+            buf.extend_from_slice(&writer.writer_epoch.to_le_bytes());
+            buf.extend_from_slice(&writer.held_lsn.to_le_bytes());
+            buf.push(writer.holds_state as u8);
+        }
+        buf
+    }
+
+    /// Decode from binary wire format.
+    pub fn decode(data: &[u8]) -> Result<Self, SyncError> {
+        // The count is the first four bytes, and each writer is seventeen
+        // more. A payload too short to hold the count is refused.
+        if data.len() < 4 {
+            return Err(SyncError::BackendNotReady("HeldWriters too short".into()));
+        }
+        let mut off = 0;
+        let count = u32::from_le_bytes(data[off..off + 4].try_into().unwrap()) as usize;
+        off += 4;
+        // Cap the count against the bytes that are actually there, so a
+        // malformed payload cannot make the reader allocate for a million
+        // writers.
+        let max_possible = data.len().saturating_sub(off) / 17;
+        let count = count.min(max_possible);
+        let mut writers = Vec::with_capacity(count);
+        for _ in 0..count {
+            if off + 17 > data.len() {
+                return Err(SyncError::BackendNotReady("HeldWriters truncated".into()));
+            }
+            let writer_epoch = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
+            off += 8;
+            let held_lsn = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
+            off += 8;
+            let holds_state = data[off] != 0;
+            off += 1;
+            writers.push(crate::types::WriterState {
+                writer_epoch,
+                held_lsn,
+                holds_state,
+            });
+        }
+        Ok(HeldWriters { writers })
+    }
 }
 
 /// A `Heartbeat` envelope payload (RFC-0862 §4.3, type 0xC0).

@@ -296,7 +296,10 @@ impl WalTailStreamer {
         //    §Migration path step v1.1.0.d, the cipherocto sync engine reads
         //    WAL through `adapter.read_wal_range(from, to)` — NOT via direct
         //    `self.engine.wal_manager().replay_two_phase(...)`.
-        let served = self.adapter.read_wal_range(from_lsn, to_lsn)?;
+        //
+        //    The writer is the node's own: zero means "the writer you are",
+        //    and this node's own entries are the ones it is streaming.
+        let served = self.adapter.read_wal_range(0, from_lsn, to_lsn)?;
         // 6. Fan-out to subscribers (rate-limited). Acquire the subscribers
         //    lock ONCE; iterate over the snapshot. This avoids O(N) lock
         //    acquisitions and prevents a peer that unsubscribes mid-fan-out
@@ -330,31 +333,80 @@ impl WalTailStreamer {
     /// Reader's request for WAL entries from a given LSN.
     /// Returns a `WalTailChunk` containing the entries in `[from_lsn, current_lsn]`.
     ///
+    /// The request names the **writer** whose entries are wanted, and the
+    /// chunk names the writer it served. The serving side is not always the
+    /// writer: a node that holds another writer's entries serves them under
+    /// that writer's epoch, in that writer's number space.
+    ///
+    /// A writer epoch of **zero** means "the writer you are" — the serving
+    /// side's own writer. It is how a reader that does not know the writer's
+    /// epoch yet asks for it: the chunk that comes back names it.
+    ///
     /// The `is_last` flag is set based on a single read of `current_lsn`,
     /// so the returned chunk is internally consistent (no TOCTOU race
     /// between reading `current_lsn` for `to_lsn` and for `is_last`).
-    pub async fn handle_wal_tail_request(&self, from_lsn: Lsn) -> Result<WalTailChunk, SyncError> {
-        // Read `current_lsn` ONCE under the lock; use the same value for both
-        // `to_lsn` and the `is_last` check.
-        let prev = *self.current_lsn.lock();
-        if from_lsn > prev {
+    pub async fn handle_wal_tail_request(
+        &self,
+        writer_epoch: crate::types::WriterEpoch,
+        from_lsn: Lsn,
+    ) -> Result<WalTailChunk, SyncError> {
+        // The upper bound of the range is the writer's own cut, and it is
+        // the **named** writer's cut: the node's own writer ends at this
+        // node's LSN, and another writer's ends where this node's hold of it
+        // ends.
+        let (epoch, to_lsn) = if writer_epoch == 0 {
+            // The writer you are. Read `current_lsn` ONCE under the lock;
+            // use the same value for both `to_lsn` and the `is_last` check.
+            let prev = *self.current_lsn.lock();
+            (0, prev)
+        } else {
+            // The named writer: the cut this node holds of it. A node that
+            // holds nothing of it serves an empty range — and says which
+            // writer it is about, so the peer is not left guessing.
+            let cut = self
+                .adapter
+                .held_writer_state(writer_epoch)?
+                .map(|state| state.held_lsn)
+                .unwrap_or(0);
+            (writer_epoch, cut)
+        };
+        if from_lsn == 0 {
             return Err(SyncError::InvalidLsnRange {
-                from: from_lsn,
-                to: prev,
+                from: 0,
+                to: to_lsn,
             });
         }
-        if from_lsn == 0 {
-            return Err(SyncError::InvalidLsnRange { from: 0, to: prev });
+        if epoch != 0 && to_lsn == 0 {
+            // The serving side holds **nothing** of this writer. The answer
+            // is an empty chunk that names the writer: the peer is told
+            // which writer it is about and that there is nothing of it.
+            // An error would say less, and a chunk with no writer in it
+            // would leave the peer unable to tell an empty writer from a
+            // writer it never heard of.
+            //
+            // See RFC-0978 §The requirements, R14.
+            return Ok(WalTailChunk {
+                from_lsn,
+                to_lsn: from_lsn,
+                writer_epoch: epoch,
+                entries: Vec::new(),
+                is_last: true,
+            });
         }
-        let served = self.adapter.read_wal_range(from_lsn, prev)?;
-        let to_lsn = prev;
+        if from_lsn > to_lsn {
+            return Err(SyncError::InvalidLsnRange {
+                from: from_lsn,
+                to: to_lsn,
+            });
+        }
+        let served = self.adapter.read_wal_range(epoch, from_lsn, to_lsn)?;
         // `is_last` semantics: per RFC-0862 §4.3, true if to_lsn == writer.current_lsn.
         // At this point, `to_lsn == prev == current_lsn` (we hold no locks, but
         // the read above captured the value). The `is_last` flag is true.
         //
         // The chunk names the writer the entries belong to.
         //
-        // See RFC-0978 §The requirements, R17 and R19.
+        // See RFC-0978 §The requirements, R14, R17 and R19.
         Ok(WalTailChunk {
             from_lsn,
             to_lsn,
@@ -433,6 +485,7 @@ impl WalTailStreamer {
 mod tests {
     use super::*;
     use crate::test_util::MockAdapter;
+    use crate::types::WriterState;
 
     fn make_streamer() -> (WalTailStreamer, Arc<MockAdapter>) {
         let adapter = Arc::new(MockAdapter::new([1u8; 32], [2u8; 32]));
@@ -492,6 +545,74 @@ mod tests {
         let trackers = s.peers.lock();
         let tracker = trackers.get(&peer).unwrap();
         assert_eq!(tracker.watermark(), 100);
+    }
+
+    /// The serving side serves the **writer** the request names.
+    ///
+    /// A node that holds another writer's entries serves them under that
+    /// writer's epoch, in that writer's number space — the local LSN space
+    /// is this node's own, and the entries the peer wants are not in it.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    #[tokio::test]
+    async fn the_serving_side_serves_the_writer_the_request_names() {
+        let (s, adapter) = make_streamer();
+        adapter.set_served_epoch(42);
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 42,
+            held_lsn: 2,
+            holds_state: true,
+        });
+        adapter.append_wal_entry(1, b"entry1".to_vec());
+        adapter.append_wal_entry(2, b"entry2".to_vec());
+
+        let chunk = s.handle_wal_tail_request(42, 1).await.unwrap();
+        assert_eq!(chunk.writer_epoch, 42);
+        assert_eq!(chunk.from_lsn, 1);
+        assert_eq!(chunk.to_lsn, 2);
+        assert_eq!(chunk.entries.len(), 2);
+    }
+
+    /// A writer the serving side does not hold is answered with an empty
+    /// chunk that **names** it.
+    ///
+    /// The peer is told which writer it is about and that it has nothing of
+    /// that writer. An empty chunk with no writer in it would leave the peer
+    /// unable to tell an empty writer from a writer it never heard of.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    #[tokio::test]
+    async fn a_writer_the_peer_does_not_hold_is_answered_with_an_empty_chunk_naming_it() {
+        let (s, adapter) = make_streamer();
+        // The mock serves writer 1; the request names writer 42.
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 42,
+            held_lsn: 0,
+            holds_state: false,
+        });
+
+        let chunk = s.handle_wal_tail_request(42, 1).await.unwrap();
+        assert_eq!(chunk.writer_epoch, 42);
+        assert!(chunk.entries.is_empty());
+    }
+
+    /// A request for the writer you are is answered with that writer's
+    /// entries, and the chunk names it.
+    ///
+    /// This is how a reader that does not know the writer's epoch yet asks
+    /// for it: the chunk that comes back names the writer.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    #[tokio::test]
+    async fn a_request_for_the_writer_you_are_is_answered_with_that_writers_entries() {
+        let (s, adapter) = make_streamer();
+        adapter.append_wal_entry(1, b"entry1".to_vec());
+        adapter.append_wal_entry(2, b"entry2".to_vec());
+        s.on_commit(1, 1, 2).unwrap();
+
+        let chunk = s.handle_wal_tail_request(0, 1).await.unwrap();
+        assert_eq!(chunk.writer_epoch, 1);
+        assert_eq!(chunk.entries.len(), 2);
     }
 
     #[test]

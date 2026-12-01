@@ -652,7 +652,7 @@ async fn serve_writer(
 
     let current = adapter.current_lsn()?;
     if current > request_lsn {
-        let served = adapter.read_wal_range(request_lsn + 1, current)?;
+        let served = adapter.read_wal_range(0, request_lsn + 1, current)?;
         tracing::info!(
             from = request_lsn + 1,
             to = current,
@@ -675,7 +675,7 @@ async fn serve_writer(
         if current <= last_lsn {
             continue;
         }
-        let served = adapter.read_wal_range(last_lsn + 1, current)?;
+        let served = adapter.read_wal_range(0, last_lsn + 1, current)?;
         tracing::debug!(
             from = last_lsn + 1,
             to = current,

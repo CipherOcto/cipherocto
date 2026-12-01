@@ -175,7 +175,7 @@ async fn three_node_full_mesh_sync() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -223,7 +223,7 @@ async fn five_node_fan_out() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -290,7 +290,7 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -313,7 +313,7 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(1).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -363,7 +363,7 @@ async fn writer_chain_a_to_b_to_c() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(0, from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
@@ -378,7 +378,7 @@ async fn writer_chain_a_to_b_to_c() {
 
     // B relays to C: read A's WAL entries and apply directly to C's adapter.
     // This simulates a relay that forwards data without re-committing.
-    let all_entries = cluster.adapter(0).read_wal_range(1, 10).unwrap();
+    let all_entries = cluster.adapter(0).read_wal_range(0, 1, 10).unwrap();
     for entry in &all_entries.entries {
         let _ = cluster.adapter(2).apply_wal_entry(entry);
     }
@@ -624,7 +624,7 @@ async fn concurrent_writers_to_single_reader() {
                 .unwrap();
             let served = cluster
                 .adapter(writer_idx)
-                .read_wal_range(from_lsn, to_lsn)
+                .read_wal_range(0, from_lsn, to_lsn)
                 .unwrap();
             let chunk = WalTailChunk {
                 from_lsn,

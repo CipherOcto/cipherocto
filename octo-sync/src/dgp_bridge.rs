@@ -14,11 +14,12 @@
 //!             └── DgpSyncBridge::dispatch
 //!                  ├── 0xA1 SummaryResponse   → handler.on_summary(peer, payload)
 //!                  ├── 0xA3 SegmentResponse   → handler.on_segment(peer, payload)
-//!                  └── 0xB1 WalTailResponse  → handler.on_wal_tail(peer, payload)
+//!                  ├── 0xB1 WalTailResponse  → handler.on_wal_tail(peer, payload)
+//!                  └── 0xB4 HeldWriters      → handler.on_held_writers(peer, payload)
 //! ```
 //!
 //! The handler is an `Arc<dyn SyncHandler>` so the cipherocto sync engine can
-//! provide a single concrete impl that handles all three subtypes.
+//! provide a single concrete impl that handles all four subtypes.
 
 use std::sync::Arc;
 
@@ -71,6 +72,15 @@ pub trait SyncHandler: Send + Sync + 'static {
 
     /// Handle a `WalTailResponse` envelope (subtype 0xB1).
     fn on_wal_tail(&self, peer_id: [u8; 32], payload: Vec<u8>);
+
+    /// Handle a `HeldWriters` envelope (subtype 0xB4).
+    ///
+    /// The peer states which writers it holds, and what it holds of each.
+    /// The reader keeps it in that peer's session, so that it knows which
+    /// peer can serve a writer's entries.
+    ///
+    /// See RFC-0978 §The requirements, R14.
+    fn on_held_writers(&self, peer_id: [u8; 32], payload: Vec<u8>);
 }
 
 /// The DGP sync bridge. Routes fragments to the appropriate handler.
@@ -121,6 +131,11 @@ impl<H: SyncHandler + ?Sized> DgpSyncBridge<H> {
                     .on_wal_tail(fragment.peer_id, fragment.payload.clone());
                 Ok(())
             }
+            0xB4 => {
+                self.handler
+                    .on_held_writers(fragment.peer_id, fragment.payload.clone());
+                Ok(())
+            }
             other => Err(SyncError::UnknownEnvelopeSubtype(other)),
         }
     }
@@ -146,6 +161,7 @@ mod tests {
         summaries: Mutex<Vec<([u8; 32], Vec<u8>)>>,
         segments: Mutex<Vec<([u8; 32], Vec<u8>)>>,
         wal_tails: Mutex<Vec<([u8; 32], Vec<u8>)>>,
+        held_writers: Mutex<Vec<([u8; 32], Vec<u8>)>>,
     }
 
     impl TestHandler {
@@ -154,6 +170,7 @@ mod tests {
                 summaries: Mutex::new(Vec::new()),
                 segments: Mutex::new(Vec::new()),
                 wal_tails: Mutex::new(Vec::new()),
+                held_writers: Mutex::new(Vec::new()),
             }
         }
     }
@@ -167,6 +184,9 @@ mod tests {
         }
         fn on_wal_tail(&self, peer_id: [u8; 32], payload: Vec<u8>) {
             self.wal_tails.lock().unwrap().push((peer_id, payload));
+        }
+        fn on_held_writers(&self, peer_id: [u8; 32], payload: Vec<u8>) {
+            self.held_writers.lock().unwrap().push((peer_id, payload));
         }
     }
 
@@ -221,6 +241,17 @@ mod tests {
         let h = bridge.handler();
         assert_eq!(h.wal_tails.lock().unwrap().len(), 1);
         assert_eq!(h.wal_tails.lock().unwrap()[0].1, vec![0xDD, 0xEE, 0xFF]);
+    }
+
+    #[test]
+    fn dispatch_held_writers_calls_handler() {
+        let handler = Arc::new(TestHandler::new());
+        let bridge = DgpSyncBridge::new([1u8; 32], handler.clone());
+        let frag = GossipSnapshotFragment::new(0xB4, [2u8; 32], [1u8; 32], vec![0xEE]);
+        bridge.dispatch(&frag).unwrap();
+        let h = bridge.handler();
+        assert_eq!(h.held_writers.lock().unwrap().len(), 1);
+        assert_eq!(h.held_writers.lock().unwrap()[0].1, vec![0xEE]);
     }
 
     #[test]

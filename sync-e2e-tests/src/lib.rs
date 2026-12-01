@@ -77,7 +77,7 @@ impl TestNode {
             let subs = self.session.streamer().subscriber_count();
             if subs > 0 {
                 // Read WAL entries directly from the adapter for the chunk.
-                let served = self.adapter.read_wal_range(from_lsn, to_lsn).unwrap();
+                let served = self.adapter.read_wal_range(0, from_lsn, to_lsn).unwrap();
                 chunks.push(octo_sync::envelope::WalTailChunk {
                     from_lsn,
                     to_lsn,

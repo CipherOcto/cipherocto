@@ -197,6 +197,47 @@ impl SyncHandler for SyncDgpHandler {
             }
         }
     }
+
+    fn on_held_writers(&self, peer_id: [u8; 32], payload: Vec<u8>) {
+        // The peer states which writers it holds. The statement goes into
+        // that peer's session, so that the reader knows which peer can serve
+        // a writer's entries — a node that holds another writer's entries
+        // serves them under that writer's epoch, and a reader that did not
+        // know would never ask it.
+        //
+        // See RFC-0978 §The requirements, R14.
+        match octo_sync::envelope::HeldWriters::decode(&payload) {
+            Ok(statement) => {
+                let sync_peer = SyncPeerId(peer_id);
+                match self
+                    .session
+                    .on_held_writers(sync_peer, statement.writers.clone())
+                {
+                    Ok(()) => {
+                        tracing::debug!(
+                            peer = ?peer_id,
+                            writers = statement.writers.len(),
+                            "recorded the peer's held writers"
+                        );
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            peer = ?peer_id,
+                            error = %e,
+                            "failed to record the peer's held writers"
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(
+                    peer = ?peer_id,
+                    error = %e,
+                    "failed to decode HeldWriters"
+                );
+            }
+        }
+    }
 }
 
 /// The sync ↔ DGP network bridge.

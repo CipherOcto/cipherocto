@@ -58,7 +58,7 @@ pub struct SnapshotSegment {
 ///
 /// | Method | Direction | Purpose |
 /// |---|---|---|
-/// | [`read_wal_range`](Self::read_wal_range) | writer | Ship raw WAL entries |
+/// | [`read_wal_range`](Self::read_wal_range) | writer | Ship raw WAL entries of a **named writer** |
 /// | [`read_wal_range_with_gaps`](Self::read_wal_range_with_gaps) | writer | Ship raw entries **and** the holes in them |
 /// | [`current_lsn`](Self::current_lsn) | both | Monotonic LSN counter |
 /// | [`apply_wal_entry`](Self::apply_wal_entry) | reader | Idempotent WAL apply |
@@ -69,14 +69,15 @@ pub struct SnapshotSegment {
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
+/// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 13 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
-/// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 backpressure +
-/// 2 auxiliary. The default no-op `set_paused` allows databases that don't
-/// support writer-side pause to opt out; the cipherocto sync engine falls
-/// back to per-peer rate-limiting. The other 12 are required.
+/// 14 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers
+/// claim + 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
+/// databases that don't support writer-side pause to opt out; the cipherocto sync
+/// engine falls back to per-peer rate-limiting. The other 13 are required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -100,8 +101,16 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// the reading side would hold entries whose number space it cannot
     /// name, and could not say which writer's cut it holds.
     ///
-    /// A range that spans **two** writers has no single epoch, and the
-    /// serving side refuses it rather than naming one of the two.
+    /// The writer is **named by the caller**, because the serving side is
+    /// not always the writer: a node that holds another writer's entries
+    /// serves them under **that** writer's epoch, in that writer's number
+    /// space. A range that spans **two** writers has no single epoch, and
+    /// the serving side refuses it rather than naming one of the two.
+    ///
+    /// A writer epoch of **zero** means "the writer you are": the serving
+    /// side's own writer. Zero is never a writer's epoch — it is reserved
+    /// for "this entry carries no writer key" — so it is free to carry the
+    /// meaning "the writer whose name the reader does not know yet".
     ///
     /// # Errors
     ///
@@ -111,8 +120,13 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// - [`SyncError::BackendNotReady`] if the DB is shutting down or the apply
     ///   queue is full (the cipherocto sync engine retries with backoff).
     ///
-    /// See RFC-0978 §The requirements, R17 and R19.
-    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<ServedRange, SyncError>;
+    /// See RFC-0978 §The requirements, R14, R17 and R19.
+    fn read_wal_range(
+        &self,
+        writer_epoch: WriterEpoch,
+        from_lsn: Lsn,
+        to_lsn: Lsn,
+    ) -> Result<ServedRange, SyncError>;
 
     /// Read the WAL entries in the range `[from_lsn, to_lsn]`, **and the holes
     /// in it**.
@@ -129,13 +143,22 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// commit, and dropping it would lose a fact that nobody can prove is
     /// absent.
     ///
+    /// The range is read **by writer**, like
+    /// [`read_wal_range`](Self::read_wal_range): the holes are in the named
+    /// writer's number space, because that is the space the range is in.
+    ///
     /// # Errors
     ///
     /// - [`SyncError::InvalidLsnRange`] if `from_lsn > to_lsn`.
     /// - the same errors as [`read_wal_range`](Self::read_wal_range).
     ///
-    /// See RFC-0978 §The requirements, R10 and R12.
-    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<WalRange, SyncError>;
+    /// See RFC-0978 §The requirements, R10, R12 and R14.
+    fn read_wal_range_with_gaps(
+        &self,
+        writer_epoch: WriterEpoch,
+        from_lsn: Lsn,
+        to_lsn: Lsn,
+    ) -> Result<WalRange, SyncError>;
 
     /// Return the current LSN of the database (highest LSN that has been committed).
     ///
@@ -385,6 +408,23 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
         &self,
         writer_epoch: WriterEpoch,
     ) -> Result<Option<WriterState>, SyncError>;
+
+    /// The writers this node holds something of, and what it holds of each.
+    ///
+    /// The statement is **per writer**, and a node can hold more than one: a
+    /// node that relays another writer's entries holds that writer as well
+    /// as its own. A peer that has to ask this node for the other writer's
+    /// entries needs to know that the node holds it — and a peer that asks
+    /// for a writer this node does not hold would be told so by a chunk
+    /// with no entries in it, which is a worse way to learn it than being
+    /// told.
+    ///
+    /// The answer is a list of [`WriterState`]s, one per writer, each saying
+    /// the writer's epoch, the cut this node holds of it, and whether that
+    /// hold is the writer's **state** or only a **cut** of it.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    fn held_writers(&self) -> Result<Vec<WriterState>, SyncError>;
 
     // ── D. Identity, key hierarchy, and trust (RFC-0862 §4.3.1) ──────
 

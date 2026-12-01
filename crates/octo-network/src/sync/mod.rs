@@ -227,6 +227,7 @@ mod tests {
         fn on_summary(&self, _peer_id: [u8; 32], _payload: Vec<u8>) {}
         fn on_segment(&self, _peer_id: [u8; 32], _payload: Vec<u8>) {}
         fn on_wal_tail(&self, _peer_id: [u8; 32], _payload: Vec<u8>) {}
+        fn on_held_writers(&self, _peer_id: [u8; 32], _payload: Vec<u8>) {}
     }
 
     fn make_node() -> SyncNode<TestSyncHandler> {

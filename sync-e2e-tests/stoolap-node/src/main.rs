@@ -9,8 +9,7 @@ use octo_network::gdp::identity::GdpGatewayIdentity;
 use octo_network::gdp::overlay_endpoint::OverlayEndpoint;
 use octo_network::gdp::types::GatewayCapability;
 use octo_network::sync::{
-    GossipDispatcher, SyncDgpHandler, SyncNetworkBridge,
-    SYNC_SNAPSHOT_OBJECT_TYPE,
+    GossipDispatcher, SyncDgpHandler, SyncNetworkBridge, SYNC_SNAPSHOT_OBJECT_TYPE,
 };
 use octo_sync::adapter::DatabaseSyncAdapter;
 use octo_sync::config::{SyncConfig, SyncRole};
@@ -113,10 +112,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             db.execute(&sql, ()).expect("failed to insert row");
         }
-        tracing::info!(
-            lsn = adapter.current_lsn().unwrap_or(0),
-            "committed rows"
-        );
+        tracing::info!(lsn = adapter.current_lsn().unwrap_or(0), "committed rows");
     }
 
     tracing::info!(listen = %args.listen, peers = ?args.peers, "stoolap-node starting");
@@ -145,13 +141,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mission_root_key,
     )?);
 
-    // Shared discovery state for TCP advertisement exchange
+    // Shared discovery state for TCP advertisement exchange.
+    //
+    // The discovery has its own interior mutability — the cache and the
+    // sequence number are behind their own locks — so it is shared behind
+    // an `Arc` and not behind a mutex of its own. A mutex here would be
+    // redundant, and a guard held across an await is a hazard: the
+    // bootstrap holds the reference for the whole of its run.
     let gdp_identity = make_gdp_identity(node_id, 1);
-    let discovery = Arc::new(Mutex::new(TransportDiscovery::new(
-        gdp_identity,
-        mission_id,
-        256,
-    )));
+    let discovery = Arc::new(TransportDiscovery::new(gdp_identity, mission_id, 256));
 
     // Load platform adapters and wire transport when --adapter is provided
     let transport_peer = SyncPeerId(TRANSPORT_PEER_ID);
@@ -162,8 +160,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .map(std::path::PathBuf::from)
             .collect();
-        let mut registry =
-            octo_network::dot::adapters::registry::AdapterRegistry::new(plugin_dirs);
+        let mut registry = octo_network::dot::adapters::registry::AdapterRegistry::new(plugin_dirs);
         if let Err(e) = registry.discover_and_load() {
             tracing::warn!(
                 errors = ?e,
@@ -183,8 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .drain()
             .into_iter()
             .filter(|(_, entry)| {
-                entry.health
-                    != octo_network::dot::adapters::registry::AdapterHealth::Unhealthy
+                entry.health != octo_network::dot::adapters::registry::AdapterHealth::Unhealthy
             })
             .filter(|(pt, _)| {
                 if let Some(platform_type) = PlatformType::from_u16(*pt) {
@@ -220,7 +216,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_default()
                 .as_secs();
             let adv = {
-                let disc = discovery.lock().unwrap();
+                let disc = &*discovery;
                 disc.build_advertisement(&transport, 1, now)
             };
             tracing::info!(
@@ -398,14 +394,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // --- Bootstrap: run BootstrapOrchestrator if --seed-list provided and no --peer ---
     if let Some(seed_list_path) = &args.seed_list {
         if args.peers.is_empty() {
+            use octo_network::gdp::discovery::{BootstrapMethod, DiscoveryState};
             use octo_network::mon::bootstrap::SeedListAuthority;
             use octo_transport::bootstrap::{BootstrapConfig, BootstrapOrchestrator};
-            use octo_network::gdp::discovery::{BootstrapMethod, DiscoveryState};
 
             // Use existing transport if adapters loaded, otherwise create minimal one
-            let bootstrap_transport = transport_opt.clone().unwrap_or_else(|| {
-                Arc::new(octo_transport::NodeTransport::new(vec![]))
-            });
+            let bootstrap_transport = transport_opt
+                .clone()
+                .unwrap_or_else(|| Arc::new(octo_transport::NodeTransport::new(vec![])));
 
             let authority = match args.seed_authority.as_str() {
                 "dao" => SeedListAuthority::Dao,
@@ -444,7 +440,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut orch = BootstrapOrchestrator::new(seed_envelope, bootstrap_config);
             let mut disc_state = DiscoveryState::new(BootstrapMethod::Static);
 
-            match orch.run(&bootstrap_transport, &discovery.lock().unwrap(), &mut disc_state).await {
+            match orch
+                .run(&bootstrap_transport, &discovery, &mut disc_state)
+                .await
+            {
                 Ok(count) => {
                     tracing::info!(peers = count, "bootstrap complete");
                 }
@@ -468,9 +467,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let adapter = adapter_for_accept.clone();
                     let disc = discovery_for_accept.clone();
                     tokio::spawn(async move {
-                        if let Err(e) =
-                            serve_writer(stream, adapter, disc).await
-                        {
+                        if let Err(e) = serve_writer(stream, adapter, disc).await {
                             tracing::error!(peer = %addr, error = %e, "connection error");
                         }
                     });
@@ -490,17 +487,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let disc = discovery.clone();
         let sess = session.clone();
         let handle = tokio::spawn(async move {
-            match TcpStream::connect(&peer).await {
-                Ok(stream) => {
-                    tracing::info!(peer = %peer, "connected to peer");
-                    if let Err(e) =
-                        serve_reader(stream, adapter, db_ref, status_file, slow_apply_ms, disc, sess)
-                            .await
-                    {
-                        tracing::error!(peer = %peer, error = %e, "peer error");
+            // The peer may not be listening yet: two nodes started at the
+            // same time race, and the one that loses the race would give up
+            // and never sync. So the connection is **retried** until it
+            // succeeds — the node's job is to sync, and a peer that is not
+            // up yet is a peer that is not up **yet**.
+            let mut attempt = 0u32;
+            loop {
+                match TcpStream::connect(&peer).await {
+                    Ok(stream) => {
+                        tracing::info!(peer = %peer, attempt, "connected to peer");
+                        if let Err(e) = serve_reader(
+                            stream,
+                            adapter,
+                            db_ref,
+                            status_file,
+                            slow_apply_ms,
+                            disc,
+                            sess,
+                        )
+                        .await
+                        {
+                            tracing::error!(peer = %peer, error = %e, "peer error");
+                        }
+                        return;
+                    }
+                    Err(e) => {
+                        attempt += 1;
+                        tracing::warn!(
+                            peer = %peer,
+                            attempt,
+                            error = %e,
+                            "peer is not listening yet; retrying"
+                        );
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                     }
                 }
-                Err(e) => tracing::error!(peer = %peer, error = %e, "failed to connect"),
             }
         });
         peer_handles.push(handle);
@@ -527,13 +549,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// This handshake is ALWAYS exchanged (both sides), even when no transport is loaded.
 async fn exchange_advertisements(
     stream: &mut TcpStream,
-    discovery: &Arc<Mutex<TransportDiscovery>>,
+    discovery: &Arc<TransportDiscovery>,
     now: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let local_adv = {
-        let disc = discovery.lock().unwrap();
-        disc.build_advertisement_from_identity(now)
-    };
+    let local_adv = discovery.build_advertisement_from_identity(now);
 
     let mut local_buf = Vec::new();
     local_buf.extend_from_slice(&local_adv.gateway_id);
@@ -565,7 +584,7 @@ async fn exchange_advertisements(
     stream.read_exact(&mut len_buf).await?;
     let peer_len = u32::from_le_bytes(len_buf) as usize;
     const MAX_ADVERTISEMENT_SIZE: usize = 4096;
-    if peer_len >= 34 && peer_len <= MAX_ADVERTISEMENT_SIZE {
+    if (34..=MAX_ADVERTISEMENT_SIZE).contains(&peer_len) {
         let mut peer_bytes = vec![0u8; peer_len];
         stream.read_exact(&mut peer_bytes).await?;
 
@@ -604,7 +623,8 @@ async fn exchange_advertisements(
             0
         };
 
-        let caps: Vec<GatewayCapability> = (0..num_caps).map(|_| GatewayCapability::Relay).collect();
+        let caps: Vec<GatewayCapability> =
+            (0..num_caps).map(|_| GatewayCapability::Relay).collect();
 
         let entry = octo_network::gdp::cache::GatewayCacheEntry {
             advertisement_hash: blake3::hash(&peer_bytes).into(),
@@ -623,7 +643,7 @@ async fn exchange_advertisements(
             capabilities: caps,
             endpoints,
         };
-        discovery.lock().unwrap().cache_insert(entry, now);
+        discovery.cache_insert(entry, now);
         tracing::info!(
             peer_gateway = hex::encode(peer_gw_id),
             "registered peer via TCP advertisement exchange"
@@ -635,7 +655,7 @@ async fn exchange_advertisements(
 async fn serve_writer(
     mut stream: TcpStream,
     adapter: Arc<dyn DatabaseSyncAdapter>,
-    discovery: Arc<Mutex<TransportDiscovery>>,
+    discovery: Arc<TransportDiscovery>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -645,52 +665,79 @@ async fn serve_writer(
     // Handshake: always exchange advertisements (mandatory, prevents protocol desync)
     exchange_advertisements(&mut stream, &discovery, now).await?;
 
-    let mut lsn_buf = [0u8; 8];
-    stream.read_exact(&mut lsn_buf).await?;
-    let request_lsn = u64::from_le_bytes(lsn_buf);
-    tracing::info!(request_lsn, "peer requested WAL from");
+    // The request names the **writer** and the point in that writer's
+    // number space the reader wants from: the epoch (8 bytes) and the LSN
+    // (8 bytes).
+    //
+    // The writer is named because the serving side is not always the
+    // writer. A relay holds another writer's entries and serves them under
+    // that writer's epoch, in that writer's number space — and the local
+    // LSN space of the relay is the relay's own. So a reader that wants
+    // those entries has to ask for the **writer**, and a range in the
+    // relay's own space would answer a question nobody asked.
+    //
+    // An epoch of zero means "the writer you are", and it is how a reader
+    // that does not know the writer's epoch yet asks: the answer to that
+    // request is the list of the writers this node holds, and the reader
+    // asks again by name.
+    let mut req_buf = [0u8; 16];
+    stream.read_exact(&mut req_buf).await?;
+    let mut writer_epoch = u64::from_le_bytes(req_buf[0..8].try_into().unwrap());
+    let mut from_lsn = u64::from_le_bytes(req_buf[8..16].try_into().unwrap());
+    tracing::info!(writer_epoch, from_lsn, "peer requested WAL from");
 
-    let current = adapter.current_lsn()?;
-    if current > request_lsn {
-        let served = adapter.read_wal_range(0, request_lsn + 1, current)?;
-        tracing::info!(
-            from = request_lsn + 1,
-            to = current,
-            count = served.entries.len(),
-            "sending initial WAL batch"
-        );
-        for entry in &served.entries {
-            let mut frame = Vec::with_capacity(1 + entry.len());
-            frame.push(0x01);
-            frame.extend_from_slice(entry);
-            write_frame(&mut stream, &frame).await?;
-        }
-    }
-    write_frame(&mut stream, &[0x03]).await?;
-
-    let mut last_lsn = current;
     loop {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let current = adapter.current_lsn()?;
-        if current <= last_lsn {
-            continue;
-        }
-        let served = adapter.read_wal_range(0, last_lsn + 1, current)?;
-        tracing::debug!(
-            from = last_lsn + 1,
-            to = current,
-            count = served.entries.len(),
-            "sending incremental WAL"
-        );
-        for entry in &served.entries {
-            let mut frame = Vec::with_capacity(1 + entry.len());
-            frame.push(0x01);
-            frame.extend_from_slice(entry);
+        if writer_epoch == 0 {
+            // Say which writers this node holds, and the cut it holds of
+            // each. The reader cannot ask for a writer it has not been
+            // told about.
+            let held = adapter.held_writers()?;
+            let mut frame = Vec::new();
+            frame.push(0x04);
+            frame.extend_from_slice(&(held.len() as u32).to_be_bytes());
+            for writer in &held {
+                frame.extend_from_slice(&writer.writer_epoch.to_le_bytes());
+                frame.extend_from_slice(&writer.held_lsn.to_le_bytes());
+            }
             write_frame(&mut stream, &frame).await?;
+            tracing::info!(writers = held.len(), "sent the writers this node holds");
+        } else {
+            // The cut this node holds of the named writer, in that writer's
+            // number space.
+            let cut = adapter
+                .held_writer_state(writer_epoch)?
+                .map(|state| state.held_lsn)
+                .unwrap_or(0);
+            if cut >= from_lsn {
+                let served = adapter.read_wal_range(writer_epoch, from_lsn, cut)?;
+                tracing::info!(
+                    writer_epoch,
+                    from = from_lsn,
+                    to = cut,
+                    count = served.entries.len(),
+                    "sending WAL batch"
+                );
+                for entry in &served.entries {
+                    let mut frame = Vec::with_capacity(1 + entry.len());
+                    frame.push(0x01);
+                    frame.extend_from_slice(entry);
+                    write_frame(&mut stream, &frame).await?;
+                }
+            }
         }
         write_frame(&mut stream, &[0x03]).await?;
-        last_lsn = current;
+
+        // The reader asks again when it wants more: either the same
+        // writer's next entries, or another writer this node holds.
+        let mut next = [0u8; 16];
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if stream.read_exact(&mut next).await.is_err() {
+            break;
+        }
+        writer_epoch = u64::from_le_bytes(next[0..8].try_into().unwrap());
+        from_lsn = u64::from_le_bytes(next[8..16].try_into().unwrap());
     }
+    Ok(())
 }
 
 async fn serve_reader(
@@ -699,11 +746,9 @@ async fn serve_reader(
     db: stoolap::Database,
     status_file: Option<String>,
     slow_apply_ms: u64,
-    discovery: Arc<Mutex<TransportDiscovery>>,
+    discovery: Arc<TransportDiscovery>,
     session: Arc<SyncSessionManager>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut last_lsn = adapter.current_lsn()?;
-
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -712,13 +757,20 @@ async fn serve_reader(
     // Handshake: always exchange advertisements (mandatory, prevents protocol desync)
     exchange_advertisements(&mut stream, &discovery, now).await?;
 
-    stream.write_all(&last_lsn.to_le_bytes()).await?;
-    stream.flush().await?;
-    tracing::info!(last_lsn, "sent request_lsn to writer");
+    // Ask the peer which writers it holds. A writer epoch of zero means
+    // "the writer you are", and the answer to it is the list of the writers
+    // this peer holds: the reader cannot ask for a writer it has not been
+    // told about, and a relay holds writers that are not its own.
+    write_request(&mut stream, 0, 0).await?;
+    tracing::info!("asked the peer which writers it holds");
+
+    let writers = read_held_writers(&mut stream).await?;
+    let writer_epochs: Vec<u64> = writers.iter().map(|(epoch, _)| *epoch).collect();
+    tracing::info!(?writer_epochs, "the peer holds these writers");
 
     // Auto-subscribe the writer peer for WAL tail streaming
     {
-        let disc = discovery.lock().unwrap();
+        let disc = &*discovery;
         for (gw_id, entry) in disc.cache_entries() {
             let _ = session.subscribe_peer(SyncPeerId(gw_id));
             tracing::debug!(
@@ -730,47 +782,122 @@ async fn serve_reader(
     }
 
     loop {
-        let len = match read_u32(&mut stream).await {
-            Some(l) => l as usize,
-            None => {
-                tracing::info!("writer closed connection");
-                break;
+        // Ask each writer for the entries this reader does not hold yet. The
+        // request is in the **writer's** number space, so the reader's own
+        // LSN is not the number to ask from: the cut it holds of that
+        // writer is.
+        for writer_epoch in &writer_epochs {
+            let from = match adapter.held_writer_state(*writer_epoch)? {
+                Some(state) => state.held_lsn + 1,
+                None => 1,
+            };
+            write_request(&mut stream, *writer_epoch, from).await?;
+            let mut batch_done = false;
+            while !batch_done {
+                let len = match read_u32(&mut stream).await {
+                    Some(l) => l as usize,
+                    None => {
+                        tracing::info!("writer closed connection");
+                        return Ok(());
+                    }
+                };
+                if len == 0 || len > 16 * 1024 * 1024 {
+                    return Ok(());
+                }
+
+                let mut payload = vec![0u8; len];
+                stream.read_exact(&mut payload).await?;
+
+                match payload[0] {
+                    0x01 => {
+                        if slow_apply_ms > 0 {
+                            tokio::time::sleep(std::time::Duration::from_millis(slow_apply_ms))
+                                .await;
+                        }
+                        match adapter.apply_wal_entry(&payload[1..]) {
+                            Ok(()) => tracing::debug!("applied WAL entry"),
+                            Err(e) => tracing::warn!(error = %e, "failed to apply WAL entry"),
+                        }
+                    }
+                    0x03 => {
+                        batch_done = true;
+                        tracing::debug!("batch complete");
+                    }
+                    other => {
+                        tracing::warn!(msg_type = other, "unknown message type");
+                    }
+                }
             }
-        };
-        if len == 0 || len > 16 * 1024 * 1024 {
+        }
+
+        if let Some(ref path) = status_file {
+            let count: i64 = db
+                .query_one("SELECT COUNT(*) FROM sync_test", ())
+                .unwrap_or(-1);
+            let _ = std::fs::write(path, count.to_string());
+            tracing::info!(count, "wrote status file");
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// Write a request: the writer's epoch and the point in that writer's
+/// number space the reader wants from.
+async fn write_request(
+    stream: &mut TcpStream,
+    writer_epoch: u64,
+    from_lsn: u64,
+) -> Result<(), std::io::Error> {
+    stream.write_all(&writer_epoch.to_le_bytes()).await?;
+    stream.write_all(&from_lsn.to_le_bytes()).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
+/// Read the writers a peer holds, and the cut it holds of each.
+///
+/// The peer answers with a `0x04` frame: the count, and then the epoch and
+/// the cut for each writer.
+async fn read_held_writers(stream: &mut TcpStream) -> Result<Vec<(u64, u64)>, std::io::Error> {
+    let len = match read_u32(stream).await {
+        Some(l) => l as usize,
+        None => return Ok(Vec::new()),
+    };
+    if len == 0 || len > 16 * 1024 * 1024 {
+        return Ok(Vec::new());
+    }
+    let mut payload = vec![0u8; len];
+    stream.read_exact(&mut payload).await?;
+    if payload[0] != 0x04 {
+        return Ok(Vec::new());
+    }
+    let mut off = 1;
+    if payload.len() < off + 4 {
+        return Ok(Vec::new());
+    }
+    let count = u32::from_be_bytes(payload[off..off + 4].try_into().unwrap()) as usize;
+    off += 4;
+    let mut writers = Vec::with_capacity(count);
+    for _ in 0..count {
+        if payload.len() < off + 16 {
             break;
         }
-
-        let mut payload = vec![0u8; len];
-        stream.read_exact(&mut payload).await?;
-
-        match payload[0] {
-            0x01 => {
-                if slow_apply_ms > 0 {
-                    tokio::time::sleep(std::time::Duration::from_millis(slow_apply_ms)).await;
-                }
-                match adapter.apply_wal_entry(&payload[1..]) {
-                    Ok(()) => tracing::debug!("applied WAL entry"),
-                    Err(e) => tracing::warn!(error = %e, "failed to apply WAL entry"),
-                }
-            }
-            0x03 => {
-                last_lsn = adapter.current_lsn()?;
-                tracing::debug!(last_lsn, "batch complete");
-                if let Some(ref path) = status_file {
-                    let count: i64 = db
-                        .query_one("SELECT COUNT(*) FROM sync_test", ())
-                        .unwrap_or(-1);
-                    let _ = std::fs::write(path, count.to_string());
-                    tracing::info!(count, "wrote status file");
-                }
-            }
-            other => {
-                tracing::warn!(msg_type = other, "unknown message type");
-            }
+        let epoch = u64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let cut = u64::from_le_bytes(payload[off + 8..off + 16].try_into().unwrap());
+        off += 16;
+        writers.push((epoch, cut));
+    }
+    // The answer to a "which writers do you hold" request ends with the
+    // end-of-batch frame, and that frame is not the reader's to leave in
+    // the stream: it would be read as the end of the batch that follows.
+    if let Some(len) = read_u32(stream).await {
+        if len > 0 && len <= 16 * 1024 * 1024 {
+            let mut end = vec![0u8; len as usize];
+            stream.read_exact(&mut end).await?;
         }
     }
-    Ok(())
+    Ok(writers)
 }
 
 async fn read_u32(stream: &mut TcpStream) -> Option<u32> {

@@ -397,10 +397,42 @@ pub struct AuthResponse {
 /// An `LsnAck` envelope payload (RFC-0862 §4.3, type 0xB3).
 ///
 /// The reader sends this after successfully applying a `WalTailChunk`.
+///
+/// The ack carries **two** statements, and they are about two different
+/// number spaces:
+///
+/// - `applied_lsn` is the reader's **local** LSN: the position of the last
+///   entry it applied in its own log. The writer reads it in the writer's
+///   local LSN space, which is what the stream is ordered by.
+/// - the writer's cut is the reader's statement of what it holds **of the
+///   writer**: the writer LSN it holds, and whether it holds the writer's
+///   state there or only a cut of it.
+///
+/// The second statement is the one a writer cannot work out for itself. The
+/// reader holds rows from several writers, and only the reader knows which
+/// of the writer's LSNs it has applied as a **contiguous** run. A writer that
+/// believed it had caught a reader up, when the reader holds a cut below a
+/// hole, would stop serving entries the reader still needs.
+///
+/// See RFC-0978 §The requirements, R10 and R17.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LsnAck {
     /// The highest LSN that the reader has successfully applied.
     pub applied_lsn: Lsn,
+    /// The writer epoch the statement is about.
+    ///
+    /// The epoch is the number space the writer's LSNs live in, and the
+    /// reader states the cut in that space and not in its own.
+    pub writer_epoch: crate::types::WriterEpoch,
+    /// The last **contiguous** writer LSN the reader holds.
+    ///
+    /// The cut the reader can honestly claim: it does not advance over a
+    /// hole, so a reader with a hole states a cut below it rather than a
+    /// state it does not have.
+    pub held_writer_lsn: Lsn,
+    /// Whether the reader holds the writer's **state**, or only a **cut** of
+    /// it.
+    pub holds_state: bool,
 }
 
 /// A `Heartbeat` envelope payload (RFC-0862 §4.3, type 0xC0).
@@ -463,7 +495,12 @@ mod tests {
 
     #[test]
     fn lsn_ack_construction() {
-        let ack = LsnAck { applied_lsn: 42 };
+        let ack = LsnAck {
+            applied_lsn: 42,
+            writer_epoch: 7,
+            held_writer_lsn: 42,
+            holds_state: true,
+        };
         assert_eq!(ack.applied_lsn, 42);
     }
 

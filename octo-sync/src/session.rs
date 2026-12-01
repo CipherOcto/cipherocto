@@ -347,6 +347,40 @@ impl SyncSessionManager {
         self.adapter.held_writer_state(writer_epoch)
     }
 
+    /// The reader's statement to a peer: what it holds of the writer that
+    /// peer serves.
+    ///
+    /// The statement is **per peer**, and it is made in that peer's session:
+    /// the peer the statement is made to is the peer whose session bound the
+    /// reader to that writer, and the statement is the substrate's own claim
+    /// about that writer — the writer LSN the reader holds, and whether it
+    /// holds the writer's state there or only a cut of it.
+    ///
+    /// The two claims travel together. A reader that reported only the cut
+    /// would let a peer read it as completeness, when a hole above the cut
+    /// means the reader's state is torn.
+    ///
+    /// `None` means there is nothing to state: the peer has delivered
+    /// nothing yet, so the session is not bound to a writer and there is no
+    /// writer to state a cut of.
+    ///
+    /// See RFC-0978 §The requirements, R10 and R17.
+    pub fn build_lsn_ack(
+        &self,
+        peer_id: SyncPeerId,
+        applied_lsn: Lsn,
+    ) -> Result<Option<crate::envelope::LsnAck>, SyncError> {
+        let Some(state) = self.peer_held_state(peer_id)? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::envelope::LsnAck {
+            applied_lsn,
+            writer_epoch: state.writer_epoch,
+            held_writer_lsn: state.held_lsn,
+            holds_state: state.holds_state,
+        }))
+    }
+
     /// Handle an LSN acknowledgment from a reader.
     ///
     /// Advances the per-peer LSN watermark in the streamer. Validates
@@ -748,6 +782,66 @@ mod tests {
         // so it has no writer to state a cut of.
         assert!(mgr.peer_held_state(peer_a).unwrap().is_some());
         assert_eq!(mgr.peer_held_state(peer_b).unwrap(), None);
+    }
+
+    /// The reader's statement names the writer's cut, not the reader's own
+    /// LSN.
+    ///
+    /// The reader holds rows from several writers, and only the reader knows
+    /// which of the writer's LSNs it has applied as a contiguous run. A
+    /// writer that believed it had caught a reader up, when the reader holds
+    /// a cut below a hole, would stop serving entries the reader still needs.
+    ///
+    /// See RFC-0978 §The requirements, R10 and R17.
+    #[test]
+    fn the_statement_names_the_writers_cut_and_says_whether_it_is_a_state() {
+        let (mgr, adapter) = make_manager(SyncRole::Replicator);
+        let peer = SyncPeerId([0x11u8; 32]);
+        mgr.subscribe_peer(peer).unwrap();
+
+        // Nothing has been delivered: there is no writer to state a cut of.
+        assert_eq!(mgr.build_lsn_ack(peer, 5).unwrap(), None);
+
+        let chunk = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(peer, &chunk).unwrap();
+
+        // The reader holds the writer's state: the cut is the writer LSN and
+        // the hold is unbroken.
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        let ack = mgr
+            .build_lsn_ack(peer, 5)
+            .unwrap()
+            .expect("the statement must be made");
+        assert_eq!(ack.applied_lsn, 5, "the reader's own LSN travels too");
+        assert_eq!(ack.writer_epoch, 7);
+        assert_eq!(ack.held_writer_lsn, 42);
+        assert!(ack.holds_state);
+
+        // And a reader with a hole says so: it holds a cut, not the state.
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 40,
+            holds_state: false,
+        });
+        let ack = mgr
+            .build_lsn_ack(peer, 5)
+            .unwrap()
+            .expect("the statement must be made");
+        assert_eq!(ack.held_writer_lsn, 40);
+        assert!(
+            !ack.holds_state,
+            "a reader that holds a cut must not read as completeness"
+        );
     }
 
     /// The session hands the substrate the key the entries are authenticated

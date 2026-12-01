@@ -311,6 +311,18 @@ impl SyncSessionManager {
             self.adapter.apply_wal_entry(entry)?;
             cache.insert(envelope_id, 0); // timestamp not critical for dedup
             applied += 1;
+            // The peer that **establishes** a writer is the one that first
+            // delivers its entries. The record is made after the apply
+            // succeeded: an entry that was refused is not one the reader
+            // holds, and a peer that named an epoch it never delivered
+            // must not be able to fill the map with epochs it does not
+            // serve.
+            //
+            // See RFC-0978 §The requirements, R19.
+            self.writer_owners
+                .lock()
+                .entry(chunk.writer_epoch)
+                .or_insert(peer_id);
         }
 
         // The chunk names the writer the entries belong to, and the session
@@ -328,16 +340,6 @@ impl SyncSessionManager {
         if let Some(session) = self.peers.lock().get_mut(&peer_id) {
             session.writer_epoch = Some(chunk.writer_epoch);
         }
-        // The peer that **establishes** a writer is the one that first
-        // delivers its entries. A peer that delivers the same writer's
-        // entries later does not take the binding over.
-        //
-        // See RFC-0978 §The requirements, R19.
-        self.writer_owners
-            .lock()
-            .entry(chunk.writer_epoch)
-            .or_insert(peer_id);
-
         Ok(applied)
     }
 

@@ -175,11 +175,12 @@ async fn three_node_full_mesh_sync() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -222,11 +223,12 @@ async fn five_node_fan_out() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -288,11 +290,12 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let _ = cluster
@@ -310,11 +313,12 @@ async fn two_writers_one_reader() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let _ = cluster
@@ -359,11 +363,12 @@ async fn writer_chain_a_to_b_to_c() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let _ = cluster.node_mut(1).session.apply_wal_tail(a_peer, &chunk);
@@ -374,7 +379,7 @@ async fn writer_chain_a_to_b_to_c() {
     // B relays to C: read A's WAL entries and apply directly to C's adapter.
     // This simulates a relay that forwards data without re-committing.
     let all_entries = cluster.adapter(0).read_wal_range(1, 10).unwrap();
-    for entry in &all_entries {
+    for entry in &all_entries.entries {
         let _ = cluster.adapter(2).apply_wal_entry(entry);
     }
 
@@ -560,7 +565,8 @@ fn wal_tail_deduplication_across_peers() {
 
     let chunk = WalTailChunk {
         from_lsn: 1,
-        to_lsn: 1,
+        writer_epoch: 1,
+            to_lsn: 1,
         entries: vec![b"duplicate-entry".to_vec()],
         is_last: true,
     };
@@ -616,14 +622,15 @@ async fn concurrent_writers_to_single_reader() {
                 .session
                 .on_commit(txn_id, from_lsn, to_lsn)
                 .unwrap();
-            let entries = cluster
+            let served = cluster
                 .adapter(writer_idx)
                 .read_wal_range(from_lsn, to_lsn)
                 .unwrap();
             let chunk = WalTailChunk {
                 from_lsn,
                 to_lsn,
-                entries,
+                writer_epoch: 1,
+                entries: served.entries,
                 is_last: true,
             };
             let writer_peer = cluster.node(writer_idx).peer_id(&cluster.mission_id);

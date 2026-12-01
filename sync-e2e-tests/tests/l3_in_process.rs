@@ -37,11 +37,12 @@ async fn two_node_wal_tail() {
             .unwrap();
 
         // Fan out the chunk to readers.
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -112,11 +113,12 @@ async fn three_node_fan_out() {
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
 
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -385,11 +387,12 @@ async fn restart_recovery() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -432,14 +435,15 @@ async fn restart_recovery() {
             .session
             .on_commit(prev_lsn, prev_lsn + 1, new_lsn)
             .unwrap();
-        let entries = cluster
+        let served = cluster
             .adapter(0)
             .read_wal_range(prev_lsn + 1, new_lsn)
             .unwrap();
         let chunk = WalTailChunk {
             from_lsn: prev_lsn + 1,
+            writer_epoch: 1,
             to_lsn: new_lsn,
-            entries,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -502,11 +506,12 @@ async fn three_node_replicator_observer_quorum() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -532,11 +537,12 @@ async fn three_node_replicator_observer_quorum() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         // Only send to the replicator (node 1), skip observer (node 2).
@@ -584,11 +590,12 @@ async fn pause_propagates_to_adapter() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);

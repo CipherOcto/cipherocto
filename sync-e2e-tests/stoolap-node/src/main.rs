@@ -132,11 +132,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // given. Two nodes of the same mission therefore hold the same key, and
     // two nodes of different missions do not.
     let mut mission_root_key = [0u8; 32];
-    blake3::Hasher::new()
-        .update(b"stoolap-node:mission-root:v1")
-        .update(&mission_id)
-        .finalize()
-        .fill(&mut mission_root_key);
+    mission_root_key.copy_from_slice(
+        blake3::Hasher::new()
+            .update(b"stoolap-node:mission-root:v1")
+            .update(&mission_id)
+            .finalize()
+            .as_bytes(),
+    );
     let session = Arc::new(SyncSessionManager::new(
         adapter_arc.clone(),
         session_config,
@@ -650,14 +652,14 @@ async fn serve_writer(
 
     let current = adapter.current_lsn()?;
     if current > request_lsn {
-        let entries = adapter.read_wal_range(request_lsn + 1, current)?;
+        let served = adapter.read_wal_range(request_lsn + 1, current)?;
         tracing::info!(
             from = request_lsn + 1,
             to = current,
-            count = entries.len(),
+            count = served.entries.len(),
             "sending initial WAL batch"
         );
-        for entry in &entries {
+        for entry in &served.entries {
             let mut frame = Vec::with_capacity(1 + entry.len());
             frame.push(0x01);
             frame.extend_from_slice(entry);
@@ -673,14 +675,14 @@ async fn serve_writer(
         if current <= last_lsn {
             continue;
         }
-        let entries = adapter.read_wal_range(last_lsn + 1, current)?;
+        let served = adapter.read_wal_range(last_lsn + 1, current)?;
         tracing::debug!(
             from = last_lsn + 1,
             to = current,
-            count = entries.len(),
+            count = served.entries.len(),
             "sending incremental WAL"
         );
-        for entry in &entries {
+        for entry in &served.entries {
             let mut frame = Vec::with_capacity(1 + entry.len());
             frame.push(0x01);
             frame.extend_from_slice(entry);

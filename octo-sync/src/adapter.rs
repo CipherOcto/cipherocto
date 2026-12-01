@@ -31,8 +31,8 @@
 
 use crate::error::SyncError;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange,
-    WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
+    TableId, WalRange, WriterEpoch, WriterState,
 };
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
@@ -92,6 +92,17 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// dropped (they've already been shipped). The cipherocto sync engine relies on
     /// this to handle restart-after-crash correctly.
     ///
+    /// # The writer the entries belong to
+    ///
+    /// The range names the writer epoch its entries belong to. The reading
+    /// side does not parse the entries — the substrate does that, and it is
+    /// where the entry's format is known — so without the epoch beside them
+    /// the reading side would hold entries whose number space it cannot
+    /// name, and could not say which writer's cut it holds.
+    ///
+    /// A range that spans **two** writers has no single epoch, and the
+    /// serving side refuses it rather than naming one of the two.
+    ///
     /// # Errors
     ///
     /// - [`SyncError::InvalidLsnRange`] if `from_lsn > to_lsn`.
@@ -99,7 +110,9 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     ///   current high-water mark (i.e., the entry range has already been shipped).
     /// - [`SyncError::BackendNotReady`] if the DB is shutting down or the apply
     ///   queue is full (the cipherocto sync engine retries with backoff).
-    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<Vec<Vec<u8>>, SyncError>;
+    ///
+    /// See RFC-0978 §The requirements, R17 and R19.
+    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<ServedRange, SyncError>;
 
     /// Read the WAL entries in the range `[from_lsn, to_lsn]`, **and the holes
     /// in it**.

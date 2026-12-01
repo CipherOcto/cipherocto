@@ -17,8 +17,8 @@ use parking_lot::Mutex;
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, TableId, WalRange,
-    WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
+    TableId, WalRange, WriterEpoch, WriterState,
 };
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
@@ -55,6 +55,11 @@ struct MockAdapterInner {
     paused: AtomicBool,
     /// The key the entries are authenticated with, when a test says so.
     integrity_key: Mutex<Option<[u8; 32]>>,
+    /// The writer epoch the served entries belong to.
+    ///
+    /// The mock serves one writer's entries, and a test says which writer
+    /// that is.
+    served_epoch: Mutex<WriterEpoch>,
     /// The index of the entry a batch apply fails on, when a test says so.
     ///
     /// The mock's single-entry apply never fails, because the mock does not
@@ -80,6 +85,7 @@ impl MockAdapter {
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
                 integrity_key: Mutex::new(None),
+                served_epoch: Mutex::new(1),
                 mission_id,
                 node_id,
             }),
@@ -136,6 +142,14 @@ impl MockAdapter {
         *self.inner.integrity_key.lock()
     }
 
+    /// Test-only helper: the writer epoch the served entries belong to.
+    ///
+    /// A test says which writer the mock serves, so the session's per-peer
+    /// binding can be exercised.
+    pub fn set_served_epoch(&self, epoch: WriterEpoch) {
+        *self.inner.served_epoch.lock() = epoch;
+    }
+
     /// Test-only helper: make the batch apply fail on the entry at this index.
     ///
     /// The index is the position within the batch, so a test can say "the
@@ -147,7 +161,7 @@ impl MockAdapter {
 }
 
 impl DatabaseSyncAdapter for MockAdapter {
-    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<Vec<Vec<u8>>, SyncError> {
+    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<ServedRange, SyncError> {
         if from_lsn > to_lsn {
             return Err(SyncError::InvalidLsnRange {
                 from: from_lsn,
@@ -155,17 +169,22 @@ impl DatabaseSyncAdapter for MockAdapter {
             });
         }
         let wal = self.inner.wal.lock();
-        Ok(wal
+        let entries = wal
             .iter()
             .filter(|(lsn, _)| *lsn >= from_lsn && *lsn <= to_lsn)
             .map(|(_, entry)| entry.clone())
-            .collect())
+            .collect();
+        Ok(ServedRange {
+            writer_epoch: *self.inner.served_epoch.lock(),
+            entries,
+        })
     }
 
     fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn) -> Result<WalRange, SyncError> {
-        let entries = self.read_wal_range(from_lsn, to_lsn)?;
+        let served = self.read_wal_range(from_lsn, to_lsn)?;
         Ok(WalRange {
-            entries,
+            writer_epoch: served.writer_epoch,
+            entries: served.entries,
             gaps: Vec::new(),
         })
     }
@@ -316,9 +335,11 @@ mod tests {
         a.append_wal_entry(3, b"entry3".to_vec());
 
         let r = a.read_wal_range(1, 2).unwrap();
-        assert_eq!(r.len(), 2);
-        assert_eq!(r[0], b"entry1");
-        assert_eq!(r[1], b"entry2");
+        assert_eq!(r.entries.len(), 2);
+        assert_eq!(r.entries[0], b"entry1");
+        assert_eq!(r.entries[1], b"entry2");
+        // The range names the writer it belongs to.
+        assert_eq!(r.writer_epoch, 1);
     }
 
     #[test]
@@ -346,10 +367,10 @@ mod tests {
         let a = MockAdapter::new(mid, nid);
         a.apply_wal_entry(b"hello").unwrap();
         a.apply_wal_entry(b"world").unwrap();
-        let entries = a.read_wal_range(1, 2).unwrap();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], b"hello");
-        assert_eq!(entries[1], b"world");
+        let served = a.read_wal_range(1, 2).unwrap();
+        assert_eq!(served.entries.len(), 2);
+        assert_eq!(served.entries[0], b"hello");
+        assert_eq!(served.entries[1], b"world");
     }
 
     #[test]

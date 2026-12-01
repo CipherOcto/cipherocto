@@ -84,6 +84,15 @@ pub struct WalTailChunk {
     pub from_lsn: Lsn,
     /// The last LSN in this chunk (inclusive).
     pub to_lsn: Lsn,
+    /// The writer epoch the entries belong to.
+    ///
+    /// The chunk names the writer whose entries it carries, so the reading
+    /// side knows the number space it is holding without parsing the
+    /// entries — and so the reading side can bind the peer it came from to
+    /// the writer that peer serves.
+    ///
+    /// See RFC-0978 §The requirements, R17 and R19.
+    pub writer_epoch: crate::types::WriterEpoch,
     /// The raw WAL entries (each entry is the output of `WALEntry::encode()`).
     pub entries: Vec<Vec<u8>>,
     /// Per RFC-0862 §4.3: "true if to_lsn == writer.current_lsn".
@@ -97,6 +106,7 @@ impl WalTailChunk {
         let mut buf = Vec::new();
         buf.extend_from_slice(&self.from_lsn.to_le_bytes());
         buf.extend_from_slice(&self.to_lsn.to_le_bytes());
+        buf.extend_from_slice(&self.writer_epoch.to_le_bytes());
         buf.push(self.is_last as u8);
         buf.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
         for entry in &self.entries {
@@ -108,13 +118,22 @@ impl WalTailChunk {
 
     /// Decode from binary wire format.
     pub fn decode(data: &[u8]) -> Result<Self, SyncError> {
-        if data.len() < 21 {
+        // The header is from_lsn, to_lsn, the writer epoch and the is_last
+        // flag: 8 + 8 + 8 + 1, and the entry count follows it in four more.
+        // A chunk of the old shape — the one that named no writer — is too
+        // short to be read, and is refused. The tree is pre-production, so
+        // the old shape is deleted rather than kept.
+        //
+        // See RFC-0978 §The requirements, R17 and R19.
+        if data.len() < 29 {
             return Err(SyncError::BackendNotReady("WalTailChunk too short".into()));
         }
         let mut off = 0;
         let from_lsn = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
         off += 8;
         let to_lsn = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
+        off += 8;
+        let writer_epoch = u64::from_le_bytes(data[off..off + 8].try_into().unwrap());
         off += 8;
         let is_last = data[off] != 0;
         off += 1;
@@ -143,6 +162,7 @@ impl WalTailChunk {
         Ok(WalTailChunk {
             from_lsn,
             to_lsn,
+            writer_epoch,
             entries,
             is_last,
         })
@@ -431,6 +451,7 @@ mod tests {
         let c = WalTailChunk {
             from_lsn: 1,
             to_lsn: 100,
+            writer_epoch: 7,
             entries: vec![vec![1, 2, 3], vec![4, 5, 6]],
             is_last: true,
         };
@@ -451,6 +472,7 @@ mod tests {
         let chunk = WalTailChunk {
             from_lsn: 10,
             to_lsn: 20,
+            writer_epoch: 7,
             entries: vec![vec![1, 2, 3], vec![4, 5, 6, 7]],
             is_last: true,
         };
@@ -464,6 +486,7 @@ mod tests {
         let chunk = WalTailChunk {
             from_lsn: 0,
             to_lsn: 0,
+            writer_epoch: 7,
             entries: vec![],
             is_last: false,
         };

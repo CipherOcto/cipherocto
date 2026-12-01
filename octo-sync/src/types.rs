@@ -103,6 +103,14 @@ pub struct WalGap {
 /// See RFC-0978 §The requirements, R10.
 #[derive(Clone, Debug, Default)]
 pub struct WalRange {
+    /// The writer epoch the entries belong to.
+    ///
+    /// The serving side names the number space the entries live in, so the
+    /// reading side knows which writer's entries it is holding without
+    /// parsing them.
+    ///
+    /// See RFC-0978 §The requirements, R17 and R19.
+    pub writer_epoch: WriterEpoch,
     /// The entries, in the writer's order.
     pub entries: Vec<Vec<u8>>,
     /// The holes in the range.
@@ -114,6 +122,28 @@ impl WalRange {
     pub fn is_contiguous(&self) -> bool {
         self.gaps.is_empty()
     }
+}
+
+/// A served range of WAL entries, and the writer they belong to.
+///
+/// The entries travel verbatim, and the epoch beside them says whose they
+/// are. The reading side does not parse the entries — the substrate does
+/// that, and it is where the entry's format is known — so without the epoch
+/// beside them the reading side would hold entries whose number space it
+/// cannot name.
+///
+/// A range that spans **two** writers has no single epoch, and the serving
+/// side refuses it rather than naming one of the two: a chunk that says
+/// "writer E" and carries another writer's entries is a chunk that lies
+/// about what it holds.
+///
+/// See RFC-0978 §The requirements, R17 and R19.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServedRange {
+    /// The writer epoch the entries belong to.
+    pub writer_epoch: WriterEpoch,
+    /// The entries, in the writer's order.
+    pub entries: Vec<Vec<u8>>,
 }
 
 /// What a batch apply that applied every entry of the batch did.

@@ -27,7 +27,7 @@ use crate::replay_cache::ReplayCacheManager;
 use crate::segment::SegmentIndexer;
 use crate::state::{Peer, SyncLifecycle, TransitionTrigger};
 use crate::stream::{RateLimiter, WalTailStreamer};
-use crate::types::Lsn;
+use crate::types::{Lsn, WriterState};
 
 /// Per-peer session state tracked by the manager.
 ///
@@ -45,6 +45,15 @@ pub struct PeerSession {
     /// `None` = not yet known (peer hasn't been scored by PoRelay).
     /// Set by the network layer when the peer registers in the TrustRegistry.
     pub relay_score: Option<u64>,
+    /// The writer this peer's session is bound to.
+    ///
+    /// The peer serves that writer's entries, and the reader's statement
+    /// about what it holds is a statement about that writer. `None` means
+    /// the peer has not delivered an entry yet, so the session is not bound
+    /// to a writer.
+    ///
+    /// See RFC-0978 §The requirements, R17.
+    pub writer_epoch: Option<crate::types::WriterEpoch>,
 }
 
 /// The sync session manager.
@@ -174,6 +183,7 @@ impl SyncSessionManager {
             lsn_tracker: LsnTracker::new(),
             replay_cache: crate::replay_cache::ReplayCache::default(),
             relay_score: None,
+            writer_epoch: None,
         };
         self.peers.lock().insert(peer_id, session);
         Ok(())
@@ -287,7 +297,54 @@ impl SyncSessionManager {
             cache.insert(envelope_id, 0); // timestamp not critical for dedup
             applied += 1;
         }
+
+        // The chunk names the writer the entries belong to, and the session
+        // binds the peer to that writer: the peer is the one that serves it,
+        // and the reader's statement about what it holds is a statement
+        // about **that** writer.
+        //
+        // The binding is what makes the statement per peer. A reader that
+        // replicates two writers holds two cuts, and a statement that named
+        // neither of them — or named the wrong one for the peer it was made
+        // to — would tell a peer "you are behind" when it is not, or "you
+        // are caught up" when it is not.
+        //
+        // See RFC-0978 §The requirements, R17 and R19.
+        if let Some(session) = self.peers.lock().get_mut(&peer_id) {
+            session.writer_epoch = Some(chunk.writer_epoch);
+        }
+
         Ok(applied)
+    }
+
+    /// The reader's statement of what it holds **of the writer this peer
+    /// serves**.
+    ///
+    /// The statement is the substrate's own claim — the writer LSN the
+    /// reader holds, and whether it holds the writer's state or only a cut
+    /// of it — read for the writer this peer's session is bound to.
+    ///
+    /// `None` means the reader holds nothing to state for this peer: the
+    /// peer has not delivered an entry yet, so the session is not bound to a
+    /// writer and there is no writer to state a cut of.
+    ///
+    /// The statement is made **in the peer's session**, for the peer that
+    /// established it: a statement about one peer is not a statement about
+    /// another, and it is not a claim about the reader's local log either.
+    ///
+    /// See RFC-0978 §The requirements, R17.
+    pub fn peer_held_state(&self, peer_id: SyncPeerId) -> Result<Option<WriterState>, SyncError> {
+        let epoch = {
+            let peers = self.peers.lock();
+            match peers.get(&peer_id) {
+                Some(session) => session.writer_epoch,
+                None => return Ok(None),
+            }
+        };
+        let Some(writer_epoch) = epoch else {
+            return Ok(None);
+        };
+        self.adapter.held_writer_state(writer_epoch)
     }
 
     /// Handle an LSN acknowledgment from a reader.
@@ -618,6 +675,81 @@ mod tests {
         assert_eq!(mgr.config().role, SyncRole::Replicator);
     }
 
+    /// The chunk names the writer, and the session binds the peer to it.
+    ///
+    /// The reader's statement of what it holds is a statement about a
+    /// **writer**, and the peer that serves that writer is the one the
+    /// statement is made to. Without the binding, a reader that replicates
+    /// two writers would have no way to say which of its two cuts belongs
+    /// to the peer it is talking to.
+    ///
+    /// See RFC-0978 §The requirements, R17 and R19.
+    #[test]
+    fn the_session_binds_the_peer_to_the_writer_the_chunk_names() {
+        let (mgr, adapter) = make_manager(SyncRole::Replicator);
+        let peer = SyncPeerId([0x11u8; 32]);
+        mgr.subscribe_peer(peer).unwrap();
+
+        // Before the peer has delivered anything, there is no writer to
+        // state a cut of.
+        assert_eq!(mgr.peer_held_state(peer).unwrap(), None);
+
+        let chunk = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(peer, &chunk).unwrap();
+
+        // The peer is bound to the writer the chunk named, and the statement
+        // is the substrate's own claim about that writer.
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        let statement = mgr.peer_held_state(peer).unwrap().expect("a statement");
+        assert_eq!(statement.writer_epoch, 7);
+        assert_eq!(statement.held_lsn, 42);
+        assert!(statement.holds_state);
+    }
+
+    /// The statement is per peer: two peers are two sessions, and the
+    /// statement made in one is not the statement made in the other.
+    ///
+    /// See RFC-0978 §The requirements, R17.
+    #[test]
+    fn the_statement_is_made_for_the_peer_whose_session_established_it() {
+        let (mgr, adapter) = make_manager(SyncRole::Replicator);
+        let peer_a = SyncPeerId([0x11u8; 32]);
+        let peer_b = SyncPeerId([0x22u8; 32]);
+        mgr.subscribe_peer(peer_a).unwrap();
+        mgr.subscribe_peer(peer_b).unwrap();
+
+        // Peer A's session delivered writer 7's entries.
+        let chunk_a = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(peer_a, &chunk_a).unwrap();
+
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+
+        // Peer A has a statement; peer B's session has delivered nothing,
+        // so it has no writer to state a cut of.
+        assert!(mgr.peer_held_state(peer_a).unwrap().is_some());
+        assert_eq!(mgr.peer_held_state(peer_b).unwrap(), None);
+    }
+
     /// The session hands the substrate the key the entries are authenticated
     /// with.
     ///
@@ -699,6 +831,7 @@ mod tests {
         let chunk = crate::envelope::WalTailChunk {
             from_lsn: 1,
             to_lsn: 1,
+            writer_epoch: 7,
             entries: vec![b"entry1".to_vec()],
             is_last: true,
         };

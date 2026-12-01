@@ -296,15 +296,22 @@ impl WalTailStreamer {
         //    §Migration path step v1.1.0.d, the cipherocto sync engine reads
         //    WAL through `adapter.read_wal_range(from, to)` — NOT via direct
         //    `self.engine.wal_manager().replay_two_phase(...)`.
-        let entries = self.adapter.read_wal_range(from_lsn, to_lsn)?;
+        let served = self.adapter.read_wal_range(from_lsn, to_lsn)?;
         // 6. Fan-out to subscribers (rate-limited). Acquire the subscribers
         //    lock ONCE; iterate over the snapshot. This avoids O(N) lock
         //    acquisitions and prevents a peer that unsubscribes mid-fan-out
         //    from racing with the lock.
+        //
+        //    The chunk names the writer the entries belong to, so the
+        //    reading side knows the number space it is holding without
+        //    parsing the entries.
+        //
+        //    See RFC-0978 §The requirements, R17 and R19.
         let chunk = Arc::new(WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: served.writer_epoch,
+            entries: served.entries,
             is_last: true,
         });
         {
@@ -339,15 +346,20 @@ impl WalTailStreamer {
         if from_lsn == 0 {
             return Err(SyncError::InvalidLsnRange { from: 0, to: prev });
         }
-        let entries = self.adapter.read_wal_range(from_lsn, prev)?;
+        let served = self.adapter.read_wal_range(from_lsn, prev)?;
         let to_lsn = prev;
         // `is_last` semantics: per RFC-0862 §4.3, true if to_lsn == writer.current_lsn.
         // At this point, `to_lsn == prev == current_lsn` (we hold no locks, but
         // the read above captured the value). The `is_last` flag is true.
+        //
+        // The chunk names the writer the entries belong to.
+        //
+        // See RFC-0978 §The requirements, R17 and R19.
         Ok(WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: served.writer_epoch,
+            entries: served.entries,
             is_last: true,
         })
     }
@@ -521,6 +533,7 @@ mod tests {
             let chunk = Arc::new(WalTailChunk {
                 from_lsn: i as u64,
                 to_lsn: i as u64,
+                writer_epoch: 7,
                 entries: vec![],
                 is_last: true,
             });
@@ -530,6 +543,7 @@ mod tests {
         let chunk = Arc::new(WalTailChunk {
             from_lsn: 999,
             to_lsn: 999,
+            writer_epoch: 7,
             entries: vec![],
             is_last: true,
         });

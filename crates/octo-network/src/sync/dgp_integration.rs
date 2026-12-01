@@ -380,6 +380,7 @@ mod tests {
         let chunk = WalTailChunk {
             from_lsn: 1,
             to_lsn: 1,
+            writer_epoch: 7,
             entries: vec![b"test-wal-entry".to_vec()],
             is_last: true,
         };

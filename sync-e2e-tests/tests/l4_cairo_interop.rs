@@ -200,8 +200,11 @@ impl RustWriterSide {
     /// `entries.is_empty()`).
     fn build_chunk(&self) -> WalTailChunk {
         let to_lsn = self.adapter.current_lsn().expect("current_lsn");
-        let entries = if to_lsn == 0 {
-            Vec::new()
+        let served = if to_lsn == 0 {
+            octo_sync::types::ServedRange {
+                writer_epoch: 1,
+                entries: Vec::new(),
+            }
         } else {
             self.adapter
                 .read_wal_range(1, to_lsn)
@@ -210,7 +213,8 @@ impl RustWriterSide {
         WalTailChunk {
             from_lsn: 1,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         }
     }

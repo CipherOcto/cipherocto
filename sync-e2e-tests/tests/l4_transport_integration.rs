@@ -250,7 +250,8 @@ async fn gossip_dispatcher_wal_tail_chain() {
     // Encode a WAL tail chunk
     let chunk = WalTailChunk {
         from_lsn: 1,
-        to_lsn: 3,
+        writer_epoch: 1,
+            to_lsn: 3,
         entries: vec![vec![0x01, 0x02], vec![0x03, 0x04]],
         is_last: true,
     };

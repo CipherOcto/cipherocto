@@ -77,14 +77,15 @@ fn commit_and_fan_out(
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster
+        let served = cluster
             .adapter(writer_idx)
             .read_wal_range(from_lsn, to_lsn)
             .unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let writer_peer_id = cluster.node(writer_idx).peer_id(&cluster.mission_id);
@@ -322,11 +323,12 @@ async fn five_node_replay_cache_dedup() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let _ = cluster
@@ -345,11 +347,12 @@ async fn five_node_replay_cache_dedup() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(1).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         let _ = cluster
@@ -363,11 +366,12 @@ async fn five_node_replay_cache_dedup() {
     assert_eq!(cluster.adapter(2).current_lsn().unwrap(), 20);
 
     // Send same chunk again from writer A — should be deduped
-    let entries = cluster.adapter(0).read_wal_range(1, 10).unwrap();
+    let served = cluster.adapter(0).read_wal_range(1, 10).unwrap();
     let chunk = WalTailChunk {
         from_lsn: 1,
-        to_lsn: 10,
-        entries,
+        writer_epoch: 1,
+            to_lsn: 10,
+        entries: served.entries,
         is_last: true,
     };
     let applied = cluster

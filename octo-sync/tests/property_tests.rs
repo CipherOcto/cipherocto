@@ -169,6 +169,7 @@ proptest! {
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
+            writer_epoch: 7,
             entries: vec![],
             is_last: from_lsn == to_lsn,
         };

@@ -467,11 +467,12 @@ async fn sync_wal_tail_with_carrier_broadcast() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);
@@ -530,11 +531,12 @@ async fn five_node_sync_with_carrier_broadcast() {
             .session
             .on_commit(txn_id, from_lsn, to_lsn)
             .unwrap();
-        let entries = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
+        let served = cluster.adapter(0).read_wal_range(from_lsn, to_lsn).unwrap();
         let chunk = WalTailChunk {
             from_lsn,
             to_lsn,
-            entries,
+            writer_epoch: 1,
+            entries: served.entries,
             is_last: true,
         };
         cluster.fan_out(0, &chunk);

@@ -39,7 +39,7 @@ use crate::mon::slash::SlashEnvelope;
 #[derive(Clone, PartialEq, Eq)]
 pub enum BridgeError {
     /// The sync slash code is not in the reserved sync range
-    /// (`0x0020..=0x0023`). Bridge refuses to map unknown codes
+    /// (`0x0020..=0x0024`). Bridge refuses to map unknown codes
     /// (RFC-0855p-c §9 forward-compatibility: never silently
     /// re-interpret unknown slash reasons).
     UnknownSlashCode(u16),
@@ -129,14 +129,15 @@ mod tests {
     use super::*;
     use octo_sync::error::SyncError;
     use octo_sync::slash::{
-        SyncSlash, SLASH_CODE_SYNC_CORRUPTED_WAL_ENTRY, SLASH_CODE_SYNC_FAKE_SUMMARY,
-        SLASH_CODE_SYNC_LSN_REGRESSION, SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION,
+        SyncSlash, SLASH_CODE_SYNC_CORRUPTED_WAL_ENTRY, SLASH_CODE_SYNC_EQUIVOCATION,
+        SLASH_CODE_SYNC_FAKE_SUMMARY, SLASH_CODE_SYNC_LSN_REGRESSION,
+        SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION,
     };
 
     #[test]
     fn unknown_code_rejected() {
         let slash = SyncSlash {
-            code: 0x9999, // not in 0x0020..=0x0023
+            code: 0x9999, // not in 0x0020..=0x0024
             reason: "Unknown",
             peer_id: [0xAA; 32],
             sub_code: 0,
@@ -194,6 +195,31 @@ mod tests {
         let env = encode_sync_slash(&slash, "sync", 1700000003).unwrap();
         assert_eq!(env.slash_reason, SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION);
         assert_eq!(env.slash_reason_data, 5);
+    }
+
+    /// An equivocation reaches the network layer with its own reason.
+    ///
+    /// The peer said two different things about one place in its own log.
+    /// The reason is its own, so a consumer that counts the reasons can tell
+    /// an equivocation apart from a corrupt entry — the two are different
+    /// misbehaviours and they are not the same severity.
+    #[test]
+    fn an_equivocation_maps_to_0x0024() {
+        let peer = [0x5Au8; 32];
+        let slash = SyncSlash::from_sync_error(
+            peer,
+            &SyncError::Equivocation {
+                writer_epoch: 7,
+                writer_lsn: 3,
+            },
+        )
+        .expect("an equivocation must be slashable");
+        let env = encode_sync_slash(&slash, "sync", 1700000004).unwrap();
+        assert_eq!(env.slash_reason, SLASH_CODE_SYNC_EQUIVOCATION);
+        assert_eq!(env.target_peer, hex::encode(peer));
+        // (writer_epoch << 16) | writer_lsn
+        assert_eq!(env.slash_reason_data, (7u32 << 16) | 3u32);
+        assert!(env.slash_id.ends_with(":0024"));
     }
 
     #[test]

@@ -22,6 +22,7 @@
 //! | `WalAppendFail` | `E_SYNC_WAL_APPEND_FAIL` |
 //! | `SchemaDrift` | `E_SYNC_SCHEMA_DRIFT` |
 //! | `AuthorityInvalid { table, reason }` | `E_SYNC_AUTH_FAIL` |
+//! | `Equivocation { writer_epoch, writer_lsn }` | `E_SYNC_EQUIVOCATION` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -30,7 +31,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 14 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 15 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -189,6 +190,33 @@ pub enum SyncError {
         /// Why the authority did not verify.
         reason: String,
     },
+
+    /// The peer **equivocated**: it sent two different entries for the same
+    /// writer and the same ordering key.
+    ///
+    /// One writer has one position per ordering key. Two different entries at
+    /// one position are not a reordering and not a corruption: the peer said
+    /// two different things about the same place in its own log, and only one
+    /// of them can be true.
+    ///
+    /// The reader **refuses** the second entry and keeps the first. It does
+    /// not resolve the conflict by arrival order: the reader that let the
+    /// later entry win would hold a state that depends on the order the
+    /// network happened to deliver the two entries in, and two readers that
+    /// received them in opposite orders would hold different states of the
+    /// same writer.
+    ///
+    /// The peer is slashed: the equivocation is a misbehaviour and not a
+    /// storage failure, so it does not resolve by retrying.
+    ///
+    /// See RFC-0978 §The requirements, R20.
+    #[error("the peer equivocated: two different entries at writer epoch {writer_epoch}, key {writer_lsn}")]
+    Equivocation {
+        /// The writer whose number space the two entries claimed.
+        writer_epoch: u64,
+        /// The ordering key the two entries both claimed.
+        writer_lsn: u64,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -229,6 +257,9 @@ pub enum WireError {
     /// `E_SYNC_FAKE_SUMMARY` — Summary HMAC mismatch (slash code 0x0021).
     /// Fired by the sync engine when a received summary fails HMAC verification.
     FakeSummary,
+    /// `E_SYNC_EQUIVOCATION` — the peer sent two different entries for the
+    /// same writer and the same ordering key (slash code 0x0024).
+    Equivocation,
 }
 
 impl WireError {
@@ -247,6 +278,7 @@ impl WireError {
             WireError::RoleNotSyncCapable => 0x09,
             WireError::CorruptedWalEntry => 0x0A,
             WireError::FakeSummary => 0x0B,
+            WireError::Equivocation => 0x0C,
         }
     }
 
@@ -264,6 +296,7 @@ impl WireError {
             WireError::RoleNotSyncCapable => "E_SYNC_ROLE_NOT_SYNC_CAPABLE",
             WireError::CorruptedWalEntry => "E_SYNC_CORRUPTED_WAL",
             WireError::FakeSummary => "E_SYNC_FAKE_SUMMARY",
+            WireError::Equivocation => "E_SYNC_EQUIVOCATION",
         }
     }
 }
@@ -295,6 +328,10 @@ impl From<SyncError> for WireError {
             SyncError::AuthorityInvalid { .. } => WireError::AuthFailure,
             SyncError::CorruptedWalEntry => WireError::CorruptedWalEntry,
             SyncError::FakeSummary => WireError::FakeSummary,
+            // An equivocating peer said two different things about one place
+            // in its own log. It is not a storage failure and it does not
+            // resolve by retrying.
+            SyncError::Equivocation { .. } => WireError::Equivocation,
         }
     }
 }
@@ -316,6 +353,9 @@ mod tests {
         assert_eq!(WireError::SchemaDrift.code(), 0x07);
         assert_eq!(WireError::HeartbeatTimeout.code(), 0x08);
         assert_eq!(WireError::RoleNotSyncCapable.code(), 0x09);
+        assert_eq!(WireError::CorruptedWalEntry.code(), 0x0A);
+        assert_eq!(WireError::FakeSummary.code(), 0x0B);
+        assert_eq!(WireError::Equivocation.code(), 0x0C);
     }
 
     #[test]
@@ -440,5 +480,23 @@ mod tests {
             WireError::RoleNotSyncCapable.name(),
             "E_SYNC_ROLE_NOT_SYNC_CAPABLE"
         );
+        assert_eq!(WireError::Equivocation.name(), "E_SYNC_EQUIVOCATION");
+    }
+
+    /// The equivocation has a code of its own.
+    ///
+    /// The cause is the peer's misbehaviour and not a storage failure: a
+    /// reader that reports it as an append failure would ask the peer to
+    /// retry, and a retry of an equivocation equivocates again.
+    ///
+    /// See RFC-0978 §The requirements, R20.
+    #[test]
+    fn an_equivocation_has_its_own_wire_code() {
+        let err = SyncError::Equivocation {
+            writer_epoch: 7,
+            writer_lsn: 3,
+        };
+        assert_eq!(WireError::from(err), WireError::Equivocation);
+        assert_eq!(WireError::Equivocation.code(), 0x0C);
     }
 }

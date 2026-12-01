@@ -99,7 +99,7 @@ fn bridge_rejects_unknown_slash_code() {
     // MUST refuse unknown codes (RFC-0855p-c §9 forward-compat:
     // never silently re-interpret unknown slash reasons).
     let slash = SyncSlash {
-        code: 0x9999, // not in 0x0020..=0x0023
+        code: 0x9999, // not in 0x0020..=0x0024
         reason: "Unknown",
         peer_id: BAD_PEER,
         sub_code: 0,

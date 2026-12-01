@@ -10,7 +10,7 @@
 //!
 //! Reserved range starts at `0x0020` to avoid collision with the
 //! `PlatformType` range (`0x0001..=0x0015`) per `crates/octo-network/src/dot/domain.rs`.
-//! Codes `0x0020..=0x0023` are the four sync-peer misbehavior triggers.
+//! Codes `0x0020..=0x0024` are the five sync-peer misbehavior triggers.
 
 use crate::error::SyncError;
 
@@ -26,12 +26,26 @@ pub const SLASH_CODE_SYNC_LSN_REGRESSION: u16 = 0x0022;
 /// Peer exceeded the rate limit repeatedly within the rolling window.
 pub const SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION: u16 = 0x0023;
 
+/// The peer sent two different entries for the same writer and the same
+/// ordering key.
+///
+/// One writer has one entry at each position in its order. Two different
+/// entries at one position are an **equivocation**: the peer said two
+/// different things about one place in its own log, and only one of them can
+/// be true. The reader refuses the second entry and keeps the first — it does
+/// not resolve the conflict by arrival order — and the peer is slashed,
+/// because an equivocation does not resolve by retrying.
+///
+/// See RFC-0978 §The requirements, R20.
+pub const SLASH_CODE_SYNC_EQUIVOCATION: u16 = 0x0024;
+
 /// All slash reasons for the sync-peer category, in code order.
 pub const ALL_SYNC_SLASH_CODES: &[u16] = &[
     SLASH_CODE_SYNC_CORRUPTED_WAL_ENTRY,
     SLASH_CODE_SYNC_FAKE_SUMMARY,
     SLASH_CODE_SYNC_LSN_REGRESSION,
     SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION,
+    SLASH_CODE_SYNC_EQUIVOCATION,
 ];
 
 /// Friendly name per slash code. Stable across replicas so audit
@@ -42,11 +56,12 @@ pub fn slash_code_name(code: u16) -> Option<&'static str> {
         SLASH_CODE_SYNC_FAKE_SUMMARY => Some("SyncFakeSummary"),
         SLASH_CODE_SYNC_LSN_REGRESSION => Some("SyncLsnRegression"),
         SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION => Some("SyncRateLimitViolation"),
+        SLASH_CODE_SYNC_EQUIVOCATION => Some("SyncEquivocation"),
         _ => None,
     }
 }
 
-/// True iff `code` is a reserved sync slash code (the four codes
+/// True iff `code` is a reserved sync slash code (the five codes
 /// above). Useful for "should this `WireError` be reported as a
 /// peer slash?" pre-checks.
 pub fn is_sync_slash_code(code: u16) -> bool {
@@ -64,7 +79,7 @@ pub fn is_sync_slash_code(code: u16) -> bool {
 /// never network → sync.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncSlash {
-    /// Slash code from `0x0020..=0x0023`. Stable across replicas.
+    /// Slash code from `0x0020..=0x0024`. Stable across replicas.
     pub code: u16,
     /// Human-readable label, set from [`slash_code_name`].
     pub reason: &'static str,
@@ -82,6 +97,9 @@ pub struct SyncSlash {
     ///   so `sub_code = (expected << 16) | actual`. Callers decoding
     ///   this slot must branch on `code == SLASH_CODE_SYNC_LSN_REGRESSION`
     ///   before interpreting the bits as reason+sub.
+    /// - For `SyncEquivocation`: the high 16 bits hold the writer epoch
+    ///   and the low 16 bits hold the ordering key the peer contradicted
+    ///   itself about, so `sub_code = (writer_epoch << 16) | writer_lsn`.
     pub sub_code: u32,
 }
 
@@ -115,6 +133,26 @@ impl SyncSlash {
                 reason: "SyncLsnRegression",
                 peer_id,
                 sub_code: ((*expected as u32) << 16) | (*actual as u32),
+            }),
+            // The peer said two different things about one place in its own
+            // log. It is a misbehaviour and not a storage failure: it does
+            // not resolve by retrying, and a retry of an equivocation
+            // equivocates again.
+            //
+            // The sub-code carries the two positions the peer claimed: the
+            // writer epoch in the high 16 bits and the ordering key in the
+            // low 16 bits, so the audit log names the position the peer
+            // contradicted itself about.
+            //
+            // See RFC-0978 §The requirements, R20.
+            SyncError::Equivocation {
+                writer_epoch,
+                writer_lsn,
+            } => Some(Self {
+                code: SLASH_CODE_SYNC_EQUIVOCATION,
+                reason: "SyncEquivocation",
+                peer_id,
+                sub_code: ((*writer_epoch as u32) << 16) | (*writer_lsn as u32),
             }),
             _ => None,
         }
@@ -172,18 +210,18 @@ mod tests {
 
     #[test]
     fn slash_code_constants_are_distinct_and_in_reserved_range() {
-        // 0x0020..=0x0023 reserved for sync, above PlatformType 0x0015.
+        // 0x0020..=0x0024 reserved for sync, above PlatformType 0x0015.
         let mut codes = ALL_SYNC_SLASH_CODES.to_vec();
         codes.sort_unstable();
         codes.dedup();
         assert_eq!(
             codes.len(),
-            4,
-            "must have exactly 4 distinct sync slash codes"
+            5,
+            "must have exactly 5 distinct sync slash codes"
         );
         for c in &codes {
             assert!(*c >= 0x0020, "below PlatformType range");
-            assert!(*c <= 0x0023, "above reserved 4-slot");
+            assert!(*c <= 0x0024, "above reserved 5-slot");
         }
     }
 
@@ -205,6 +243,10 @@ mod tests {
             slash_code_name(SLASH_CODE_SYNC_RATE_LIMIT_VIOLATION),
             Some("SyncRateLimitViolation")
         );
+        assert_eq!(
+            slash_code_name(SLASH_CODE_SYNC_EQUIVOCATION),
+            Some("SyncEquivocation")
+        );
         assert_eq!(slash_code_name(0xFFFF), None);
         assert_eq!(slash_code_name(0x0001), None); // PlatformType range — not sync
     }
@@ -215,7 +257,7 @@ mod tests {
             assert!(is_sync_slash_code(*c));
         }
         assert!(!is_sync_slash_code(0x0015)); // PlatformType::Quic
-        assert!(!is_sync_slash_code(0x0024)); // outside the four-slot reservation
+        assert!(!is_sync_slash_code(0x0025)); // outside the five-slot reservation
     }
 
     #[test]
@@ -244,6 +286,32 @@ mod tests {
         assert!(
             SyncSlash::from_sync_error(peer, &SyncError::BackendNotReady("x".into())).is_none()
         );
+    }
+
+    /// An equivocation is slashed, and the slash names the position the peer
+    /// contradicted itself about.
+    ///
+    /// An equivocation is a misbehaviour and not a storage failure: it does
+    /// not resolve by retrying, and a retry of an equivocation equivocates
+    /// again. So it must carry a slash code of its own.
+    ///
+    /// See RFC-0978 §The requirements, R20.
+    #[test]
+    fn an_equivocation_is_slashed_with_the_position_it_contradicted() {
+        let peer = [0xCCu8; 32];
+        let slash = SyncSlash::from_sync_error(
+            peer,
+            &SyncError::Equivocation {
+                writer_epoch: 7,
+                writer_lsn: 3,
+            },
+        )
+        .expect("an equivocation must be slashable");
+        assert_eq!(slash.code, SLASH_CODE_SYNC_EQUIVOCATION);
+        assert_eq!(slash.reason, "SyncEquivocation");
+        // (writer_epoch << 16) | writer_lsn
+        assert_eq!(slash.sub_code, (7u32 << 16) | 3u32);
+        assert_eq!(slash.peer_id, peer);
     }
 
     #[test]

@@ -311,6 +311,26 @@ impl ProxyServer {
     pub async fn run(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let listener = TcpListener::bind(addr).await?;
+        self.serve(listener).await
+    }
+
+    /// Serve on a listener the caller has already bound.
+    ///
+    /// The caller that binds the listener itself knows the port is its own.
+    /// A caller that binds port 0, reads the port off it and then binds that
+    /// port again races every other process on the machine for it: the
+    /// server it starts may end up serving on somebody else's port, or may
+    /// have failed to bind at all and be gone by the time the first request
+    /// arrives.
+    ///
+    /// The proxy's own start-up binds the port for it, so this is for the
+    /// callers that need to own the port — the tests, which pick a free port
+    /// and then hold it.
+    pub async fn serve(
+        &mut self,
+        listener: TcpListener,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let addr = listener.local_addr()?;
 
         info!("Proxy server listening on http://{}", addr);
 

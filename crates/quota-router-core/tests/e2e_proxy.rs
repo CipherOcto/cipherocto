@@ -70,15 +70,16 @@ async fn start_proxy() -> (String, u16) {
     let provider = Provider::new("openai", TEST_API_BASE);
     let dispatch_map = build_dispatch_map();
 
-    // Bind listener first to get the port, then pass to ProxyServer
+    // Bind the listener and keep it: the server serves on this one. Binding
+    // port 0, reading the port off it and binding that port again races every
+    // other process on the machine for it.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    drop(listener); // Release the port so ProxyServer can bind to it
 
     let mut server = ProxyServer::new(balance, provider, port, dispatch_map);
 
     tokio::spawn(async move {
-        let _ = server.run().await;
+        let _ = server.serve(listener).await;
     });
 
     // Wait for server to be ready by polling the port
@@ -719,10 +720,13 @@ async fn start_proxy_with_auth(rpm_limit: Option<i32>, budget_limit: i64) -> (St
 
     let rate_limiter = Arc::new(RateLimiterStore::new());
 
-    // Bind a random port.
+    // Bind a random port and **keep the listener**: the server serves on
+    // this one. Binding port 0, reading the port off it and binding that
+    // port again is a race with every other process on the machine, and the
+    // server that comes up may be serving on somebody else's port — or may
+    // have failed to bind and be gone by the time the first request lands.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    drop(listener);
 
     let mut server = ProxyServer::new(balance, provider, port, dispatch_map)
         .with_storage(storage)
@@ -730,7 +734,7 @@ async fn start_proxy_with_auth(rpm_limit: Option<i32>, budget_limit: i64) -> (St
         .with_master_key("sk-qr-master".to_string());
 
     tokio::spawn(async move {
-        let _ = server.run().await;
+        let _ = server.serve(listener).await;
     });
 
     let client = Client::new();

@@ -65,7 +65,15 @@ fn docker_available() -> bool {
 
 fn build_image() {
     let bin_path = stoolap_node_bin_path();
-    let df = "FROM ubuntu:20.04\n\
+    // The base image's **glibc** must be at least as new as the runner's,
+    // because the binary is built on the runner and copied in: a binary
+    // that asks for GLIBC_2.34 cannot run in an image that has 2.31, and
+    // the container then dies before it can be asked anything.
+    //
+    // So the base is the newest Ubuntu, which is at least the runner's own
+    // and stays that way: the runner tracks the newest LTS, and the tag
+    // moves with it.
+    let df = "FROM ubuntu:latest\n\
               RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*\n\
               COPY stoolap-node /usr/local/bin/stoolap-node\n\
               ENTRYPOINT [\"stoolap-node\"]\n";

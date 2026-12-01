@@ -145,18 +145,32 @@ fn full_cleanup(test_prefix: &str, container_names: &[&str]) {
     cleanup_networks(test_prefix);
 }
 
-async fn wait_for_status(path: &str, timeout: Duration) -> Option<i64> {
+/// Wait for the status file to report **at least** the expected count.
+///
+/// The count is what the reader holds, and the reader reports it after
+/// every batch — so the first positive count it writes may be a
+/// **partial** one. A wait that returns the first positive count can
+/// therefore return a partial count, and a test that asserts an exact
+/// number then fails for a reason that has nothing to do with what it is
+/// about.
+///
+/// So the wait is for the count the test is about, and on the timeout it
+/// returns the count it did see, so that the failure says what the reader
+/// actually had.
+async fn wait_for_status(path: &str, expected: i64, timeout: Duration) -> Option<i64> {
     let deadline = tokio::time::Instant::now() + timeout;
+    let mut last: Option<i64> = None;
     loop {
         if let Ok(content) = std::fs::read_to_string(path) {
             if let Ok(n) = content.trim().parse::<i64>() {
-                if n > 0 {
+                if n >= expected {
                     return Some(n);
                 }
+                last = Some(n);
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            return None;
+            return last;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -227,7 +241,7 @@ async fn two_container_with_adapter_flag() {
         ],
     );
 
-    let count = wait_for_status(&status_in, Duration::from_secs(15)).await;
+    let count = wait_for_status(&status_in, 50, Duration::from_secs(30)).await;
 
     writer.kill().ok();
     reader.kill().ok();
@@ -318,8 +332,8 @@ async fn three_container_fanout_with_adapter() {
         ],
     );
 
-    let c1 = wait_for_status(&si1, Duration::from_secs(15)).await;
-    let c2 = wait_for_status(&si2, Duration::from_secs(15)).await;
+    let c1 = wait_for_status(&si1, 100, Duration::from_secs(15)).await;
+    let c2 = wait_for_status(&si2, 100, Duration::from_secs(15)).await;
 
     writer.kill().ok();
     r1.kill().ok();
@@ -392,7 +406,7 @@ async fn container_with_adapter_dir_empty() {
         ],
     );
 
-    let count = wait_for_status(&status_in, Duration::from_secs(15)).await;
+    let count = wait_for_status(&status_in, 25, Duration::from_secs(15)).await;
 
     writer.kill().ok();
     reader.kill().ok();
@@ -465,7 +479,7 @@ async fn container_with_multiple_adapters() {
         ],
     );
 
-    let count = wait_for_status(&status_in, Duration::from_secs(15)).await;
+    let count = wait_for_status(&status_in, 75, Duration::from_secs(30)).await;
 
     writer.kill().ok();
     reader.kill().ok();

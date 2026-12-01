@@ -42,8 +42,20 @@ jobs:
           ref: feat/blockchain-sql
           path: stoolap
       - uses: dtolnay/rust-toolchain@stable
+      # The **replication surface**, scoped the way the fork's own branch
+      # CI scopes it: the library's own tests (the version store, the WAL
+      # manager, the engine's apply path, and the adapter on top of them),
+      # and the adapter's integration tests.
+      #
+      # A bare `cargo test` builds **every** integration-test binary in the
+      # fork, and there are dozens of them: the run is dominated by that
+      # build and takes hours on a two-core runner, so the gate is a gate
+      # nobody reads. The fork's own CI runs the whole suite on its own
+      # branch; this line checks the code the e2e suite depends on.
       - name: Run L2 tests
-        run: cargo test --features sync
+        run: |
+          cargo test --features sync --lib
+          cargo test --features sync --test l2_adapter_integration
         working-directory: stoolap
 
   l3-in-process:

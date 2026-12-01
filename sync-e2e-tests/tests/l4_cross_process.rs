@@ -47,19 +47,33 @@ fn free_port() -> u16 {
         .port()
 }
 
-async fn wait_for_status(path: &str, timeout: Duration) -> Option<i64> {
+/// Wait for the status file to report **at least** the expected count.
+///
+/// The count is what the reader holds, and the reader reports it after
+/// every batch — so the first positive count it writes may be a
+/// **partial** one. A wait that returns the first positive count can
+/// therefore return a partial count, and a test that asserts an exact
+/// number then fails for a reason that has nothing to do with what it is
+/// about.
+///
+/// So the wait is for the count the test is about, and on the timeout it
+/// returns the count it did see, so that the failure says what the reader
+/// actually had.
+async fn wait_for_status(path: &str, expected: i64, timeout: Duration) -> Option<i64> {
     let deadline = tokio::time::Instant::now() + timeout;
+    let mut last: Option<i64> = None;
     loop {
         if let Ok(content) = std::fs::read_to_string(path) {
             let trimmed = content.trim();
             if let Ok(n) = trimmed.parse::<i64>() {
-                if n > 0 {
+                if n >= expected {
                     return Some(n);
                 }
+                last = Some(n);
             }
         }
         if tokio::time::Instant::now() >= deadline {
-            return None;
+            return last;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -113,7 +127,7 @@ async fn two_node_tcp_roundtrip() {
         .spawn()
         .expect("failed to spawn reader");
 
-    let count = wait_for_status(&status_path, Duration::from_secs(5)).await;
+    let count = wait_for_status(&status_path, 10, Duration::from_secs(15)).await;
     assert_eq!(count, Some(10), "reader should have 10 rows after sync");
 
     writer.kill().ok();
@@ -187,8 +201,8 @@ async fn three_node_tcp_fan_out() {
         .spawn()
         .expect("failed to spawn reader2");
 
-    let c1 = wait_for_status(&sp1, Duration::from_secs(5)).await;
-    let c2 = wait_for_status(&sp2, Duration::from_secs(5)).await;
+    let c1 = wait_for_status(&sp1, 100, Duration::from_secs(20)).await;
+    let c2 = wait_for_status(&sp2, 100, Duration::from_secs(20)).await;
     assert_eq!(c1, Some(100), "reader1 should have 100 rows");
     assert_eq!(c2, Some(100), "reader2 should have 100 rows");
 
@@ -249,7 +263,7 @@ async fn process_crash_and_restart() {
         .expect("failed to spawn reader");
 
     // Wait for initial sync
-    let c = wait_for_status(&status_path, Duration::from_secs(5)).await;
+    let c = wait_for_status(&status_path, 5, Duration::from_secs(15)).await;
     assert_eq!(c, Some(5), "initial sync should have 5 rows");
 
     // Crash reader
@@ -276,7 +290,7 @@ async fn process_crash_and_restart() {
         .expect("failed to restart reader");
 
     // Wait for re-sync
-    let c2 = wait_for_status(&status_path, Duration::from_secs(5)).await;
+    let c2 = wait_for_status(&status_path, 5, Duration::from_secs(15)).await;
     assert_eq!(c2, Some(5), "restarted reader should catch up to 5 rows");
 
     writer.kill().ok();
@@ -354,8 +368,8 @@ async fn tcp_partition_and_heal() {
         .expect("failed to spawn reader2");
 
     // Both readers sync initial 5 rows
-    let c1 = wait_for_status(&sp1, Duration::from_secs(5)).await;
-    let c2 = wait_for_status(&sp2, Duration::from_secs(5)).await;
+    let c1 = wait_for_status(&sp1, 5, Duration::from_secs(15)).await;
+    let c2 = wait_for_status(&sp2, 5, Duration::from_secs(15)).await;
     assert_eq!(c1, Some(5), "reader1 initial sync");
     assert_eq!(c2, Some(5), "reader2 initial sync");
 
@@ -382,7 +396,7 @@ async fn tcp_partition_and_heal() {
         .spawn()
         .expect("failed to restart reader1");
 
-    let c1b = wait_for_status(&sp1, Duration::from_secs(5)).await;
+    let c1b = wait_for_status(&sp1, 5, Duration::from_secs(15)).await;
     assert_eq!(c1b, Some(5), "reader1 catches up after heal");
 
     // reader2 should still be connected and healthy
@@ -474,7 +488,7 @@ async fn tcp_multi_writer() {
 
     // Both writers use same PKs (0-4), so reader has 5 rows (last-writer-wins).
     // The test verifies transport handles multiple writers without crashing.
-    let c = wait_for_status(&sp, Duration::from_secs(10)).await;
+    let c = wait_for_status(&sp, 5, Duration::from_secs(20)).await;
     assert!(
         c == Some(5) || c == Some(10),
         "reader should have rows from both writers, got {:?}",
@@ -543,7 +557,7 @@ async fn tcp_slow_consumer() {
         .expect("failed to spawn slow reader");
 
     // Wait longer than the slow consumer — give it time to process all entries.
-    let c = wait_for_status(&status_path, Duration::from_secs(10)).await;
+    let c = wait_for_status(&status_path, 5, Duration::from_secs(20)).await;
     assert_eq!(
         c,
         Some(50),
@@ -641,7 +655,7 @@ async fn tcp_chain_relay() {
         .expect("failed to spawn leaf");
 
     // Leaf should have 5 rows via chain relay (A → B → C)
-    let c = wait_for_status(&sp_leaf, Duration::from_secs(10)).await;
+    let c = wait_for_status(&sp_leaf, 5, Duration::from_secs(20)).await;
     assert_eq!(
         c,
         Some(5),

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-06-20) — **Updated v1.13.0 (2026-12-01): the reader's statement names the writer's cut, and says whether it holds the writer's state.** Updated v1.12.0 (2026-12-01): the writer's epoch travels with the entries, and the session binds the peer to the writer it serves.** Updated v1.11.0 (2026-12-01): the error surface gains the equivocation, and the equivocation has a wire code of its own.** Updated v1.10.0 (2026-11-30): the trait gains the integrity key, and the transport stops parsing the entry's bytes.** Updated v1.9.0 (2026-11-30): the trait gains a batch apply, so a partial apply is detectable and the watermark sits at the failure boundary.** Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
+Accepted (2026-06-20) — **Updated v1.14.0 (2026-12-01): the request names the writer, and the peer states the writers it holds.** Updated v1.13.0 (2026-12-01): the reader's statement names the writer's cut, and says whether it holds the writer's state.** Updated v1.12.0 (2026-12-01): the writer's epoch travels with the entries, and the session binds the peer to the writer it serves.** Updated v1.11.0 (2026-12-01): the error surface gains the equivocation, and the equivocation has a wire code of its own.** Updated v1.10.0 (2026-11-30): the trait gains the integrity key, and the transport stops parsing the entry's bytes.** Updated v1.9.0 (2026-11-30): the trait gains a batch apply, so a partial apply is detectable and the watermark sits at the failure boundary.** Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
 
 ## Authors
 
@@ -183,21 +183,22 @@ This RFC defines two roles:
 
 New envelope payload discriminators (the byte that follows the `DeterministicEnvelope` header per RFC-0850) are allocated from the 8-bit envelope payload discriminator space. The space has 256 values; the following are reserved for Sync:
 
-| Code   | Name              | Direction       | Description                                                                |
-| ------ | ----------------- | --------------- | -------------------------------------------------------------------------- |
-| `0xA0` | `SummaryRequest`  | Reader → Writer | "Give me your per-table Merkle summaries"                                  |
-| `0xA1` | `SummaryResponse` | Writer → Reader | Per-table `(table_id, segment_root, count, lsn_watermark, hmac)`           |
-| `0xA2` | `SegmentRequest`  | Reader → Writer | "Send me table T, segment S, expected root R"                              |
-| `0xA3` | `SegmentResponse` | Writer → Reader | Per-table snapshot segment (snapshot-<ts>.bin bytes)                       |
-| `0xA4` | `SegmentNotFound` | Writer → Reader | "I don't have that segment"                                                |
-| `0xA5` | `NodeStatus`      | Writer ↔ Reader | Node-level LSN, mission_id, identity_epoch                                 |
-| `0xB0` | `WalTailRequest`  | Reader → Writer | "Send me WAL entries from LSN X"                                           |
-| `0xB1` | `WalTailResponse` | Writer → Reader | `WalTailChunk` (entries in `[from_lsn, to_lsn]` inclusive)                 |
-| `0xB2` | `WalTailEnd`      | Writer → Reader | "Stream ended" (defensive: receivers also use `is_last` in `WalTailChunk`) |
-| `0xB3` | `LsnAck`          | Reader → Writer | "I have applied up to LSN X, and I hold the writer's cut at LSN Y"         |
-| `0xC0` | `Heartbeat`       | Writer ↔ Reader | Liveness probe (5s interval, 10s Suspect)                                  |
-| `0xC1` | `AuthChallenge`   | Reader → Writer | Mission-key derivation challenge (RFC-0853 §6)                             |
-| `0xC2` | `AuthResponse`    | Writer → Reader | Ed25519-signed `(peer_short_id                                             |     | ts  |     | public_key |     | mission_id)` |
+| Code   | Name              | Direction       | Description                                                              |
+| ------ | ----------------- | --------------- | ------------------------------------------------------------------------ |
+| `0xA0` | `SummaryRequest`  | Reader → Writer | "Give me your per-table Merkle summaries"                                |
+| `0xA1` | `SummaryResponse` | Writer → Reader | Per-table `(table_id, segment_root, count, lsn_watermark, hmac)`         |
+| `0xA2` | `SegmentRequest`  | Reader → Writer | "Send me table T, segment S, expected root R"                            |
+| `0xA3` | `SegmentResponse` | Writer → Reader | Per-table snapshot segment (snapshot-<ts>.bin bytes)                     |
+| `0xA4` | `SegmentNotFound` | Writer → Reader | "I don't have that segment"                                              |
+| `0xA5` | `NodeStatus`      | Writer ↔ Reader | Node-level LSN, mission_id, identity_epoch                               |
+| `0xB0` | `WalTailRequest`  | Reader → Writer | "Send me writer W's entries from LSN X" (W = 0 means the writer you are) |
+| `0xB1` | `WalTailResponse` | Writer → Reader | `WalTailChunk` (entries in `[from_lsn, to_lsn]` inclusive)               |
+| `0xB2` | `WalTailEnd`      | Writer → Reader | "Stream ended" for writer W (defensive: receivers also use `is_last`)    |
+| `0xB3` | `LsnAck`          | Reader → Writer | "I have applied up to LSN X, and I hold the writer's cut at LSN Y"       |
+| `0xB4` | `HeldWriters`     | Writer ↔ Reader | "These are the writers I hold, and this is my cut of each"               |
+| `0xC0` | `Heartbeat`       | Writer ↔ Reader | Liveness probe (5s interval, 10s Suspect)                                |
+| `0xC1` | `AuthChallenge`   | Reader → Writer | Mission-key derivation challenge (RFC-0853 §6)                           |
+| `0xC2` | `AuthResponse`    | Writer → Reader | Ed25519-signed `(peer_short_id                                           |     | ts  |     | public_key |     | mission_id)` |
 
 Reserved for future: `0xC3-0xFF` (61 codes).
 
@@ -243,6 +244,23 @@ pub struct WalTailChunk {
 pub struct ServedRange {
     pub writer_epoch: u64,               // the writer the entries belong to
     pub entries: Vec<Vec<u8>>,
+}
+
+/// A reader's request for a writer's entries (envelope 0xB0).
+pub struct WalTailRequest {
+    pub from_lsn: u64,                   // the first LSN wanted, in the writer's number space
+    pub writer_epoch: u64,               // the writer asked for; 0 means "the writer you are"
+}
+
+/// The end of a writer's stream (envelope 0xB2).
+pub struct WalTailEnd {
+    pub final_lsn: u64,                  // the writer's final LSN in its own number space
+    pub writer_epoch: u64,               // the writer the batch was about
+}
+
+/// The writers a node holds, and what it holds of each (envelope 0xB4).
+pub struct HeldWriters {
+    pub writers: Vec<WriterState>,       // one per writer: the epoch, the cut, and whether the hold is the state
 }
 
 /// Node-level status (separate envelope, not per-table).
@@ -298,10 +316,10 @@ The Sync types are the BLAKE3-256 hash `BLAKE3(public_key || mission_id)` and ar
 #### 4.3.3 WAL-tail streaming (Approach B)
 
 1. **Writer**: On every `TransactionEngineOperations::record_commit(txn_id)` (the Stoolap commit hook at `stoolap/src/storage/mvcc/transaction.rs`), capture the LSN range `[previous_lsn+1, current_lsn]`.
-2. **Writer → Reader (live)**: Periodically (every `commit_batch_size` commits, default 100) or on demand (e.g., reader's `WalTailRequest`), wrap the captured entries in `WalTailChunk { from_lsn, to_lsn, entries, is_last }` and ship as a `WalTailResponse` envelope.
+2. **Writer → Reader (live)**: Periodically (every `commit_batch_size` commits, default 100) or on demand (e.g., reader's `WalTailRequest`), wrap the captured entries in `WalTailChunk { from_lsn, to_lsn, writer_epoch, entries, is_last }` and ship as a `WalTailResponse` envelope. The chunk names the **writer** whose entries it carries, because the serving side may not be the writer: a relay serves another writer's entries under that writer's epoch, in that writer's number space.
 3. **Reader**: For each received `WalTailChunk`, dedupe by LSN (using the per-peer LSN watermark), then apply each entry via `adapter.apply_wal_entry(entry)`. The adapter MUST persist the entry to its local WAL and advance `current_lsn()` (per §DatabaseSyncAdapter). This enables chain relay topologies where intermediate nodes forward entries to downstream peers.
 4. **Reader → Writer (ack)**: After successful apply, send `LsnAck { applied_lsn: chunk.to_lsn, writer_epoch, held_writer_lsn, holds_state }`. The first field is the reader's own LSN, in the stream's order; the rest is the reader's statement of what it holds **of the writer** — the writer LSN it holds, and whether it holds the writer's state there or only a cut of it. The two claims are about two number spaces, and they travel together.
-5. **Catch-up**: On `WalTailRequest { from_lsn: reader.lsn_watermark + 1 }`, the writer responds with the requested LSN range.
+5. **Catch-up**: On `WalTailRequest { from_lsn: reader.lsn_watermark + 1, writer_epoch }`, the writer responds with the requested LSN range. The request names the **writer** whose entries are asked for, and the range is in that writer's number space. A `writer_epoch` of zero means "the writer you are": it is how a reader that does not know the writer's epoch yet asks for it, and the chunk that comes back names it. Zero is never a writer's epoch — it is reserved for "this entry carries no writer key".
 
 #### 4.3.3.1 Chain Relay Topology
 
@@ -317,11 +335,12 @@ Writer (A) ──WAL──→ Relay (B) ──WAL──→ Leaf (C)
 1. Each intermediate node's `adapter.apply_wal_entry` MUST persist the entry to its local WAL (per §DatabaseSyncAdapter Durability).
 2. Each intermediate node's `adapter.current_lsn()` MUST reflect applied entries (per §DatabaseSyncAdapter LSN Advancement).
 3. Downstream peers connect to intermediate nodes using the same `WalTailRequest`/`WalTailChunk` protocol.
-4. The intermediate node's `adapter.read_wal_range` MUST return entries received from upstream.
+4. The intermediate node's `adapter.read_wal_range` MUST return the entries it received from upstream, under **the writer's** epoch: the range is read by writer, and the reader asks for a writer's range in that writer's number space. A writer the intermediate node does not hold is served as an empty range that **names** that writer, so the peer is told which writer it is about and that there is nothing of it.
+5. The intermediate node MUST state which writers it holds, in the `HeldWriters` envelope (`0xB4`), so that a peer knows it can ask it for a writer's entries. The statement is per peer, and it lives in that peer's session.
 
 **Failure mode if requirements not met:** If `apply_wal_entry` only applies to in-memory state without WAL persistence, the intermediate node's `current_lsn()` remains at 0, `read_wal_range` returns empty, and the downstream peer receives no entries. This is a silent failure — no error is raised.
 
-**LSN namespacing:** In chain relay, each node assigns its own LSNs to received entries. Node A's LSN=5 and Node B's LSN=3 may refer to the same logical data. The sync engine tracks per-peer LSN watermarks to handle this correctly — each peer's watermark is independent.
+**LSN namespacing:** The **writer's** number space is the writer's own, and the relay does not renumber what it receives: a received entry keeps the writer's epoch and the writer's LSN it came with, and the relay's own LSN is the relay's own. Node A's writer LSN 5 and node B's writer LSN 3 may refer to the same logical data, and the sync engine tracks per-peer watermarks in the writer's space to handle it correctly — each peer's watermark is independent. The **serving** side reads by writer for the same reason: the relay's local LSN space is the relay's own, so a request for a writer's range cannot be answered by reading the local range.
 
 **v1 scope:** Chain relay is supported by the protocol but not required for v1 deployment. The default v1 topology is star (single-leader). Chain relay enables edge/gateway scenarios where direct writer connections are impractical.
 
@@ -789,26 +808,38 @@ use crate::types::{
 /// See §DatabaseSyncAdapter Trait (v1.1.0) above for the full design rationale.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
-    /// Read the WAL entries in the range, and the writer they belong to.
+    /// Read the WAL entries of a **named writer**, and the writer they
+    /// belong to.
     ///
     /// The reading side does not parse the entries, so without the epoch
     /// beside them it cannot name the number space it is holding.
     ///
-    /// A range that spans two writers has no single epoch, and it is
-    /// refused rather than served under one of the two.
+    /// The writer is named by the caller, because the serving side is not
+    /// always the writer: a node that holds another writer's entries serves
+    /// them under that writer's epoch, in that writer's number space. A
+    /// range that spans two writers has no single epoch, and it is refused
+    /// rather than served under one of the two.
     ///
-    /// See RFC-0978 §The requirements, R17 and R19.
-    fn read_wal_range(&self, from_lsn: Lsn, to_lsn: Lsn)
+    /// An epoch of zero means "the writer you are" — the serving side's own
+    /// writer. Zero is never a writer's epoch, so it is free to carry that
+    /// meaning.
+    ///
+    /// See RFC-0978 §The requirements, R14, R17 and R19.
+    fn read_wal_range(&self, writer_epoch: WriterEpoch, from_lsn: Lsn, to_lsn: Lsn)
         -> Result<ServedRange, SyncError>;
 
-    /// Read the WAL entries in the range AND the holes in it.
+    /// Read the WAL entries of a **named writer** AND the holes in it.
     ///
     /// The serving side is half the contract: a reader that loses an entry on
     /// the way out is as lossy as one that loses it on the way in. A hole in
     /// the log MUST be reported as a hole, not skipped.
     ///
-    /// See RFC-0978 §The requirements, R10 and R12.
-    fn read_wal_range_with_gaps(&self, from_lsn: Lsn, to_lsn: Lsn)
+    /// The range is read by writer, and so are the holes: they are in the
+    /// named writer's number space, because that is the space the range is
+    /// in.
+    ///
+    /// See RFC-0978 §The requirements, R10, R12 and R14.
+    fn read_wal_range_with_gaps(&self, writer_epoch: WriterEpoch, from_lsn: Lsn, to_lsn: Lsn)
         -> Result<WalRange, SyncError>;
 
     fn current_lsn(&self) -> Result<Lsn, SyncError>;
@@ -884,13 +915,22 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     fn held_writer_state(&self, writer_epoch: WriterEpoch)
         -> Result<Option<WriterState>, SyncError>;
 
+    /// The writers this node holds something of, and what it holds of each.
+    ///
+    /// A node that relays another writer's entries holds that writer as well
+    /// as its own, and a peer that has to ask it for the other writer's
+    /// entries needs to know that it is there.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R17.
+    fn held_writers(&self) -> Result<Vec<WriterState>, SyncError>;
+
     // ── D. Identity, key hierarchy, and trust (RFC-0862 §4.3.1) ──────
     fn mission_id(&self) -> Result<MissionId, SyncError>;
     fn node_id(&self) -> Result<NodeId, SyncError>;
 }
 ```
 
-13 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 12 are required.
+14 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers claim + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 13 are required.
 
 `read_wal_range_with_gaps` is the serving side's half of RFC-0978's contract. `read_wal_range` returns the entries of a range and says nothing about the range's completeness, so a peer that receives a short range cannot tell a short range from a whole one — and the entry the writer could not read is lost without anyone knowing it was lost. The two methods differ only in what they say about the holes: `read_wal_range` is the plain read, and it is kept because the range's bytes are what a peer applies.
 
@@ -1042,7 +1082,7 @@ The 8-bit envelope payload discriminator space (256 values) is allocated as foll
 | `0x18-0x9F` | Reserved for future RFC-0850 platform types     | —                                                                                                                   |
 | `0xA0-0xA5` | **This RFC (Sync envelope types)**              | Proposed: `SummaryRequest`, `SummaryResponse`, `SegmentRequest`, `SegmentResponse`, `SegmentNotFound`, `NodeStatus` |
 | `0xA6-0xAF` | Reserved for this RFC                           | —                                                                                                                   |
-| `0xB0-0xB3` | **This RFC (WAL streaming)**                    | Proposed: `WalTailRequest`, `WalTailResponse`, `WalTailEnd`, `LsnAck`                                               |
+| `0xB0-0xB4` | **This RFC (WAL streaming)**                    | Proposed: `WalTailRequest`, `WalTailResponse`, `WalTailEnd`, `LsnAck`, `HeldWriters`                                |
 | `0xB4-0xBF` | Reserved for this RFC                           | —                                                                                                                   |
 | `0xC0-0xC2` | **This RFC (liveness + auth)**                  | Proposed: `Heartbeat`, `AuthChallenge`, `AuthResponse`                                                              |
 | `0xC3-0xFF` | Reserved for this RFC (61 codes for future use) | —                                                                                                                   |
@@ -1102,3 +1142,4 @@ stateDiagram-v2
 | 1.11.0  | 2026-12-01 | **The error surface gains the equivocation, and the equivocation has a wire code of its own.** One writer has one entry at each position in its order, so two different entries for the same writer and the same ordering key are the peer contradicting itself about one place in its own log — and only one of them can be true. The reader refuses the second entry and keeps the first; it does not resolve the conflict by arrival order, because a reader that let the later entry win would hold a state that depends on the order the network happened to deliver the two entries in. Until now that refusal had no name of its own: it was reported as `E_SYNC_WAL_APPEND_FAIL`, which asks the peer to stop and send something different, and an equivocation is not that — it is the peer's misbehaviour, and it does not resolve by retrying. `SyncError` gains `Equivocation { writer_epoch, writer_lsn }`, mapping to the new wire code `E_SYNC_EQUIVOCATION` (`0x0C`), and the peer is slashed under `SyncEquivocation` (`0x0024`), which names the position the peer contradicted itself about. **No envelope field, discriminator, framing or wire format changed** — one code that had no way to be produced became reachable, and it was given a value of its own because a cause that does not resolve by retrying must not be reported as one that does. The counts in §Error Model follow the change: the error enum has fifteen variants, and §Error Handling names ten wire codes. See RFC-0978 §The requirements, R9 and R20.                                                                                                                                                                                                                                                                    |
 | 1.12.0  | 2026-12-01 | **The writer's epoch travels with the entries, and the session binds the peer to the writer it serves.** A reader that replicates two writers holds two cuts, and a statement that named neither of them — or named the wrong one for the peer it was made to — would tell a peer "you are behind" when it is not, or "you are caught up" when it is not. So the epoch travels with the entries. **The chunk's shape changes**: it names the writer whose entries it carries, and the trait's `read_wal_range` returns the entries **and** that writer, as a `ServedRange`; `WalRange` gains the same field. The reading side does not parse the entries — the substrate does that, and it is where the entry's format is known — so this is the only way the reading side can name the number space it is holding. The serving side names the epoch from the entries themselves, so the name is true: a range that spans **two** writers has no single epoch and is **refused** rather than served under one of the two, because a range that says "writer E" and carries another writer's entries says something false about what it holds. The session binds the peer to the writer the chunk names, and the reader's statement of what it holds is the substrate's own claim about that writer, read in that peer's session — the statement is per peer, and it is made for the peer whose session established it. **The chunk's old shape is deleted in the same change**: the tree is pre-production, so there is nothing to be compatible with, and a chunk that named no writer is refused as too short to read. **No envelope field, discriminator or framing changed** — one field was added to an existing payload, and the trait's return shape changed with it. See RFC-0978 §The requirements, R17 and R19. |
 | 1.13.0  | 2026-12-01 | **The reader's statement names the writer's cut, and says whether it holds the writer's state.** The ack carried the reader's own LSN and nothing else, and that was not enough: the reader holds rows from several writers, and only the reader knows which of the writer's LSNs it has applied as a **contiguous** run. A writer that believed it had caught a reader up, when the reader holds a cut below a hole, would stop serving entries the reader still needs — so the reader states the writer's cut as well, and says whether that cut is the writer's **state** or only a piece of it. The two claims travel together: a reader that reported only the cut would let a peer read it as completeness, when a hole above the cut means the reader's state is torn. The ack carries the reader's epoch in the statement, so the cut is read in the writer's number space and not in the reader's. **No envelope field, discriminator, framing or wire format changed** — the ack is a payload that grows, and the shape it had is deleted with it: the tree is pre-production, so there is nothing to be compatible with. See RFC-0978 §The requirements, R10 and R17.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 1.14.0  | 2026-12-01 | **The request names the writer, and the peer states the writers it holds.** The serving side is not always the writer: a node that holds another writer's entries has to serve them under that writer's epoch, in that writer's number space, and the local LSN space is the node's own. So the **request** names the writer it asks for, and the range is read **by writer**. The trait's `read_wal_range` and `read_wal_range_with_gaps` take the writer's epoch as their first argument, and the holes are in the named writer's number space, because that is the space the range is in. A writer epoch of **zero** means "the writer you are": it is how a reader that does not know the writer's epoch yet asks for it, and the chunk that comes back names it. Zero is never a writer's epoch — it is reserved for "this entry carries no writer key" — so it is free to carry that meaning. A writer the serving side does not hold is served as an **empty range that names that writer**, so the peer is told which writer it is about and that there is nothing of it; an error would say less. The peer says which writers it holds in a **new envelope**, `HeldWriters` (`0xB4`), because a reader that does not know that a peer holds a writer would never ask it for that writer's entries. The statement is **per peer**, and it lives in that peer's session. The trait gains the **held-writers claim** (`held_writers`), so the method count goes from thirteen to fourteen. **The request's old shape is deleted in the same change** — the tree is pre-production, so there is nothing to be compatible with. See RFC-0978 §The requirements, R14, R17 and R19.                                                                                                                                     |

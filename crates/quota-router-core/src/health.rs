@@ -136,6 +136,78 @@ pub trait AsyncDependencyChecker: Send + Sync {
     >;
 }
 
+/// Run a blocking probe under a deadline, where the deadline is about the
+/// **work** and not about the queue it waited in.
+///
+/// The budget is the time the dependency may take to answer. The blocking
+/// pool's queue is not the dependency, and a probe that reports a timeout
+/// for work it never started is reporting the queue — which is what a loaded
+/// runner produces, and a timeout message there says nothing about the
+/// dependency.
+///
+/// So the work records when it started. A deadline that passed while the
+/// work was still queued is waited out, and the work's own answer is
+/// reported; a deadline that passed while the work was **running** is the
+/// dependency being slow, which is what the budget is for.
+async fn probe_within(
+    budget: Duration,
+    label: &str,
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> CheckResult {
+    let started = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
+    let slot = started.clone();
+    let mut probe = tokio::task::spawn_blocking(move || {
+        *slot.lock().unwrap() = Some(std::time::Instant::now());
+        work()
+    });
+    match tokio::time::timeout(budget, &mut probe).await {
+        Ok(Ok(Ok(()))) => CheckResult {
+            status: HealthStatus::Ok,
+            message: None,
+        },
+        Ok(Ok(Err(e))) => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(e),
+        },
+        Ok(Err(e)) => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(format!("{label} join error: {e}")),
+        },
+        Err(_) => {
+            let had_started = started.lock().unwrap().is_some();
+            if had_started {
+                // The work was running and did not answer in time.
+                return CheckResult {
+                    status: HealthStatus::Unhealthy,
+                    message: Some(format!("{label} probe timeout ({}ms)", budget.as_millis())),
+                };
+            }
+            // The work had not started: it was waiting in the pool's queue.
+            // The queue is not the dependency's answer, so the work is
+            // waited out — with a bound of its own, so a stuck pool is
+            // reported rather than waited on forever.
+            match tokio::time::timeout(Duration::from_secs(5), probe).await {
+                Ok(Ok(Ok(()))) => CheckResult {
+                    status: HealthStatus::Ok,
+                    message: None,
+                },
+                Ok(Ok(Err(e))) => CheckResult {
+                    status: HealthStatus::Unhealthy,
+                    message: Some(e),
+                },
+                Ok(Err(e)) => CheckResult {
+                    status: HealthStatus::Unhealthy,
+                    message: Some(format!("{label} join error: {e}")),
+                },
+                Err(_) => CheckResult {
+                    status: HealthStatus::Unhealthy,
+                    message: Some(format!("{label} probe timeout ({}ms)", budget.as_millis())),
+                },
+            }
+        }
+    }
+}
+
 /// Stoolap probe — opens the configured database and runs `SELECT 1` (RFC-0905
 /// §Healthcheck: 200ms timeout).
 pub struct StoolapDependencyChecker {
@@ -149,7 +221,7 @@ impl StoolapDependencyChecker {
 
     pub async fn check(&self) -> CheckResult {
         let db_path = self.db_path.clone();
-        let probe = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        probe_within(Duration::from_millis(200), "stoolap", move || {
             // substrate's `Database::open` already prepends `file://` to the
             // path arg; passing an already-prefixed DSN here would produce
             // `file://file:///...`, which the fork parses as scheme=file +
@@ -165,25 +237,8 @@ impl StoolapDependencyChecker {
                 .ok_or_else(|| format!("db_path is not valid UTF-8: {db_path:?}"))?;
             let _db = octo_storage_core::Database::open(p).map_err(|e| format!("open: {e}"))?;
             Ok(())
-        });
-        match tokio::time::timeout(Duration::from_millis(200), probe).await {
-            Ok(Ok(Ok(()))) => CheckResult {
-                status: HealthStatus::Ok,
-                message: None,
-            },
-            Ok(Ok(Err(e))) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some(e),
-            },
-            Ok(Err(e)) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some(format!("stoolap join error: {e}")),
-            },
-            Err(_) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some("stoolap probe timeout (200ms)".to_string()),
-            },
-        }
+        })
+        .await
     }
 }
 
@@ -200,29 +255,12 @@ impl ConfigDependencyChecker {
 
     pub async fn check(&self) -> CheckResult {
         let config_path = self.config_path.clone();
-        let probe = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        probe_within(Duration::from_millis(50), "config", move || {
             let _ = crate::config::Config::load_from_path(&config_path)
                 .map_err(|e| format!("config load: {e}"))?;
             Ok(())
-        });
-        match tokio::time::timeout(Duration::from_millis(50), probe).await {
-            Ok(Ok(Ok(()))) => CheckResult {
-                status: HealthStatus::Ok,
-                message: None,
-            },
-            Ok(Ok(Err(e))) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some(e),
-            },
-            Ok(Err(e)) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some(format!("config join error: {e}")),
-            },
-            Err(_) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some("config probe timeout (50ms)".to_string()),
-            },
-        }
+        })
+        .await
     }
 }
 

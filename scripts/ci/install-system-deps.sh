@@ -20,7 +20,9 @@
 #
 # The retry below re-runs `apt-get update` and asks apt to verify the package
 # is actually resolvable before the install is attempted, so a partial index
-# is retried rather than turned into a red build.
+# is retried rather than turned into a red build. The update is itself
+# retried: a transient network error on the runner's mirror is a failed
+# attempt and not a failed job.
 #
 # Usage:
 #   bash scripts/ci/install-system-deps.sh
@@ -58,7 +60,19 @@ packages_resolvable() {
 for attempt in $(seq 1 "$ATTEMPTS"); do
   # `--fix-missing` lets apt repair a partially-fetched index rather than
   # failing the whole update.
-  sudo apt-get update --fix-missing
+  #
+  # The update itself fails on a transient network error: the hosted runner's
+  # mirror occasionally answers with a broken HTTP/2 frame, and the download
+  # of the package index is what fails. A failed update is a failed
+  # **attempt**, not a failed job — so it is retried here, and the index it
+  # left behind is cleared first so the next attempt fetches it again from
+  # scratch rather than reusing a partial one.
+  if ! sudo apt-get update --fix-missing; then
+    echo "::warning::apt update failed (attempt ${attempt}/${ATTEMPTS}); retrying"
+    sudo rm -rf /var/lib/apt/lists/* || true
+    sleep $((attempt * 5))
+    continue
+  fi
 
   if packages_resolvable; then
     sudo apt-get install -y "${PACKAGES[@]}"

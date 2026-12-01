@@ -46,7 +46,7 @@ algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:357
 algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:358
 algorithms a	rfcs/draft/networking/0850p-e-kick-detection.md:326
 algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:806
-algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:456
+algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:463
 algorithms §authenticate(	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:685
 algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:113
 algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
@@ -176,8 +176,8 @@ data structures:destinationnoncestore (3-arg	rfcs/accepted/networking/0970-forwa
 data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:344
 data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:385
 data structures; cli	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:648
-databasesyncadapter durability	rfcs/accepted/networking/0862-stoolap-data-sync.md:310
-databasesyncadapter lsn advancement	rfcs/accepted/networking/0862-stoolap-data-sync.md:311
+databasesyncadapter durability	rfcs/accepted/networking/0862-stoolap-data-sync.md:317
+databasesyncadapter lsn advancement	rfcs/accepted/networking/0862-stoolap-data-sync.md:318
 dependencies +	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
 dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:95
 dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103

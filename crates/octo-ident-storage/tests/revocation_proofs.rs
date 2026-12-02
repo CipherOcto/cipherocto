@@ -190,10 +190,7 @@ impl Node {
 fn tables_in(node: &Node) -> Vec<String> {
     let rows = node
         .db
-        .query(
-            "SHOW TABLES",
-            (),
-        )
+        .query("SHOW TABLES", ())
         .expect("the catalog is readable");
     let mut names = Vec::new();
     for row in rows {
@@ -223,9 +220,15 @@ fn tv_0977_1_the_peer_refuses_a_revoked_capability() {
     // The writer mints and then revokes.
     let holder = holder_with_canonical_did(3);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
     let revocation = signed_revocation(&holder, 3, NOW_MILLIS);
-    writer.registry.revoke(&revocation).expect("the revocation is written");
+    writer
+        .registry
+        .revoke(&revocation)
+        .expect("the revocation is written");
 
     // The peer starts empty, and holds nothing of the capability.
     assert!(!peer.registry.is_revoked(&cap).expect("the peer answers"));
@@ -272,7 +275,10 @@ fn tv_0977_2_the_same_entry_applied_twice_changes_nothing() {
     let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
 
     let holder = holder_with_canonical_did(4);
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
     writer
         .registry
         .revoke(&signed_revocation(&holder, 4, NOW_MILLIS))
@@ -331,7 +337,10 @@ fn tv_0977_3_a_holder_row_applied_after_the_event_row_does_not_clear_it() {
 
     let holder = holder_with_canonical_did(5);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     // The entries the writer holds so far: the holder row, and the schema
     // that carries it.
@@ -393,7 +402,10 @@ fn tv_0977_4_two_rows_never_share_one_key() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let holder = holder_with_canonical_did(6);
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     // The same key, different content: a different audience.
     let mut other = holder.clone();
@@ -424,7 +436,10 @@ fn tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_a
 
     let holder = holder_with_canonical_did(7);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     // The forged row, written the way a writer that is not the registry
     // would write it.
@@ -494,7 +509,10 @@ fn tv_0977_6_an_unauthorized_revoke_writes_no_row() {
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let holder = holder_with_canonical_did(8);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     // A revocation by a party that is not the holder: the key pair is a
     // different one, so the record checks out and the **authority** is what
@@ -511,7 +529,10 @@ fn tv_0977_6_an_unauthorized_revoke_writes_no_row() {
         "the refused revoke wrote no row"
     );
     assert!(
-        !writer.registry.is_revoked(&cap).expect("the writer answers"),
+        !writer
+            .registry
+            .is_revoked(&cap)
+            .expect("the writer answers"),
         "the capability is still active"
     );
 }
@@ -523,7 +544,10 @@ fn tv_0977_7_the_same_revocation_written_twice_is_one_row() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let holder = holder_with_canonical_did(10);
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     let revocation = signed_revocation(&holder, 10, NOW_MILLIS);
     writer
@@ -554,7 +578,10 @@ fn tv_0977_8_a_peer_whose_schema_drifts_aborts_the_apply() {
     let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
 
     let holder = holder_with_canonical_did(11);
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
     writer
         .registry
         .revoke(&signed_revocation(&holder, 11, NOW_MILLIS))
@@ -562,10 +589,7 @@ fn tv_0977_8_a_peer_whose_schema_drifts_aborts_the_apply() {
 
     // The peer's table is a different shape: it has the key and nothing else.
     peer.db
-        .execute(
-            "DROP TABLE revocation_events",
-            (),
-        )
+        .execute("DROP TABLE revocation_events", ())
         .expect("the peer's table is dropped");
     peer.db
         .execute(
@@ -672,7 +696,10 @@ fn tv_0977_11_the_timestamp_orders_nothing() {
 
     let holder = holder_with_canonical_did(12);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
 
     let a_year_out = NOW_MILLIS + 365 * 24 * 60 * 60 * 1000;
     writer
@@ -713,7 +740,10 @@ fn tv_0977_12_a_delete_on_the_replicated_table_is_refused() {
 
     let holder = holder_with_canonical_did(13);
     let cap = holder.cap_root_hash;
-    writer.registry.insert(holder.clone()).expect("the holder row is written");
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
     writer
         .registry
         .revoke(&signed_revocation(&holder, 13, NOW_MILLIS))
@@ -818,7 +848,9 @@ fn tv_0977_14_the_trait_table_lists_every_method() {
     );
 
     // The trait's own methods: the `fn` signatures inside the trait block.
-    let trait_start = source.find("pub trait HolderRegistry").expect("the trait is there");
+    let trait_start = source
+        .find("pub trait HolderRegistry")
+        .expect("the trait is there");
     let body = &source[trait_start..];
     let body = &body[..body.find("\n}\n").expect("the trait's body ends")];
     let methods: Vec<&str> = body
@@ -915,4 +947,3 @@ fn tv_0977_16_the_registry_file_holds_only_the_registry_tables() {
         );
     }
 }
-

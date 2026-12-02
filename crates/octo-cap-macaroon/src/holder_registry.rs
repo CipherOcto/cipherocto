@@ -1,8 +1,17 @@
 //! `HolderRegistry` trait (RFC-0957-A1 §Algorithms, as amended by RFC-0977).
 //!
-//! Abstract catalog with 7 methods: `lookup`, `lookup_by_ask`, `lookup_active`,
-//! `insert`, `insert_dual`, `revoke`, `is_revoked`. Reference impl:
-//! `StoolapHolderRegistry`.
+//! Abstract catalog with 8 methods. Reference impl: `StoolapHolderRegistry`.
+//!
+//! | Method                                  | Answers                                          |
+//! | --------------------------------------- | ------------------------------------------------ |
+//! | `lookup(cap_root_hash)`                 | the holder record for a capability                |
+//! | `lookup_by_ask(ask_id, kind)`           | the holder record for an ask and a kind           |
+//! | `lookup_active(cap_root_hash, clock)`   | the holder record, if it is neither revoked nor expired |
+//! | `insert(record)`                        | write one holder record                           |
+//! | `insert_dual(bearer, capability)`       | write two holder records in one transaction      |
+//! | `revoke(record)`                        | write one signed revocation event                 |
+//! | `is_revoked(cap_root_hash)`             | whether a revocation event exists                |
+//! | `revocation_event(cap_root_hash)`       | the revocation event, and what it can be attributed to |
 //!
 //! # What RFC-0977 changed here
 //!
@@ -13,6 +22,10 @@
 //! - **A revocation is a row, not a field.** The holder record carries no
 //!   revocation state, and `is_revoked` answers from the `revocation_events`
 //!   row.
+//! - **The attribution is separate from the revocation.** `revocation_event`
+//!   returns what the peer can say about the row: a row whose signature does
+//!   not verify is **unattributed**, and the revocation still stands
+//!   (RFC-0977 Rule F5).
 //! - **`sync_peers` is gone.** The registry's rows travel over the row
 //!   channel (RFC-0862), not over a gossip fan-out, and a stub that returned
 //!   `Ok(())` claimed a propagation that did not happen.
@@ -25,7 +38,7 @@ use thiserror::Error;
 use crate::clock::Clock;
 use crate::holder_kind::HolderKind;
 use crate::holder_record::HolderRecord;
-use crate::revocation::RevocationEventId;
+use crate::revocation::{RevocationAttribution, RevocationEventId};
 use octo_protocol::revocation::RevocationRecord;
 
 /// Registry errors.
@@ -124,12 +137,14 @@ pub trait HolderRegistry: Send + Sync {
 
     /// The revocation event for a capability, if the registry holds one.
     ///
-    /// The row is returned with the record it carries, so a peer that
-    /// applies the row can check the signature without a lookup.
+    /// The row is returned with **what the peer can say about it**: the
+    /// attribution. A row whose signature does not verify is returned as
+    /// **unattributed** — the revocation stands, and the revoker is not named
+    /// (RFC-0977 Rule F5).
     fn revocation_event(
         &self,
         cap_root_hash: &[u8; 32],
-    ) -> Result<Option<(RevocationEventId, RevocationRecord)>, RegistryError>;
+    ) -> Result<Option<(RevocationEventId, RevocationAttribution)>, RegistryError>;
 }
 
 #[cfg(test)]

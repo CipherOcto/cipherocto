@@ -2750,7 +2750,7 @@ mod holder_registry_accessor_tests {
         ) -> Result<
             Option<(
                 crate::revocation::RevocationEventId,
-                octo_protocol::revocation::RevocationRecord,
+                crate::revocation::RevocationAttribution,
             )>,
             RegistryError,
         > {

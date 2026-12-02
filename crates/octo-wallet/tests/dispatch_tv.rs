@@ -155,7 +155,7 @@ impl HolderRegistry for NoopHolderRegistry {
     ) -> Result<
         Option<(
             octo_cap_macaroon::revocation::RevocationEventId,
-            octo_protocol::revocation::RevocationRecord,
+            octo_cap_macaroon::revocation::RevocationAttribution,
         )>,
         RegistryError,
     > {

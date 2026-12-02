@@ -17,6 +17,13 @@
 -- change, with no window and no dual-write period, because there is no
 -- deployment to be compatible with.
 --
+-- **The table is APPEND ONLY.** A holder row is written at the mint and is
+-- never updated and never deleted (RFC-0977 Amendment 1), and the substrate
+-- enforces that rather than trusting the writer: an append-only table
+-- refuses `DELETE`, `TRUNCATE` and `DROP` (RFC-0978 Rule R12, RFC-0977 Rule
+-- S8). The registry's rows travel over the row channel, and a channel that
+-- can delete a row can delete a revocation.
+--
 -- Stoolap parser does NOT support `UNIQUE ... WHERE`; we rely on NULL
 -- semantics: NULL `ask_id` rows are excluded from the UNIQUE constraint,
 -- so multiple non-market Bearer/V1 records are allowed; market-bound
@@ -32,7 +39,7 @@ CREATE TABLE holder_registry (
     ask_id              BLOB,                    -- 32 bytes nullable
     mint_at_millis_unix INTEGER NOT NULL,
     ttl_millis_unix     INTEGER NOT NULL
-);
+) APPEND ONLY;
 
 -- UNIQUE composite on (ask_id, kind) — NULL ask_id rows are excluded by
 -- Stoolap's NULL semantics, so non-market records are allowed duplicates,

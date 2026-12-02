@@ -62,6 +62,52 @@ impl RevocationEventId {
     }
 }
 
+/// What a peer knows about a revocation event's **attribution**.
+///
+/// Two facts live in a revocation event, and the tree keeps them apart:
+///
+/// - **The revocation.** It is present or absent and it never leaves
+///   (RFC-0977 Rule L1). Its presence is the read predicate: a capability is
+///   revoked **iff** an event row exists for it (Rule F6).
+/// - **The attribution.** It says **who** revoked. A peer may hold the row
+///   and still not be able to name the revoker, because the row's signature
+///   does not verify.
+///
+/// So a failure to verify never un-revokes the capability, and it never
+/// invents a revoker either. The row is reported as **unattributed**
+/// (RFC-0977 Rule F5), and the revocation stands.
+///
+/// See [`RevocationEvent::attribution`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RevocationAttribution {
+    /// The record verifies: the revoker is named by the record, and the
+    /// record's DID is the one its key derives.
+    Attributed(RevocationRecord),
+    /// The record does not verify. The revocation stands; the attribution is
+    /// withheld, and the reason says why.
+    Unattributed {
+        /// Why the row could not be attributed.
+        reason: String,
+    },
+}
+
+impl RevocationAttribution {
+    /// The record, when the row could be attributed.
+    #[must_use]
+    pub fn record(&self) -> Option<&RevocationRecord> {
+        match self {
+            Self::Attributed(record) => Some(record),
+            Self::Unattributed { .. } => None,
+        }
+    }
+
+    /// Whether the row could be attributed.
+    #[must_use]
+    pub fn is_attributed(&self) -> bool {
+        matches!(self, Self::Attributed(_))
+    }
+}
+
 /// The row a revocation is written as.
 ///
 /// The row carries the record's fields and the record's identity. It is a
@@ -134,6 +180,40 @@ impl RevocationEvent {
         self.to_record()
             .map(|record| RevocationEventId::from_record(&record) == self.event_id)
             .unwrap_or(false)
+    }
+
+    /// What a peer knows about this row's attribution.
+    ///
+    /// The row is **checked, not trusted**: the record is rebuilt from the
+    /// row, the row's key is checked against the record's content address, and
+    /// the record's signature and its DID binding are verified. A row that
+    /// fails any of those is **unattributed** — the revocation still stands
+    /// (the row exists, so the capability is revoked), and the revoker is not
+    /// named.
+    ///
+    /// This is the peer half of Rule F5, and it is why the check is here and
+    /// not only at the writer: a writer's check says the row the writer wrote
+    /// was authorized; this says whether the row **this peer holds** can be
+    /// attributed.
+    #[must_use]
+    pub fn attribution(&self) -> RevocationAttribution {
+        let Some(record) = self.to_record() else {
+            return RevocationAttribution::Unattributed {
+                reason: "the row cannot be read back into a record".to_owned(),
+            };
+        };
+        if !self.address_matches() {
+            return RevocationAttribution::Unattributed {
+                reason: "the row's key is not the content address of the record it carries"
+                    .to_owned(),
+            };
+        }
+        match record.check() {
+            Ok(()) => RevocationAttribution::Attributed(record),
+            Err(e) => RevocationAttribution::Unattributed {
+                reason: e.to_string(),
+            },
+        }
     }
 }
 

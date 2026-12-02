@@ -21,8 +21,14 @@ CREATE TABLE revocation_events (
     revoker_pub          BLOB NOT NULL,           -- 32 bytes; the verifying key
     revoked_at_millis_unix INTEGER NOT NULL,      -- informational; orders nothing
     signature            BLOB NOT NULL            -- 64 bytes; over the content address
-);
+) APPEND ONLY;
 
+-- **The table is APPEND ONLY.** A revocation is written once and never
+-- leaves (RFC-0977 Rule L1), and the substrate enforces that rather than
+-- trusting the writer: an append-only table refuses `DELETE`, `TRUNCATE` and
+-- `DROP` (RFC-0978 Rule R12, RFC-0977 Rule S8). A revocation that could be
+-- deleted is a revocation that can be replayed away.
+--
 -- One revocation event per capability. The UNIQUE constraint is the whole
 -- of Rule F2.1's second half: a second revocation of the same capability
 -- collides here, so the writer reuses the first event row and the second

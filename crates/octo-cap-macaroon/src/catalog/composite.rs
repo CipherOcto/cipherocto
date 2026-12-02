@@ -324,7 +324,7 @@ mod tests {
         ) -> Result<
             Option<(
                 crate::revocation::RevocationEventId,
-                octo_protocol::revocation::RevocationRecord,
+                crate::revocation::RevocationAttribution,
             )>,
             RegistryError,
         > {

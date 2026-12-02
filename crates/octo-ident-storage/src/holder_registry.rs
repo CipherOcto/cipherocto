@@ -39,7 +39,7 @@
 //! non-market Bearer/V1 records are allowed; market-bound records
 //! (ask_id IS NOT NULL) are uniquely keyed by (ask_id, kind).
 
-use octo_cap_macaroon::revocation::{RevocationEvent, RevocationEventId};
+use octo_cap_macaroon::revocation::{RevocationAttribution, RevocationEvent, RevocationEventId};
 use octo_cap_macaroon::{Clock, HolderKind, HolderRecord, HolderRegistry, RegistryError};
 use octo_protocol::revocation::RevocationRecord;
 
@@ -450,7 +450,7 @@ impl HolderRegistry for StoolapHolderRegistry {
     fn revocation_event(
         &self,
         cap_root_hash: &[u8; 32],
-    ) -> Result<Option<(RevocationEventId, RevocationRecord)>, RegistryError> {
+    ) -> Result<Option<(RevocationEventId, RevocationAttribution)>, RegistryError> {
         let rows = self
             .db
             .query(
@@ -491,10 +491,11 @@ impl HolderRegistry for StoolapHolderRegistry {
             revoked_at_millis_unix: revoked_at_millis_unix as u64,
             signature,
         };
-        let record = event.to_record().ok_or_else(|| {
-            RegistryError::Storage("the revocation event row cannot be read back".to_owned())
-        })?;
-        Ok(Some((event.event_id, record)))
+        // The row is **checked, not trusted**: the peer says what it can say
+        // about the row. A row whose signature does not verify is
+        // **unattributed** — the revocation stands, and the revoker is not
+        // named (RFC-0977 Rule F5).
+        Ok(Some((event.event_id, event.attribution())))
     }
 }
 

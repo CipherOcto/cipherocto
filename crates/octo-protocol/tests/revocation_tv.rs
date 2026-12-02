@@ -55,9 +55,11 @@ fn the_committed_bytes_pass_the_check() {
 #[test]
 fn a_tampered_copy_is_refused() {
     let mut bytes = committed_fixture();
-    // The capability being revoked is the first field. Changing it changes
-    // the signed bytes, so the signature no longer covers them.
-    bytes[0] ^= 0xff;
+    // The capability being revoked is the first field's value. Its bytes
+    // start after the field id and the length prefix, so the tamper lands
+    // on the hash itself and not on the encoding around it: changing it
+    // changes the signed bytes, so the signature no longer covers them.
+    bytes[8] ^= 0xff;
     let err = verify_authority_bytes(&bytes)
         .expect_err("a tampered record must be refused, not accepted");
     assert!(

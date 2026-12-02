@@ -1219,7 +1219,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1804,7 +1804,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1838,7 +1838,7 @@ checksum = "0ce92ff622d6dadf7349484f42c93271a0d49b7cc4d466a936405bacbe10aa78"
 dependencies = [
  "cfg-if",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3224,7 +3224,17 @@ name = "octo-algo-ed25519"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
- "octo-ident",
+ "octo-ident 0.1.0",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "octo-algo-ed25519"
+version = "0.1.0"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#5b540d1c45d0a75a41b747ca485776593e898db3"
+dependencies = [
+ "ed25519-dalek",
+ "octo-ident 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
  "thiserror 1.0.69",
 ]
 
@@ -3263,10 +3273,10 @@ dependencies = [
  "cipherocto-encoding",
  "ed25519-dalek",
  "hex",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
- "octo-protocol",
+ "octo-ident 0.1.0",
+ "octo-protocol 0.1.0",
  "rand 0.9.4",
  "serde",
  "serde_bytes",
@@ -3282,8 +3292,8 @@ dependencies = [
  "blake3",
  "borsh",
  "ed25519-dalek",
- "octo-algo-ed25519",
- "octo-ident",
+ "octo-algo-ed25519 0.1.0",
+ "octo-ident 0.1.0",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -3322,7 +3332,7 @@ dependencies = [
 [[package]]
 name = "octo-determin"
 version = "0.1.0"
-source = "git+https://github.com/CipherOcto/cipherocto?branch=next#743a4f22d9bc2df59806ac72771068798e7318e1"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#5b540d1c45d0a75a41b747ca485776593e898db3"
 dependencies = [
  "blake3",
  "borsh",
@@ -3361,6 +3371,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "octo-ident"
+version = "0.1.0"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#5b540d1c45d0a75a41b747ca485776593e898db3"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "borsh",
+ "bs58",
+ "hex",
+ "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "parking_lot",
+ "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
 name = "octo-network"
 version = "0.2.0"
 dependencies = [
@@ -3372,12 +3398,12 @@ dependencies = [
  "futures",
  "hex",
  "libloading",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-coordinator-types",
  "octo-governance-core",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-reputation",
- "octo-sync",
+ "octo-sync 0.1.0",
  "parking_lot",
  "rand 0.9.4",
  "serde",
@@ -3418,8 +3444,30 @@ dependencies = [
  "bs58",
  "ed25519-dalek",
  "hkdf",
- "octo-algo-ed25519",
- "octo-ident",
+ "octo-algo-ed25519 0.1.0",
+ "octo-determin 0.1.0",
+ "octo-ident 0.1.0",
+ "parking_lot",
+ "serde",
+ "sha2",
+ "subtle",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "octo-protocol"
+version = "0.1.0"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#5b540d1c45d0a75a41b747ca485776593e898db3"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "borsh",
+ "bs58",
+ "ed25519-dalek",
+ "hkdf",
+ "octo-algo-ed25519 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-ident 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
  "parking_lot",
  "serde",
  "sha2",
@@ -3435,9 +3483,9 @@ dependencies = [
  "ed25519-dalek",
  "futures-lite",
  "hex",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
+ "octo-ident 0.1.0",
  "serde",
  "thiserror 1.0.69",
  "tokio",
@@ -3458,8 +3506,8 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
- "octo-algo-ed25519",
- "octo-ident",
+ "octo-algo-ed25519 0.1.0",
+ "octo-ident 0.1.0",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -3468,6 +3516,7 @@ dependencies = [
 name = "octo-storage-core"
 version = "2.0.0"
 dependencies = [
+ "octo-sync 0.1.0",
  "stoolap",
  "thiserror 2.0.18",
 ]
@@ -3485,7 +3534,27 @@ dependencies = [
  "ed25519-dalek",
  "futures",
  "lz4_flex",
- "octo-ident",
+ "octo-ident 0.1.0",
+ "parking_lot",
+ "rand 0.8.6",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "octo-sync"
+version = "0.1.0"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#5b540d1c45d0a75a41b747ca485776593e898db3"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "borsh",
+ "chacha20poly1305",
+ "crc32fast",
+ "dashmap 5.5.3",
+ "ed25519-dalek",
+ "futures",
+ "lz4_flex",
+ "octo-ident 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
  "parking_lot",
  "rand 0.8.6",
  "thiserror 1.0.69",
@@ -3515,10 +3584,10 @@ dependencies = [
  "dashmap 6.2.1",
  "ed25519-dalek",
  "hex",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-cap-macaroon",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-storage-core",
  "serde",
  "thiserror 2.0.18",
@@ -3542,11 +3611,11 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "hkdf",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-audit",
  "octo-cap-macaroon",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-policy",
  "octo-transport",
  "quota-router-storage",
@@ -4211,7 +4280,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4245,13 +4314,13 @@ dependencies = [
  "instant",
  "jsonwebtoken",
  "lru 0.16.4",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-cap-macaroon",
  "octo-core",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-network",
- "octo-protocol",
+ "octo-protocol 0.1.0",
  "octo-reputation",
  "octo-storage-core",
  "octo-transport",
@@ -4319,9 +4388,9 @@ dependencies = [
  "borsh",
  "ed25519-dalek",
  "hex",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-cap-macaroon",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-settlement",
  "octo-settlement-core",
  "octo-storage-core",
@@ -4339,10 +4408,10 @@ dependencies = [
  "borsh",
  "ed25519-dalek",
  "fs2",
- "octo-algo-ed25519",
+ "octo-algo-ed25519 0.1.0",
  "octo-cap-macaroon",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
- "octo-ident",
+ "octo-ident 0.1.0",
  "octo-storage-core",
  "serde",
  "serde_bytes",
@@ -4724,7 +4793,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4791,7 +4860,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5377,7 +5446,7 @@ dependencies = [
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#a5c19d1c01015c5f50266884c522bb12b84aaa16"
+source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#eb1fa44e22ba0797b02a00f547dd1dce1841e02e"
 dependencies = [
  "ahash",
  "anyhow",
@@ -5402,6 +5471,8 @@ dependencies = [
  "memchr",
  "memmap2",
  "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-protocol 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-sync 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
  "ordered-float",
  "parking_lot",
  "radsort",
@@ -5418,6 +5489,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "thiserror 2.0.18",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",
@@ -5546,7 +5618,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6333,7 +6405,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

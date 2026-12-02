@@ -3322,7 +3322,7 @@ dependencies = [
 [[package]]
 name = "octo-determin"
 version = "0.1.0"
-source = "git+https://github.com/CipherOcto/cipherocto?branch=next#6d3486adf5b0240252d39f42a85915e8ca0ce8ed"
+source = "git+https://github.com/CipherOcto/cipherocto?branch=next#4a214bc56fcf40d5bbe6f1730cc08ae84e952a4d"
 dependencies = [
  "blake3",
  "borsh",
@@ -5379,7 +5379,7 @@ dependencies = [
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#eb1fa44e22ba0797b02a00f547dd1dce1841e02e"
+source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#80a51177fe6ca6e82a9ebd75d84e473f43cbdc48"
 dependencies = [
  "ahash",
  "anyhow",

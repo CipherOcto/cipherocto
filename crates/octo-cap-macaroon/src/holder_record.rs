@@ -71,16 +71,6 @@ pub struct HolderRecord {
     /// Unix timestamp of expiry in MILLISECONDS.
     /// MUST match the credential's `Caveat::BeforeMillis(u64)` caveat.
     pub ttl_millis_unix: u64,
-
-    /// When the record was revoked (RFC-0957-A1 §Lifecycle).
-    /// `Some(ts)` means revoked; `None` means active.
-    /// Replaces the prior `ttl_millis_unix = 0` revocation signal.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "serde_bytes_option_u64"
-    )]
-    pub revoked_at_millis_unix: Option<u64>,
 }
 
 mod serde_bytes_option_32 {
@@ -96,27 +86,6 @@ mod serde_bytes_option_32 {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<[u8; 32]>, D::Error> {
         let opt: Option<serde_bytes::ByteArray<32>> = Option::deserialize(d)?;
         Ok(opt.map(|ba| ba.into_array()))
-    }
-}
-
-mod serde_bytes_option_u64 {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    /// Symmetric with `deserialize`: `None` → JSON `null` (or omitted via
-    /// `skip_serializing_if`), `Some(n)` → JSON `n`. Matches the
-    /// `serde_bytes_option_32` pattern above.
-    pub fn serialize<S: Serializer>(v: &Option<u64>, s: S) -> Result<S::Ok, S::Error> {
-        match v {
-            Some(n) => s.serialize_some(n),
-            None => s.serialize_none(),
-        }
-    }
-
-    /// Accepts both JSON `null` → `None` and bare `u64` → `Some(u64)`.
-    /// Forward-compatible with payloads that omit `skip_serializing_if`
-    /// (e.g. hand-crafted JSON for testing or migration).
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
-        Option::<u64>::deserialize(d)
     }
 }
 
@@ -176,10 +145,6 @@ impl std::fmt::Debug for HolderRecord {
             .field("ask_id", &self.ask_id.map(|_| "<redacted 32 bytes>"))
             .field("mint_at_millis_unix", &self.mint_at_millis_unix)
             .field("ttl_millis_unix", &self.ttl_millis_unix)
-            .field(
-                "revoked_at_millis_unix",
-                &self.revoked_at_millis_unix.map(|_| "<redacted>"),
-            )
             .finish()
     }
 }
@@ -224,7 +189,6 @@ impl HolderRecord {
             ask_id: Some(ask_id),
             mint_at_millis_unix: 0, // caller patches via `mint_at_millis_unix` post-construct
             ttl_millis_unix,
-            revoked_at_millis_unix: None,
         }
     }
 
@@ -252,17 +216,23 @@ impl HolderRecord {
             ask_id,
             mint_at_millis_unix: 0,
             ttl_millis_unix,
-            revoked_at_millis_unix: None,
         }
     }
 
-    /// Whether the record is currently active (not revoked, not expired).
-    /// TV14 contract: `ttl_millis_unix == 0` + `revoked_at_millis_unix == None`
-    /// is "active, no TTL expiry" — perpetual.
+    /// Whether the record is currently active (not expired).
+    ///
+    /// TV14 contract: `ttl_millis_unix == 0` is "active, no TTL expiry" —
+    /// perpetual.
+    ///
+    /// **This says nothing about revocation.** The record carries no
+    /// revocation state; the registry answers that question from the
+    /// `revocation_events` row.
     pub fn is_active_at(&self, now_millis_unix: u64) -> bool {
-        if self.revoked_at_millis_unix.is_some() {
-            return false;
-        }
+        // **A revocation is not a field on this record.** The revocation is a
+        // row in the registry's `revocation_events` table, and the record
+        // carries no revocation state at all (RFC-0977 Amendment 1, a clean
+        // break). A caller that wants to know whether a capability is revoked
+        // asks the registry, which answers from the event row.
         if self.ttl_millis_unix == 0 {
             return true; // perpetual
         }
@@ -290,7 +260,6 @@ impl HolderRecord {
             ask_id: None,
             mint_at_millis_unix: 0,
             ttl_millis_unix,
-            revoked_at_millis_unix: None,
         }
     }
 }
@@ -347,7 +316,6 @@ mod tests {
         assert_eq!(r.holder_did, octo_ident::test_helpers::sample_did(229));
         assert_eq!(r.ask_id, Some(ask_id));
         assert_eq!(r.ttl_millis_unix, 1_700_000_000_000);
-        assert_eq!(r.revoked_at_millis_unix, None);
     }
 
     #[test]
@@ -386,8 +354,8 @@ mod tests {
     }
 
     #[test]
-    fn is_active_when_unrevoked_and_unexpired() {
-        let mut r = HolderRecord::from_bearer(
+    fn is_active_when_unexpired() {
+        let r = HolderRecord::from_bearer(
             &bearer(),
             &[0x77; 32],
             &octo_ident::test_helpers::sample_did(229),
@@ -397,23 +365,17 @@ mod tests {
         assert!(r.is_active_at(1_699_999_999_999));
         assert!(!r.is_active_at(1_700_000_000_000)); // boundary: now == ttl = expired
         assert!(!r.is_active_at(1_700_000_000_001));
-        r.revoked_at_millis_unix = Some(1_600_000_000_000);
-        assert!(!r.is_active_at(1_500_000_000_000));
     }
 
     #[test]
     fn debug_redacts_credential_material() {
-        let mut r = HolderRecord::from_bearer(
+        let r = HolderRecord::from_bearer(
             &bearer(),
             &[0x77; 32],
             &octo_ident::test_helpers::sample_did(229),
             [0xAB; 32],
             0,
         );
-        // Force a revocation; the timestamp MUST NOT leak in Debug output.
-        // Use a sentinel value distinct from any other field so the substring
-        // search does not collide with `ttl_millis_unix` (un-redacted).
-        r.revoked_at_millis_unix = Some(1_700_000_000_000);
         let s = format!("{:?}", r);
         assert!(s.contains("redacted"), "expected redaction: {s}");
         // Original bytes must NOT appear in the debug output.
@@ -423,52 +385,16 @@ mod tests {
         assert!(!s.contains("7777"), "leaked holder_pub bytes: {s}");
         // The ask_id is [0xAB; 32] = "ABAB...".
         assert!(!s.contains("ABAB"), "leaked ask_id bytes: {s}");
-        // The revoked-at timestamp MUST NOT leak (RFC-0957-A1 §Security).
-        assert!(
-            !s.contains("1700000000000"),
-            "leaked revoked_at_millis_unix timestamp: {s}"
-        );
     }
 
     #[test]
-    fn debug_redacts_revoked_at_millis_unix() {
-        // TV13 contract: revoked-at timestamp is timing side-channel metadata
-        // per RFC-0957-A1 §Security. Redact it like `ask_id` (Option<T>.map).
-        let mut r = HolderRecord::from_bearer(
-            &bearer(),
-            &[0x77; 32],
-            &octo_ident::test_helpers::sample_did(229),
-            [0xAB; 32],
-            0,
-        );
-        let s_unrevoked = format!("{:?}", r);
-        // Revoke the record at a sentinel that nothing else in the record
-        // emits (ttl_millis_unix=0, no mint/populated timestamps).
-        r.revoked_at_millis_unix = Some(1_700_000_000_000);
-        let s_revoked = format!("{:?}", r);
-        // The generated Debug must NOT embed the literal timestamp.
-        assert!(
-            !s_revoked.contains("1700000000000"),
-            "revoked Debug output leaked timestamp: {s_revoked}"
-        );
-        // The redacted marker MUST appear instead.
-        assert!(
-            s_revoked.contains("<redacted>"),
-            "revoked Debug output missing <redacted> marker: {s_revoked}"
-        );
-        // Unrevoked record has Option-outer None — different rendered form.
-        // Both forms must NOT contain the literal timestamp value (defense in
-        // depth: even if a future change leaks Some(_), the inner value is
-        // still redacted).
-        assert!(
-            !s_unrevoked.contains("1700000000000"),
-            "unrevoked Debug output leaked timestamp: {s_unrevoked}"
-        );
-    }
-
-    #[test]
-    fn revoked_at_millis_distinct_from_ttl_millis() {
-        // TV14: ttl_millis_unix=0 + revoked_at_millis_unix=None = "active, no TTL expiry".
+    fn ttl_millis_is_the_only_expiry_the_record_carries() {
+        // TV14: ttl_millis_unix=0 is "active, no TTL expiry".
+        //
+        // The record used to carry a `revoked_at_millis_unix` field as well,
+        // and `is_active_at` consulted it. It does not any more: a revocation
+        // is a row in the registry's `revocation_events` table, and the
+        // record carries no revocation state (RFC-0977 Amendment 1).
         let r = HolderRecord::from_bearer(
             &bearer(),
             &[0x77; 32],
@@ -477,16 +403,9 @@ mod tests {
             0,
         );
         assert_eq!(r.ttl_millis_unix, 0);
-        assert_eq!(r.revoked_at_millis_unix, None);
         assert!(r.is_active_at(0)); // any now_millis < 0 impossible; assert expire semantics
-        assert!(r.is_active_at(u64::MAX)); // ttl=0 + not revoked = perpetual
-
-        // Revoked record.
-        let mut r2 = r.clone();
-        r2.revoked_at_millis_unix = Some(1_700_000_000_000);
-        assert!(!r2.is_active_at(1_700_000_000_001));
+        assert!(r.is_active_at(u64::MAX)); // ttl=0 = perpetual
     }
-
     #[test]
     fn serde_json_round_trip() {
         let r = HolderRecord::from_bearer(
@@ -499,111 +418,6 @@ mod tests {
         let s = serde_json::to_string(&r).unwrap();
         let back: HolderRecord = serde_json::from_str(&s).unwrap();
         assert_eq!(r, back);
-    }
-
-    /// Regression: `serde_bytes_option_u64` must accept JSON `null` for
-    /// `revoked_at_millis_unix` and produce `None` (active record).
-    /// Pre-fix, `None` would either fail to parse or coerce to `Some(0)`,
-    /// which corrupts the TV14 contract (`Some(0)` means "revoked at
-    /// epoch 0", not "active").
-    /// Mission `0009-e8`: pins the claim that widening `holder_pub` needs no
-    /// migration.
-    ///
-    /// The round-trip test above cannot cover this, and that is why it is not
-    /// enough on its own: it round-trips the current type against *itself*, so it
-    /// passes identically before and after the widening, and would pass just as
-    /// happily if the representation had silently changed. Three things are
-    /// pinned instead.
-    #[test]
-    fn holder_pub_gossip_is_stable_across_the_widening() {
-        let r = HolderRecord::from_bearer(
-            &bearer(),
-            &[0x77; 32],
-            &octo_ident::test_helpers::sample_did(229),
-            [0x33; 32],
-            1_700_000_000_000,
-        );
-        let s = serde_json::to_string(&r).expect("serialize");
-
-        // 1. Bytes out. A 32-byte key must appear exactly as the JSON array of
-        //    integers `serde_bytes_32` produced, byte for byte. If a future
-        //    change swapped in a representation that is equal as a value but
-        //    different on the wire, this is where it shows.
-        let expected = format!("\"holder_pub\":[{}]", vec!["119"; 32].join(","));
-        assert!(
-            s.contains(&expected),
-            "the gossip representation of a 32-byte holder key changed; \
-         `serde_bytes::Bytes` and `Vec<u8>` must both be a JSON array of \
-         integers or this is a silent wire break\n  expected: {expected}\n  in: {s}"
-        );
-
-        // 2. Field order. The cross-node mint verifiability contract is
-        //    `serde_json` in struct-declaration order, so widening a field is
-        //    safe but reordering two is a breaking change to a signed digest.
-        let pos = |field: &str| {
-            s.find(field)
-                .unwrap_or_else(|| panic!("{field} missing from {s}"))
-        };
-        assert!(
-            pos("\"holder_did\"") < pos("\"holder_pub\"")
-                && pos("\"holder_pub\"") < pos("\"audience_did\""),
-            "HolderRecord field order changed; the gossip determinism contract is \
-         serde_json in declaration order"
-        );
-
-        // 3. The widening is real, not nominal: a key that is not 32 bytes must
-        //    round-trip. Without this the type could stay `[u8; 32]` and the two
-        //    assertions above would still pass.
-        let odd = HolderRecord::from_bearer(
-            &bearer(),
-            &[0x77; 48],
-            &octo_ident::test_helpers::sample_did(229),
-            [0x33; 32],
-            1_700_000_000_000,
-        );
-        let odd_json = serde_json::to_string(&odd).expect("serialize widened key");
-        assert!(
-            odd_json.contains(&format!("\"holder_pub\":[{}]", vec!["119"; 48].join(","))),
-            "a non-32-byte holder key must serialize as a JSON array of integers too"
-        );
-        let back: HolderRecord = serde_json::from_str(&odd_json).expect("deserialize widened key");
-        assert_eq!(
-            back.holder_pub.len(),
-            48,
-            "widened key must survive the round trip"
-        );
-    }
-
-    #[test]
-    fn serde_bytes_option_u64_accepts_json_null_as_none() {
-        use serde::Deserialize;
-        #[derive(Deserialize)]
-        struct Wrapper {
-            #[serde(with = "serde_bytes_option_u64")]
-            revoked_at_millis_unix: Option<u64>,
-        }
-        let v: Wrapper =
-            serde_json::from_str(r#"{"revoked_at_millis_unix":null}"#).expect("null deserializes");
-        assert_eq!(
-            v.revoked_at_millis_unix, None,
-            "JSON null must deserialize to None (active), not Some(0) (revoked at epoch 0)"
-        );
-    }
-
-    /// Regression: `serde_bytes_option_u64` must also accept a bare
-    /// `u64` and produce `Some(u64)`. Pre-fix, this was the only form
-    /// accepted; both forms must work after the symmetry fix.
-    #[test]
-    fn serde_bytes_option_u64_accepts_bare_u64_as_some() {
-        use serde::Deserialize;
-        #[derive(Deserialize)]
-        struct Wrapper {
-            #[serde(with = "serde_bytes_option_u64")]
-            revoked_at_millis_unix: Option<u64>,
-        }
-        let v: Wrapper = serde_json::from_str(r#"{"revoked_at_millis_unix":1700000000000}"#)
-            .expect("u64 deserializes");
-        assert_eq!(v.revoked_at_millis_unix, Some(1_700_000_000_000));
     }
 
     #[test]

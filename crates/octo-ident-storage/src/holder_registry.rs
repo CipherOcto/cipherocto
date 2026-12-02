@@ -1,8 +1,15 @@
-//! `StoolapHolderRegistry` reference impl (RFC-0957-A1 §Schema).
+//! `StoolapHolderRegistry` reference impl (RFC-0957-A1 §Schema, as amended
+//! by RFC-0977).
 //!
 //! Backed by a `octo_storage_core::Database` with two tables:
-//! - `holder_registry` (PK = `cap_root_hash` BLOB)
-//! - `outbox` (atomic at-least-once delivery retry queue)
+//! - `holder_registry` (PK = `cap_root_hash` BLOB) — written at the mint,
+//!   never updated, never deleted.
+//! - `revocation_events` (PK = `event_id` BLOB, the content address) —
+//!   written at the revoke, never updated, never deleted.
+//!
+//! The registry has **its own file and its own migration catalog** (see
+//! [`crate::migrations`]): its rows travel over the row channel, and a row
+//! that travels has to live in a file the channel can replicate.
 
 // Pedantic lints were clean in quota-router-storage (no `pedantic`
 // config there). Mission 0206-003 v3.0 moves this file to
@@ -21,9 +28,10 @@
     clippy::doc_markdown
 )]
 //!
-//! Schema per RFC-0957-A1 §StoolapHolderRegistry Schema. Cipherocto-side
-//! migration lives at `crates/quota-router-storage/migrations/v005__create_holder_registry.sql`
-//! and `v006__create_outbox.sql` per `docs/architecture/stoolap-integration.md`.
+//! Schema per RFC-0957-A1 §StoolapHolderRegistry Schema, as amended by
+//! RFC-0977 Amendment 1. The migrations live in this crate's own catalog:
+//! `crates/octo-ident-storage/migrations/v001__create_holder_registry.sql`
+//! and `v002__create_revocation_events.sql`.
 //!
 //! Constraint semantics per RFC §Stoolap compatibility note: the parser
 //! doesn't support `UNIQUE ... WHERE`; we rely on `NULL` semantics — NULL
@@ -31,8 +39,11 @@
 //! non-market Bearer/V1 records are allowed; market-bound records
 //! (ask_id IS NOT NULL) are uniquely keyed by (ask_id, kind).
 
+use octo_cap_macaroon::revocation::{RevocationEvent, RevocationEventId};
 use octo_cap_macaroon::{Clock, HolderKind, HolderRecord, HolderRegistry, RegistryError};
-use quota_router_storage::migrations::apply_pending;
+use octo_protocol::revocation::RevocationRecord;
+
+use crate::migrations::apply_pending;
 
 /// Canonical INSERT statement for the `holder_registry` table.
 /// Shared by `insert` (single-record) + `insert_dual` (atomic pair) so
@@ -40,12 +51,11 @@ use quota_router_storage::migrations::apply_pending;
 /// the other. Mission 0969-b1 R3-N1 invariant.
 const INSERT_HOLDER_SQL: &str = "INSERT INTO holder_registry \
      (cap_root_hash, kind, holder_did, holder_pub, audience_did, \
-      caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix, \
-      revoked_at_millis_unix) \
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+      caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-/// Parameter tuple for `INSERT_HOLDER_SQL` (10 columns; see schema
-/// `v005__create_holder_registry.sql`). Named alias to satisfy clippy
+/// Parameter tuple for `INSERT_HOLDER_SQL` (9 columns; see schema
+/// `v001__create_holder_registry.sql`). Named alias to satisfy clippy
 /// `type_complexity`.
 type InsertParams = (
     Vec<u8>,
@@ -57,8 +67,19 @@ type InsertParams = (
     Option<Vec<u8>>,
     i64,
     i64,
-    Option<i64>,
 );
+
+/// Canonical INSERT statement for the `revocation_events` table.
+///
+/// The row is written once and never updated: a revocation that changes is a
+/// revocation that can be replayed away (RFC-0977 §Data Structures).
+const INSERT_REVOCATION_SQL: &str = "INSERT INTO revocation_events \
+     (event_id, cap_root_hash, revoked_by_did, revoker_pub, \
+      revoked_at_millis_unix, signature) \
+     VALUES (?, ?, ?, ?, ?, ?)";
+
+/// Parameter tuple for `INSERT_REVOCATION_SQL` (6 columns).
+type RevocationParams = (Vec<u8>, Vec<u8>, String, Vec<u8>, i64, Vec<u8>);
 
 /// Build the parameter tuple for `INSERT_HOLDER_SQL` from a `HolderRecord`.
 fn insert_params(record: &HolderRecord) -> InsertParams {
@@ -72,7 +93,6 @@ fn insert_params(record: &HolderRecord) -> InsertParams {
         record.ask_id.map(|a| a.to_vec()),
         record.mint_at_millis_unix as i64,
         record.ttl_millis_unix as i64,
-        record.revoked_at_millis_unix.map(|v| v as i64),
     )
 }
 
@@ -126,7 +146,7 @@ impl std::fmt::Debug for StoolapHolderRegistry {
 }
 
 impl StoolapHolderRegistry {
-    /// Open a fresh in-memory database with the holder_registry schema applied.
+    /// Open a fresh in-memory database with the registry's schema applied.
     pub fn open_in_memory() -> Result<Self, RegistryError> {
         let db = octo_storage_core::Database::open_in_memory()
             .map_err(|e| RegistryError::Storage(format!("open_in_memory: {e}")))?;
@@ -134,9 +154,73 @@ impl StoolapHolderRegistry {
         Ok(Self { db })
     }
 
+    /// Open the registry's **own file**, with the registry's schema applied.
+    ///
+    /// The registry has its own file because its rows travel over the row
+    /// channel: a file that is replicated is a file whose rows can be
+    /// replicated, and the router's tables are not replicated.
+    pub fn open_file(path: &str) -> Result<Self, RegistryError> {
+        let db = octo_storage_core::Database::open(path)
+            .map_err(|e| RegistryError::Storage(format!("open: {e}")))?;
+        apply_pending(&db).map_err(|e| RegistryError::Storage(format!("apply_pending: {e}")))?;
+        Ok(Self { db })
+    }
+
     /// Wrap an existing `octo_storage_core::Database` (does NOT call `apply_pending`).
     pub fn from_database(db: octo_storage_core::Database) -> Self {
         Self { db }
+    }
+
+    /// The writer's **authority check** — a precondition of the write
+    /// (RFC-0957-A2 Rule R8, RFC-0977 Amendment 2).
+    ///
+    /// The check runs here, at the writer, and not at the peer, for two
+    /// reasons the review found and the RFC now states:
+    ///
+    /// - A delegation's caveats may live in a row the peer does not hold, so
+    ///   a peer-side check would fail closed exactly in the delegated case.
+    /// - The check would otherwise need a wall clock to decide whether a
+    ///   delegation has expired, and the tree's determinism requirements
+    ///   forbid a clock in the apply path.
+    ///
+    /// **What is evaluated here, and what is not.**
+    ///
+    /// - **Rule R1 (the holder may revoke)** is evaluated: the record's
+    ///   revoker is compared with the holder record's `holder_did` through
+    ///   `identity_dids_equal_checked` (RFC-0873 Rule F4). A comparison that
+    ///   **cannot be made** is a refusal, not a `false`.
+    /// - **Rule R2 (the issuer may revoke)** and **Rule R3 (a delegate may
+    ///   revoke)** are **refused, not accepted**. The registry holds no
+    ///   issuer column and no delegation caveats, so neither branch is
+    ///   evaluable with the data the registry has. Refusing is what Rule R4
+    ///   requires of a revoke that satisfies none of R1, R2 or R3 — and it is
+    ///   the only safe answer, because accepting an unevaluable branch would
+    ///   accept every revoke.
+    fn check_authority(&self, record: &RevocationRecord) -> Result<(), RegistryError> {
+        let Some(holder) = self.lookup(&record.cap_root_hash)? else {
+            return Err(RegistryError::AuthorityNotEstablished(format!(
+                "this registry holds no record for the capability {:?}, so no revoker is \
+                 authorized to revoke it",
+                record.cap_root_hash
+            )));
+        };
+
+        // Rule R1: the revoker is the holder.
+        match octo_ident::identity_dids_equal_checked(
+            record.revoked_by_did.as_str(),
+            &holder.holder_did,
+        ) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(RegistryError::AuthorityNotEstablished(format!(
+                "the revocation names {:?}, and the capability's holder is {:?}; the holder may \
+                 revoke it, the issuer and a delegate may not be established here",
+                record.revoked_by_did.as_str(),
+                holder.holder_did
+            ))),
+            Err(e) => Err(RegistryError::AuthorityNotEstablished(format!(
+                "the revoker's identity could not be compared with the holder's: {e}"
+            ))),
+        }
     }
 
     fn row_to_record(
@@ -150,7 +234,6 @@ impl StoolapHolderRegistry {
         let ask_id_arr = ask_id
             .and_then(|v| if v.len() == 32 { Some(v) } else { None })
             .and_then(|v| v.try_into().ok());
-        let revoked: Option<i64> = row.get(9).ok();
         let cap_root_hash_raw: Vec<u8> = row
             .get(0)
             .map_err(|e| RegistryError::Storage(format!("cap_root_hash: {e}")))?;
@@ -195,7 +278,6 @@ impl StoolapHolderRegistry {
             ask_id: ask_id_arr,
             mint_at_millis_unix: mint_at_millis_unix as u64,
             ttl_millis_unix: ttl_millis_unix as u64,
-            revoked_at_millis_unix: revoked.map(|v| v as u64),
         })
     }
 }
@@ -206,8 +288,7 @@ impl HolderRegistry for StoolapHolderRegistry {
             .db
             .query(
                 "SELECT cap_root_hash, kind, holder_did, holder_pub, audience_did, \
-             caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix, \
-             revoked_at_millis_unix \
+             caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix \
              FROM holder_registry WHERE cap_root_hash = ?",
                 (cap_root_hash.to_vec(),),
             )
@@ -231,8 +312,7 @@ impl HolderRegistry for StoolapHolderRegistry {
             .db
             .query(
                 "SELECT cap_root_hash, kind, holder_did, holder_pub, audience_did, \
-             caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix, \
-             revoked_at_millis_unix \
+             caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix \
              FROM holder_registry WHERE ask_id = ? AND kind = ?",
                 (ask_id.to_vec(), kind.as_byte() as i64),
             )
@@ -252,6 +332,13 @@ impl HolderRegistry for StoolapHolderRegistry {
         cap_root_hash: &[u8; 32],
         clock: &dyn Clock,
     ) -> Result<Option<HolderRecord>, RegistryError> {
+        // The revocation is answered from the **event row**, not from the
+        // holder record: the record carries no revocation state, so a
+        // capability is revoked iff a revocation event row exists for it
+        // (RFC-0977 §Algorithms).
+        if self.is_revoked(cap_root_hash)? {
+            return Ok(None);
+        }
         match self.lookup(cap_root_hash)? {
             None => Ok(None),
             Some(r) => {
@@ -309,31 +396,115 @@ impl HolderRegistry for StoolapHolderRegistry {
         Ok(())
     }
 
-    fn revoke(&self, cap_root_hash: &[u8; 32], clock: &dyn Clock) -> Result<(), RegistryError> {
-        // Idempotent: only update if revoked_at_millis_unix IS NULL.
-        let now = clock.unix_millis() as i64;
-        let _updated = self
-            .db
-            .execute(
-                "UPDATE holder_registry SET revoked_at_millis_unix = ? \
-             WHERE cap_root_hash = ? AND revoked_at_millis_unix IS NULL",
-                (now, cap_root_hash.to_vec()),
-            )
-            .map_err(|e| RegistryError::Storage(format!("revoke: {e}")))?;
-        Ok(())
+    fn revoke(&self, record: &RevocationRecord) -> Result<(), RegistryError> {
+        // 1. The record must check out: the signature verifies over the
+        //    content address, and the DID is the one the key derives. A
+        //    record that does not check out is not written (RFC-0957-A2
+        //    Rule R7).
+        record.check().map_err(|e| {
+            RegistryError::RevocationInvalid(format!(
+                "the revocation record does not check out: {e}"
+            ))
+        })?;
+
+        // 2. The authority check, **at the writer**, as a precondition of the
+        //    write (RFC-0957-A2 Rule R8). A failure writes no row and leaves
+        //    the capability active.
+        self.check_authority(record)?;
+
+        // 3. The row. Its key is the content address, so the same revocation
+        //    written twice is one row (Rule R11).
+        let event = RevocationEvent::from_record(record);
+        let params: RevocationParams = (
+            event.event_id.as_bytes().to_vec(),
+            event.cap_root_hash.to_vec(),
+            event.revoked_by_did.clone(),
+            event.revoker_pub.clone(),
+            event.revoked_at_millis_unix as i64,
+            event.signature.clone(),
+        );
+        match self.db.execute(INSERT_REVOCATION_SQL, params) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                // A duplicate key is a **no-op**, not an error: the same
+                // revocation written twice leaves one row, the state
+                // unchanged, and no error (Rule R11).
+                let msg = format!("{e}");
+                if msg.contains("UNIQUE")
+                    || msg.contains("unique")
+                    || msg.contains("PRIMARY")
+                    || msg.contains("PrimaryKey")
+                {
+                    Ok(())
+                } else {
+                    Err(RegistryError::Storage(format!("revoke: {msg}")))
+                }
+            }
+        }
     }
 
-    fn sync_peers(&self) -> Result<(), RegistryError> {
-        // RFC-0862 sync. CipherOcto-side fan-out is owned by 0959-c / 0862 integration.
-        // 0957-c ships the trait method; concrete impl is a stub that returns Ok.
-        Ok(())
+    fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError> {
+        Ok(self.revocation_event(cap_root_hash)?.is_some())
+    }
+
+    fn revocation_event(
+        &self,
+        cap_root_hash: &[u8; 32],
+    ) -> Result<Option<(RevocationEventId, RevocationRecord)>, RegistryError> {
+        let rows = self
+            .db
+            .query(
+                "SELECT event_id, revoked_by_did, revoker_pub, revoked_at_millis_unix, signature \
+             FROM revocation_events WHERE cap_root_hash = ?",
+                (cap_root_hash.to_vec(),),
+            )
+            .map_err(|e| RegistryError::Storage(format!("revocation_event: {e}")))?;
+        let mut iter = rows.into_iter();
+        let Some(row_result) = iter.next() else {
+            return Ok(None);
+        };
+        let row = row_result.map_err(|e| RegistryError::Storage(format!("row: {e}")))?;
+        let event_id_raw: Vec<u8> = row
+            .get(0)
+            .map_err(|e| RegistryError::Storage(format!("event_id: {e}")))?;
+        let event_id: [u8; 32] = event_id_raw
+            .try_into()
+            .map_err(|_| RegistryError::Storage("the event id is not 32 bytes".to_owned()))?;
+        let revoked_by_did: String = row
+            .get(1)
+            .map_err(|e| RegistryError::Storage(format!("revoked_by_did: {e}")))?;
+        let revoker_pub: Vec<u8> = row
+            .get(2)
+            .map_err(|e| RegistryError::Storage(format!("revoker_pub: {e}")))?;
+        let revoked_at_millis_unix: i64 = row
+            .get(3)
+            .map_err(|e| RegistryError::Storage(format!("revoked_at_millis_unix: {e}")))?;
+        let signature: Vec<u8> = row
+            .get(4)
+            .map_err(|e| RegistryError::Storage(format!("signature: {e}")))?;
+
+        let event = RevocationEvent {
+            event_id: RevocationEventId::from_bytes(event_id),
+            cap_root_hash: *cap_root_hash,
+            revoked_by_did,
+            revoker_pub,
+            revoked_at_millis_unix: revoked_at_millis_unix as u64,
+            signature,
+        };
+        let record = event.to_record().ok_or_else(|| {
+            RegistryError::Storage("the revocation event row cannot be read back".to_owned())
+        })?;
+        Ok(Some((event.event_id, record)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
     use octo_cap_macaroon::{BearerCapsule, FixedClock};
+    use octo_ident::did_forms::canonical_did_from_key;
+    use octo_protocol::authorization::Ed25519SignatureBytes;
 
     fn bearer() -> BearerCapsule {
         BearerCapsule::new([0x42; 32], vec![0x01], [0x55; 64])
@@ -351,6 +522,46 @@ mod tests {
             [0x33; 32],
             1_700_000_000_000,
         )
+    }
+
+    /// A holder record whose `holder_did` is the **canonical** DID of its
+    /// key — the shape a revocation's authority check compares against.
+    ///
+    /// The seed fixes the key pair, so a test can make a holder and a
+    /// revocation by the same party.
+    fn holder_with_canonical_did(seed: u8, ttl_millis_unix: u64) -> HolderRecord {
+        let pub_key = SigningKey::from_bytes(&[seed; 32])
+            .verifying_key()
+            .to_bytes();
+        let did = canonical_did_from_key(&pub_key);
+        HolderRecord::from_bearer(
+            &bearer(),
+            &pub_key,
+            did.as_str(),
+            [0x33; 32],
+            ttl_millis_unix,
+        )
+    }
+
+    /// A signed revocation record, made by the holder whose key pair the seed
+    /// fixes.
+    ///
+    /// The signature covers the record's **content address** (RFC-0977
+    /// Amendment 2, Rule R6), and the record names the holder's canonical
+    /// DID beside the verifying key.
+    fn signed_revocation(cap_root_hash: [u8; 32], seed: u8) -> RevocationRecord {
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let pub_key = signing.verifying_key().to_bytes();
+        let mut record = RevocationRecord {
+            cap_root_hash,
+            revoked_by_did: canonical_did_from_key(&pub_key),
+            revoker_pub: pub_key,
+            revoked_at_millis_unix: 1_700_000_000_500,
+            signature: Ed25519SignatureBytes([0u8; 64]),
+        };
+        let address = record.content_address();
+        record.signature = Ed25519SignatureBytes::from_signature(&signing.sign(address.as_bytes()));
+        record
     }
 
     #[test]
@@ -385,21 +596,25 @@ mod tests {
         );
     }
 
+    /// TV4: a revocation is an **event row**, and the holder row does not
+    /// carry it. The record is still there after the revoke — the row is
+    /// never updated and never deleted — and the capability is not active.
     #[test]
     fn tv4_revoke_then_lookup_active_returns_none() {
         let r = reg();
-        let rec = rec_with_pub([0x77; 32]);
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
         r.insert(rec.clone()).unwrap();
-        let clock = FixedClock::new(1_700_000_000_500);
-        r.revoke(&rec.cap_root_hash, &clock).unwrap();
+        let record = signed_revocation(rec.cap_root_hash, 0x77);
+        r.revoke(&record).unwrap();
+
         let after = r.lookup(&rec.cap_root_hash).unwrap();
         assert!(
             after.is_some(),
             "TV4: lookup after revoke must still return the record"
         );
-        assert_eq!(
-            after.unwrap().revoked_at_millis_unix,
-            Some(1_700_000_000_500)
+        assert!(
+            r.is_revoked(&rec.cap_root_hash).unwrap(),
+            "TV4: the revocation is an event row, and the row is there"
         );
         let active = r
             .lookup_active(&rec.cap_root_hash, &FixedClock::new(1_700_000_000_600))
@@ -408,6 +623,76 @@ mod tests {
             active.is_none(),
             "TV4: lookup_active on revoked must return None"
         );
+    }
+
+    /// The same revocation written twice is **one row**, and the second write
+    /// is a no-op (RFC-0957-A2 Rule R11).
+    #[test]
+    fn the_same_revocation_written_twice_leaves_one_row() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        let record = signed_revocation(rec.cap_root_hash, 0x77);
+
+        r.revoke(&record).unwrap();
+        r.revoke(&record).unwrap();
+
+        let rows =
+            r.db.query(
+                "SELECT event_id FROM revocation_events WHERE cap_root_hash = ?",
+                (rec.cap_root_hash.to_vec(),),
+            )
+            .unwrap();
+        let count = rows.into_iter().count();
+        assert_eq!(
+            count, 1,
+            "the same revocation written twice must leave one row"
+        );
+    }
+
+    /// A revoke whose revoker is not the holder writes **no row** and leaves
+    /// the capability active (RFC-0957-A2 Rule R4).
+    #[test]
+    fn a_revoke_by_a_stranger_is_refused_and_writes_nothing() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+
+        // A stranger's key: the record is well formed and correctly signed,
+        // but the stranger is not the holder.
+        let record = signed_revocation(rec.cap_root_hash, 0x99);
+        let err = r
+            .revoke(&record)
+            .expect_err("a stranger's revoke must be refused");
+        assert!(
+            matches!(err, RegistryError::AuthorityNotEstablished(_)),
+            "TV-R4: the refusal must name the authority, got {err:?}"
+        );
+
+        assert!(
+            !r.is_revoked(&rec.cap_root_hash).unwrap(),
+            "a refused revoke must leave the capability active"
+        );
+    }
+
+    /// A record whose signature does not verify is refused, and no row is
+    /// written.
+    #[test]
+    fn a_forged_revocation_is_refused_and_writes_nothing() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+
+        let mut record = signed_revocation(rec.cap_root_hash, 0x77);
+        record.signature = Ed25519SignatureBytes([0xAB; 64]);
+        let err = r
+            .revoke(&record)
+            .expect_err("a forged revoke must be refused");
+        assert!(
+            matches!(err, RegistryError::RevocationInvalid(_)),
+            "the refusal must name the record, got {err:?}"
+        );
+        assert!(!r.is_revoked(&rec.cap_root_hash).unwrap());
     }
 
     #[test]
@@ -455,7 +740,6 @@ mod tests {
             ask_id: None,
             mint_at_millis_unix: 1_700_000_000_000,
             ttl_millis_unix: 1_700_000_000_000,
-            revoked_at_millis_unix: None,
         };
         r.insert(hop.clone()).unwrap();
 
@@ -524,12 +808,10 @@ mod tests {
 
     #[test]
     fn tv14_revoked_distinct_from_ttl() {
-        // Record with ttl_millis_unix=0 + revoked_at_millis_unix=None:
-        //   lookup_active at any now MUST return Some (perpetual).
+        // A record with ttl_millis_unix=0 is perpetual: lookup_active at any
+        // now MUST return Some — as long as it is not revoked.
         let r = reg();
-        let mut rec =
-            HolderRecord::from_bearer(&bearer(), &[0x77; 32], "did:octo:b", [0x33; 32], 0);
-        rec.revoked_at_millis_unix = None;
+        let rec = holder_with_canonical_did(0x77, 0);
         r.insert(rec.clone()).unwrap();
         let clock = FixedClock::new(u64::MAX);
         let active = r.lookup_active(&rec.cap_root_hash, &clock).unwrap();
@@ -538,11 +820,10 @@ mod tests {
             "TV14: ttl=0 + not revoked = perpetual active"
         );
 
-        // Revoke at a known timestamp.
-        let revoke_at = 1_700_000_000_000_u64;
-        r.revoke(&rec.cap_root_hash, &FixedClock::new(revoke_at))
+        // The revocation is an event row, and it is what makes the record
+        // inactive — not a field on the record, and not the clock.
+        r.revoke(&signed_revocation(rec.cap_root_hash, 0x77))
             .unwrap();
-        let clock = FixedClock::new(revoke_at + 1);
         let active = r.lookup_active(&rec.cap_root_hash, &clock).unwrap();
         assert!(active.is_none(), "TV14: revoked record must not be active");
     }

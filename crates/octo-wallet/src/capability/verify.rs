@@ -451,18 +451,36 @@ mod tests {
         // at step 2 misses and the call returns HolderNotFound instead.
         let cap_root_hash = super::super::wire::compute_cap_root_hash_from_wire(&wired).unwrap();
 
+        // The holder's identity is the **canonical** DID of its key, and the
+        // revocation is signed by that key: the registry's authority check
+        // compares the two (RFC-0977 Amendment 2).
+        let signing = crate::ed25519_dalek::SigningKey::from_bytes(&[0xBB; 32]);
+        let pub_key = signing.verifying_key().to_bytes();
+        let holder_did = octo_ident::did_forms::canonical_did_from_key(&pub_key);
         let rec = HolderRecord::from_capability(
             &CapabilityTokenLike {
                 cap_root_hash,
                 class: CapabilityClass::V1,
             },
-            &[0xBB; 32],
-            &octo_ident::test_helpers::sample_did(31),
+            &pub_key,
+            holder_did.as_str(),
             None,
             1_700_000_000_000,
         );
         ctx.registry().insert(rec).unwrap();
-        ctx.registry().revoke(&cap_root_hash, ctx.clock()).unwrap();
+
+        let mut record = octo_protocol::revocation::RevocationRecord {
+            cap_root_hash,
+            revoked_by_did: holder_did.clone(),
+            revoker_pub: pub_key,
+            revoked_at_millis_unix: ctx.clock().unix_millis(),
+            signature: octo_protocol::authorization::Ed25519SignatureBytes([0u8; 64]),
+        };
+        let address = record.content_address();
+        record.signature = octo_protocol::authorization::Ed25519SignatureBytes::from_signature(
+            &crate::ed25519_dalek::Signer::sign(&signing, address.as_bytes()),
+        );
+        ctx.registry().revoke(&record).unwrap();
 
         assert!(matches!(
             verify_with_resolve(&ctx, &wired),

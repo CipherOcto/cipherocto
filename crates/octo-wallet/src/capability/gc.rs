@@ -5,13 +5,16 @@
 // `HolderRegistry::set_retention_days(u32)` (deferred trait extension;
 // this mission ships the policy struct + standalone sweep function).
 //
-// GC invariants:
-//   - Only rows with `revoked_at_millis_unix` set OR `ttl_millis_unix < now`
-//     are eligible for sweep.
-//   - The retention window is `revoked_at_millis_unix + retention_millis`:
-//     older than that → swept; newer → preserved.
-//   - Perpetual records (`ttl_millis_unix == 0` + `revoked_at_millis_unix == None`)
-//     are NEVER swept (they have no expiry).
+// GC invariants (as amended by RFC-0977 Amendment 1):
+//   - A **revoked** capability is NEVER swept. The revocation is a row in
+//     the registry's `revocation_events` table and it has no lifecycle
+//     (RFC-0977 Rule L1): a revocation that disappears is a capability that
+//     revives. The sweep's input therefore excludes revoked capabilities, and
+//     the candidate says so.
+//   - An **expired** capability (`ttl_millis_unix < now`) is swept once it is
+//     older than the retention window: `ttl_millis_unix + retention_millis`.
+//   - Perpetual records (`ttl_millis_unix == 0`) are NEVER swept (they have no
+//     expiry).
 //
 // Scope of this mission:
 //   - `GcPolicy` struct (retention_days + max_sweep_count)
@@ -58,8 +61,15 @@ pub struct GcCandidate {
     pub cap_root_hash: [u8; 32],
     /// `ttl_millis_unix` — 0 means perpetual (never swept on TTL).
     pub ttl_millis_unix: u64,
-    /// `revoked_at_millis_unix` — None means not revoked.
-    pub revoked_at_millis_unix: Option<u64>,
+    /// Whether a **revocation event** exists for this capability.
+    ///
+    /// The revocation is not a field on the holder record; it is a row in the
+    /// registry's `revocation_events` table (RFC-0977 Amendment 1). The
+    /// sweep reads that table and carries the answer here.
+    ///
+    /// A revoked capability is **never** swept: the revocation is terminal
+    /// (RFC-0977 Rule L1).
+    pub revoked: bool,
 }
 
 /// Result of a GC sweep.
@@ -81,26 +91,27 @@ fn retention_millis(policy: &GcPolicy) -> u64 {
 /// Determine whether a `GcCandidate` is eligible for sweep under the given
 /// policy at `now_millis_unix`.
 ///
-/// Returns `true` iff the candidate is:
-///   1. Revoked AND older than retention window, OR
-///   2. Expired (ttl < now) AND older than retention window.
+/// Returns `true` iff the candidate is **expired** and older than the
+/// retention window.
+///
+/// A **revoked** capability is never eligible: the revocation is terminal
+/// (RFC-0977 Rule L1), and a swept revocation is a revocation that
+/// disappears.
 pub fn sweep_eligible(candidate: &GcCandidate, policy: &GcPolicy, now_millis_unix: u64) -> bool {
     let ret_ms = retention_millis(policy);
 
-    // Perpetual records are NEVER swept.
-    if candidate.ttl_millis_unix == 0 && candidate.revoked_at_millis_unix.is_none() {
+    // A revocation is terminal. The row stays.
+    if candidate.revoked {
         return false;
     }
 
-    // Revoked records: check retention window since revocation.
-    if let Some(revoked_at) = candidate.revoked_at_millis_unix {
-        return now_millis_unix.saturating_sub(revoked_at) >= ret_ms;
+    // Perpetual records are NEVER swept.
+    if candidate.ttl_millis_unix == 0 {
+        return false;
     }
 
     // Expired (non-perpetual) records: check retention window since expiry.
-    // TTL=0 + revoked=None is perpetual (handled above); otherwise TTL=0
-    // means "no expiry timestamp" and the record cannot be age-swept.
-    if candidate.ttl_millis_unix > 0 && now_millis_unix >= candidate.ttl_millis_unix {
+    if now_millis_unix >= candidate.ttl_millis_unix {
         let expired_at = candidate.ttl_millis_unix;
         return now_millis_unix.saturating_sub(expired_at) >= ret_ms;
     }
@@ -124,7 +135,13 @@ pub fn sweep_candidates(
     let mut skipped_perpetual_count = 0;
 
     for (idx, c) in candidates.iter().enumerate() {
-        if c.ttl_millis_unix == 0 && c.revoked_at_millis_unix.is_none() {
+        if c.revoked {
+            // A revocation is terminal: the row is preserved, and the sweep
+            // says so rather than counting it as swept (RFC-0977 Rule L1).
+            preserved_count += 1;
+            continue;
+        }
+        if c.ttl_millis_unix == 0 {
             skipped_perpetual_count += 1;
             continue;
         }
@@ -152,30 +169,46 @@ pub fn sweep_candidates(
 mod tests {
     use super::*;
 
-    fn revoked_at(ts: u64) -> GcCandidate {
+    /// A candidate that expired `expired_ago` milliseconds ago.
+    fn expired(expired_ago: u64) -> GcCandidate {
+        let now = 1_700_000_000_000;
         GcCandidate {
             cap_root_hash: [0x33; 32],
-            ttl_millis_unix: 1_700_000_000_000,
-            revoked_at_millis_unix: Some(ts),
+            ttl_millis_unix: now - expired_ago,
+            revoked: false,
         }
     }
 
+    /// TV F2: a capability that expired 31 days ago is eligible for sweep.
     #[test]
-    fn revoked_31_days_old_is_eligible() {
-        // TV F2: revoked 31 days ago → eligible for sweep.
+    fn expired_31_days_old_is_eligible() {
         let now = 1_700_000_000_000;
-        let revoked_31d_ago = now - 31 * 86_400_000;
-        let c = revoked_at(revoked_31d_ago);
+        let c = expired(31 * 86_400_000);
         assert!(sweep_eligible(&c, &GcPolicy::default(), now));
     }
 
+    /// TV F2: a capability that expired 29 days ago is preserved.
     #[test]
-    fn revoked_29_days_old_is_preserved() {
-        // TV F2: revoked 29 days ago → preserved.
+    fn expired_29_days_old_is_preserved() {
         let now = 1_700_000_000_000;
-        let revoked_29d_ago = now - 29 * 86_400_000;
-        let c = revoked_at(revoked_29d_ago);
+        let c = expired(29 * 86_400_000);
         assert!(!sweep_eligible(&c, &GcPolicy::default(), now));
+    }
+
+    /// A **revoked** capability is never swept, however old it is
+    /// (RFC-0977 Rule L1): the revocation is terminal, and a swept
+    /// revocation is a revocation that disappears.
+    #[test]
+    fn a_revoked_capability_is_never_swept() {
+        let now = 1_700_000_000_000;
+        let mut c = expired(365 * 86_400_000);
+        c.revoked = true;
+        assert!(!sweep_eligible(&c, &GcPolicy::default(), now));
+
+        let (report, indices) = sweep_candidates(&[c], &GcPolicy::default(), now);
+        assert_eq!(report.swept_count, 0, "a revoked row must not be swept");
+        assert_eq!(report.preserved_count, 1);
+        assert!(indices.is_empty());
     }
 
     #[test]
@@ -183,7 +216,7 @@ mod tests {
         let c = GcCandidate {
             cap_root_hash: [0x11; 32],
             ttl_millis_unix: 0,
-            revoked_at_millis_unix: None,
+            revoked: false,
         };
         assert!(!sweep_eligible(&c, &GcPolicy::default(), u64::MAX));
     }
@@ -195,7 +228,7 @@ mod tests {
         let c = GcCandidate {
             cap_root_hash: [0x22; 32],
             ttl_millis_unix: now - 31 * 86_400_000, // expired 31d ago
-            revoked_at_millis_unix: None,
+            revoked: false,
         };
         assert!(sweep_eligible(&c, &policy, now));
     }
@@ -209,7 +242,7 @@ mod tests {
         let now = 1_700_000_000_000;
         let mut candidates = Vec::new();
         for i in 0..5u8 {
-            candidates.push(revoked_at(now - 2 * 86_400_000));
+            candidates.push(expired(2 * 86_400_000));
             candidates.last_mut().unwrap().cap_root_hash = [i; 32];
         }
         let (report, indices) = sweep_candidates(&candidates, &policy, now);
@@ -228,7 +261,7 @@ mod tests {
         let now = 1_700_000_000_000;
         let mut candidates = Vec::new();
         for i in 0..10u8 {
-            candidates.push(revoked_at(now - 2 * 86_400_000));
+            candidates.push(expired(2 * 86_400_000));
             candidates.last_mut().unwrap().cap_root_hash = [i; 32];
         }
         let (report, _indices) = sweep_candidates(&candidates, &policy, now);
@@ -246,10 +279,10 @@ mod tests {
         };
         let now = 1_700_000_000_000;
         // 8 days old → eligible under 7-day policy.
-        let c = revoked_at(now - 8 * 86_400_000);
+        let c = expired(8 * 86_400_000);
         assert!(sweep_eligible(&c, &policy, now));
         // 6 days old → preserved under 7-day policy.
-        let c = revoked_at(now - 6 * 86_400_000);
+        let c = expired(6 * 86_400_000);
         assert!(!sweep_eligible(&c, &policy, now));
     }
 

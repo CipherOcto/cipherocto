@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted (v1.3)** (in-place amendment to RFC-0957; promoted 2026-08-02, amended in place 2026-11-28)
+**Accepted (v1.4)** (in-place amendment to RFC-0957; promoted 2026-08-02, amended in place 2026-12-01)
 
 > **Note:** This is an **in-place amendment** to RFC-0957. It does NOT renumber. The wire format, macaroon chain, Ed25519 holder signature, and discharge protocol remain unchanged. The original RFC-0957 §Adversary Analysis (findings A1-A5) is preserved by reference (see RFC-0957 §Adversary Analysis for A1-A5; this amendment adds A6-A8 covering the HolderRegistry surface — R8-N13 fix). The amendment adds the `HolderRecord` struct + `HolderRegistry` trait + `CapabilityCatalog` extensions + `StoolapHolderRegistry` reference impl + new `HolderKind` enum. The `CapabilityToken::mint` signature is amended to the canonical 4-arg persistence-free form `mint(root_secret, holder, holder_did, initial_caveats)` (R6-C3 fix removes the `catalog` and `Option<&mut Transaction>` parameters and the post-write hook entirely) to break the double-insert contradiction with `mint_dual`.
 
@@ -21,13 +21,14 @@
 Closes G3 ("holder_did resolution is unspecified") by binding the wallet-side catalog to RFC-0862 (Stoolap sync layer). Adds:
 
 1. **`HolderKind` enum** — `V1 = 0x00`, `ZKBearing = 0x01`, `Bearer = 0x02`, `HopCapability = 0x03`. Replaces the prior 2-variant `class_tag`.
-2. **`HolderRecord`** — content-addressable storage record: `(cap_root_hash PK, kind, holder_did, holder_pub, audience_did, caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix, revoked_at_millis_unix)`. PK is the 32-byte BLAKE3-derived root hash from the credential.
-3. **`HolderRegistry` trait** — abstract catalog with 6 methods: `lookup(cap_root_hash)`, `lookup_by_ask(ask_id, kind)`, `lookup_active(cap_root_hash, &dyn Clock)`, `insert(record)`, `revoke(cap_root_hash, &dyn Clock)`, `sync_peers()`. // R24-N3 fix: revoke takes clock parameter (R15-N3 fix); R25-N5 fix: prior historical note claiming `revoke(cap_root_hash)` was canonical has been superseded — the canonical signature is `revoke(cap_root_hash, &dyn Clock)` per R15-N3. All atomic operations use the new `Transaction` boundary. (R7-N3 fix: `insert_dual` lives on `TransactionExt`, NOT on `HolderRegistry`; `verify_chain_hash` is a free function in RFC-0970, NOT a trait method; `lookup_active` IS on the trait but was missing from the summary. R11-N17 fix: prior summary said `lookup_active(cap_root_hash, now_unix)` with phantom `now_unix: u64` parameter; the canonical signature per the trait body uses `&dyn Clock`. R13-N1 + R13-N2 fix (subsequently superseded by R15-N3 + R24-N3): prior summary said `revoke(cap_root_hash, at_unix)` with phantom `at_unix` parameter, and `sync_peers(peer_dids)` with phantom `peer_dids` parameter. R15-N3 superseded `revoke(cap_root_hash)` (no clock) with `revoke(cap_root_hash, &dyn Clock)` (clock injected per lookup_active pattern). The current canonical signature for sync_peers remains `sync_peers()` (peer set is catalog-owned). R26-N3 fix: prior R13 historical wording "uses internal clock" is stale — R15-N3 established clock-injection.)
+2. **`HolderRecord`** — content-addressable storage record: `(cap_root_hash PK, kind, holder_did, holder_pub, audience_did, caveats_canonical, ask_id, mint_at_millis_unix, ttl_millis_unix)`. PK is the 32-byte BLAKE3-derived root hash from the credential. The `revoked_at_millis_unix` field is **removed**: a revocation is a row of its own (see item 2a), not a field on this record.
+   2a. **Revocation event row** — a revocation is a **row** in the registry's own `revocation_events` table, keyed by `event_id` (the content address of the revocation record's unsigned canonical bytes), carrying `cap_root_hash`, `revoked_by_did`, `revoker_pub`, `revoked_at_millis_unix` and the signature. The holder row is never updated and never deleted.
+3. **`HolderRegistry` trait** — abstract catalog with 7 methods: `lookup(cap_root_hash)`, `lookup_by_ask(ask_id, kind)`, `lookup_active(cap_root_hash, &dyn Clock)`, `insert(record)`, `insert_dual(record, ...)`, `revoke(signed record)`, `is_revoked(cap_root_hash)`, `revocation_event(cap_root_hash)`. The trait's `revoke` MUST take a **signed revocation record**; the trait's `sync_peers` method is **removed** — the registry's propagation is the row channel, and the peer set is the sync session's configured peers. // R24-N3 fix: revoke takes clock parameter (R15-N3 fix); R25-N5 fix: prior historical note claiming `revoke(cap_root_hash)` was canonical has been superseded — the canonical signature is `revoke(cap_root_hash, &dyn Clock)` per R15-N3. All atomic operations use the new `Transaction` boundary. (R7-N3 fix: `insert_dual` lives on `TransactionExt`, NOT on `HolderRegistry`; `verify_chain_hash` is a free function in RFC-0970, NOT a trait method; `lookup_active` IS on the trait but was missing from the summary. R11-N17 fix: prior summary said `lookup_active(cap_root_hash, now_unix)` with phantom `now_unix: u64` parameter; the canonical signature per the trait body uses `&dyn Clock`. R13-N1 + R13-N2 fix (subsequently superseded by R15-N3 + R24-N3): prior summary said `revoke(cap_root_hash, at_unix)` with phantom `at_unix` parameter, and `sync_peers(peer_dids)` with phantom `peer_dids` parameter. R15-N3 superseded `revoke(cap_root_hash)` (no clock) with `revoke(cap_root_hash, &dyn Clock)` (clock injected per lookup_active pattern). The current canonical signature for sync_peers remains `sync_peers()` (peer set is catalog-owned). R26-N3 fix: prior R13 historical wording "uses internal clock" is stale — R15-N3 established clock-injection.)
 4. **`StoolapHolderRegistry`** — reference impl backed by a stoolap table per RFC-0862. Schema includes `UNIQUE(ask_id, kind) WHERE ask_id IS NOT NULL` and `INDEX(ask_id, kind)`.
 5. **`CapabilityCatalog` extension** — adds 4 methods: `holder_registry()`, `root_secret_for_ask(ask_id)`, `settlement_chain_tip()`, `gossip_to_buyer(buyer_did, env)`. (R7-N2 fix: `stoolap()` was intentionally MOVED AWAY to a direct `&stoolap::Database` parameter on algorithms like `wrap_for_hop`/`deliver_at_settlement`; not on the trait.)
 6. **`CapabilityToken::mint` signature** — amended. R6-C3 fix: the canonical signature is `mint(root_secret, holder, holder_did, initial_caveats) -> Result<CapabilityToken, MintError>` (4 args, persistence-free). The `catalog` and `Option<&mut Transaction>` parameters are REMOVED. Persistence is handled by the caller via `TransactionExt::insert_dual` (atomic pair insert) or `TransactionExt::insert_holder_record` (single insert). The post-write hook is REMOVED entirely; mint is pure crypto.
 7. **`deserialize_wire()` parameter** — UNCHANGED. Still takes `holder_did` + `holder_pub` as caller-supplied parameters. The wallet-side caller obtains these from `HolderRegistry::lookup(cap_root_hash)` before calling.
-8. **Debug redaction** — all security-relevant structs use manual `impl Debug` that redacts `cap_root_hash`, `holder_pub`, `holder_priv`, `signatures`, `caveats_canonical` content, `revoked_at_millis_unix`. Replaces auto-derive `Debug`.
+8. **Debug redaction** — all security-relevant structs use manual `impl Debug` that redacts `cap_root_hash`, `holder_pub`, `holder_priv`, `signatures`, `caveats_canonical` content. Replaces auto-derive `Debug`.
 
 ## Why Needed
 
@@ -48,8 +49,9 @@ This amendment makes the registry a first-class spec component. The substrate is
 ### In Scope
 
 - New `HolderKind` enum (4 variants).
-- New `HolderRecord` struct with `revoked_at_millis_unix` field (replaces `ttl_millis_unix = 0` revocation).
-- New `HolderRegistry` trait with 6 methods: `lookup`, `lookup_by_ask`, `lookup_active`, `insert`, `revoke`, `sync_peers`.
+- New `HolderRecord` struct. It carries **no revocation field**: a revocation is a row in the `revocation_events` table, not a column on the holder row.
+- The registry's artifacts are the `holder_registry` table, the `revocation_events` table, and the `RevocationRecord` type. The `revoked_at_millis_unix` field is no longer an artifact.
+- New `HolderRegistry` trait: `lookup`, `lookup_by_ask`, `lookup_active`, `insert`, `insert_dual`, `revoke(signed record)`, `is_revoked`, `revocation_event`. The trait's `sync_peers` method is removed.
 - New `CapabilityCatalog` extensions (4 methods).
 - `StoolapHolderRegistry` reference impl with Stoolap schema (UNIQUE constraint + secondary index).
 - `CapabilityToken::mint` signature amended to 4-arg persistence-free `mint(root_secret, holder, holder_did, initial_caveats)` (R6-C3 fix: removes `catalog` + `Option<&mut Transaction>` parameters and the post-write hook).
@@ -80,7 +82,7 @@ This amendment makes the registry a first-class spec component. The substrate is
   - **R6-M3 fix:** `IdentityKey::from_public_bytes(&[u8; 32]) -> Result<Self, IdentityError>` is called by `deliver_at_settlement` and `mint_dual` to bind the buyer's pubkey to a capability's `holder` slot. The full definition is in **RFC-0009-B1** (WalletCrypto + IdentityKey amendment). As a working stub: it MUST (a) verify the bytes are a valid Ed25519 public key; (b) construct an `IdentityKey` with `pub_key` set and `priv_key = None`; (c) return `Ok(Self { pub_key, priv_key: None, did: format!("did:octo:{}", multibase(pub_bytes)) })`. **DEFERRED (R42-N6)**: this stub is referenced from 3 sites (0957-A1 §Phantom Types:IdentityKey, RFC-0959-A1 §Algorithms:phantom_call_site, RFC-0969 §Algorithms:phantom_call_site) but no formal trait declaration exists in any of the 6 dual-mode RFCs. The full signature `fn from_public_bytes(bytes: &[u8; 32]) -> Result<Self, IdentityError>` must be promoted from this stub into RFC-0009-B1 (or inlined into 0957-A1 §Data Structures) before this RFC is Accepted.
 - RFC-0126 — canonical_ser for `HolderRecord` caveats_canonical column
 - RFC-0853 — BLAKE3 keyed-hash primitives for `cap_root_hash` PK; HKDF-BLAKE3 for nonce derivation
-- RFC-0862 — persistence + gossip for the holder registry table; transaction primitive
+- RFC-0862 — persistence + the row channel for the holder registry table; transaction primitive
 - RFC-0957 — this amendment extends it (mint signature amended; everything else preserved)
 
 **Optional:**
@@ -104,7 +106,7 @@ This amendment makes the registry a first-class spec component. The substrate is
 | **G1: Lookup latency**                | ≤ 5ms p99 over 100K holders                                            | Stoolap BLAKE3-keyed PK index benchmark                                                               |
 | **G2: Wire compatibility**            | Capability token wire bytes byte-identical pre/post amendment          | Diff harness: parse 100 representative wire samples, assert equality                                  |
 | **G3: Mint API stability**            | `mint()` signature amended to 4-arg persistence-free; documented delta | `git diff` shows ONLY parameter removals (catalog + Option<&mut Transaction>); no parameter additions |
-| **G4: Sync convergence**              | Holder registry gossip converges across N peers in ≤ 30s               | RFC-0862 gossip benchmark with `HolderRegistry` rows                                                  |
+| **G4: Sync convergence**              | Holder registry converges across N peers in ≤ 30s                      | the row channel (RFC-0862)                                                                            |
 | **G5: Cross-node mint verifiability** | A capability token minted by node A is verifiable by node B after sync | Integration test: node A mints, sync to node B, node B verifies                                       |
 | **G6: Subclass agnosticism**          | Schema accommodates all 4 `HolderKind` variants without schema change  | Unit test inserting each kind, each round-trips                                                       |
 | **G7: Debug redaction**               | Zero credential material in `Debug` output                             | grep -rn "Debug" with `format!("{:?}", ...)` test cases                                               |
@@ -122,7 +124,7 @@ Consequence: every implementer builds a different resolver. Some use process-loc
 
 ### Desired State
 
-A destination node runs `StoolapHolderRegistry`. Every credential minted locally is written to the registry. Every verification locally looks up the registry by `cap_root_hash`. Cross-node sync via RFC-0862 gossip means a mint by node A is verifiable by node B within 30s. The wallet SDK obtains `holder_did` + `holder_pub` from the registry at parse time. The `HolderKind` enum (4 variants) discriminates Bearer / Capability / ZKBearing / HopCapability records.
+A destination node runs `StoolapHolderRegistry`. Every credential minted locally is written to the registry. Every verification locally looks up the registry by `cap_root_hash`. Cross-node sync via the row channel means a mint by node A is verifiable by node B within 30s. The wallet SDK obtains `holder_did` + `holder_pub` from the registry at parse time. The `HolderKind` enum (4 variants) discriminates Bearer / Capability / ZKBearing / HopCapability records.
 
 ### Use Case Link
 
@@ -202,31 +204,39 @@ pub struct HolderRecord {
     /// MUST match the credential's `Caveat::BeforeMillis(u64)` caveat
     /// (introduced by RFC-0957-A1; see §Adversary Analysis A12).
     pub ttl_millis_unix: u64,
-
-    /// When the record was revoked (RFC-0957-A1 §Lifecycle).
-    /// `Some(ts)` means revoked; `None` means active.
-    /// Replaces the prior `ttl_millis_unix = 0` revocation signal.
-    pub revoked_at_millis_unix: Option<u64>,
 }
+```
+
+**There is no revocation field on `HolderRecord`.** A revocation is a **row in
+the `revocation_events` table**, keyed by `event_id` — the content address of
+the revocation record's unsigned canonical bytes — and carrying
+`cap_root_hash`, `revoked_by_did`, `revoker_pub`, `revoked_at_millis_unix` and
+the signature.
+
+The reason is not tidiness. A row that is **updated** is a row that can be
+**replayed**: a stale holder row that arrives after a revocation would clear
+it, and a capability that revives is worse than one that was never revoked.
+The revocation is therefore a row, written once and never updated and never
+deleted, and the holder row is never updated at all.
 
 // Manual Debug redaction per RFC-0957-A1 §Security.
 impl std::fmt::Debug for HolderRecord {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HolderRecord")
-            .field("cap_root_hash", &"<redacted 32 bytes>")
-            .field("kind", &self.kind)
-            .field("holder_did", &self.holder_did)
-            .field("holder_pub", &"<redacted 32 bytes>")
-            .field("audience_did", &self.audience_did)
-            .field("caveats_canonical", &format_args!("<redacted {} bytes>", self.caveats_canonical.len()))
-            .field("ask_id", &self.ask_id.map(|_| "<redacted 32 bytes>"))
-            .field("mint_at_millis_unix", &self.mint_at_millis_unix)
-            .field("ttl_millis_unix", &self.ttl_millis_unix)
-            .field("revoked_at_millis_unix", &self.revoked_at_millis_unix)
-            .finish()
-    }
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+f.debug_struct("HolderRecord")
+.field("cap_root_hash", &"<redacted 32 bytes>")
+.field("kind", &self.kind)
+.field("holder_did", &self.holder_did)
+.field("holder_pub", &"<redacted 32 bytes>")
+.field("audience_did", &self.audience_did)
+.field("caveats_canonical", &format_args!("<redacted {} bytes>", self.caveats_canonical.len()))
+.field("ask_id", &self.ask_id.map(|_| "<redacted 32 bytes>"))
+.field("mint_at_millis_unix", &self.mint_at_millis_unix)
+.field("ttl_millis_unix", &self.ttl_millis_unix)
+.finish()
 }
-```
+}
+
+````
 
 #### `HolderRecord` Constructors
 
@@ -268,7 +278,7 @@ impl HolderRecord {
         ttl_millis_unix: u64,
     ) -> Self;
 }
-```
+````
 
 #### `HolderRegistry` Trait
 
@@ -288,6 +298,10 @@ pub trait HolderRegistry: Send + Sync {
     /// Returns `Ok(None)` if the record is missing OR revoked OR expired
     /// (Round 3 R2 C8 fix: revoked records must not be usable).
     /// The clock source is the `Clock` slot in `VerifyContext`.
+    ///
+    /// The revocation is answered from the **revocation event row**, not from
+    /// the holder record: a capability is revoked **iff** a revocation event
+    /// row exists for it.
     fn lookup_active(
         &self,
         cap_root_hash: &[u8; 32],
@@ -297,17 +311,29 @@ pub trait HolderRegistry: Send + Sync {
     /// Insert a new record. Fails with `RegistryError::AlreadyExists` on PK collision.
     fn insert(&self, record: HolderRecord) -> Result<(), RegistryError>;
 
-    /// Revoke a record. Sets `revoked_at_millis_unix = Some(current_millis_unix)`.
-    /// R14-N4 + R15-N3 fix: prior docstring named `wallet.identity_key().node_clock()`
-    /// which is a phantom method (not defined anywhere; RFC-0009-B1 file does not
-    /// exist). Canonical signature: `fn revoke(&self, cap_root_hash, clock: &dyn Clock)`
-    /// — clock is injected like `lookup_active` so the catalog impl is unaware of
-    /// identity-key internals.
-    /// Idempotent: revoking an already-revoked record is a no-op.
-    fn revoke(&self, cap_root_hash: &[u8; 32], clock: &dyn Clock) -> Result<(), RegistryError>;  // R15-N3 fix: clock injected per lookup_active pattern
+    /// Revoke a capability by writing a **revocation event row**.
+    ///
+    /// The record is **signed**, and the authority check is a **precondition
+    /// of the write**: a revoke whose revoker is not authorized MUST refuse
+    /// and MUST NOT write a row (RFC-0957-A2 Rules R1–R3, R8).
+    ///
+    /// A convenience overload that takes only a `cap_root_hash` and a clock
+    /// MUST NOT exist: it cannot carry the authority, and a revoke any caller
+    /// may invoke is not an authority.
+    ///
+    /// Idempotent: the event's primary key is the content address of the
+    /// record's unsigned bytes, so the same revocation written twice is one
+    /// row and the second write is a no-op (RFC-0957-A2 Rule R11).
+    fn revoke(&self, record: &RevocationRecord) -> Result<(), RegistryError>;
 
-    /// Sync registry state with the configured peer set (RFC-0862).
-    fn sync_peers(&self) -> Result<(), RegistryError>;
+    /// Whether a revocation event exists for this capability.
+    fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError>;
+
+    /// The revocation event for a capability, if the registry holds one.
+    fn revocation_event(
+        &self,
+        cap_root_hash: &[u8; 32],
+    ) -> Result<Option<(RevocationEventId, RevocationRecord)>, RegistryError>;
 }
 
 // NOTE: `verify_chain_hash` is REMOVED from this trait. It was the load-bearing
@@ -328,9 +354,23 @@ CREATE TABLE holder_registry (
     caveats_canonical   BLOB NOT NULL,
     ask_id              BLOB,                    -- 32 bytes nullable
     mint_at_millis_unix INTEGER NOT NULL,
-    ttl_millis_unix     INTEGER NOT NULL,
-    revoked_at_millis_unix INTEGER                -- nullable; Some = revoked
+    ttl_millis_unix     INTEGER NOT NULL
 );
+
+-- The revocation events table. A revocation is a ROW, not a field on the
+-- holder row: a row that is updated can be replayed, and a stale holder row
+-- that arrives after a revocation would clear it.
+CREATE TABLE revocation_events (
+    event_id             BLOB PRIMARY KEY,        -- 32 bytes; the content address
+    cap_root_hash        BLOB NOT NULL,           -- 32 bytes; the capability
+    revoked_by_did       TEXT NOT NULL,           -- the revoker's canonical DID
+    revoker_pub          BLOB NOT NULL,           -- 32 bytes; the verifying key
+    revoked_at_millis_unix INTEGER NOT NULL,      -- informational; orders nothing
+    signature            BLOB NOT NULL            -- 64 bytes; over the content address
+);
+-- One revocation event per capability: a second revocation collides here, so
+-- the writer reuses the first event row and the second write is a no-op.
+CREATE UNIQUE INDEX idx_unique_revocation_cap ON revocation_events(cap_root_hash);
 -- Per Stoolap parser, partial-index syntax (UNIQUE ... WHERE) is NOT supported.
 -- We rely on Stoolap's NULL semantics: NULL ask_id rows are excluded from the
 -- UNIQUE constraint, so multiple Bearer / V1 records for non-market use are
@@ -342,11 +382,36 @@ CREATE UNIQUE INDEX idx_unique_ask_kind ON holder_registry(ask_id, kind);
 -- second index on the same column tuple.
 CREATE INDEX        idx_holder_pub     ON holder_registry(holder_pub);
 
+-- The registry's OWN FILE and OWN CATALOG.
+--
+-- These two tables live in the registry's own database file and migration
+-- catalog, and **no other table may live in that file**, because the file is
+-- the unit the row channel (RFC-0862) replicates.
+--
+-- The catalog's tracker table is `registry_schema_version`, **not** the
+-- substrate's `cipherocto_schema_version`. The two catalogs number their
+-- migrations independently, and a shared tracker would make the registry's
+-- first migration look already applied.
+--
+-- The wallet's capability GC sweep takes its revocation input from the
+-- revocation events table rather than from a field on the holder row. A GC
+-- that reads a field the clean break removes has no input, and a revoked
+-- capability that is collected is a capability that revives.
+--
 -- R5 C4 fix: outbox table for transactional at-least-once delivery.
--- The outbox is in the same transaction as the holder_registry inserts +
--- settlement event append + chain_tip CAS. A crash between commit and
--- gossip leaves the outbox entry durable; the outbox worker (see
--- §Outbox Worker) replays it on restart.
+--
+-- **The same-transaction note is corrected.** It used to say the outbox is
+-- in the same transaction as the holder_registry inserts + settlement event
+-- append + chain_tip CAS. No code implements that atomicity, and the
+-- registry is not in this catalog any more (it has its own file and its own
+-- catalog — RFC-0977 Amendment 1 — so it could not share a transaction with
+-- this table even if it did).
+--
+-- What is true: the outbox entry is **durable**. A crash between the write
+-- and the delivery leaves the entry in the table, and the outbox worker
+-- (see §Outbox Worker) replays it on restart. The at-least-once delivery
+-- property does not depend on a shared transaction, and it does not depend
+-- on the registry.
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     buyer_did     TEXT    NOT NULL,
@@ -668,14 +733,14 @@ UNCHANGED. RFC-0957 §Egress Transform is not modified. The egress-side `Capabil
 
 ### Role/Authority Coverage Table
 
-| Role                             | Identifier                             | Authority Scope                                                                                                                                                                                                                                                                                                                                                             | Lifecycle                                  | Source/Ref         |
-| -------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------ |
-| Token Issuer (RFC-0957)          | RFC-0009 `IdentityKey` of issuing node | mint + revoke + register                                                                                                                                                                                                                                                                                                                                                    | node identity lifecycle                    | RFC-0957 §Roles    |
-| Vault Holder (RFC-0009)          | RFC-0009 §Vault                        | provider key storage                                                                                                                                                                                                                                                                                                                                                        | node identity lifecycle                    | RFC-0009 §Vault    |
-| Sync Peer (RFC-0862)             | peer_set member of node                | gossip holder_registry deltas                                                                                                                                                                                                                                                                                                                                               | epoch-bounded heartbeat                    | RFC-0862           |
-| **HolderRegistry (NEW binding)** | per-node stoolap table                 | persistent storage of `HolderRecord`                                                                                                                                                                                                                                                                                                                                        | node restart-survivable; gossip-replicated | RFC-0957-A1        |
-| **CapabilityCatalog (EXTENDED)** | per-node catalog                       | holder_registry() + root_secret_for_ask() + settlement_chain_tip() + gossip_to_buyer() (4 methods, R10-N10 fix: prior text listed `stoolap` as a 5th method but R7-N2 dropped it; R11-N21 fix: prior text led with `lookup` but `lookup` is on `HolderRegistry`, not on `CapabilityCatalog` — the catalog's first method is `holder_registry()` which returns the registry) | node restart-survivable                    | RFC-0957-A1        |
-| Wallet SDK (RFC-0009)            | client-side library                    | read-side resolver                                                                                                                                                                                                                                                                                                                                                          | stateless                                  | RFC-0009 §Identity |
+| Role                             | Identifier                             | Authority Scope                                                                                                                                                                                                                                                                                                                                                             | Lifecycle                                                                           | Source/Ref         |
+| -------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------ |
+| Token Issuer (RFC-0957)          | RFC-0009 `IdentityKey` of issuing node | mint + revoke + register                                                                                                                                                                                                                                                                                                                                                    | node identity lifecycle                                                             | RFC-0957 §Roles    |
+| Vault Holder (RFC-0009)          | RFC-0009 §Vault                        | provider key storage                                                                                                                                                                                                                                                                                                                                                        | node identity lifecycle                                                             | RFC-0009 §Vault    |
+| Sync Peer (RFC-0862)             | peer_set member of node                | reads the registry over the row channel                                                                                                                                                                                                                                                                                                                                     | epoch-bounded heartbeat                                                             | RFC-0862           |
+| **HolderRegistry (NEW binding)** | per-node stoolap table                 | persistent storage of `HolderRecord`                                                                                                                                                                                                                                                                                                                                        | node restart-survivable; **replicated by the row channel** to the writer's peer set | RFC-0957-A1        |
+| **CapabilityCatalog (EXTENDED)** | per-node catalog                       | holder_registry() + root_secret_for_ask() + settlement_chain_tip() + gossip_to_buyer() (4 methods, R10-N10 fix: prior text listed `stoolap` as a 5th method but R7-N2 dropped it; R11-N21 fix: prior text led with `lookup` but `lookup` is on `HolderRegistry`, not on `CapabilityCatalog` — the catalog's first method is `holder_registry()` which returns the registry) | node restart-survivable                                                             | RFC-0957-A1        |
+| Wallet SDK (RFC-0009)            | client-side library                    | read-side resolver                                                                                                                                                                                                                                                                                                                                                          | stateless                                                                           | RFC-0009 §Identity |
 
 ## Lifecycle Requirements
 
@@ -683,33 +748,35 @@ UNCHANGED. RFC-0957 §Egress Transform is not modified. The egress-side `Capabil
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Active: mint + insert (revoked_at_millis_unix = None)
-    Active --> Revoked: revoke (revoked_at_millis_unix = Some(now))
+    [*] --> Active: mint + insert
+    Active --> Revoked: revoke (the writer writes a revocation event row)
     Active --> Expired: current_unix > ttl_millis_unix
-    Revoked --> [*]: gossip GC after 30 days
-    Expired --> [*]: gossip GC after 30 days
 ```
 
-| From              | To        | Trigger                                           | Deterministic? | Side Effects                                | Signing             |
-| ----------------- | --------- | ------------------------------------------------- | -------------- | ------------------------------------------- | ------------------- |
-| (none)            | Active    | `insert(record)`                                  | Yes            | `holder_registry.insert(record)`            | mint envelope       |
-| Active            | Revoked   | `revoke(cap_root_hash)`                           | Yes            | `record.revoked_at_millis_unix = Some(now)` | revocation envelope |
-| Active            | Expired   | `current_unix > record.ttl_millis_unix` at lookup | Yes            | lookup returns `Expired` (not `Active`)     | n/a                 |
-| Revoked / Expired | (deleted) | gossip GC after 30 days                           | Yes            | row removed from table                      | n/a                 |
+**No row is ever deleted.** A revocation has no lifecycle: it is present or
+absent and never leaves. The holder row is never updated either — a revocation
+is a row of its own, so a stale holder row cannot clear it.
+
+| From    | To      | Trigger                                           | Deterministic? | Side Effects                            | Signing             |
+| ------- | ------- | ------------------------------------------------- | -------------- | --------------------------------------- | ------------------- |
+| (none)  | Active  | `insert(record)`                                  | Yes            | `holder_registry.insert(record)`        | mint envelope       |
+| Active  | Revoked | `revoke(signed record)`                           | Yes            | a revocation event row is written       | revocation envelope |
+| Active  | Expired | `current_unix > record.ttl_millis_unix` at lookup | Yes            | lookup returns `Expired` (not `Active`) | n/a                 |
+| Revoked | (kept)  | —                                                 | Yes            | no row is ever deleted                  | n/a                 |
 
 ### Liveness Check
 
-The `HolderRegistry` does not have a liveness check of its own. Liveness is inherited from the underlying node identity (RFC-0009) and the RFC-0862 gossip heartbeat.
+The `HolderRegistry` does not have a liveness check of its own. Liveness is inherited from the underlying node identity (RFC-0009) and the RFC-0862 sync session.
 
 ### Recovery Semantics
 
-On node restart: the `StoolapHolderRegistry` reads the stoolap table from disk. On RFC-0862 gossip partition: peers fall out of sync; on reconnection, RFC-0862 delta replay catches up.
+On node restart: the `StoolapHolderRegistry` reads the stoolap table from disk. On a lost sync session: the writer's WAL tail and the snapshot segments carry the rows; on reconnection the peer resumes from its watermark.
 
 ### Time Bounds
 
 - `mint_at_millis_unix` + `ttl_millis_unix` define the token validity window.
 - Lookup rejects (returns `Expired`) when `current_unix > ttl_millis_unix`.
-- GC removes Revoked/Expired rows after 30 days.
+- **No row is ever deleted.** A revocation has no lifecycle: it is present or absent and never leaves.
 
 ## Determinism Requirements
 
@@ -728,8 +795,7 @@ On node restart: the `StoolapHolderRegistry` reads the stoolap table from disk. 
 | `HolderRegistry::lookup_by_ask(ask_id, kind)`         | A     | UNIQUE-index lookup; deterministic                                                                                                   |
 | `HolderRegistry::insert(record)`                      | A     | Stoolap PK INSERT; deterministic                                                                                                     |
 | `HolderRegistry::insert_dual(rec_a, rec_b)`           | A     | Single Stoolap transaction; deterministic                                                                                            |
-| `HolderRegistry::revoke(cap_root_hash)`               | A     | PK UPDATE; deterministic                                                                                                             |
-| `HolderRegistry::sync_peers()`                        | B     | RFC-0862 gossip; deterministic when configured correctly                                                                             |
+| `HolderRegistry::revoke(signed record)`               | A     | **A** — INSERT into `revocation_events` (PK `event_id`); a duplicate key is a no-op.                                                 |
 | `verify_chain_hash(...)` (free function per RFC-0970) | A     | BLAKE3 chain; deterministic                                                                                                          | // R14-N3 fix: `verify_chain_hash` was removed from `HolderRegistry` (cycle break) and is now a free function in RFC-0970. |
 | `verify()` post-resolution step                       | A     | HMAC chain check unchanged                                                                                                           |
 | `mint()` (pure crypto)                                | A     | BLAKE3 + canonical_ser over a fixed input; deterministic. R8-N8 fix: post-write hook and in-txn path are REMOVED; mint never writes. |
@@ -998,7 +1064,7 @@ impl std::fmt::Debug for SettlementReceiptPayload {
 | `lookup_by_ask` latency | ≤ 5ms p99 over 100K holders    | Stoolap UNIQUE-index on `(ask_id, kind)`           |
 | `insert` latency        | ≤ 10ms p99 over 100K holders   | Stoolap PK INSERT                                  |
 | `insert_dual` latency   | ≤ 15ms p99                     | Single transaction                                 |
-| Sync convergence        | ≤ 30s across 10 peers          | RFC-0862 gossip benchmark                          |
+| Sync convergence        | ≤ 30s across 10 peers          | the row channel (RFC-0862)                         |
 | Wire compatibility      | 0 bytes diff                   | Diff harness over 100 representative wires         |
 | Storage footprint       | ≤ 512 bytes per `HolderRecord` | 32+1+~64+32+~64+~256+33+8+8+9 = ~507 bytes nominal |
 
@@ -1006,12 +1072,12 @@ impl std::fmt::Debug for SettlementReceiptPayload {
 
 ### Threat Model Additions
 
-- **Registry poisoning** — an attacker who controls a peer node could gossip a fake `HolderRecord`. Mitigation: gossip envelopes are signed by the originating node (RFC-0862 §Gossip Envelope); receivers verify the signature.
+- **Registry poisoning** — an attacker who controls a peer node could replicate a fake `HolderRecord`. Mitigation: a revocation event carries the revoker's signature **inside the row**; the peer verifies it before it attributes the revocation. The peer set is **configured**, never advertised.
 - **Registry DoS** — an attacker floods the registry with junk records. Mitigation: each record carries a 32-byte `cap_root_hash` that is collision-resistant; the attacker cannot create records without minting a valid capability token first (which requires the root secret).
-- **Holder DID leak via registry** — `HolderRecord.holder_did` is in plaintext on the destination node. Mitigation: this is expected; the destination node already knows the holder. The wire does not carry the DID. The gossip envelope encrypts the DID in transit (RFC-0862).
-- **Replay attack via revoke** — an attacker who captures a `revoke(cap_root_hash)` envelope could replay it. Mitigation: the envelope is signed by the originating node; replay is detectable; revocation is idempotent.
+- **Holder DID leak via registry** — `HolderRecord.holder_did` is in plaintext on the destination node. Mitigation: this is expected; the destination node already knows the holder. The wire does not carry the DID. The row channel encrypts the DID in transit (RFC-0862).
+- **Replay attack via revoke** — an attacker who captures a `revoke(signed record)` envelope could replay it. Mitigation: the record carries the revoker's signature over its content address, so a replay is the _same_ row; revocation is idempotent.
 - **Debug credential leak** — `format!("{:?}", record)` or `dbg!(&record)` would have leaked `cap_root_hash`, `holder_pub`, `caveats_canonical`. Mitigation: `HolderRecord` uses manual `impl Debug` with redaction.
-- **TTL ambiguity** — `ttl_millis_unix = 0` revocation collided with legitimate epoch-start tokens. Mitigation: revoked state is a separate `revoked_at_millis_unix: Option<u64>` field.
+- **TTL ambiguity** — `ttl_millis_unix = 0` revocation collided with legitimate epoch-start tokens. Mitigation: a revocation is a **row of its own**, and the holder record carries no revocation state at all.
 
 ### Key Handling Rules
 
@@ -1023,28 +1089,28 @@ UNCHANGED from RFC-0957 §Cryptographic Agility. BLAKE3 + Ed25519 per RFC-0853 +
 
 ### Replay Protection
 
-The registry adds a new replay surface: `revoke(cap_root_hash)` envelopes. Mitigations:
+The registry adds a new replay surface: `revoke(signed record)` envelopes. Mitigations:
 
-- Envelope signature (RFC-0862).
-- Sequence number in gossip envelope (RFC-0862 §Sequence).
+- The revocation record's signature covers its content address (RFC-0957-A2 Rule R6).
+- The writer's LSN orders the rows; a replayed row is the same row.
 - Revocation idempotent: replaying a revoke on an already-revoked record is a no-op.
 
 ## Adversary Analysis (5-Question Test)
 
-### Finding A6: Registry gossip partition → cross-node verification fails
+### Finding A6: Registry row-channel partition → cross-node verification fails
 
 1. **Who benefits?** — A network adversary who partitions a destination node from its peer set.
 2. **What does it cost them?** — BGP-level attack or DNS-level manipulation.
 3. **What do they gain if successful?** — The partitioned node cannot verify credentials minted by peers.
-4. **What's our defense?** — RFC-0862 §Gossip Heartbeat detects partition; the partitioned node falls back to local-only verification.
+4. **What's our defense?** — the sync session detects the partition, and a peer whose watermark is behind the writer's MUST NOT answer authoritatively; it refuses or marks the answer stale.
 5. **What's the residual risk?** — During partition, cross-node mints are not verifiable. ACCEPTED RISK: 30s partition is recoverable.
 
-### Finding A7: Holder DID enumeration via gossip
+### Finding A7: Holder DID enumeration via the row channel
 
-1. **Who benefits?** — A network adversary who captures gossip traffic.
-2. **What does it cost them?** — Active MITM on the gossip channel.
+1. **Who benefits?** — A network adversary who captures the row channel's traffic.
+2. **What does it cost them?** — Active MITM on the channel.
 3. **What do they gain if successful?** — Enumeration of all holder DIDs on the partitioned subset of nodes.
-4. **What's our defense?** — RFC-0862 §Gossip Envelope encrypts DIDs in transit (AES-GCM with per-peer session key).
+4. **What's our defense?** — the row channel encrypts DIDs in transit (AES-GCM with per-peer session key).
 5. **What's the residual risk?** — A persistent MITM can decrypt after capturing session keys. ACCEPTED RISK.
 
 ### Finding A8: Registry row spoofing via INSERT privilege escalation
@@ -1071,15 +1137,15 @@ The registry adds a new replay surface: `revoke(cap_root_hash)` envelopes. Mitig
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                    | Where Relied Upon                           | Blast Radius if False                                | Mitigation / Status                                         |
-| ----------------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------- |
-| **IA-1: Stoolap table is locally writeable**                                  | §Algorithms `StoolapHolderRegistry::insert` | All mints fail                                       | Test: TV3 (Insert + Duplicate)                              |
-| **IA-2: RFC-0862 gossip peers trust each other**                              | §Algorithms `sync_peers`                    | Cross-node mint verifiability fails during partition | RFC-0862 §Gossip Heartbeat + Partition Recovery             |
-| **IA-3: BLAKE3 cap_root_hash is collision-resistant**                         | §Data Structures PK                         | Catalog PK collisions enable record overwrite        | 256-bit BLAKE3; collision risk 2^-128                       |
-| **IA-4: Node restart preserves stoolap state**                                | §Recovery Semantics                         | Catalog lost on restart                              | RFC-0862 §Persistence guarantees restart-survivable stoolap |
-| **IA-5: Holder DID format is opaque UTF-8**                                   | §Data Structures `holder_did: String`       | Catalog schema migration if format changes           | RFC-0009 §Identity Key Format pins DID format               |
-| **IA-6: Wallet SDK reads from local catalog**                                 | §Algorithms caller-side resolver            | Wallet cannot resolve `holder_did` to verify         | Test: TV5 (Cross-Node Mint Verifiability)                   |
-| **IA-7: `revoked_at_millis_unix` is a separate field from `ttl_millis_unix`** | §Data Structures + §Lifecycle               | Revocation state ambiguous                           | RFC-0957-A1 §Data Structures makes the two fields distinct  |
+| Assumption                                                                | Where Relied Upon                           | Blast Radius if False                                | Mitigation / Status                                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **IA-1: Stoolap table is locally writeable**                              | §Algorithms `StoolapHolderRegistry::insert` | All mints fail                                       | Test: TV3 (Insert + Duplicate)                                                     |
+| **IA-2: The row channel's peers trust each other**                        | §Algorithms `revoke`                        | Cross-node mint verifiability fails during partition | RFC-0862 §4.3.2 LSN model and ordering                                             |
+| **IA-3: BLAKE3 cap_root_hash is collision-resistant**                     | §Data Structures PK                         | Catalog PK collisions enable record overwrite        | 256-bit BLAKE3; collision risk 2^-128                                              |
+| **IA-4: Node restart preserves stoolap state**                            | §Recovery Semantics                         | Catalog lost on restart                              | RFC-0862 §Persistence guarantees restart-survivable stoolap                        |
+| **IA-5: Holder DID format is opaque UTF-8**                               | §Data Structures `holder_did: String`       | Catalog schema migration if format changes           | RFC-0009 §Identity Key Format pins DID format                                      |
+| **IA-6: Wallet SDK reads from local catalog**                             | §Algorithms caller-side resolver            | Wallet cannot resolve `holder_did` to verify         | Test: TV5 (Cross-Node Mint Verifiability)                                          |
+| **IA-7: The revocation is a separate row, not a field on the holder row** | §Data Structures + §Lifecycle               | A stale holder row could clear a revocation          | RFC-0977 Amendment 1: a revocation is a row, so a stale holder row cannot clear it |
 
 ## Compatibility
 
@@ -1098,7 +1164,7 @@ The registry adds a new replay surface: `revoke(cap_root_hash)` envelopes. Mitig
 - **Subclass extension:** ZK subclass (RFC-0958) reuses the same schema via `HolderKind::ZKBearing`. No schema change required.
 - **New credential kinds:** future kinds (e.g., delegation chains) can be added to `HolderKind` enum without breaking existing records.
 - **New caveat types:** new caveat variants serialize via `caveats_canonical` via RFC-0126 canonical_ser. No schema change required.
-- **Cross-node sync:** RFC-0862 gossip evolves; this amendment does not constrain future sync protocols.
+- **Cross-node sync:** the row channel evolves; this amendment does not constrain future sync protocols.
 
 ## Test Vectors
 
@@ -1107,7 +1173,7 @@ The registry adds a new replay surface: `revoke(cap_root_hash)` envelopes. Mitig
 ```
 Input: cap_root_hash = compute_cap_root_hash(token_v1)
 Pre-state: holder_registry contains one row with that cap_root_hash, kind = V1
-Expected output: Ok(Some(HolderRecord { cap_root_hash, kind: V1, holder_did: "did:octo:abc", holder_pub: [0x01; 32], audience_did: "did:octo:abc", caveats_canonical: <canonical>, ask_id: None, mint_at_millis_unix: 1700000000, ttl_millis_unix: 1700086400, revoked_at_millis_unix: None }))
+Expected output: Ok(Some(HolderRecord { cap_root_hash, kind: V1, holder_did: "did:octo:abc", holder_pub: [0x01; 32], audience_did: "did:octo:abc", caveats_canonical: <canonical>, ask_id: None, mint_at_millis_unix: 1700000000, ttl_millis_unix: 1700086400 }))
 ```
 
 ### TV2: Lookup Miss
@@ -1130,9 +1196,11 @@ Second call: insert(same_record) → Err(RegistryError::AlreadyExists { cap_root
 
 ```
 Input: cap_root_hash = compute_cap_root_hash(token)
-Pre-state: record inserted with ttl_millis_unix = 1700086400, revoked_at_millis_unix = None
-Action: revoke(cap_root_hash) → Ok(())
-Post-state: lookup returns Ok(Some(record with revoked_at_millis_unix = Some(<current_unix>)))
+Pre-state: record inserted with ttl_millis_unix = 1700086400; revocation_events empty
+Action: revoke(signed record) → Ok(())
+Post-state: lookup returns Ok(Some(record)) — the holder record carries NO revocation field
+Post-state: revocation_events holds one row for the cap_root_hash
+Post-state: lookup_active returns Ok(None)
           ttl_millis_unix unchanged
 ```
 
@@ -1143,7 +1211,7 @@ Pre-state: node A and node B both run StoolapHolderRegistry, synced via RFC-0862
 Action:
   - node A mints a V1 capability for did "did:octo:abc"
   - node A inserts HolderRecord { kind: V1, ... }
-  - node B syncs (RFC-0862 gossip)
+  - node B syncs (the row channel)
   - node B looks up the same cap_root_hash
 Expected output: node B's lookup returns Ok(Some(<synced record with kind: V1>))
 ```
@@ -1221,12 +1289,14 @@ Expected output: contains "holder_pub: <redacted 32 bytes>", "cap_root_hash: <re
 Expected output: does NOT contain raw bytes of cap_root_hash, holder_pub, or caveats_canonical
 ```
 
-### TV14: `revoked_at_millis_unix` Distinct from `ttl_millis_unix`
+### TV14: A revocation is a row, and it is distinct from `ttl_millis_unix`
 
 ```
-Pre-state: record with ttl_millis_unix = 1700086400, revoked_at_millis_unix = None
-Action: revoke(cap_root_hash)
-Post-state: ttl_millis_unix still 1700086400; revoked_at_millis_unix = Some(1700001000)
+Pre-state: record with ttl_millis_unix = 1700086400; revocation_events empty
+Action: revoke(signed record)
+Post-state: ttl_millis_unix still 1700086400 — the holder record carries no revocation field
+Post-state: revocation_events holds one row for the cap_root_hash
+Post-state: lookup_active returns Ok(None)
 ```
 
 ### TV15: HopCapability Holder vs Audience
@@ -1245,7 +1315,7 @@ Post-state: record has cap_root_hash PK; kind = HopCapability; holder_did = rout
 | **(b) Local file**                                     | Persistent; simple                      | O(1) file open per request; no federation; security-sensitive | Rejected                             |
 | **(c) Skip storage**                                   | No storage                              | Defeats out-of-band design                                    | Rejected                             |
 | **(d) External DB**                                    | Mature; federated                       | Out-of-substrate                                              | Rejected                             |
-| **(e) Stoolap table per node + RFC-0862 gossip**       | Persistent; federated; substrate-native | New sync surface                                              | **Adopted**                          |
+| **(e) Stoolap table per node + the row channel**       | Persistent; federated; substrate-native | New sync surface                                              | **Adopted**                          |
 | **(f) Bypass registry — put holder_did in the wire**   | Simplest impl                           | Breaks wire format invariant                                  | Rejected                             |
 | **(g) Separate tables per HolderKind**                 | Stronger isolation                      | More tables; more sync traffic                                | Rejected (substrate reuse preferred) |
 | **(h) Single class_tag with 2 variants**               | Simpler                                 | Cannot represent Bearer/HopCapability                         | Rejected (Round 2 R3 C11)            |
@@ -1286,7 +1356,7 @@ Post-state: record has cap_root_hash PK; kind = HopCapability; holder_did = rout
 
 ## Future Work
 
-- **F1: Catalog federation across nodes** — verify that `holder_registry` gossip delta is bounded (~1KB per insert).
+- **F1: Catalog federation across nodes** — verify that a `holder_registry` row delta is bounded (~1KB per insert).
 - **F2: Catalog GC** — 30-day GC of Revoked/Expired rows.
 - **F3: Audit log** — append-only log of insert/revoke/sync events for forensics.
 - **F4: CapabilityCatalog V2** — bundle all 4 extensions into a single struct when RFC-0009 §Identity evolves.
@@ -1301,20 +1371,21 @@ The mint signature amendment (drop to the canonical 4-arg persistence-free signa
 
 ## Version History
 
-| Version    | Date                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1.0        | 2026-08-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Initial draft (in-place amendment to RFC-0957)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 1.1        | 2026-08-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Round 2: 4-kind enum; mint signature amendment to 4-arg persistence-free; 4 CapabilityCatalog methods (R7-N2 dropped stoolap()); revoked_at_millis_unix; lookup_by_ask + insert_dual; UNIQUE constraint; Debug redaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Version    | Date                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0        | 2026-08-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Initial draft (in-place amendment to RFC-0957)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.1        | 2026-08-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Round 2: 4-kind enum; mint signature amendment to 4-arg persistence-free; 4 CapabilityCatalog methods (R7-N2 dropped stoolap()); revoked_at_millis_unix; lookup_by_ask + insert_dual; UNIQUE constraint; Debug redaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 2026-08-02 | **Promoted to Accepted.** Multi-round adversarial review R28-R64 converged (R64: no new findings after R63 cite correction); 2 maintainer approvals (@mmacedoeu + @cipherocto) completed; no blocking objections. Status header updated; file moved via `git mv` from `rfcs/draft/economics/` to `rfcs/accepted/economics/`. Cross-RFC anchors verified: DeliveryError variants at 0959-A1; `deliver_at_settlement` function-def, call-site; `pure_forward_legacy_payload` MaxHopDepthExceeded site at 0970; phantom types `IdentityKey::from_public_bytes` / `DestinationNonceStore` / `root_secret_for_root_secret_hash` all DEFERRED; all security-bearing structs have manual redacting Debug impls (MarketDeliveryEnvelopePreimage, EnvelopeId, DealSettled, DealSettledPayload, BearerCapsule, MarketDeliveryEnvelope). |
-| 1.2        | 2026-08-08                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **Capability as Authorization cross-reference.** Added cross-reference to RFC-0871. The `CapabilityToken` defined here (RFC-0957 macaroon) IS one of the `Authorization` mechanisms in RFC-0871's `NodeEnvelope` (`Authorization::Capability(token)`). Macaroon attenuation invariant (§3.5) holds across the envelope boundary: a node receiving `Authorization::Capability(token)` enforces the same caveat constraints the issuer encoded at mint. The `HolderRegistry` substrate is the canonical lookup for `token.holder_did` resolution during envelope authorization verification. See `docs/research/2026-08-08-specialized-node-protocol-research.md` for the design lineage. No wire-format change to RFC-0957 macaroon; additive cross-reference only. |
-| 1.3        | 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **RFC-0975's amendment is applied to §Mint.** The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key, and the request's `holder_did` becomes a non-authoritative echo (RFC-0976 Rule G5). The `mint()` signature keeps its shape — `mint(root_secret, holder, holder_did, initial_caveats)` — but the `holder_did` it is given is the **derived** DID. In-place amendment.                                                                                                                                                                                                                                                                                                            |
+| 1.2        | 2026-08-08                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **Capability as Authorization cross-reference.** Added cross-reference to RFC-0871. The `CapabilityToken` defined here (RFC-0957 macaroon) IS one of the `Authorization` mechanisms in RFC-0871's `NodeEnvelope` (`Authorization::Capability(token)`). Macaroon attenuation invariant (§3.5) holds across the envelope boundary: a node receiving `Authorization::Capability(token)` enforces the same caveat constraints the issuer encoded at mint. The `HolderRegistry` substrate is the canonical lookup for `token.holder_did` resolution during envelope authorization verification. See `docs/research/2026-08-08-specialized-node-protocol-research.md` for the design lineage. No wire-format change to RFC-0957 macaroon; additive cross-reference only.                                                                                                                                                                                |
+| 1.4        | 2026-12-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **RFC-0977's Amendment 1 is applied in full.** A revocation is a **row**, not a field: the `revoked_at_millis_unix` field is removed from `HolderRecord`, and the `revocation_events` table holds one row per revocation, keyed by the content address of the record's unsigned canonical bytes. The `HolderRegistry` trait's `revoke` takes a **signed revocation record** and the authority check is a precondition of the write; the `sync_peers` method is removed, because the registry's propagation is the row channel. The registry has its own file, its own migration catalog and its own tracker table (`registry_schema_version`), and no other table may live in that file — the file is the unit the row channel replicates. The holder row is never updated and never deleted, so a stale holder row cannot clear a revocation. Clean break: the old shape is deleted in the same change, with no window and no dual-write period. |
+| 1.3        | 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **RFC-0975's amendment is applied to §Mint.** The mint request carries the holder's public key and a key-holder proof; the issuer derives the holder's canonical DID from the key, and the request's `holder_did` becomes a non-authoritative echo (RFC-0976 Rule G5). The `mint()` signature keeps its shape — `mint(root_secret, holder, holder_did, initial_caveats)` — but the `holder_did` it is given is the **derived** DID. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Related RFCs
 
 - RFC-0009 — holder signature substrate
 - RFC-0126 — canonical_ser for caveats_canonical
 - RFC-0853 — BLAKE3 primitive source
-- RFC-0862 — persistence + gossip substrate
+- RFC-0862 — persistence + the row channel substrate
 - RFC-0957 — this amendment extends it
 - RFC-0958 — ZK subclass accommodated via HolderKind::ZKBearing
 - RFC-0959 — AskBinding caveat + ask_id column
@@ -1357,7 +1428,7 @@ For nodes upgrading from pre-A1 RFC-0957 (no registry) to RFC-0957-A1 (with regi
 
 1. On first boot post-upgrade, node creates `holder_registry` table with the 4-kind enum and UNIQUE constraint.
 2. Node scans local `wallet.toml` (or equivalent) for previously-issued credentials; inserts `HolderRecord` rows for each.
-3. Node syncs via RFC-0862 gossip to receive peer records.
+3. Node syncs via the row channel to receive peer records.
 4. Verify path now requires `holder_registry` slot in `VerifyContext`.
 5. `CapabilityToken::mint` callers must be updated to drop the `catalog` and `Option<&mut Transaction>` parameters; persistence now happens via `TransactionExt::insert_holder_record` or `TransactionExt::insert_dual` after `mint()` returns. (R8-N10 fix: prior instruction told callers to pass `None` or `Some(&mut txn)` for parameters that no longer exist.)
 

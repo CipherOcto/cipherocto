@@ -332,7 +332,7 @@ impl CapabilityIssuerNode {
             }
             k if k == octo_protocol::payload_kind::CAPABILITY_REVOKE => {
                 let req = RevokeRequest::from_borsh(&envelope.payload)?;
-                RevokeHandler::new(&*self.config.holder_registry, &*self.config.clock).handle(&req)
+                RevokeHandler::new(&*self.config.holder_registry).handle(&req)
             }
             k if k == octo_protocol::payload_kind::CAPABILITY_LOOKUP => {
                 let req = CapabilityLookupRequest::from_borsh(&envelope.payload)?;
@@ -678,6 +678,32 @@ mod tests {
     /// A conforming fixture envelope (RFC-0875's fixture contract):
     /// addressed to the node's own node id, live expiry, and a signature
     /// authorization under the fixture key.
+    /// A signed revocation request, made by the party the seed fixes.
+    fn signed_revoke_request(cap_root_hash: [u8; 32], seed: u8) -> RevokeRequest {
+        use octo_ident::did_forms::canonical_did_from_key;
+        use octo_wallet::ed25519_dalek::{Signer, SigningKey};
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let pub_key = signing.verifying_key().to_bytes();
+        let mut record = octo_protocol::revocation::RevocationRecord {
+            cap_root_hash,
+            revoked_by_did: canonical_did_from_key(&pub_key),
+            revoker_pub: pub_key,
+            revoked_at_millis_unix: 1_700_000_500_000,
+            signature: octo_protocol::authorization::Ed25519SignatureBytes([0u8; 64]),
+        };
+        let address = record.content_address();
+        record.signature = octo_protocol::authorization::Ed25519SignatureBytes::from_signature(
+            &signing.sign(address.as_bytes()),
+        );
+        RevokeRequest {
+            cap_root_hash: record.cap_root_hash,
+            revoked_by_did: record.revoked_by_did.as_str().to_owned(),
+            revoker_pub: record.revoker_pub,
+            revoked_at_millis_unix: record.revoked_at_millis_unix,
+            signature: record.signature.0,
+        }
+    }
+
     fn conforming_envelope(kind: octo_protocol::PayloadKindId, payload: Vec<u8>) -> NodeEnvelope {
         let mut envelope = NodeEnvelope::build(
             fixture_from_did(),
@@ -856,9 +882,11 @@ mod tests {
     #[test]
     fn handle_envelope_routes_capability_revoke() {
         let node = CapabilityIssuerNode::new(test_config()).expect("node");
-        let req = RevokeRequest {
-            cap_root_hash: [0x42; 32],
-        };
+        // The request is a **signed** revocation record: the capability's key
+        // alone is not a revoke (RFC-0957-A2 Rule R8). This one names a
+        // capability the registry never registered, so the handler answers
+        // "not revoked" rather than writing a row.
+        let req = signed_revoke_request([0x42; 32], 0x77);
         let envelope = conforming_envelope(
             octo_protocol::payload_kind::CAPABILITY_REVOKE,
             req.to_borsh().unwrap(),

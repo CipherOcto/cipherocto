@@ -2735,11 +2735,26 @@ mod holder_registry_accessor_tests {
             self.0.lock().unwrap().push(r);
             Ok(())
         }
-        fn revoke(&self, _: &[u8; 32], _: &dyn Clock) -> Result<(), RegistryError> {
+        fn revoke(
+            &self,
+            _: &octo_protocol::revocation::RevocationRecord,
+        ) -> Result<(), RegistryError> {
             Ok(())
         }
-        fn sync_peers(&self) -> Result<(), RegistryError> {
-            Ok(())
+        fn is_revoked(&self, _: &[u8; 32]) -> Result<bool, RegistryError> {
+            Ok(false)
+        }
+        fn revocation_event(
+            &self,
+            _: &[u8; 32],
+        ) -> Result<
+            Option<(
+                crate::revocation::RevocationEventId,
+                octo_protocol::revocation::RevocationRecord,
+            )>,
+            RegistryError,
+        > {
+            Ok(None)
         }
     }
 

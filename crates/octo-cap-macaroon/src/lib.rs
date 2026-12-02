@@ -86,6 +86,8 @@ pub mod holder_kind;
 pub mod holder_persist;
 pub mod holder_record;
 pub mod holder_registry;
+/// The revocation event — the row a revocation is written as (RFC-0977).
+pub mod revocation;
 
 // Mission `0011-capability-commands` Phase 1 (RFC-0011 §Subcommand
 // Taxonomy). Layer B additive surface for the CLI substrate. The CLI

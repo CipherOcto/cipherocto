@@ -30,6 +30,11 @@
 
 pub mod did_registry;
 pub mod holder_registry;
+/// The registry's own migration catalog (RFC-0977).
+///
+/// The registry's rows travel over the row channel, so the registry has its
+/// own file and its own version line. See the module's docs.
+pub mod migrations;
 
 pub use did_registry::{DidRegistryStorageError, StoolapDidRegistry, MAINNET_CHAIN_ID_BYTES};
 pub use holder_registry::StoolapHolderRegistry;

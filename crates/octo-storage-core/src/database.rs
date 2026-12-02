@@ -53,6 +53,50 @@ impl Database {
             })
     }
 
+    /// Open a **file-backed** database with the **sync enabled**, and hand
+    /// back the adapter the sync engine drives.
+    ///
+    /// This is the substrate's sync-aware open. The registry's own file is
+    /// the unit the row channel replicates (RFC-0977 Amendment 1), and a
+    /// file that is replicated is opened **with** the sync: a file opened
+    /// without it has no adapter, and a node that serves authoritative
+    /// answers from such a file is serving answers it cannot back (RFC-0977
+    /// Rule F7).
+    ///
+    /// The adapter is the substrate's `DatabaseSyncAdapter` — the trait the
+    /// cipherocto sync engine holds — so a consumer holds the adapter and
+    /// the database together, and there is one adapter per file.
+    ///
+    /// # Errors
+    /// Returns [`SubstrateError::Storage`] when the fork refuses to open the
+    /// file.
+    pub fn open_with_sync(
+        path: &str,
+        mission_id: octo_sync::MissionId,
+        node_id: octo_sync::NodeId,
+    ) -> Result<(
+        Self,
+        std::sync::Arc<dyn octo_sync::adapter::DatabaseSyncAdapter>,
+    )> {
+        let dsn = if path.starts_with("file://") || path.starts_with("memory://") {
+            path.to_string()
+        } else {
+            format!("file://{path}")
+        };
+        let (db, adapter) = stoolap::Database::open_with_sync(
+            &dsn,
+            stoolap::sync_adapter::SyncConfig {
+                mission_id,
+                node_id,
+            },
+        )
+        .map_err(|e| SubstrateError::Storage {
+            operation: "open_with_sync",
+            message: format!("{e}"),
+        })?;
+        Ok((Database(db), adapter))
+    }
+
     /// Open an ephemeral in-memory database.
     pub fn open_in_memory() -> Result<Self> {
         stoolap::Database::open_in_memory()

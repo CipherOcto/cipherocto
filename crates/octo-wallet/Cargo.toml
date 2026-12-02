@@ -206,6 +206,10 @@ octo-audit = { path = "../octo-audit" }
 octo-audit-internal = ["octo-audit/octo-audit-internal"]
 
 [dev-dependencies]
+# The revocation record (Layer B protocol type). The registry trait's
+# `revoke` takes one (RFC-0977 Amendment 2).
+octo-protocol = { path = "../octo-protocol" }
+
 # Mission 0206-003 v3.0: the StoolapHolderRegistry impl lives in
 # octo-ident-storage, and octo-wallet's test fixtures import it directly from
 # that declarer crate (Layer C adapter).

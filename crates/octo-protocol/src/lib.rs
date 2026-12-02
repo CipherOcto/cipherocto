@@ -67,7 +67,8 @@ pub use node::{
 pub use payload_kind::PayloadKindId;
 pub use recipient::RecipientRef;
 pub use revocation::{
-    content_address, ContentAddress, RevocationRecord, AUTHORITY_COLUMN, CONTENT_ADDRESS_DOMAIN,
+    verify_authority_bytes, ContentAddress, RevocationRecord, AUTHORITY_COLUMN,
+    BLAKE3_REVOCATION_EVENT_DOMAIN,
 };
 pub use signing::{
     compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID,

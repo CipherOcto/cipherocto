@@ -14,6 +14,12 @@
 //!
 //! Per `docs/architecture/stoolap-integration.md` principle: consumer schema lives in
 //! cipherocto-side migrations; fork stays untouched.
+//!
+//! **The holder registry is not in this catalog.** It has its own file and
+//! its own version line (`octo_ident_storage::migrations`), because its rows
+//! travel over the row channel (RFC-0977). A file that is replicated is a
+//! file whose rows can be replicated, and this file's tables are not
+//! replicated.
 
 use thiserror::Error;
 
@@ -48,11 +54,6 @@ pub const BUILTIN_MIGRATIONS: &[octo_storage_core::_legacy_StaticMigration] = &[
         4,
         "create_settlement_events",
         include_str!("../migrations/v004__create_settlement_events.sql"),
-    ),
-    octo_storage_core::_legacy_StaticMigration::new(
-        5,
-        "create_holder_registry",
-        include_str!("../migrations/v005__create_holder_registry.sql"),
     ),
     octo_storage_core::_legacy_StaticMigration::new(
         6,
@@ -161,7 +162,6 @@ pub(super) static BUILTIN_MIGRATION_CATALOG:
     &BUILTIN_MIGRATIONS[17],
     &BUILTIN_MIGRATIONS[18],
     &BUILTIN_MIGRATIONS[19],
-    &BUILTIN_MIGRATIONS[20],
 ];
 
 /// Migration errors.

@@ -170,7 +170,7 @@ cross-rfc harmonization (2026-08-24	rfcs/accepted/process/0206-v34-value-transfe
 crypto agility	rfcs/accepted/economics/0957-capability-token-format.md:883
 d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:427
 d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:674
-data structures:caproothash	rfcs/accepted/economics/0957-a1-holder-registry.md:718
+data structures:caproothash	rfcs/accepted/economics/0957-a1-holder-registry.md:785
 data structures:destinationnoncestore	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1242
 data structures:destinationnoncestore (3-arg	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:965
 data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:344
@@ -255,12 +255,8 @@ fw2 + §fw4	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:143
 fw3 + §s5	rfcs/accepted/process/0014-v3-settlement-substrate-amendment.md:562
 fw6 + ac-11 + ac-12	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:307
 g5 "gateway federation: 1000+	rfcs/accepted/networking/0851p-a-network-bootstrap.md:63
-gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:1009
-gossip envelope	rfcs/accepted/economics/0957-a1-holder-registry.md:1047
-gossip heartbeat	rfcs/accepted/economics/0957-a1-holder-registry.md:1039
 gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:955
 gossip heartbeat	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:415
-gossip heartbeat + partition recovery	rfcs/accepted/economics/0957-a1-holder-registry.md:1077
 gossip heartbeat + retry	rfcs/accepted/economics/0959-a1-market-delivery.md:985
 gossip payload	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1418
 hex32 +	rfcs/accepted/process/0011-a-audit-subcommands.md:834
@@ -348,9 +344,9 @@ per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/econo
 per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:581
 per-extension crate layout; rfc-0871 §wallet node lifecycle; layer 4	rfcs/accepted/economics/0957-capability-token-format.md:1137
 performance targets; hkdf-blake3	rfcs/accepted/process/0009-identity-management.md:354
-phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:96
+phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:98
 phantom types + rfc-0959-a1 §algorithms:phantomcallsite + rfc-0969 §algorithms:phantomcallsite	rfcs/accepted/economics/0959-a1-market-delivery.md:897
-phantom types:identitykey	rfcs/accepted/economics/0957-a1-holder-registry.md:80
+phantom types:identitykey	rfcs/accepted/economics/0957-a1-holder-registry.md:82
 phantom types:identitykey + rfc-0959-a1 §algorithms:phantomcallsite (r60-n4	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:219
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2285
@@ -396,12 +392,12 @@ rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-even
 rfc-0962 §4	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1439
 role token economics	rfcs/accepted/process/0011-d-role-provisioning.md:1662
 role/authority egress module	rfcs/accepted/economics/0957-capability-token-format.md:1134
-roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1392
+roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1463
 roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:163
 roles /	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 roles marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:997
-roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1388
-roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1386
+roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1459
+roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1457
 roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1255
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:630
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:634

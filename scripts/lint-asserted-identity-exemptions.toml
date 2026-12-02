@@ -21,6 +21,14 @@
 # --------------------------------------------------------------------------
 
 [[exemption]]
+file = "crates/octo-capability-issuer-node/src/handlers/revoke.rs"
+field = "RevokeRequest::revoked_by_did"
+rule = "RFC-0976 Rule G5"
+reason = "The revocation request carries the revoker's public key beside the DID, and the binding is checked before anything is written: `RevocationRecord::check` derives the canonical DID from the key and refuses a record that names another identity (RFC-0977 Amendment 2, Rule R8). The registry's authority check then compares the revoker with the capability's holder. Nothing asserted is stored -- the row's DID is the one the key derives."
+reviewer = "RFC-0977 implementation"
+reviewed_on = "2026-12-01"
+
+[[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
 field = "RevokeRequest::canonical_did"
 rule = "RFC-0976 Rule G5"

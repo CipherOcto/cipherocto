@@ -172,6 +172,14 @@ glass_pumpkin = { path = "vendor/glass_pumpkin" }
 # [[stoolap-general-purpose-db]] Path B (cipherocto embeds stoolap as SQL
 # substrate; schema is cipherocto's responsibility). Pinned commit must
 # match the ask-settlement migration expectations.
+# The `sync` feature is the fork's replication surface: it builds the
+# `DatabaseSyncAdapter` the cipherocto sync engine drives, and it is what
+# makes a **file-backed** database openable with the sync enabled
+# (RFC-0977 Amendment 1: the registry's own file is the unit the row
+# channel replicates). It is enabled by the crates that need it —
+# `octo-storage-core` — not here: a patch entry names the source, not the
+# features a consumer asks for.
+#
 stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql" }
 
 # The cipherocto fork of stoolap (`cipherocto/stoolap@feat/blockchain-sql`)
@@ -181,6 +189,13 @@ stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockc
 # NO `skipping duplicate package octo-sync` warning on every build.
 [patch."https://github.com/CipherOcto/cipherocto"]
 octo-sync = { path = "octo-sync" }
+# `octo-protocol` — the fork's authority check reaches the revocation
+# record's canonical bytes through it (RFC-0978 Rule R18). Two copies of
+# the crate would mean **two encodings**, and the substrate would refuse a
+# genuine revocation — a refusal that looks exactly like a forgery. The
+# patch makes the fork and the tree agree on one copy, and therefore on one
+# encoding.
+octo-protocol = { path = "crates/octo-protocol" }
 # `octo-determin` — local path override for mission `0105-v` so the
 # new `asset_id_for` fn (RFC-0105 v2.0) lands + is consumable by TV in
 # `crates/octo-vault/tests/test_vectors.rs` without forcing a remote

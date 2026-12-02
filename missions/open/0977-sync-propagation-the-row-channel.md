@@ -117,36 +117,36 @@ Missions that build on this one:
 
 - [x] The build resolves to **exactly one** `stoolap` package, and `Cargo.lock` says
       so; the two dead rev-pinned declarations are gone. **Done 2026-11-29.**
-- [ ] A file-backed database can be opened with the sync enabled through the storage
+- [x] A file-backed database can be opened with the sync enabled through the storage
       substrate, and a consumer can hold one.
-- [ ] The trait's doc-comment table lists every method the trait declares, and the
+- [x] The trait's doc-comment table lists every method the trait declares, and the
       count in the prose matches the trait; RFC-0862's count is corrected with it.
-- [ ] The registry opens its **own** file, whose migration catalog holds exactly
+- [x] The registry opens its **own** file, whose migration catalog holds exactly
       `holder_registry` and `revocation_events`, and nothing else.
-- [ ] The registry's catalog uses its **own tracker table** — `registry_schema_version` —
+- [x] The registry's catalog uses its **own tracker table** — `registry_schema_version` —
       and not the substrate's `cipherocto_schema_version`. The two catalogs number
       their migrations independently, and a shared tracker makes the registry's first
       migration look already applied.
-- [ ] The quota-router catalog file — holding the `outbox` table with its bearer
+- [x] The quota-router catalog file — holding the `outbox` table with its bearer
       capsule, and the LiteLLM and SCIM personal-data tables — is **not** on the sync
       allowlist, and no table in it may be.
-- [ ] A migration creates `revocation_events`, keyed by the content address, with
+- [x] A migration creates `revocation_events`, keyed by the content address, with
       `UNIQUE (cap_root_hash)` and a conflict-tolerant insert, and the same change
       drops the holder table's `revoked_at_millis_unix` column.
-- [ ] `revoke` writes an event row and updates nothing; no registry row has an update
+- [x] `revoke` writes an event row and updates nothing; no registry row has an update
       path.
-- [ ] `apply_gossip_record` and `serialize_for_gossip` are **deleted**, not deprecated.
-- [ ] The wallet's capability GC sweep takes its revocation input from the revocation
+- [x] `apply_gossip_record` and `serialize_for_gossip` are **deleted**, not deprecated.
+- [x] The wallet's capability GC sweep takes its revocation input from the revocation
       events table, and not from the holder record's removed field: a GC that reads a
       removed field has no input, and a revoked capability that is collected is a
       capability that revives.
-- [ ] The outbox's same-transaction note is corrected: it describes an atomicity that no
+- [x] The outbox's same-transaction note is corrected: it describes an atomicity that no
       code implements, and the split ends the aspiration it states.
-- [ ] The allowlist lint fails the build when a table is added to a synced file's
+- [x] The allowlist lint fails the build when a table is added to a synced file's
       migration catalog without being allowlisted.
-- [ ] Every database file in the tree appears in RFC-0977's tier table with its tables
+- [x] Every database file in the tree appears in RFC-0977's tier table with its tables
       listed, and the table matches the catalogs.
-- [ ] RFC-0977's amendments are applied to RFC-0957-A1 and RFC-0862, each replacement
+- [x] RFC-0977's amendments are applied to RFC-0957-A1 and RFC-0862, each replacement
       in MUST form where the amended text is normative, and each amended section named
       as it exists in the target document.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

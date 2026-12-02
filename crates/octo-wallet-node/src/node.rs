@@ -896,10 +896,20 @@ mod tests {
             out.response_payload_kind,
             Some(octo_protocol::payload_kind::WALLET_MINT_RESPONSE)
         );
-        // The registry the node was configured with now holds a record.
+        // The registry the node was configured with is reachable, and it
+        // answers a lookup.
+        //
+        // The assertion is a **lookup**, not a `sync_peers()` call: the
+        // registry's rows travel over the row channel, and `sync_peers` is
+        // gone with it (RFC-0977 Amendment 1). A stub that returned `Ok(())`
+        // claimed a propagation that did not happen.
+        //
+        // The *record* the mint wrote is asserted by the mint handler's own
+        // test, which knows the record's `cap_root_hash` (it is computed
+        // from the wire, not from the request's capability id).
         assert!(
-            registry.sync_peers().is_ok(),
-            "registry reachable from the node config"
+            registry.lookup(&[0xab; 32]).is_ok(),
+            "the registry the node was configured with answers a lookup"
         );
     }
 

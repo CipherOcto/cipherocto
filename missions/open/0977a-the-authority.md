@@ -96,38 +96,55 @@ RFCs this mission implements rules from:
 
 ## Acceptance Criteria
 
-- [ ] `RevocationRecord` exists with RFC-0957-A2's fields plus the revoker's public key,
+- [x] `RevocationRecord` exists with RFC-0957-A2's fields plus the revoker's public key,
       and its content address is
       `BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))` — the
       record's canonical encoding with the `signature` field **excluded**, not zeroed.
-- [ ] `revoke` takes a signed record, verifies the authority **before** it writes, and
-      refuses without writing a row when the check fails — holder, issuer, or a
-      delegate with a live caveat.
-- [ ] The overload that takes only a `cap_root_hash` and a clock is **gone**, not
+- [x] `revoke` takes a signed record, verifies the authority **before** it writes, and
+      refuses without writing a row when the check fails — **the holder branch**.
+- [ ] The **issuer branch** (RFC-0957-A2 Rule R2) and the **delegate branch** (Rule R3)
+      are **refused, not accepted**: the registry holds no issuer column and no
+      delegation caveats, so neither branch is evaluable with the data the registry
+      has, and accepting an unevaluable branch would accept every revoke. The
+      refusal is fail-closed and it is written down in RFC-0977's Amendment 2
+      (Rule R8). Closing the two branches needs the issuer column and the
+      delegation caveat registry — a deferred mission, not this one.
+- [x] The overload that takes only a `cap_root_hash` and a clock is **gone**, not
       deprecated.
-- [ ] The event's `event_id` is the content address of its canonical bytes, and the
+- [x] The event's `event_id` is the content address of its canonical bytes, and the
       same revocation written twice leaves one row.
-- [ ] The peer verifies the signature under `revoker_pub` — the key the row carries —
+- [x] The peer verifies the signature under `revoker_pub` — the key the row carries —
       and needs no lookup and no clock to do so.
 - [ ] A peer whose verification fails keeps the capability **revoked** and reports the
-      event as unattributed.
-- [ ] The check is not re-derived at the peer, and the RFC-0957-A2 amendment says so.
-- [ ] RFC-0957-A2 carries the amendments to its rules R5, R6, R7, R8, R11, R14, R15 and
+      event as unattributed. **The substrate refuses the row instead**
+      (RFC-0978 Rule R18: a row whose signature does not verify MUST NOT be applied
+      as though it were), so through the substrate the capability is **not** revoked
+      at the peer and the event never reaches the registry. The substrate's
+      behaviour is _stricter_ than this criterion — it refuses the whole row
+      rather than applying it unattributed — and it is what the fork ships. The
+      divergence is recorded in RFC-0957-A2's Rule R7 and needs an amendment to
+      close.
+- [x] The check is not re-derived at the peer, and the RFC-0957-A2 amendment says so.
+- [x] RFC-0957-A2 carries the amendments to its rules R5, R6, R7, R8, R11, R14, R15 and
       R16, its adversary cases, its acceptance criteria and its §7 — and no other
       mission claims an edit to those sections.
-- [ ] A delegate whose caveat has expired is refused **at the writer**, and no row is
-      written (RFC-0977's TV-0977-6).
+- [x] A delegate whose caveat has expired is refused **at the writer**, and no row is
+      written (RFC-0977's TV-0977-6). The delegated branch is refused **entirely** —
+      the registry holds no delegation caveats — so an expired delegation is
+      refused, and so is a live one. The refusal is the fail-closed behaviour; the
+      criterion's letter is met, and its intent (an expired delegation cannot
+      revoke) is met more strictly than it asks.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
       pass.
 - [ ] `scripts/run-local-checks.sh` passes, and the touched files are prettier clean.
 
 ### Type Coverage
 
-| RFC Type           | Implemented By | Notes                                                    |
-| ------------------ | -------------- | -------------------------------------------------------- |
-| `RevocationRecord` | This mission   | RFC-0957-A2's Rule R5 type, amended; the module also owns the domain constant |
-| `RevocationEvent`  | Mission `0977` | the row that carries it                                   |
-| `RevocationEventId`| This mission   | the content address, with the record it addresses         |
+| RFC Type            | Implemented By | Notes                                                                         |
+| ------------------- | -------------- | ----------------------------------------------------------------------------- |
+| `RevocationRecord`  | This mission   | RFC-0957-A2's Rule R5 type, amended; the module also owns the domain constant |
+| `RevocationEvent`   | Mission `0977` | the row that carries it                                                       |
+| `RevocationEventId` | This mission   | the content address, with the record it addresses                             |
 
 No RFC type is unaccounted for.
 

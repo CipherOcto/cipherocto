@@ -296,6 +296,21 @@ jobs:
       - name: Lint asserted identity strings on protocol input types
         run: python3 scripts/lint-asserted-identity.py
 
+      # RFC-0977 Rule T6: the set of tables that may live in a **synced**
+      # file is an allowlist, and a lint over the migration catalogs fails
+      # the build when a table is added to a synced file without being
+      # allowlisted.
+      #
+      # The rule is load-bearing rather than documentation: the WAL is
+      # table-agnostic, so opening a file with the sync enabled replicates
+      # EVERY row of EVERY table in it. The registry's file is the only
+      # synced file, and it holds exactly `holder_registry` and
+      # `revocation_events`; the quota-router catalog — with the `outbox`
+      # table whose payload carries a bearer capsule, and the LiteLLM and
+      # SCIM personal-data tables — is local and never may be.
+      - name: Lint the sync allowlist
+        run: python3 scripts/lint-sync-allowlist.py
+
       - name: Run Python format checks
         run: |
           black --check . || true

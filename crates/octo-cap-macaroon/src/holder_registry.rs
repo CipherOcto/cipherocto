@@ -1,13 +1,32 @@
-//! `HolderRegistry` trait (RFC-0957-A1 §Algorithms).
+//! `HolderRegistry` trait (RFC-0957-A1 §Algorithms, as amended by RFC-0977).
 //!
-//! Abstract catalog with 6 methods: `lookup`, `lookup_by_ask`, `lookup_active`,
-//! `insert`, `revoke`, `sync_peers`. Reference impl: `StoolapHolderRegistry`.
+//! Abstract catalog with 7 methods: `lookup`, `lookup_by_ask`, `lookup_active`,
+//! `insert`, `insert_dual`, `revoke`, `is_revoked`. Reference impl:
+//! `StoolapHolderRegistry`.
+//!
+//! # What RFC-0977 changed here
+//!
+//! - **`revoke` takes a signed record**, and the authority check is a
+//!   precondition of the write (RFC-0957-A2 Rule R8). The overload that took
+//!   only a key and a clock is gone: it could not carry the authority, and a
+//!   revoke any caller may invoke is not an authority.
+//! - **A revocation is a row, not a field.** The holder record carries no
+//!   revocation state, and `is_revoked` answers from the `revocation_events`
+//!   row.
+//! - **`sync_peers` is gone.** The registry's rows travel over the row
+//!   channel (RFC-0862), not over a gossip fan-out, and a stub that returned
+//!   `Ok(())` claimed a propagation that did not happen.
+//! - **`serialize_for_gossip` and `apply_gossip_record` are gone.** A plain
+//!   holder record from a peer carries neither a signature nor an authority,
+//!   and the channel that carried them is the one that is retired.
 
 use thiserror::Error;
 
 use crate::clock::Clock;
 use crate::holder_kind::HolderKind;
 use crate::holder_record::HolderRecord;
+use crate::revocation::RevocationEventId;
+use octo_protocol::revocation::RevocationRecord;
 
 /// Registry errors.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -27,6 +46,14 @@ pub enum RegistryError {
     /// Clock was not provided where required.
     #[error("clock required but not provided")]
     ClockRequired,
+    /// The revocation record does not check out: the signature does not
+    /// verify, or the record names an identity its key does not derive.
+    #[error("the revocation record does not check out: {0}")]
+    RevocationInvalid(String),
+    /// The revoker is not authorized to revoke this capability, and no row
+    /// was written (RFC-0957-A2 Rule R4).
+    #[error("the revoker is not authorized to revoke this capability: {0}")]
+    AuthorityNotEstablished(String),
 }
 
 /// Per RFC-0957-A1 §Algorithms. Authoritative trait.
@@ -43,6 +70,10 @@ pub trait HolderRegistry: Send + Sync {
 
     /// Look up a record and verify it is currently ACTIVE (not revoked, not expired).
     /// Returns `Ok(None)` if the record is missing OR revoked OR expired.
+    ///
+    /// **The revocation is answered from the event row**, not from the
+    /// holder record: the record carries no revocation state, so an
+    /// implementation answers this from `is_revoked`.
     fn lookup_active(
         &self,
         cap_root_hash: &[u8; 32],
@@ -68,42 +99,37 @@ pub trait HolderRegistry: Send + Sync {
         self.insert(capability)
     }
 
-    /// Revoke a record. Sets `revoked_at_millis_unix = Some(current_millis_unix)`.
-    /// Idempotent: revoking an already-revoked record is a no-op.
-    fn revoke(&self, cap_root_hash: &[u8; 32], clock: &dyn Clock) -> Result<(), RegistryError>;
-
-    /// Sync registry state with the configured peer set (RFC-0862).
-    fn sync_peers(&self) -> Result<(), RegistryError>;
-
-    /// RFC-0957-A1 §G5: serialize a single record for cross-node gossip
-    /// fan-out. Returns canonical JSON bytes (RFC-0126). Default impl
-    /// serializes via [`HolderRecord::canonical_ser`].
+    /// Revoke a capability by writing a **revocation event row**.
+    ///
+    /// The record is **signed**, and the authority check is a **precondition
+    /// of the write**: a revoke whose revoker is not authorized writes no row
+    /// and leaves the capability active (RFC-0957-A2 Rule R8, RFC-0977
+    /// Amendment 2).
+    ///
+    /// The write is idempotent: the event's primary key is the content
+    /// address of the record's unsigned bytes, so the same revocation written
+    /// twice is one row and the second write is a no-op (Rule R11).
     ///
     /// # Errors
-    /// Returns `RegistryError::Storage` if serialization fails.
-    fn serialize_for_gossip(&self, cap_root_hash: &[u8; 32]) -> Result<Vec<u8>, RegistryError> {
-        let record = self.lookup(cap_root_hash)?.ok_or_else(|| {
-            RegistryError::Storage(format!("record not found: {cap_root_hash:?}"))
-        })?;
-        record
-            .canonical_ser()
-            .map_err(|e| RegistryError::Storage(format!("canonical_ser: {e}")))
-    }
+    /// Returns `RegistryError::RevocationInvalid` when the record does not
+    /// check out, and `RegistryError::AuthorityNotEstablished` when the
+    /// revoker is not authorized. Neither writes a row.
+    fn revoke(&self, record: &RevocationRecord) -> Result<(), RegistryError>;
 
-    /// RFC-0957-A1 §G5: apply a record received via cross-node gossip.
-    /// Default impl deserializes the bytes via [`HolderRecord::canonical_de`]
-    /// then inserts via [`Self::insert`]. Implementations MAY override
-    /// with batch / atomic apply paths.
+    /// Whether a revocation event exists for this capability.
     ///
-    /// # Errors
-    /// Returns `RegistryError::Storage` if deserialization fails, or
-    /// `AlreadyExists` if the record is already present (gossip is
-    /// idempotent on content-addressable PK).
-    fn apply_gossip_record(&self, bytes: &[u8]) -> Result<(), RegistryError> {
-        let record = HolderRecord::canonical_de(bytes)
-            .map_err(|e| RegistryError::Storage(format!("canonical_de: {e}")))?;
-        self.insert(record)
-    }
+    /// The read predicate, in one line: a capability is revoked **iff** a
+    /// revocation event row exists for it (RFC-0977 §Algorithms).
+    fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError>;
+
+    /// The revocation event for a capability, if the registry holds one.
+    ///
+    /// The row is returned with the record it carries, so a peer that
+    /// applies the row can check the signature without a lookup.
+    fn revocation_event(
+        &self,
+        cap_root_hash: &[u8; 32],
+    ) -> Result<Option<(RevocationEventId, RevocationRecord)>, RegistryError>;
 }
 
 #[cfg(test)]

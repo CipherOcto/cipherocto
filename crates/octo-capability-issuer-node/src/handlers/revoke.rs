@@ -35,51 +35,79 @@
 //! consistency gossip for revocation propagation across nodes is a separate
 //! concern (RFC-0957-A1 revocation sync — not yet spec'd).
 //!
-//! ## Authorization for the revoke itself is unspecified, not unimplemented
+//! ## The authorization for the revoke is now **carried by the request**
 //!
-//! **Any caller that reaches this payload kind can revoke any capability this
-//! node knows.** The envelope's own signature and TTL are checked upstream in
-//! the dispatcher, but nothing ties the signer to the capability being revoked.
+//! The request carries a **signed revocation record**, and the registry's
+//! authority check is a **precondition of the write** (RFC-0957-A2 Rule R8,
+//! RFC-0977 Amendment 2). A revoke whose revoker is not authorized writes no
+//! row and leaves the capability active.
 //!
-//! This was previously documented here as needing "RFC-0965 `RevocationCaveat`
-//! issued by the original issuer or a higher-authority governance capability".
-//! **RFC-0965 does not mention revocation at all** — zero occurrences — and
-//! discriminator `0x1A` is in its *reserved* range, not allocated. The same
-//! phantom citation appeared in two claimed missions. It made an undesigned
-//! security boundary look like an implementation backlog item.
+//! This closes the boundary this handler used to document. The old request
+//! carried only the capability's key, so **any caller that reached this
+//! payload kind could revoke any capability this node knew**. The envelope's
+//! own signature and TTL are checked upstream in the dispatcher, but nothing
+//! tied the signer to the capability being revoked.
 //!
-//! What the RFCs actually say:
+//! Two RFCs said so, and the tree said it differently from them:
 //!
-//! - RFC-0957-A1 specifies the **mechanism** — `revoke(cap_root_hash, clock)`,
-//!   idempotent, `revoked_at_millis_unix` — and `lookup_active` refuses a
-//!   revoked record. That is implemented and correct.
 //! - RFC-0957-A1 §Roles and Authorities gives the **Token Issuer** the
 //!   authority "mint + revoke + register". That is a role statement, not a
-//!   request rule: it says the issuer may revoke, not how a request proves the
-//!   sender is the issuer.
-//! - **No RFC specifies who may invoke a revoke.** There is no `Revocation`
-//!   variant in `Caveat` (the enum is `#[non_exhaustive]` and has none), and no
-//!   discriminator allocated for one.
+//!   request rule: it says the issuer may revoke, not how a request proves
+//!   the sender is the issuer.
+//! - **No RFC allocated a caveat for a delegation**, so a delegate's revoke
+//!   had no shape to arrive in. RFC-0957-A2 §3.3 allocates the caveat; the
+//!   registry holds no delegation registry, so the delegated branch is
+//!   refused rather than accepted (see the registry's authority check).
 //!
-//! So this is an unspecified security boundary rather than a missing feature,
-//! and closing it needs an RFC that allocates the caveat and states the rule.
-//! Filed as a deferred mission for that reason. Until it lands, the honest state
-//! is what this doc says: revocation works, and it is not gated.
+//! The **holder's** branch is the one that works: the holder signs the
+//! record's content address with its own key, the record carries the
+//! holder's canonical DID, and the registry compares the two through
+//! `identity_dids_equal_checked` (RFC-0873 Rule F4).
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use octo_cap_macaroon::{Clock, HolderRegistry};
+use octo_cap_macaroon::HolderRegistry;
+use octo_protocol::revocation::RevocationRecord;
 use octo_protocol::ProtocolError;
 
 use super::HandlerOutput;
 
 /// Request payload for `CAPABILITY_REVOKE`.
 ///
-/// Wire form: borsh (`cap_root_hash`).
-#[derive(Clone, Copy, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
+/// Wire form: borsh — the signed revocation record's fields.
+///
+/// The request **is** the record. The capability's key alone cannot be
+/// revoked: a revoke that carries no authority is a revoke any caller may
+/// invoke (RFC-0957-A2 Rule R8).
+#[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
 pub struct RevokeRequest {
     /// 32-byte registry primary key (`cap_root_hash`). The holder computes it
     /// from its own macaroon via `compute_cap_root_hash_from_wire`.
     pub cap_root_hash: [u8; 32],
+    /// The revoker's **canonical** DID.
+    pub revoked_by_did: String,
+    /// The revoker's Ed25519 public key — the signature is verified under it.
+    pub revoker_pub: [u8; 32],
+    /// When the revocation was made, in unix milliseconds.
+    pub revoked_at_millis_unix: u64,
+    /// The revoker's signature over the record's content address.
+    pub signature: [u8; 64],
+}
+
+impl RevokeRequest {
+    /// The record the request carries.
+    ///
+    /// # Errors
+    /// Returns `ProtocolError::AuthorizationFailed` if the record cannot be
+    /// assembled.
+    pub fn to_record(&self) -> Result<RevocationRecord, ProtocolError> {
+        Ok(RevocationRecord {
+            cap_root_hash: self.cap_root_hash,
+            revoked_by_did: octo_ident::WireDid::new(self.revoked_by_did.clone()),
+            revoker_pub: self.revoker_pub,
+            revoked_at_millis_unix: self.revoked_at_millis_unix,
+            signature: octo_protocol::authorization::Ed25519SignatureBytes(self.signature),
+        })
+    }
 }
 
 impl RevokeRequest {
@@ -112,19 +140,20 @@ pub struct RevokeResponse {
 
 /// `CAPABILITY_REVOKE` handler.
 ///
-/// Holds the node's registry and clock: RFC-0957-A1 §Roles and Authorities
-/// gives the Token Issuer the authority to revoke, and §HolderRegistry takes
-/// the clock by injection rather than reading one internally.
+/// Holds the node's registry. It holds **no clock**: the revocation's
+/// timestamp is the **revoker's** wall clock, it rides in the record, and it
+/// is informational — the writer's LSN orders rows (RFC-0977 §Determinism
+/// Requirements). A writer that read a clock would put one in the write
+/// path.
 pub struct RevokeHandler<'a> {
     registry: &'a dyn HolderRegistry,
-    clock: &'a dyn Clock,
 }
 
 impl<'a> RevokeHandler<'a> {
-    /// Construct a `RevokeHandler` bound to a registry and a clock.
+    /// Construct a `RevokeHandler` bound to a registry.
     #[must_use]
-    pub const fn new(registry: &'a dyn HolderRegistry, clock: &'a dyn Clock) -> Self {
-        Self { registry, clock }
+    pub const fn new(registry: &'a dyn HolderRegistry) -> Self {
+        Self { registry }
     }
 
     /// Revoke the capability named by `req` in this node's registry.
@@ -143,8 +172,14 @@ impl<'a> RevokeHandler<'a> {
 
         let mut revoked = false;
         if known {
+            // The registry checks the record and the revoker's authority, and
+            // writes the revocation **event row**. A failure writes no row
+            // and leaves the capability active.
+            let record = req.to_record().map_err(|e| {
+                ProtocolError::AuthorizationFailed(format!("revocation record: {e}"))
+            })?;
             self.registry
-                .revoke(&req.cap_root_hash, self.clock)
+                .revoke(&record)
                 .map_err(|e| ProtocolError::AuthorizationFailed(format!("registry revoke: {e}")))?;
             revoked = true;
         }
@@ -178,26 +213,62 @@ mod tests {
 
     use octo_cap_macaroon::holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
     use octo_cap_macaroon::{FixedClock, HolderKind};
+    use octo_ident::did_forms::canonical_did_from_key;
+    use octo_protocol::authorization::Ed25519SignatureBytes;
+    use octo_wallet::ed25519_dalek::{Signer, SigningKey};
 
     fn sample_registry() -> Arc<dyn HolderRegistry> {
         Arc::new(octo_ident_storage::StoolapHolderRegistry::open_in_memory().unwrap())
     }
 
-    const HOLDER_PUB: [u8; 32] = [0x77; 32];
+    /// The holder's key pair, fixed by the seed.
+    fn holder_key(seed: u8) -> [u8; 32] {
+        SigningKey::from_bytes(&[seed; 32])
+            .verifying_key()
+            .to_bytes()
+    }
 
-    fn register(reg: &dyn HolderRegistry, cap_root_hash: [u8; 32]) -> HolderRecord {
+    /// Register a capability whose holder is the party the seed fixes.
+    ///
+    /// The holder's DID is the **canonical** DID of its key: that is the
+    /// shape the registry's authority check compares against.
+    fn register(reg: &dyn HolderRegistry, cap_root_hash: [u8; 32], seed: u8) -> HolderRecord {
+        let pub_key = holder_key(seed);
+        let did = canonical_did_from_key(&pub_key);
         let record = HolderRecord::from_capability(
             &CapabilityTokenLike {
                 cap_root_hash,
                 class: CapabilityClass::V1,
             },
-            &HOLDER_PUB,
-            "did:octo:zRevokeHolder",
+            &pub_key,
+            did.as_str(),
             None,
             0,
         );
         reg.insert(record.clone()).expect("insert");
         record
+    }
+
+    /// A signed revocation request, made by the party the seed fixes.
+    fn signed_request(cap_root_hash: [u8; 32], seed: u8) -> RevokeRequest {
+        let signing = SigningKey::from_bytes(&[seed; 32]);
+        let pub_key = signing.verifying_key().to_bytes();
+        let mut record = RevocationRecord {
+            cap_root_hash,
+            revoked_by_did: canonical_did_from_key(&pub_key),
+            revoker_pub: pub_key,
+            revoked_at_millis_unix: 1_700_000_500_000,
+            signature: Ed25519SignatureBytes([0u8; 64]),
+        };
+        let address = record.content_address();
+        record.signature = Ed25519SignatureBytes::from_signature(&signing.sign(address.as_bytes()));
+        RevokeRequest {
+            cap_root_hash: record.cap_root_hash,
+            revoked_by_did: record.revoked_by_did.as_str().to_owned(),
+            revoker_pub: record.revoker_pub,
+            revoked_at_millis_unix: record.revoked_at_millis_unix,
+            signature: record.signature.0,
+        }
     }
 
     fn response_from(out: &HandlerOutput) -> RevokeResponse {
@@ -210,46 +281,41 @@ mod tests {
 
     #[test]
     fn revoke_request_borsh_round_trip() {
-        let req = RevokeRequest {
-            cap_root_hash: [0xab; 32],
-        };
+        let req = signed_request([0xab; 32], 0x77);
         let bytes = req.to_borsh().unwrap();
         let back = RevokeRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
     }
 
-    /// Revoking a registered capability marks it revoked **in the registry**,
-    /// which is the whole point. The previous stub asserted `acknowledged` on a
-    /// response and touched nothing.
+    /// Revoking a registered capability writes a **revocation event row**,
+    /// which is the whole point. The holder row is not touched: it carries no
+    /// revocation state, and it is never updated.
     #[test]
-    fn revoking_a_registered_capability_marks_the_registry_record_revoked() {
+    fn revoking_a_registered_capability_writes_a_revocation_event_row() {
         let reg = sample_registry();
-        let clock = FixedClock::new(1_700_000_500_000);
         let cap_root_hash = [0x42; 32];
-        let record = register(&*reg, cap_root_hash);
-        assert!(
-            record.revoked_at_millis_unix.is_none(),
-            "fresh record is live"
-        );
+        register(&*reg, cap_root_hash, 0x77);
 
-        let out = RevokeHandler::new(&*reg, &clock)
-            .handle(&RevokeRequest { cap_root_hash })
+        let out = RevokeHandler::new(&*reg)
+            .handle(&signed_request(cap_root_hash, 0x77))
             .expect("revoke");
 
         assert!(
             response_from(&out).revoked,
             "a known capability must report revoked"
         );
+        assert!(
+            reg.is_revoked(&cap_root_hash).expect("is_revoked"),
+            "the registry must hold the revocation event row"
+        );
 
+        // The holder row is still there, and it is **unchanged**: the
+        // revocation is a row of its own.
         let after = reg
             .lookup(&cap_root_hash)
             .expect("lookup")
             .expect("still present");
-        assert_eq!(
-            after.revoked_at_millis_unix,
-            Some(1_700_000_500_000),
-            "the registry row must carry the revocation timestamp"
-        );
+        assert_eq!(after.cap_root_hash, cap_root_hash);
     }
 
     /// A revoked capability is no longer active. This is the property that
@@ -260,7 +326,7 @@ mod tests {
         let reg = sample_registry();
         let clock = FixedClock::new(1_700_000_500_000);
         let cap_root_hash = [0x43; 32];
-        register(&*reg, cap_root_hash);
+        register(&*reg, cap_root_hash, 0x77);
         assert!(
             reg.lookup_active(&cap_root_hash, &clock)
                 .expect("active")
@@ -268,8 +334,8 @@ mod tests {
             "a freshly registered capability is active"
         );
 
-        RevokeHandler::new(&*reg, &clock)
-            .handle(&RevokeRequest { cap_root_hash })
+        RevokeHandler::new(&*reg)
+            .handle(&signed_request(cap_root_hash, 0x77))
             .expect("revoke");
 
         assert!(
@@ -285,15 +351,34 @@ mod tests {
     #[test]
     fn revoking_an_unknown_capability_reports_not_revoked() {
         let reg = sample_registry();
-        let clock = FixedClock::new(1_700_000_500_000);
-        let out = RevokeHandler::new(&*reg, &clock)
-            .handle(&RevokeRequest {
-                cap_root_hash: [0xde; 32],
-            })
+        let out = RevokeHandler::new(&*reg)
+            .handle(&signed_request([0xde; 32], 0x77))
             .expect("unknown revoke is an answer, not an error");
         assert!(
             !response_from(&out).revoked,
             "a capability this registry never registered cannot have been revoked"
+        );
+    }
+
+    /// **The authority check.** A revoke signed by somebody who is not the
+    /// holder is refused, and nothing is written. The old handler let any
+    /// caller revoke any capability this node knew.
+    #[test]
+    fn a_revoke_by_a_stranger_is_refused() {
+        let reg = sample_registry();
+        let cap_root_hash = [0x46; 32];
+        register(&*reg, cap_root_hash, 0x77);
+
+        let err = RevokeHandler::new(&*reg)
+            .handle(&signed_request(cap_root_hash, 0x99))
+            .expect_err("a stranger's revoke must be refused");
+        assert!(
+            err.to_string().contains("not authorized"),
+            "the refusal must name the authority, got: {err}"
+        );
+        assert!(
+            !reg.is_revoked(&cap_root_hash).expect("is_revoked"),
+            "a refused revoke must leave the capability active"
         );
     }
 
@@ -302,19 +387,15 @@ mod tests {
     #[test]
     fn revoking_twice_still_reports_revoked() {
         let reg = sample_registry();
-        let clock = FixedClock::new(1_700_000_500_000);
         let cap_root_hash = [0x44; 32];
-        register(&*reg, cap_root_hash);
-        let handler = RevokeHandler::new(&*reg, &clock);
-        let req = RevokeRequest { cap_root_hash };
+        register(&*reg, cap_root_hash, 0x77);
+        let handler = RevokeHandler::new(&*reg);
+        let req = signed_request(cap_root_hash, 0x77);
         assert!(response_from(&handler.handle(&req).unwrap()).revoked);
         assert!(
             response_from(&handler.handle(&req).unwrap()).revoked,
             "revoke is idempotent, so the second call still reports revoked"
         );
-        // The first timestamp stands — no un-revoke, no rewrite.
-        let after = reg.lookup(&cap_root_hash).unwrap().unwrap();
-        assert_eq!(after.revoked_at_millis_unix, Some(1_700_000_500_000));
     }
 
     /// Revocation is recorded under the holder's `HolderKind`, so a record of
@@ -322,11 +403,10 @@ mod tests {
     #[test]
     fn revocation_preserves_the_record_kind_and_holder() {
         let reg = sample_registry();
-        let clock = FixedClock::new(1_700_000_500_000);
         let cap_root_hash = [0x45; 32];
-        let record = register(&*reg, cap_root_hash);
-        RevokeHandler::new(&*reg, &clock)
-            .handle(&RevokeRequest { cap_root_hash })
+        let record = register(&*reg, cap_root_hash, 0x77);
+        RevokeHandler::new(&*reg)
+            .handle(&signed_request(cap_root_hash, 0x77))
             .expect("revoke");
         let after = reg.lookup(&cap_root_hash).unwrap().unwrap();
         assert_eq!(after.kind, HolderKind::V1);

@@ -243,16 +243,32 @@ mod tests {
             Ok(())
         }
 
-        fn revoke(&self, cap_root_hash: &[u8; 32], clock: &dyn Clock) -> Result<(), RegistryError> {
+        fn revoke(
+            &self,
+            record: &octo_protocol::revocation::RevocationRecord,
+        ) -> Result<(), RegistryError> {
             self.revoked
                 .lock()
                 .unwrap()
-                .insert(*cap_root_hash, clock.unix_millis());
+                .insert(record.cap_root_hash, record.revoked_at_millis_unix);
             Ok(())
         }
 
-        fn sync_peers(&self) -> Result<(), RegistryError> {
-            Ok(())
+        fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError> {
+            Ok(self.revoked.lock().unwrap().contains_key(cap_root_hash))
+        }
+
+        fn revocation_event(
+            &self,
+            _cap_root_hash: &[u8; 32],
+        ) -> Result<
+            Option<(
+                octo_cap_macaroon::revocation::RevocationEventId,
+                octo_protocol::revocation::RevocationRecord,
+            )>,
+            RegistryError,
+        > {
+            Ok(None)
         }
     }
 
@@ -426,7 +442,17 @@ mod tests {
         let m = mint(&[Caveat::AskBinding(ASK)]);
         let reg = TestRegistry::empty();
         register(&reg, &m, Some(ASK));
-        reg.revoke(&m.cap_root_hash, clock().as_ref()).unwrap();
+        // A revocation is a **signed record** now (RFC-0977 Amendment 2).
+        // This test registry does not check the signature - it records what
+        // the record says - so the record's material is only a placeholder.
+        let record = octo_protocol::revocation::RevocationRecord {
+            cap_root_hash: m.cap_root_hash,
+            revoked_by_did: octo_ident::WireDid::new("did:octo:zRevokeTest".to_owned()),
+            revoker_pub: [0x11; 32],
+            revoked_at_millis_unix: clock().unix_millis(),
+            signature: octo_protocol::authorization::Ed25519SignatureBytes([0u8; 64]),
+        };
+        reg.revoke(&record).unwrap();
         let v = verifier(&reg);
 
         assert!(matches!(v.verify(&m.wire), Err(CapError::HolderNotActive)));

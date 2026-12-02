@@ -29,6 +29,10 @@ bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # thiserror for ProtocolError — Layer 1 stable, RFC-0871 §Error Handling.
 thiserror = "1"
+# The tree's canonical scheme (RFC-0126 Part 3) — the revocation record's
+# canonical bytes and its content address are computed with it, so the
+# substrate and this tree agree on one encoding (RFC-0977 Amendment 2).
+octo-determin = { path = "../../determin" }
 # Async-trait for EnvelopeDispatcher trait — production dispatchers are async;
 # tests use the trait's sync surface via dispatch_sync.
 async-trait = "0.1"

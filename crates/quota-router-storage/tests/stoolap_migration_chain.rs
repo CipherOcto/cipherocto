@@ -521,12 +521,15 @@ fn count_canonical_tables(db: &octo_storage_core::Database) -> usize {
     // tables land after v019 in the current catalog).
     const TABLES: &[&str] = &[
         // v001-v008 (asks, indexes, consumed_receipt_index,
-        // settlement_events, holder_registry, outbox, spend_ledger,
-        // did_registry).
+        // settlement_events, outbox, spend_ledger, did_registry).
+        //
+        // `holder_registry` is **not** here: the registry has its own file
+        // and its own migration catalog (`octo_ident_storage::migrations`),
+        // because its rows travel over the row channel and the file is the
+        // unit the channel replicates (RFC-0977 Amendment 1).
         "asks",
         "consumed_receipt_index",
         "settlement_events",
-        "holder_registry",
         "outbox",
         "spend_ledger",
         "did_registry",
@@ -638,11 +641,15 @@ fn migration_chain_v017_then_v018_additive() {
         "v019 must be applied (got versions {versions:?})"
     );
 
-    // Cumulative count of canonical tables = 18 (v001-v008: 7 +
-    // v012: 1 + v017: 4 + v018: 5 + v019: 1 = 18).
+    // Cumulative count of canonical tables = 17 (v001-v008: 6 +
+    // v012: 1 + v017: 4 + v018: 5 + v019: 1 = 17).
+    //
+    // It was 18 until `holder_registry` moved to the registry's own file
+    // and catalog (RFC-0977 Amendment 1): the registry's rows travel over
+    // the row channel, and the file is the unit the channel replicates.
     assert_eq!(
-        count_at_final, 18,
-        "v001..v019 inclusive should yield 18 canonical user tables (got {count_at_final})"
+        count_at_final, 17,
+        "v001..v019 inclusive should yield 17 canonical user tables (got {count_at_final})"
     );
 
     // Additive check: count strictly increased v017 → v018 (no
@@ -730,8 +737,8 @@ fn apply_pending_idempotent() {
     // The load-bearing property is that COUNT stays constant across
     // N idempotent apply_pending calls (already asserted above).
     assert_eq!(
-        first_count, 21,
-        "schema_version row count must equal the number of distinct migration files (21); \
+        first_count, 20,
+        "schema_version row count must equal the number of distinct migration files (20); \
          got {first_count}"
     );
     assert_eq!(

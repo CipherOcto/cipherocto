@@ -140,11 +140,26 @@ impl HolderRegistry for NoopHolderRegistry {
     fn insert(&self, _record: HolderRecord) -> Result<(), RegistryError> {
         Ok(())
     }
-    fn revoke(&self, _pk: &[u8; 32], _clock: &dyn Clock) -> Result<(), RegistryError> {
+    fn revoke(
+        &self,
+        _record: &octo_protocol::revocation::RevocationRecord,
+    ) -> Result<(), RegistryError> {
         Ok(())
     }
-    fn sync_peers(&self) -> Result<(), RegistryError> {
-        Ok(())
+    fn is_revoked(&self, _cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError> {
+        Ok(false)
+    }
+    fn revocation_event(
+        &self,
+        _cap_root_hash: &[u8; 32],
+    ) -> Result<
+        Option<(
+            octo_cap_macaroon::revocation::RevocationEventId,
+            octo_protocol::revocation::RevocationRecord,
+        )>,
+        RegistryError,
+    > {
+        Ok(None)
     }
 }
 

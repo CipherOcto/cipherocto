@@ -162,7 +162,7 @@ What changes if this is implemented:
 - RFC-0977 — the propagation model, whose §Substrate Requirements this use case
   feeds.
 - RFC-0978 — the replicated apply contract, which states the requirement in full as
-  twenty-seven requirements and carries the thirty-nine defects this use case selects
+  twenty-eight requirements and carries the thirty-nine defects this use case selects
   from.
 - RFC-0862 — the row channel this requirement is about.
 

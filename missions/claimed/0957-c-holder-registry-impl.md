@@ -186,7 +186,7 @@ This sub-mission implements (per top-level Type Coverage table):
 
 **Created:**
 
-- `crates/quota-router-storage/migrations/v005__create_holder_registry.sql`
+- `crates/quota-router-storage/migrations/v005__create_holder_registry.sql` (the file was deleted by RFC-0977's Amendment 1, which gave the registry its own file)
 - `crates/quota-router-storage/migrations/v006__create_outbox.sql`
 - `crates/quota-router-storage/src/bearer_capsule_stub.rs`
 - `crates/quota-router-storage/src/clock.rs`

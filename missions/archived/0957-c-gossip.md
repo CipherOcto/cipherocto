@@ -4,7 +4,7 @@
 
 Closed (2026-08-09). Claimed + implemented in commit `pending` (see below). Sub-mission of `missions/claimed/0957-c-holder-registry-impl.md` per `docs/05-process/engineering-rules.md` §Deferred versus unspecified deferral rule (TV5 cross-node mint verifiability).
 
-**Substrate landed:** `serialize_for_gossip` + `apply_gossip_record` trait methods (RFC-0957-A1 §G5) at `crates/quota-router-storage/src/holder_registry.rs` + canonical JSON helpers at `crates/quota-router-storage/src/holder_record.rs` (`HolderRecord::canonical_ser` + `HolderRecord::canonical_de`). Integration test at `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs` (5/5 TV pass: TV5.1 cross-node mint verifiability + TV5.2 idempotent duplicate + TV5.3 missing record error + TV5.4 malformed bytes + TV5.5 revoked record not active). `sync_peers()` trait method kept as no-op stub (registry-wide sync; production wiring deferred to `0959-c3` `NodeTransport` fan-out per RFC-0862).
+**Substrate landed:** `serialize_for_gossip` + `apply_gossip_record` trait methods (RFC-0957-A1 §G5) at `crates/quota-router-storage/src/holder_registry.rs` + canonical JSON helpers at `crates/quota-router-storage/src/holder_record.rs` (`HolderRecord::canonical_ser` + `HolderRecord::canonical_de`). Integration test at `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs (the file was deleted by RFC-0977's Amendment 1, which retired the gossip path)` (5/5 TV pass: TV5.1 cross-node mint verifiability + TV5.2 idempotent duplicate + TV5.3 missing record error + TV5.4 malformed bytes + TV5.5 revoked record not active). `sync_peers()` trait method kept as no-op stub (registry-wide sync; production wiring deferred to `0959-c3` `NodeTransport` fan-out per RFC-0862).
 
 **Design rationale:** `HolderRegistry` lives in Layer B-adjacent (quota-router-storage); adding `&dyn NodeTransport` to `sync_peers()` would couple Layer B → Layer D (forbidden per `docs/architecture/design-principles.md` Layer direction table). Solution: `serialize_for_gossip` + `apply_gossip_record` are transport-agnostic; the test harness wires `tokio::sync::mpsc` as in-process gossip substitute. Production wiring (commit `4ed4ff1f` precedent: `NodeTransport::broadcast`) tracks in `0959-c3`.
 
@@ -31,7 +31,7 @@ Implement the TV5 cross-node mint verifiability integration test deferred from `
 
 ### Integration test (TV5)
 
-- [ ] NEW: `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs` integration test
+- [ ] NEW: `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs (the file was deleted by RFC-0977's Amendment 1, which retired the gossip path)` integration test
 - [ ] Two `StoolapHolderRegistry::open_in_memory()` fixtures (one per node) — pattern demonstrated in `0959-c2-cross-node-delivery` TV7 test
 - [ ] node-A mint: produces `CapabilityToken` + `HolderRecord::from_capability`
 - [ ] node-A gossip: invokes `HolderRegistry::sync_peers()` with the new record (current 0957-c stub returns `Ok(())`; this mission delivers the real impl)
@@ -99,7 +99,7 @@ Single-file mission: 1 integration test + 1 trait method upgrade. Below BLUEPRIN
 - **Trait extension:** added `serialize_for_gossip(&[u8; 32]) -> Result<Vec<u8>, RegistryError>` + `apply_gossip_record(&[u8]) -> Result<(), RegistryError>` to `HolderRegistry` trait with default impls. `sync_peers()` retained as no-op stub for registry-wide fan-out (production wiring tracked in `0959-c3`).
 - **Canonical JSON helpers:** `HolderRecord::canonical_ser()` + `HolderRecord::canonical_de()` use the existing `serde(Serialize, Deserialize)` derives (canonical form per RFC-0126 §canonical JSON for `#[derive(Serialize)]` named-field structs).
 - **Layer discipline preserved:** no new deps added; `quota-router-storage` stays Layer B-adjacent (no `octo-transport` dependency).
-- **Test fixture:** `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs` (NEW, 211 lines) — `TwoNodeFixture` struct + 5 integration tests covering the full gossip pipeline.
+- **Test fixture:** `crates/octo-wallet/tests/holder_registry_cross_node_gossip.rs (the file was deleted by RFC-0977's Amendment 1, which retired the gossip path)` (NEW, 211 lines) — `TwoNodeFixture` struct + 5 integration tests covering the full gossip pipeline.
 - **Net diff:** +228 lines (production: +40 in `holder_record.rs`, +25 in `holder_registry.rs`; tests: +211 in new file). Zero production regressions.
 
 Per `git-workflow` push awaits user instruction. Per `no-line-refs-anywhere` all references use §section-name / symbol form. Per `rfc-referencing-convention` RFCs referenced by number only.

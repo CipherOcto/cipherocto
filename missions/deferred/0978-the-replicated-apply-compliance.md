@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-two requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-seven requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
 metadata:
   node_type: mission
   type: implementation
@@ -30,7 +30,7 @@ Deferred (2026-11-29) — RFC-0978 is a Draft, and the substrate's compliance wi
 its requirements is the fork's work.
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
-twenty-two requirements: the apply now **reports** what it refused instead of
+twenty-seven requirements: the apply now **reports** what it refused instead of
 dropping the entry and reporting success (R9), the crash-recovery path and the
 replicated apply are **separate** rather than one behaviour with a flag on it (R16),
 a replicated `CreateTable` no longer **destroys** the reader's own table (R7), and a
@@ -102,7 +102,7 @@ authority cannot, because the substrate does not yet have the state they assert.
 The mission stays deferred until RFC-0978 is Accepted, and it does not stop being
 the proof.
 
-RFC-0978 states what the substrate's apply path must do: twenty-two requirements
+RFC-0978 states what the substrate's apply path must do: twenty-seven requirements
 that close thirty-nine defects, of which the ones no consumer can see are the worst
 — a range served to a peer with a hole in it and no error, and a relayed row that
 reaches memory before it reaches the log.
@@ -121,7 +121,7 @@ believe
 
 Missions that must be completed before this one:
 
-- **The substrate must meet RFC-0978's requirements R1–R22** (**external** — the
+- **The substrate must meet RFC-0978's requirements R1–R27** (**external** — the
   Stoolap fork, under its own RFC and mission process). The requirement is written
   down in this repository as RFC-0978; the fork's own process has not yet adopted it,
   so the requirement is unmet and this mission stays blocked on it.
@@ -133,7 +133,7 @@ Missions that must be completed before this one:
 ### In Scope
 
 - **The twenty-two vectors.** RFC-0978's §Test Vectors, run against a substrate that
-  claims R1–R22, and each of them either passing or **marked as blocked** with the
+  claims R1–R27, and each of them either passing or **marked as blocked** with the
   reason written in it.
 - **The adapter API the vectors need.** The trait exposes no reader-state read and no
   writer-LSN accessor today, so "the reader holds the writer's state" cannot be

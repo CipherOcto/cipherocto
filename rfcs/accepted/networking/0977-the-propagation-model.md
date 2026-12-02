@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.10) — 2026-11-30.**
+**Accepted (v0.11) — 2026-12-02.**
 
 **Promoted on the maintainer's instruction.** Three rounds of adversarial review ran,
 and the reports are in `docs/reviews/`:
@@ -433,6 +433,14 @@ the dangerous state. What the peer withholds is the **attribution**: it does not
 the revoker, and it reports the event as unattributed. A peer must never use an
 unattributed revocation to accuse a holder.
 
+**Where the check happens.** The peer verifies the row **when it reads the row**: the
+record is rebuilt from the row's own fields, the row's key is checked against the
+record's content address, and the record's signature and its DID binding are checked.
+The registry's `revocation_event` therefore answers with an **attribution** rather than
+with a record: either the record, or the fact that the row could not be attributed and
+why. The revocation itself is unaffected — the row exists, so the capability is revoked
+(Rule F6), and `is_revoked` says so without verifying anything.
+
 The peer writes **nothing** that attributes the revocation to anyone, and the audit
 chain's representation of an unattributed revocation is **out of scope**: the audit
 event has no revoker field, and adding one is a change to RFC-0012 that this RFC does
@@ -556,6 +564,13 @@ break**, under BLUEPRINT §Compatibility: the old shape is deleted in the same c
 with no window and no dual-write period, because there is no deployment to be
 compatible with.
 
+**Both tables are `APPEND ONLY`.** The substrate enforces that in the apply path: an
+append-only table refuses a replicated `DELETE`, a `TRUNCATE` and a `DROP` (Rule S8,
+RFC-0978's Rule R12). The registry's rows are written once and never leave (Rule L1),
+and a channel that can delete a row can delete a revocation. The kind is a property of
+the **schema**, so the refusal does not depend on the peer asking nicely: it holds for
+the writer's rows and the reader's rows alike.
+
 **There is no new envelope payload kind.** The revocation travels as a WAL row, not as
 an envelope payload, so RFC-0871's payload-kind allocation does not apply to it. That is
 a consequence of the one-channel model, and it is why the review's finding about a
@@ -589,9 +604,12 @@ missing `PayloadKindId` is resolved by removal rather than by an allocation.
 1. Apply the row through the adapter (the substrate's contract). The apply is
    idempotent by content and does not advance the watermark on a replay
    (Rules S2, S3).
-2. If the row is a revocation event, verify its signature under revoked_by_did.
-   A failure does NOT un-revoke the capability (Rule F5): the peer withholds the
-   attribution and reports the event as unattributed.
+2. If the row is a revocation event, the peer verifies it **when it reads the
+   row**: the record is rebuilt from the row, the row's key is checked against
+   the record's content address, and the record's signature and its DID binding
+   are checked. A failure does NOT un-revoke the capability (Rule F5): the
+   revocation stands, and the peer withholds the attribution and reports the
+   event as unattributed.
 3. If the row is a holder record, write it as it comes. It carries no revocation
    state, so it cannot clear one (Rules F1, P5).
 ```
@@ -749,7 +767,7 @@ lint enforces, not a claim:
 
 | File (DSN)                          | Tables                                                                                                                                                                                                                                                                                                                                                                                           | Tier                 | Opened with the sync                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------- |
-| The registry file (new, split out)  | `holder_registry`, `revocation_events`                                                                                                                                                                                                                                                                                                                                                           | replicated           | **yes** — the subject of this RFC                                                     |
+| The registry file (new, split out)  | `holder_registry`, `revocation_events`, `registry_schema_version`                                                                                                                                                                                                                                                                                                                                | replicated           | **yes** — the subject of this RFC                                                     |
 | The quota-router catalog file       | `asks`, `chain_metadata`, `consumed_receipt_index`, `did_migration_map`, `did_migration_state`, `did_registry`, `ledger_chain_registry`, `litellm_keys`, `litellm_users`, `litellm_user_vault_link`, `outbox`, `policy_kind_authority`, `policy_registry`, `scim_group_members`, `scim_groups`, `scim_users`, `settlement_events`, `slash_ledger`, `spend_ledger`, `unverified_identity_markers` | local                | **never** — it holds a bearer capsule and personal data                               |
 | The quota-router state-machine file | `asks`, `canonical_receipts`, `cipherocto_migrations`, `consumed_envelopes`, `consumed_receipt_index`, `events_shard_{N}`, `policy_catalog`, `shard_migration_log`, `shard_registry`                                                                                                                                                                                                             | local                | **never**                                                                             |
 | The reputation file                 | `auditor_nonces`, `governance_proofs`, `governance_snapshots`, `reputation_aggregates`, `reputation_anchors`, `reputation_attestations`, `reputation_attestors`, `reputation_events`, `reputation_gossip_seen`, `reputation_recorders`, `schema_migrations`                                                                                                                                      | local                | **never** — its tier is declared by its own RFC                                       |
@@ -1004,6 +1022,19 @@ exists; it is written down so the question is answered when it is asked.
 | TV-0977-15 | A table is added to a synced file's migration catalog without being allowlisted   | the build fails (Rule T6)                                                                                       |
 | TV-0977-16 | The registry file is inspected                                                    | it holds only `holder_registry` and `revocation_events`; no credential-bearing or personal-data table (Rule T2) |
 
+**Where the proofs are.** The vectors above are proved in
+`crates/octo-ident-storage/tests/revocation_proofs.rs`, one test per vector, each
+naming the vector it carries. The two-node proofs run over a **real adapter and a real
+registry file**: the writer's WAL is read through the substrate's `read_wal_range` and
+applied at the peer through the substrate's `apply_wal_entry`, so the thing under test
+is the row channel and not a stand-in for it.
+
+**A blocked vector is a fact.** TV-0977-9 (the snapshot catch-up) and TV-0977-10 (the
+staleness gate) are **blocked on the substrate** — Rule S7's snapshot install and Rule
+S10's per-peer writer-LSN tracking — and the tests say so in their own bodies, with the
+requirement each waits for. They do not pass for the wrong reason, and they are not
+deleted.
+
 ## Alternatives Considered
 
 | Approach                                                          | Pros                                                                                                         | Cons                                                                                                                                                                                                                                         |
@@ -1158,6 +1189,34 @@ the substrate already holds, and it says nothing to a peer that the peer did not
 for. The reader-state read that would make a test vector assertable is deferred, and
 the deferral is recorded in RFC-0978 as an open limb rather than rounded away.
 
+### Amendment 5 — the attribution is separate from the revocation
+
+| amended section                   | the replacement                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §Algorithms, the peer's apply     | _Step 2 MUST verify the row when the peer reads it: the record is rebuilt from the row, the row's key is checked against the record's content address, and the record's signature and its DID binding are checked. A failure MUST NOT un-revoke the capability: the revocation stands and the attribution is withheld (Rule F5)._ |
+| §Data Structures                  | _Both of the registry's tables MUST be declared `APPEND ONLY`. The substrate enforces that in the apply path: an append-only table refuses a replicated `DELETE`, a `TRUNCATE` and a `DROP` (Rule S8, RFC-0978's Rule R12)._                                                                                                      |
+| Rule F5                           | _The peer MUST verify the row when it reads it, and the registry's `revocation_event` MUST answer with an **attribution** — the record, or the fact that the row could not be attributed and why — rather than with a record alone._                                                                                              |
+| §Data Sovereignty, the tier table | _The registry's file holds `holder_registry`, `revocation_events` **and** `registry_schema_version`. The tracker table is the catalog's own bookkeeping, carries no credential material and no personal data, and lives with the tables it tracks because a catalog's tracker and its migrations belong to the same file._        |
+
+**Why the registry's rows do not carry the substrate's `authority` column.** RFC-0978's
+Rule R18 puts the signature check in the substrate's apply path, and the substrate
+**refuses** a row whose authority does not verify. A row refused there never reaches
+the registry, so through that gate the capability is not revoked at all — which is the
+opposite of Rule F5, and the opposite of what the wallet's own specification asks for:
+a revocation that does not reach the peer is a revocation that did not happen.
+
+The registry's rows therefore carry the record's **own fields** — the signature, the
+revoker's key and the content address — and the registry verifies them when it reads
+the row. The trade-off is stated rather than hidden: a writer that is not the registry
+can install a row the peer cannot attribute, and the peer will refuse the capability
+rather than serve it. The writer is the authority (Rule F4), so a writer that misbehaves
+is outside the model; and the alternative — a substrate that refuses the row — is
+worse inside it, because it turns a revocation into a capability that is still active.
+
+**The substrate's `authority` column is not removed.** It stays what it is: a column a
+relayed row MAY carry, checked by the substrate when it is there. The registry's tables
+simply do not use it, and this amendment says why.
+
 ## Key Files to Modify
 
 | File                                                                                              | Change                                                                                                                                  |
@@ -1263,6 +1322,7 @@ to.
 | 0.9 | 2026-11-30 | **Amendment 4: RFC-0862's trait surface is restated against the trait as it now stands.** RFC-0862 v1.8.0 gives the trait a writer-LSN accessor, so Amendment 3's mandated method count — "9 methods total", which was itself wrong, because the trait surface block omitted `regenerate_snapshot` — no longer held. The count is restated as **11 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary**, and the accessor gets its own row: given a writer epoch, the adapter reports the writer LSN the reader holds and whether it holds the writer's **state** at that cut, with the two claims travelling together and `None` meaning the reader holds nothing of that writer at all. The accessor is keyed by the **writer's epoch** rather than by peer, because a writer rotation resets the number space; the per-peer binding stays with the cipherocto engine, which is what knows which session established which peer's stream. The **reader-state read** is deferred until RFC-0978's R1 and R2 land, and the deferral is recorded there as an open limb. Rule S10 is not discharged. |
 
 | 0.10 | 2026-11-30 | **Amendment 4's second claim is corrected, and the substrate's own model is what showed it.** The amendment said the accessor reports "whether it holds that writer's **state** at that cut". The substrate's model is the other way round: the watermark is the last **contiguous** writer LSN applied, so a hole always sits **above** the cut — the cut is what the reader holds, and the hole is what it has not got. A reader that applied an entry past the hole holds a **torn** state: the cut below the hole, plus a fragment above it, and not the writer's state. The wording now says "the writer's **state** or only a **cut** of it", and the reason is stated rather than left implicit. The meaning of the flag did not change — it still says "not merely a cut" — but an implementation that took the earlier sentence literally would have built the check the wrong way round. RFC-0862 carries the same correction in v1.8.1 and RFC-0978 in v0.18. |
+| 0.11 | 2026-12-02 | **Amendment 5: the attribution is separate from the revocation.** The peer verifies a revocation event row **when it reads it** — the record is rebuilt from the row, the row's key is checked against the record's content address, and the signature and the DID binding are checked — and a row that fails the check keeps the capability revoked while the attribution is withheld (Rule F5). The registry's `revocation_event` therefore answers with an **attribution** rather than with a record. Both of the registry's tables are declared `APPEND ONLY`, so the substrate refuses a replicated `DELETE`, `TRUNCATE` and `DROP` on them (Rule S8, RFC-0978's Rule R12). The registry's rows do **not** carry the substrate's `authority` column, and the amendment says why: a row refused by the substrate's gate never reaches the registry, so the capability would not be revoked at the peer at all. The tier table names the registry's tracker table, `registry_schema_version`, alongside the two registry tables. |
 
 ## Related RFCs
 

@@ -445,9 +445,19 @@ below is v0.2's answer, and each requirement names the defects it closes.
 | R16 | The replicated apply **MUST** be a **separate entry point** from crash recovery, with its own semantics: recovery replays the engine's own log and treats an in-doubt transaction as aborted, and a replicated apply does neither.                                                                          | 7, 34      |
 | R17 | A reader **MUST** be able to state, per peer, which writer LSN it holds, and that statement **MUST** be bound to the authenticated session that established it.                                                                                                                                             | 30, 31     |
 | R18 | The apply **MUST** verify the revoker's signature over the row's signed bytes and **MUST** check that the row's content address matches those bytes. A row whose signature does not verify MUST NOT be attributed, and MUST NOT be applied as though it were.                                               | —          |
-| R19 | An applied entry **MUST** be bound to the authenticated session's peer identity, and the ordering key **MUST** carry a **writer epoch**, so that a writer rotation resets the number space instead of making every new entry look like a regression.                                                        | 17, 18     |
-| R20 | Two different entries for the same writer and the same ordering key **MUST** be detected and reported as equivocation. The reader MUST NOT silently resolve the conflict by arrival order.                                                                                                                  | 17, 18     |
-| R21 | A name that arrives from a peer **MUST NOT** become a component of a filesystem path. A replicated table's name MUST be validated against the identifier rules the substrate applies to a locally created table, and a name that is not a valid identifier MUST be refused and reported.                    | 39         |
+
+> **Which rows R18 covers.** R18 is about a row that **carries** an authority — a
+> row with the `authority` column — and the substrate's check is a no-op for a table
+> without that column. The registry's `revocation_events` table carries the record's
+> own fields instead (the signature, the revoker's key and the content address), and
+> the **registry** verifies them when it reads the row, withholding the attribution
+> when the verification fails. The reason is stated in RFC-0977 Amendment 5: a row
+> refused by this gate never reaches the registry, so the capability would not be
+> revoked at the peer at all — and a revocation that does not reach the peer is a
+> revocation that did not happen.
+> | R19 | An applied entry **MUST** be bound to the authenticated session's peer identity, and the ordering key **MUST** carry a **writer epoch**, so that a writer rotation resets the number space instead of making every new entry look like a regression. | 17, 18 |
+> | R20 | Two different entries for the same writer and the same ordering key **MUST** be detected and reported as equivocation. The reader MUST NOT silently resolve the conflict by arrival order. | 17, 18 |
+> | R21 | A name that arrives from a peer **MUST NOT** become a component of a filesystem path. A replicated table's name MUST be validated against the identifier rules the substrate applies to a locally created table, and a name that is not a valid identifier MUST be refused and reported. | 39 |
 
 **How the requirements relate to RFC-0977's rules.** The correspondence is not one to
 one, and this document does not pretend otherwise. RFC-0977's Rules S1–S10 are the

@@ -145,12 +145,14 @@ What changes if this is implemented:
 
 ## Related Missions
 
-- `missions/open/0977-sync-propagation-the-row-channel.md` — the registry's own file,
+- `missions/archived/completed/0977-sync-propagation-the-row-channel.md` — the registry's own file,
   its insert-only storage and the clean break.
-- `missions/open/0977a-the-authority.md` — the signed revocation record and the check
+- `missions/archived/completed/0977a-the-authority.md` — the signed revocation record and the check
   that runs at the writer.
-- `missions/open/0977b-the-proofs.md` — the proofs, three of which are blocked on the
-  substrate.
+- `missions/archived/completed/0977b-the-proofs.md` — the proofs. Fourteen of RFC-0977's
+  sixteen vectors are proved over a real adapter and a real registry file; the two that
+  are not — the snapshot catch-up (Rule S7) and the staleness gate (Rule S10) — are
+  **marked blocked in the test itself**, with the requirement each waits for.
 - `missions/deferred/0978-the-replicated-apply-compliance.md` — the proof that the
   substrate meets the contract: the twenty-two vectors, the adapter API they need, and
   the fork's own inverted assertion.

@@ -43,7 +43,7 @@ authority
 
 Missions that must be completed before this one:
 
-- `missions/open/0977-sync-propagation-the-row-channel.md` — the registry's
+- `missions/archived/completed/0977-sync-propagation-the-row-channel.md` — the registry's
   insert-only file, the `revocation_events` table and the content address.
 
 RFCs this mission implements rules from:
@@ -102,7 +102,7 @@ RFCs this mission implements rules from:
       record's canonical encoding with the `signature` field **excluded**, not zeroed.
 - [x] `revoke` takes a signed record, verifies the authority **before** it writes, and
       refuses without writing a row when the check fails — **the holder branch**.
-- [ ] The **issuer branch** (RFC-0957-A2 Rule R2) and the **delegate branch** (Rule R3)
+- [x] The **issuer branch** (RFC-0957-A2 Rule R2) and the **delegate branch** (Rule R3)
       are **refused, not accepted**: the registry holds no issuer column and no
       delegation caveats, so neither branch is evaluable with the data the registry
       has, and accepting an unevaluable branch would accept every revoke. The
@@ -115,14 +115,20 @@ RFCs this mission implements rules from:
       same revocation written twice leaves one row.
 - [x] The peer verifies the signature under `revoker_pub` — the key the row carries —
       and needs no lookup and no clock to do so.
-- [ ] A peer whose verification fails keeps the capability **revoked** and reports the
-      event as unattributed. **The substrate refuses the row instead**
-      (RFC-0978 Rule R18: a row whose signature does not verify MUST NOT be applied
-      as though it were), so through the substrate the capability is **not** revoked
-      at the peer and the event never reaches the registry. The substrate's
-      behaviour is _stricter_ than this criterion — it refuses the whole row
-      rather than applying it unattributed — and it is what the fork ships. The
-      divergence is recorded in RFC-0957-A2's Rule R7 and needs an amendment to
+- [x] A peer whose verification fails keeps the capability **revoked** and reports the
+      event as unattributed. **Landed in RFC-0977's Amendment 5.** The registry's
+      rows carry the record's own fields and the registry verifies them **when it
+      reads the row** — the record is rebuilt from the row, the row's key is checked
+      against the record's content address, and the signature and the DID binding are
+      checked. A row that fails the check keeps the capability revoked and is
+      reported as **unattributed**; `revocation_event` answers with an attribution
+      rather than with a record alone. The substrate's `authority`-column gate
+      (RFC-0978 Rule R18) is **stricter** — it refuses the whole row, and a row
+      refused there never reaches the registry, so the capability would not be
+      revoked at the peer at all. The registry's tables therefore do not carry that
+      column, and the trade-off is stated in RFC-0977's Amendment 5 and in
+      RFC-0977-A2's Rule R7. The divergence is recorded in RFC-0957-A2's Rule R7 and
+      needs an amendment to
       close.
 - [x] The check is not re-derived at the peer, and the RFC-0957-A2 amendment says so.
 - [x] RFC-0957-A2 carries the amendments to its rules R5, R6, R7, R8, R11, R14, R15 and

@@ -55,8 +55,8 @@ Missions that must be completed before this one:
 
 Missions that build on this one:
 
-- `missions/open/0977a-the-authority.md` — the signed record and the check.
-- `missions/open/0977b-the-proofs.md` — the proofs.
+- `missions/archived/completed/0977a-the-authority.md` — the signed record and the check.
+- `missions/archived/completed/0977b-the-proofs.md` — the proofs.
 
 ## Scope
 

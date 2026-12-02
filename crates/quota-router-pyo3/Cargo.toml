@@ -102,3 +102,24 @@ chrono = "0.4"
 
 [build-dependencies]
 pyo3-build-config = "0.21"
+
+# This crate is excluded from the root workspace, so the root manifest's
+# `[patch]` table does NOT apply to it: cargo resolves the patch only for
+# the workspace that owns the manifest. Without a local copy of the patch
+# table, the Stoolap fork's `octo-sync` / `octo-protocol` git deps resolve
+# to the *git checkout* while `octo-storage-core` (a path dep) uses the
+# *workspace path* copy — two distinct crates with the same name, and the
+# `DatabaseSyncAdapter` trait stops being the same trait on both sides
+# (RFC-0977 Amendment 1: the row channel's adapter boundary must be ONE
+# trait in ONE crate).
+#
+# The patch below mirrors the root manifest's table. Keep the two in step:
+# a divergent patch here is the exact duplicate-crate failure this section
+# exists to prevent.
+[patch."https://github.com/CipherOcto/cipherocto"]
+# Layer B identity/transport substrate (local path; see RFC-0977 Amendment 1).
+octo-sync = { path = "../../octo-sync" }
+# Layer A canonical revocation encoding (RFC-0978 Rule R18) — one encoding,
+# one copy, so the substrate's authority check reads the same bytes the
+# registry wrote.
+octo-protocol = { path = "../octo-protocol" }

@@ -20,8 +20,8 @@ metadata:
 > rather than about the tree.
 >
 > What it moved to `open` with is the substrate's compliance, and the ledger names
-> what is still owed: R23, R24, R26 and R27 are owed outright, and R25 is partly
-> landed. The mission's vectors are the proof of the rest.
+> what is still owed: **R23, R24, R26 and R27**. The mission's twenty-four vectors
+> are all executed, and none is blocked.
 
 ## Status
 
@@ -69,9 +69,17 @@ work on both sides, and the work found a defect the vectors were written to find
   for the whole run again. The reader now commits what it relays, in its own log,
   and the watermark is rebuilt from there — as the ledger said, and as it now does.
 
-**All twenty-four vectors are executed, and none is blocked.** What remains owed is
-the requirements the ledger names: R23, R24, R26 and R27 outright, and R25's
-remaining limb.
+**All twenty-four vectors are executed, and none is blocked.**
+
+**R25's remaining limb landed (2026-12-03, later still).** The adapter verified the
+keyed check and refused an entry whose check did not hold, but a caller that reached
+the **substrate's** own entry point directly could still apply an unauthenticated
+entry — and an unauthenticated entry is an entry whose flags and whose ordering key
+are the sender's to choose. The substrate verifies the check itself now, on both of
+its entry points, and a substrate that holds no key refuses the entry rather than
+applying it unverified.
+
+**What remains owed** is the requirements the ledger names: **R23, R24, R26 and R27**.
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of

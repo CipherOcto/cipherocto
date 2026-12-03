@@ -25,6 +25,7 @@
 //! | `Equivocation { writer_epoch, writer_lsn }` | `E_SYNC_EQUIVOCATION` |
 //! | `ReaderStateUnavailable { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `SnapshotInstallUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
+//! | `WriterStartUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -33,7 +34,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 17 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 18 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -264,6 +265,25 @@ pub enum SyncError {
         /// Why the snapshot could not be installed.
         reason: String,
     },
+
+    /// The adapter cannot take an attested opening for a writer's run.
+    ///
+    /// The trait's `note_writer_start` has a **default** implementation
+    /// that refuses, because an adapter that cannot be told where a run
+    /// starts must say so rather than open the run somewhere of its own:
+    /// a reader that opens a run at the first key it received tells the
+    /// peer it holds the writer's whole state at that key, and a writer
+    /// whose log was truncated can no longer produce that state.
+    ///
+    /// Maps to `E_SYNC_RATE_LIMIT`, the generic "the backend did not
+    /// answer" code, like the reader-state read and the snapshot install.
+    ///
+    /// See RFC-0978 §The requirements, R23.
+    #[error("an attested opening cannot be taken: {reason}")]
+    WriterStartUnsupported {
+        /// Why the opening could not be taken.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -384,6 +404,8 @@ impl From<SyncError> for WireError {
             SyncError::ReaderStateUnavailable { .. } => WireError::RateLimit,
             // The same, for the snapshot install: the backend cannot do it.
             SyncError::SnapshotInstallUnsupported { .. } => WireError::RateLimit,
+            // And the same, for the attested opening of a run.
+            SyncError::WriterStartUnsupported { .. } => WireError::RateLimit,
         }
     }
 }
@@ -550,6 +572,18 @@ mod tests {
         };
         assert_eq!(WireError::from(err), WireError::Equivocation);
         assert_eq!(WireError::Equivocation.code(), 0x0C);
+    }
+
+    #[test]
+    fn an_opening_that_cannot_be_taken_reaches_the_backend_code() {
+        // The reader-state read, the snapshot install and the attested
+        // opening are the three places where an adapter says it cannot do
+        // what the contract asks of it, and they all reach the same
+        // backend code: the backend did not answer.
+        let err = SyncError::WriterStartUnsupported {
+            reason: "this adapter does not take an attested opening for a run".to_string(),
+        };
+        assert_eq!(WireError::from(err), WireError::RateLimit);
     }
 
     #[test]

@@ -290,6 +290,26 @@ pub struct ServedRange {
     pub writer_epoch: WriterEpoch,
     /// The entries, in the writer's order.
     pub entries: Vec<Vec<u8>>,
+    /// The point the writer's run for this epoch **starts at**, when the
+    /// writer knows one.
+    ///
+    /// A writer's log is truncated: it cannot serve the entries it no
+    /// longer holds. A reader that opened its run at the first key it
+    /// received would then claim the writer's whole state at that key — a
+    /// state the writer itself can no longer produce. So the writer
+    /// **publishes** where its run starts, and the reader opens its run
+    /// there: the keys below are the writer's history, not the reader's
+    /// holes, and the keys between the opening and the first entry the
+    /// reader received are holes the reader must still fill.
+    ///
+    /// `None` means the writer named no starting point — a writer whose
+    /// whole run is present, or one that does not know. The reader that
+    /// gets `None` opens its run at the first key it received, which is
+    /// what it did before, and which is honest only for a writer whose log
+    /// is whole.
+    ///
+    /// See RFC-0978 §The requirements, R23.
+    pub published_start: Option<u64>,
 }
 
 /// What a batch apply that applied every entry of the batch did.

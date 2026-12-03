@@ -78,6 +78,8 @@ struct MockAdapterInner {
     reader_rows: Mutex<HashMap<(TableId, String), ReaderRow>>,
     /// The cut of the last snapshot the reader installed.
     installed_cut: Mutex<Option<Lsn>>,
+    /// The attested opening the reader was given, if any.
+    writer_starts: Mutex<Option<(WriterEpoch, u64)>>,
     /// Identity.
     mission_id: MissionId,
     node_id: NodeId,
@@ -98,6 +100,7 @@ impl MockAdapter {
                 fail_at: Mutex::new(None),
                 reader_rows: Mutex::new(HashMap::new()),
                 installed_cut: Mutex::new(None),
+                writer_starts: Mutex::new(None),
                 integrity_key: Mutex::new(None),
                 served_epoch: Mutex::new(1),
                 mission_id,
@@ -162,6 +165,14 @@ impl MockAdapter {
     /// binding can be exercised.
     pub fn set_served_epoch(&self, epoch: WriterEpoch) {
         *self.inner.served_epoch.lock() = epoch;
+    }
+
+    /// Test-only helper: the attested opening the reader was given.
+    ///
+    /// The opening is what a caller checks: the run opens where the writer
+    /// said it opens, and not where the reader first received an entry.
+    pub fn writer_start(&self) -> Option<(WriterEpoch, u64)> {
+        *self.inner.writer_starts.lock()
     }
 
     /// Test-only helper: the cut of the last snapshot the reader installed.
@@ -249,6 +260,7 @@ impl DatabaseSyncAdapter for MockAdapter {
         };
         if epoch != served_epoch {
             return Ok(ServedRange {
+                published_start: None,
                 writer_epoch: epoch,
                 entries: Vec::new(),
             });
@@ -260,6 +272,7 @@ impl DatabaseSyncAdapter for MockAdapter {
             .map(|(_, entry)| entry.clone())
             .collect();
         Ok(ServedRange {
+            published_start: None,
             writer_epoch: epoch,
             entries,
         })
@@ -410,6 +423,13 @@ impl DatabaseSyncAdapter for MockAdapter {
         })
     }
 
+    fn note_writer_start(&self, writer_epoch: WriterEpoch, start: u64) -> Result<(), SyncError> {
+        // The mock records the opening, because the opening is what a
+        // caller checks: the run opens where the writer said it opens.
+        *self.inner.writer_starts.lock() = Some((writer_epoch, start));
+        Ok(())
+    }
+
     fn mission_id(&self) -> Result<MissionId, SyncError> {
         Ok(self.inner.mission_id)
     }
@@ -536,6 +556,27 @@ mod tests {
         let a = MockAdapter::new(mid, nid);
         assert_eq!(a.mission_id().unwrap(), mid);
         assert_eq!(a.node_id().unwrap(), nid);
+    }
+
+    #[test]
+    fn the_reader_records_the_attested_opening_of_a_run() {
+        // The opening is what the writer published, and the reader's run
+        // opens there — not where the reader first received an entry. A
+        // reader that opened at the first entry it received would tell the
+        // peer it holds the writer's whole state at that key, and a writer
+        // whose log was truncated can no longer produce that state.
+        //
+        // See RFC-0978 §The requirements, R23.
+        let (mid, nid) = sample_identity();
+        let a = MockAdapter::new(mid, nid);
+
+        assert_eq!(a.writer_start(), None, "no opening yet");
+        a.note_writer_start(7, 500).expect("the opening is taken");
+        assert_eq!(
+            a.writer_start(),
+            Some((7, 500)),
+            "the reader holds the opening the writer published"
+        );
     }
 
     #[test]

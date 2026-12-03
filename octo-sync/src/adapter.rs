@@ -73,13 +73,14 @@ pub struct SnapshotSegment {
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
 /// | [`reader_row`](Self::reader_row) | reader | The row the reader holds under a key |
+/// | [`note_writer_start`](Self::note_writer_start) | reader | The attested opening of a writer's run |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 16 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 17 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
 /// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers
 /// claim + 1 RFC-0978 reader-state read + 1 RFC-0978 snapshot install +
-/// 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
+/// 1 RFC-0978 attested opening + 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
 /// databases that don't support writer-side pause to opt out; the cipherocto
 /// sync engine falls back to per-peer rate-limiting. The default refusing
 /// `reader_row` allows an adapter that cannot yet state what the reader holds
@@ -468,6 +469,34 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     ///
     /// See RFC-0978 §The requirements, R14 and R17.
     fn held_writers(&self) -> Result<Vec<WriterState>, SyncError>;
+
+    // ── C3. The attested opening of a run (RFC-0978 §The requirements, R23) ──
+
+    /// Tell this reader where the writer's run **starts**.
+    ///
+    /// The writer publishes the point its run starts at — the point its log
+    /// was truncated to — and the reader opens its run there. Without it the
+    /// reader opens its run at the first key it received, and a writer whose
+    /// log was truncated leaves the reader holding one entry while telling
+    /// the peer it holds the writer's whole state at that key: a state the
+    /// writer itself can no longer produce.
+    ///
+    /// The opening is a **floor**: the keys below it are the writer's
+    /// history and not the reader's holes, and the keys between it and the
+    /// first entry the reader received are holes the reader must still fill.
+    ///
+    /// The call comes **before** the entries of that run are applied, and it
+    /// names the writer the start belongs to. A start for a writer this
+    /// reader does not track is refused: the reader's per-writer state is
+    /// bounded, and a start for a writer it does not track would grow that
+    /// state with a number a peer chose.
+    ///
+    /// See RFC-0978 §The requirements, R23 and R24.
+    fn note_writer_start(&self, _writer_epoch: WriterEpoch, _start: u64) -> Result<(), SyncError> {
+        Err(SyncError::WriterStartUnsupported {
+            reason: "this adapter does not take an attested opening for a run".to_string(),
+        })
+    }
 
     // ── C2. The reader's own state (RFC-0978 §The requirements, R17) ──
 

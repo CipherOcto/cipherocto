@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-five test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
 metadata:
   node_type: mission
   type: implementation
@@ -20,7 +20,7 @@ metadata:
 > rather than about the tree.
 >
 > What it moved to `open` with is the substrate's compliance, and the ledger names
-> what is still owed: **R23, R24, R26 and R27**. The mission's twenty-four vectors
+> what is still owed: **R24, R26 and R27**. The mission's twenty-five vectors
 > are all executed, and none is blocked.
 
 ## Status
@@ -79,19 +79,37 @@ are the sender's to choose. The substrate verifies the check itself now, on both
 its entry points, and a substrate that holds no key refuses the entry rather than
 applying it unverified.
 
-**What remains owed** is the requirements the ledger names: **R23, R24, R26 and R27** —
-and they are not four independent pieces of work.
+**R23's attested opening landed (2026-12-03, later still).** The reader opened its run
+at the first key it applied, and nothing attested that key: a writer whose log was
+truncated left the reader holding one entry while it told the peer it held the
+writer's whole state at that key, and the reader did not ask for the keys below —
+which the writer may have retired and cannot serve. The fix was a protocol change on
+both sides, and it is made. The **writer publishes the point its run starts at**, the
+**served range carries it**, and the **reader opens its run there**. An opening the
+reader merely received is **not** attested: the keys below it are named as missing,
+because the reader cannot tell "the writer's log does not go back that far" from "I
+have not received it yet", and the reader does **not** report that it holds the
+writer's state there. An opening the writer attested — a snapshot's cut, or the
+published start — is the reader's floor: the keys below it are the writer's retired
+history, and the reader does not ask for them.
 
-- **R23 — the attested opening of a run** is the keystone. The reader opens its run
-  at the first key it applies, so a writer whose log was truncated leaves the reader
-  holding one entry while telling the peer it holds the writer's whole state at that
-  key. The fix is a protocol change on both sides: the writer publishes the point its
-  log starts at, the served range carries it, and the reader opens its run there.
-- **R27 — the record of an entry that can never be applied** depends on R23. A delete
-  for a key the reader never received is permanently inapplicable only when the
-  reader knows the key is below the writer's start; without the attested opening the
-  reader cannot tell "the writer's log does not go back that far" from "I have not
-  received it yet", so the position stays a hole and the run is held open by it.
+**TV-0978-24 is restated and TV-0978-25 is added**, and they are the two halves of
+the requirement. The restatement recorded a disagreement in the contract: the vector
+table said the keys below the opening are not reported missing, and R23 says the keys
+below an opening the reader merely received must be named as missing. R23 governs,
+and the disagreement is written down rather than papered over.
+
+**All twenty-five vectors are executed, and none is blocked.**
+
+**What remains owed** is the requirements the ledger names: **R24, R26 and R27** —
+and they are not three independent pieces of work.
+
+- **R27 — the record of an entry that can never be applied** is now first, and it
+  builds on R23. A delete for a key the reader never received is permanently
+  inapplicable only when the reader knows the key is below the writer's start; with
+  the attested opening the reader can tell "the writer's log does not go back that
+  far" from "I have not received it yet", so the position can be recorded as
+  inapplicable instead of staying a hole that holds the run open.
 - **R26 — the retained record of an applied position** is the equivocation window: it
   is in memory, a restart forgets every position, and the window is smaller than the
   range the peer may send. The reader's own log holds the relayed entries, so the
@@ -102,7 +120,7 @@ and they are not four independent pieces of work.
   keyed by the epoch alone. The binding belongs in the contract and in the
   substrate's window, and it cannot be fixed in the substrate alone.
 
-**The order is therefore R23, then R27, then R26 and R24.**
+**The order is therefore R27, then R26 and R24.**
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
@@ -290,8 +308,14 @@ Missions that must be completed before this one:
       name, and never mapped by position.
 - [x] A replicated table named `../../somewhere/else` is refused as an invalid
       identifier, and no directory is created outside the database's own.
-- [x] The reader joined the writer's stream at key 500: the run opens at 500, the keys
-      below it are not reported missing, and the watermark after key 501 is 501.
+- [x] The reader joined the writer's stream at key 500 with nothing attesting the
+      opening: the reader does **not** report that it holds the writer's state there,
+      the keys below the opening are named as missing, and the watermark after key
+      501 is 501. **R23's first half.**
+- [x] The writer published where its run starts, and the reader took that point: the
+      opening is **attested**, the reader reports that it holds the writer's state,
+      and the keys below the opening are the writer's retired history, not the
+      reader's holes. **R23's second half.**
 - [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

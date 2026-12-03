@@ -239,9 +239,13 @@ Missions that must be completed before this one:
       below it are not reported missing, and the watermark after key 501 is 501.
 - [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
-- [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
-      pass.
-- [ ] `scripts/run-local-checks.sh` passes, and the touched files are prettier clean.
+- [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
+      pass. **Verified on remote CI** (the CI and Rust CI workflows at
+      `8e58d793`): the workspace suite and the clippy gate are green. The
+      workspace suite is not run locally, by the standing rule.
+- [x] `scripts/run-local-checks.sh` passes, and the touched files are prettier clean.
+      **Nine passed, zero failed**, and `validate_cites.sh` was not run, by the
+      standing rule.
 
 ### Type Coverage
 

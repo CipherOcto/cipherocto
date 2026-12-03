@@ -50,6 +50,29 @@ vectors also recorded a disagreement in the contract itself: TV-17's wording say
 "neither is applied", and R20 says the reader keeps the first entry and refuses the
 second. R20 governs, and the disagreement is written down rather than papered over.
 
+**The last two vectors are executed (2026-12-03, later the same day).** Both needed
+work on both sides, and the work found a defect the vectors were written to find.
+
+- **TV-12, on R13.** The substrate's install existed and the **trait** did not
+  expose it, so the tree could not drive it and could not say whether the
+  watermark afterwards is the snapshot's cut. The trait now carries the install —
+  the segments as bytes, the cut they share, the writer they are the writer's —
+  and the fork implements it over the segment's own schema: the reader cannot ask
+  the writer's machine for a path, so the table a segment belongs to is read from
+  the segment.
+- **TV-20, on R14.** The contract's ledger said the watermark was rebuilt from the
+  reader's own log, and it was not: the reader relays a peer's entry into its own
+  log, and the recovery replays the entries of **committed** transactions. A
+  relayed entry carries the **peer's** transaction id, so with no commit marker
+  for it the recovery treated the entry as in-doubt and skipped it. The reader
+  lost the peer's rows **and** its watermark on every restart, and asked the peer
+  for the whole run again. The reader now commits what it relays, in its own log,
+  and the watermark is rebuilt from there — as the ledger said, and as it now does.
+
+**All twenty-four vectors are executed, and none is blocked.** What remains owed is
+the requirements the ledger names: R23, R24, R26 and R27 outright, and R25's
+remaining limb.
+
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
 dropping the entry and reporting success (R9), the crash-recovery path and the
@@ -207,9 +230,10 @@ Missions that must be completed before this one:
       alone, and one with a different schema is reported as a drift.
 - [x] A byte of the entry's header flipped fails the integrity check, and the entry
       is refused.
-- [ ] A snapshot installed into a live reader sets the watermark to the snapshot's
-      cut, and the gap after the cut is re-requestable. **Blocked on R13**: the
-      substrate's install exists, but the trait exposes no path to it.
+- [x] A snapshot installed into a live reader sets the watermark to the snapshot's
+      cut, and the gap after the cut is re-requestable. **Proved over the trait**:
+      the segments travel as bytes, the cut is named, and the reader's watermark
+      afterwards is that cut.
 - [x] The reader's own local rows and the peer's rows coexist without colliding.
 - [x] An entry at or below the applied watermark with different content is reported
       as a regression, and the watermark does not move.
@@ -226,9 +250,9 @@ Missions that must be completed before this one:
 - [x] A row whose revoker's signature does not verify is kept but not attributed,
       and is not applied as though it were.
 - [x] A row whose content address does not match its bytes is refused.
-- [ ] The reader restarts and its watermark is the one it had, not zero.
-      **Blocked on R14**: the watermark is kept in memory, so a restarted reader
-      holds nothing of the writer and advertises no cut.
+- [x] The reader restarts and its watermark is the one it had, not zero.
+      **Proved end to end**: the watermark is rebuilt from the reader's own log,
+      and the peer's rows survive the restart with it.
 - [x] The writer is rotated and the new writer's first entry is applied, not refused
       as a regression.
 - [x] A peer whose table has a column the reader's does not is refused or mapped by

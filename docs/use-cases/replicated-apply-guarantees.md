@@ -1,7 +1,7 @@
 # Use Case: A replicated apply that cannot lose a fact
 
 **Date:** 2026-11-29
-**Status:** Defined v0.4 (RFC-0978 Accepted)
+**Status:** Defined v0.5 (RFC-0978 Accepted)
 
 ---
 
@@ -155,10 +155,10 @@ What changes if this is implemented:
   **marked blocked in the test itself**, with the requirement each waits for.
 - `missions/open/0978-the-replicated-apply-compliance.md` — the proof that the
   substrate meets the contract: the twenty-four vectors, the adapter API they need, and
-  the fork's own inverted assertion. **Twenty-two of the twenty-four** are proved over
-  a real adapter and a text-keyed table; the two that are not — the snapshot install
-  (R13) and the watermark across a restart (R14) — are **marked blocked in the test
-  itself**, with the requirement each waits for.
+  the fork's own inverted assertion. **All twenty-four are proved** over a real adapter
+  and a text-keyed table. Two of them needed work on both sides to get there — the
+  snapshot install (R13), which the trait did not expose, and the watermark across a
+  restart (R14), which the substrate lost — and both are proved now.
 
 ## Related RFCs
 

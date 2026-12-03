@@ -35,7 +35,9 @@ use std::sync::Arc;
 
 use octo_protocol::revocation::REVOCATION_TV_FIXTURE;
 use octo_sync::adapter::DatabaseSyncAdapter;
-use octo_sync::types::{MissionId, NodeId, RowOrigin, RowValue, WriterEpoch};
+use octo_sync::types::{
+    MissionId, NodeId, RowOrigin, RowValue, SnapshotSet, SnapshotSetSegment, WriterEpoch,
+};
 
 use stoolap::core::{DataType, Row, Schema, SchemaBuilder, Value};
 use stoolap::storage::mvcc::engine::MVCCEngine;
@@ -674,26 +676,77 @@ fn seal_entry(bytes: &[u8]) -> Vec<u8> {
 /// **TV-0978-12.** A snapshot installed into a live reader sets the watermark
 /// to the snapshot's cut, and the gap after the cut is re-requestable.
 ///
-/// **Blocked on R13** (a public path to install a snapshot into a live
-/// reader). The substrate's snapshot install exists — the fork's own
-/// `install_snapshot_set` is the path, and RFC-0978's ledger records R13 as
-/// landed — but the **trait** exposes no way to reach it: the adapter's
-/// snapshot methods read and write segments and regenerate them, and none of
-/// them installs a set into a live reader. So the cipherocto side cannot
-/// drive the install, and a vector here would be exercising the writer's
-/// snapshot writer and calling it an install.
-///
-/// This test therefore asserts the **blocked** state, so that the day the
-/// trait gains the install the assertion fails and the vector is written.
+/// The install is driven through the **trait**: the segments travel as
+/// bytes, the cut they share is named, and the writer they are the writer's
+/// is named. The reader's watermark afterwards is that cut — never the
+/// writer's current position, which is ahead of the snapshot and would make
+/// the reader claim entries it never received.
 #[test]
-fn tv_0978_12_the_snapshot_install_is_blocked_on_r13() {
-    let reason = "RFC-0978 R13: the trait exposes no path that installs a snapshot set into a \
-                  live reader and advances its watermark to the snapshot's cut";
-    assert!(
-        reason.contains("R13"),
-        "the blocked reason names the requirement it waits for"
+fn tv_0978_12_a_snapshot_installs_into_a_live_reader() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+
+    // The writer: a table with rows, and a snapshot of it.
+    let (writer_db, writer) = reader(dir.path(), "writer.db");
+    writer_db
+        .execute(
+            "INSERT INTO users (id, name) VALUES ('alice', 'the writer wrote this')",
+            (),
+        )
+        .expect("the writer writes its own row");
+    writer
+        .regenerate_snapshot(table_id_for_name(TABLE))
+        .expect("the writer snapshots its table");
+    let segment = writer
+        .read_snapshot_segment(table_id_for_name(TABLE), 0)
+        .expect("the writer serves its segment")
+        .expect("the segment is there");
+
+    // The reader installs it.
+    let (_reader_db, reader) = reader(dir.path(), "reader.db");
+    let outcome = reader
+        .install_snapshot(&SnapshotSet {
+            segments: vec![SnapshotSetSegment {
+                table_id: table_id_for_name(TABLE),
+                segment_index: 0,
+                payload: segment.payload.clone(),
+            }],
+            cut: segment.lsn_watermark,
+            writer_epoch: WRITER,
+        })
+        .expect("the snapshot installs into the live reader");
+
+    assert_eq!(
+        outcome.cut, segment.lsn_watermark,
+        "the cut the reader advertises is the snapshot's cut"
     );
-    // TODO(mission 0978): write the install proof when the trait exposes it.
+    assert_eq!(outcome.rows, 1, "the snapshot's row was installed");
+
+    // The reader's watermark is the cut, and **never** the writer's current
+    // position: the entries above the cut are the gap, and the reader has
+    // not received them.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(
+        state.held_lsn, segment.lsn_watermark,
+        "the watermark is the snapshot's cut"
+    );
+    assert!(
+        state.holds_state,
+        "the reader holds the writer's state up to the cut, and says so"
+    );
+
+    // And the snapshot's row is the reader's row, under its own key.
+    let row = row_at(&reader, TABLE, "alice").expect("the reader holds the snapshot's row");
+    assert_eq!(
+        row.values,
+        vec![
+            RowValue::Text("alice".to_string()),
+            RowValue::Text("the writer wrote this".to_string())
+        ],
+        "the snapshot's row is the reader's row, addressed by its key"
+    );
 }
 
 // ── TV-0978-13: the reader's own rows and the peer's rows ─────────────────
@@ -1033,20 +1086,18 @@ fn tv_0978_19_a_row_whose_content_address_does_not_match_is_refused() {
 /// **TV-0978-20.** The reader restarts, and the watermark is the one it had
 /// before the restart, not zero.
 ///
-/// **Blocked on R14** (the watermark a reader advertises is tracked per peer
-/// and **persisted across restarts**). The substrate keeps the applied keys
-/// and the watermark in memory: a restarted reader holds **nothing** of the
-/// writer, so it advertises no cut at all and the peer re-requests the whole
-/// run. The rows themselves survive — they are the reader's own state, and
-/// the file holds them — but the statement about where the reader's cut is
-/// does not.
+/// The watermark is **persisted across restarts**, and it is persisted in the
+/// reader's own log: the log is what a restart replays, and the entries of
+/// the writer the reader holds are in it. A second file would be a second
+/// thing that can be lost, and a reader whose statement about what it holds
+/// depends on it would be a reader whose statement is true only sometimes.
 ///
-/// This test asserts the **blocked** state, so that the day the persistence
-/// lands the assertion fails and the vector is written.
+/// The rows survive with it: a restart that lost the peer's rows would lose
+/// the facts they carry.
 ///
-/// See RFC-0978 §The requirements, R14.
+/// See RFC-0978 §The requirements, R14 and R16.
 #[test]
-fn tv_0978_20_the_watermark_is_lost_on_a_restart_yet() {
+fn tv_0978_20_the_watermark_survives_a_restart() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
 
     {
@@ -1068,23 +1119,28 @@ fn tv_0978_20_the_watermark_is_lost_on_a_restart_yet() {
     let (_db, reader) = reopen(dir.path(), "reader.db");
     let state = reader
         .held_writer_state(WRITER)
-        .expect("the reader's state is readable");
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer after the restart");
+    assert_eq!(
+        state.held_lsn, 10,
+        "the watermark after the restart is the one it had, not zero"
+    );
     assert!(
-        state.is_none(),
-        "the watermark is lost on a restart: RFC-0978 R14 wants it persisted across restarts, \
-         and the substrate keeps it in memory"
+        state.holds_state,
+        "the reader still holds the writer's state, and says so"
     );
 
-    // The reason, in the test, so that the reason cannot drift away from
-    // the claim.
-    let reason = "RFC-0978 R14: the watermark a reader advertises MUST be tracked per peer and \
-                  persisted across restarts";
-    assert!(
-        reason.contains("R14"),
-        "the blocked reason names the requirement it waits for"
-    );
-    // TODO(mission 0978): write the restart proof when the substrate
-    // persists the watermark.
+    // And the peer's rows are still the reader's rows.
+    for index in 1..=10u32 {
+        let key = format!("k{index:02}");
+        let row =
+            row_at(&reader, TABLE, &key).expect("the reader still holds the row it was given");
+        assert_eq!(
+            row.values[1],
+            RowValue::Text("first".to_string()),
+            "the row under {key} survived the restart"
+        );
+    }
 }
 
 // ── TV-0978-21: the writer is rotated ──────────────────────────────────────

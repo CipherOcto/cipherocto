@@ -24,6 +24,7 @@
 //! | `AuthorityInvalid { table, reason }` | `E_SYNC_AUTH_FAIL` |
 //! | `Equivocation { writer_epoch, writer_lsn }` | `E_SYNC_EQUIVOCATION` |
 //! | `ReaderStateUnavailable { reason }` | `E_SYNC_RATE_LIMIT` |
+//! | `SnapshotInstallUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -32,7 +33,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 16 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 17 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -243,6 +244,26 @@ pub enum SyncError {
         /// Why the reader's state could not be read.
         reason: String,
     },
+
+    /// The adapter cannot install a snapshot into a live reader.
+    ///
+    /// The trait's snapshot install has a **default** implementation that
+    /// refuses, because an adapter that cannot install a snapshot must say
+    /// so rather than report an installation that did not happen: a reader
+    /// that reported a cut it did not install would advertise a state it
+    /// does not hold, and the peer would believe it.
+    ///
+    /// A conforming adapter overrides this.
+    ///
+    /// Maps to `E_SYNC_RATE_LIMIT`: the generic "the backend did not
+    /// answer" code, for the same reason the reader-state read does.
+    ///
+    /// See RFC-0978 §The requirements, R13.
+    #[error("a snapshot cannot be installed: {reason}")]
+    SnapshotInstallUnsupported {
+        /// Why the snapshot could not be installed.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -361,6 +382,8 @@ impl From<SyncError> for WireError {
             // The backend cannot answer the question. It is the generic
             // "the backend did not answer" code; no new wire code was added.
             SyncError::ReaderStateUnavailable { .. } => WireError::RateLimit,
+            // The same, for the snapshot install: the backend cannot do it.
+            SyncError::SnapshotInstallUnsupported { .. } => WireError::RateLimit,
         }
     }
 }

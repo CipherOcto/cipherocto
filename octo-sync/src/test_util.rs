@@ -18,7 +18,8 @@ use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
 use crate::types::{
     BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
-    SegmentIndex, ServedRange, TableId, WalRange, WriterEpoch, WriterState,
+    SegmentIndex, ServedRange, SnapshotInstallOutcome, SnapshotSet, TableId, WalRange, WriterEpoch,
+    WriterState,
 };
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
@@ -75,6 +76,8 @@ struct MockAdapterInner {
     /// a float, and a float is neither `Eq` nor `Hash`, and the mock's map
     /// needs a key it can hash.
     reader_rows: Mutex<HashMap<(TableId, String), ReaderRow>>,
+    /// The cut of the last snapshot the reader installed.
+    installed_cut: Mutex<Option<Lsn>>,
     /// Identity.
     mission_id: MissionId,
     node_id: NodeId,
@@ -94,6 +97,7 @@ impl MockAdapter {
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
                 reader_rows: Mutex::new(HashMap::new()),
+                installed_cut: Mutex::new(None),
                 integrity_key: Mutex::new(None),
                 served_epoch: Mutex::new(1),
                 mission_id,
@@ -158,6 +162,15 @@ impl MockAdapter {
     /// binding can be exercised.
     pub fn set_served_epoch(&self, epoch: WriterEpoch) {
         *self.inner.served_epoch.lock() = epoch;
+    }
+
+    /// Test-only helper: the cut of the last snapshot the reader installed.
+    ///
+    /// The cut is what a caller checks: the watermark the reader advertises
+    /// after an installation is the cut, and never the writer's current
+    /// position.
+    pub fn installed_cut(&self) -> Option<Lsn> {
+        *self.inner.installed_cut.lock()
     }
 
     /// Test-only helper: make the batch apply fail on the entry at this index.
@@ -378,6 +391,23 @@ impl DatabaseSyncAdapter for MockAdapter {
             .lock()
             .get(&(table_id, key_signature(key_values)))
             .cloned())
+    }
+
+    fn install_snapshot(&self, set: &SnapshotSet) -> Result<SnapshotInstallOutcome, SyncError> {
+        // The mock holds no rows, so it cannot install a snapshot's rows.
+        // It records the **cut**, because the cut is what a caller checks:
+        // the watermark the reader advertises afterwards is the cut, and
+        // never the writer's current position.
+        *self.inner.installed_cut.lock() = Some(set.cut);
+        Ok(SnapshotInstallOutcome {
+            tables: set
+                .segments
+                .iter()
+                .map(|segment| segment.table_id)
+                .collect(),
+            rows: 0,
+            cut: set.cut,
+        })
     }
 
     fn mission_id(&self) -> Result<MissionId, SyncError> {

@@ -32,7 +32,8 @@
 use crate::error::SyncError;
 use crate::types::{
     BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
-    SegmentIndex, ServedRange, TableId, WalRange, WriterEpoch, WriterState,
+    SegmentIndex, ServedRange, SnapshotInstallOutcome, SnapshotSet, TableId, WalRange, WriterEpoch,
+    WriterState,
 };
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
@@ -67,6 +68,7 @@ pub struct SnapshotSegment {
 /// | [`read_snapshot_segment`](Self::read_snapshot_segment) | reader | Merkle tree descent |
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
+/// | [`install_snapshot`](Self::install_snapshot) | reader | Install a snapshot set into a live reader |
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
@@ -74,14 +76,17 @@ pub struct SnapshotSegment {
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 15 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 16 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
 /// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers
-/// claim + 1 RFC-0978 reader-state read + 1 backpressure + 2 auxiliary. The
-/// default no-op `set_paused` allows databases that don't support writer-side
-/// pause to opt out; the cipherocto sync engine falls back to per-peer
-/// rate-limiting. The default refusing `reader_row` allows an adapter that
-/// cannot yet state what the reader holds to say so rather than answer it
-/// with an empty row. The other 13 are required.
+/// claim + 1 RFC-0978 reader-state read + 1 RFC-0978 snapshot install +
+/// 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
+/// databases that don't support writer-side pause to opt out; the cipherocto
+/// sync engine falls back to per-peer rate-limiting. The default refusing
+/// `reader_row` allows an adapter that cannot yet state what the reader holds
+/// to say so rather than answer it with an empty row, and the default
+/// refusing `install_snapshot` allows an adapter that cannot install a
+/// snapshot to say so rather than report an installation that did not
+/// happen. The other 13 are required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -351,6 +356,40 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// sync engine uses this to decide whether to re-send the summary or
     /// re-attempt the segment request.
     fn regenerate_snapshot(&self, table_id: TableId) -> Result<u32, SyncError>;
+
+    // ── B2. The snapshot install (RFC-0978 §The requirements, R13) ─────
+
+    /// Install a snapshot set into this **live** reader.
+    ///
+    /// The install is the reader's way of taking a writer's state whole,
+    /// rather than entry by entry. What it must do is fixed by the
+    /// contract, and the contract fixes it because each of these is a way to
+    /// lose a fact:
+    ///
+    /// - **Every table of one set shares one cut**, and the watermark the
+    ///   reader advertises afterwards is that cut — **never** the writer's
+    ///   current position, which is ahead of the snapshot. A reader that
+    ///   advertised the writer's position would claim a state it does not
+    ///   hold, and the peer would stop asking for the entries between the
+    ///   cut and that position.
+    /// - The rows are addressed by their **key** and take the **reader's**
+    ///   own row numbers. The snapshot's row numbers are the writer's, and
+    ///   installing under them would land the writer's rows on whatever the
+    ///   reader holds at those numbers — very often a row the reader wrote
+    ///   itself.
+    /// - A row the reader wrote is **not** replaced by the snapshot.
+    ///
+    /// The default implementation **refuses**, with
+    /// [`SyncError::SnapshotInstallUnsupported`]. An adapter that cannot
+    /// install a snapshot must say so: reporting an installation that did
+    /// not happen would make the reader advertise a cut it does not hold.
+    ///
+    /// See RFC-0978 §The requirements, R1, R6, R13 and R22.
+    fn install_snapshot(&self, _set: &SnapshotSet) -> Result<SnapshotInstallOutcome, SyncError> {
+        Err(SyncError::SnapshotInstallUnsupported {
+            reason: "this adapter does not install snapshots into a live reader".to_string(),
+        })
+    }
 
     // ── C. LSN model and backpressure (RFC-0862 §4.3.2) ──────────────
 

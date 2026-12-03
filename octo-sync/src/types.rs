@@ -145,6 +145,56 @@ impl ReaderRow {
     }
 }
 
+/// A snapshot set to install into a live reader.
+///
+/// A set is the writer's snapshot of the tables it replicates, at **one
+/// cut**. Every segment of the set carries that cut, and the cut is what
+/// the reader advertises afterwards — never the writer's current position,
+/// which is ahead of the snapshot and would make the reader claim a state
+/// it does not hold.
+///
+/// See RFC-0978 §The requirements, R13.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotSet {
+    /// The segments of the set.
+    pub segments: Vec<SnapshotSetSegment>,
+    /// The cut every segment of the set shares.
+    pub cut: Lsn,
+    /// The writer the snapshot is the writer's.
+    pub writer_epoch: WriterEpoch,
+}
+
+/// One segment of a [`SnapshotSet`].
+///
+/// The segment is the writer's **file**, and the reader cannot open a path
+/// on the writer's machine: the segment travels as bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotSetSegment {
+    /// The table the segment belongs to.
+    pub table_id: TableId,
+    /// The segment's ordinal position in the table's snapshot directory.
+    pub segment_index: SegmentIndex,
+    /// The raw, uncompressed segment payload.
+    pub payload: Vec<u8>,
+}
+
+/// What a snapshot installation did.
+///
+/// See RFC-0978 §The requirements, R13.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotInstallOutcome {
+    /// The tables the set installed.
+    pub tables: Vec<TableId>,
+    /// The rows the set installed.
+    pub rows: u64,
+    /// The cut the reader's watermark names after the installation.
+    ///
+    /// This is the cut, and never the writer's current position: a reader
+    /// that advertised a position above the snapshot would claim a state it
+    /// does not hold.
+    pub cut: Lsn,
+}
+
 /// What the reader holds of one writer.
 ///
 /// This is the reader's own statement, and it is the substrate's half of

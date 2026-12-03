@@ -1264,25 +1264,25 @@ fn tv_0978_23_a_name_that_is_not_an_identifier_is_refused() {
     );
 }
 
-// ── TV-0978-24: the reader joins the stream at a key ───────────────────────
+// ── TV-0978-24: the opening the reader merely received ───────────────────
 
-/// **TV-0978-24.** The reader joined the writer's stream at key 500: the run
-/// opens at 500, the keys below it are not reported missing, and the
-/// watermark after key 501 is 501.
+/// **TV-0978-24.** The reader joined the writer's stream at key 500, and
+/// nothing attests that 500 is a cut the writer published: the run opens at
+/// the first entry the reader received, the reader does **not** report that
+/// it holds the writer's state there, and the keys below the opening are
+/// named as missing.
 ///
-/// **The opening is not attested, and that is R23, which is owed.** The
-/// reader opens its run at the first entry it received — which is what makes
-/// the keys below it not missing — but nothing attests that 500 is a cut the
-/// writer published. A reader that opened at an entry it merely received
-/// must not report that it holds the writer's state there, and that is the
-/// requirement the ledger records as owed. The observable behaviour is
-/// asserted here; the attestation is not, because it does not exist.
+/// The opening is the reader's own assumption, and the reader cannot tell
+/// what it assumed from what the writer said. It does not know that the keys
+/// below 500 are the writer's retired history, so it names them and asks for
+/// them — and it does not claim to hold the writer's state, because it does
+/// not know that it holds everything from 500 on.
 ///
 /// See RFC-0978 §The requirements, R10, R17 and R23.
 #[test]
-fn tv_0978_24_the_run_opens_at_the_key_the_reader_joined_at() {
+fn tv_0978_24_an_opening_the_reader_assumed_is_not_the_writers_state() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
-    let (_db, reader) = reader(dir.path(), "reader.db");
+    let (db, reader) = reader(dir.path(), "reader.db");
 
     reader
         .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
@@ -1295,9 +1295,97 @@ fn tv_0978_24_the_run_opens_at_the_key_the_reader_joined_at() {
         .held_writer_state(WRITER)
         .expect("the reader's state is readable")
         .expect("the reader holds the writer");
+    assert_eq!(state.held_lsn, 501, "the watermark after key 501 is 501");
+    assert!(
+        !state.holds_state,
+        "the opening was an entry the reader merely received: it does not hold the writer's \
+         state there"
+    );
+
+    // And the keys below the opening are named as missing: the reader does
+    // not know that they are the writer's retired history.
+    let missing = db.engine().missing_writer_keys(WRITER);
     assert_eq!(
-        state.held_lsn, 501,
-        "the watermark after key 501 is 501: the run opened at 500 and the keys below it are \
-         not missing"
+        missing.len(),
+        499,
+        "the keys below the opening are named: the reader does not know that they are retired"
+    );
+    assert_eq!(
+        missing.first(),
+        Some(&1),
+        "the naming starts at the epoch's first key"
+    );
+    assert_eq!(
+        missing.last(),
+        Some(&499),
+        "the naming stops below the opening"
+    );
+}
+
+// ── TV-0978-25: the opening the writer attested ──────────────────────────
+
+/// **TV-0978-25.** The writer publishes where its run starts, the served
+/// range carries it, and the reader that takes it opens its run there: the
+/// opening is **attested**, the reader reports that it holds the writer's
+/// state, and the keys below the opening are the writer's retired history —
+/// not the reader's holes.
+///
+/// The two vectors are one requirement: the opening of a run must be a cut
+/// the writer attested, and a reader that opened at an entry it merely
+/// received cannot say that it holds the writer's state there.
+///
+/// See RFC-0978 §The requirements, R10, R17 and R23.
+#[test]
+fn tv_0978_25_the_opening_the_writer_published_is_attested() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+
+    // The writer: the node that holds the writer's entries.
+    let (_writer_db, writer) = reader(dir.path(), "writer.db");
+    writer
+        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .expect("the writer's entry applies");
+    writer
+        .apply_wal_entry(&insert(TABLE, WRITER, 501, "k501", "the writer's next row"))
+        .expect("the writer's next entry applies");
+
+    // The peer asks for the writer's range, and the writer publishes where
+    // its run starts.
+    let served = writer
+        .read_wal_range(WRITER, 500, 501)
+        .expect("the writer's range is served");
+    assert_eq!(served.writer_epoch, WRITER, "the range names the writer");
+    assert_eq!(
+        served.published_start,
+        Some(500),
+        "the writer publishes where its run starts"
+    );
+
+    // The reader takes the published start, and then applies the entries.
+    let (reader_db, reader) = reader(dir.path(), "reader.db");
+    reader
+        .note_writer_start(
+            WRITER,
+            served
+                .published_start
+                .expect("the writer published where its run starts"),
+        )
+        .expect("the published start is taken");
+    let outcome = reader
+        .apply_wal_entries(&served.entries)
+        .expect("the range applies");
+    assert_eq!(outcome.applied, 2, "every entry of the range applied");
+
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(state.held_lsn, 501, "the watermark is the writer's key");
+    assert!(
+        state.holds_state,
+        "the opening is attested, so the reader holds the writer's state"
+    );
+    assert!(
+        reader_db.engine().missing_writer_keys(WRITER).is_empty(),
+        "the keys below the opening are the writer's history, not the reader's holes"
     );
 }

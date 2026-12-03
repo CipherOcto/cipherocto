@@ -30,6 +30,26 @@ adversarial review, and the substrate's compliance with its requirements is the
 fork's work. The mission was `deferred` while the RFC was pending; the RFC is not
 pending now, and what remains here is the proof.
 
+**The tree's side has landed (2026-12-03).** The adapter trait now carries the
+**reader-state read** — `reader_row`, a table and a key's values, answered with the
+row the reader holds under them, its origin, and the writer's key of the write that
+produced it — so "the reader holds the writer's state" can be asserted at all. The
+read is **by key** on purpose: a read by row number answers a different question,
+and over a table whose key is the row number the two questions coincide, which is
+the coincidence the vectors exist to break. The default implementation **refuses**
+rather than answering with an empty row, because an adapter that cannot answer must
+say so; the fork implements it over the key index the replicated apply itself uses.
+
+With the read in place, the **twenty-four vectors** are written, in
+`crates/octo-storage-core/tests/replicated_apply_compliance.rs`, over a text-keyed
+table and a real adapter. **Twenty-two are executed.** Two are **blocked**, and the
+block names the requirement: TV-12 on **R13** (the trait exposes no path to the
+substrate's snapshot install) and TV-20 on **R14** (the watermark is kept in memory,
+so a restarted reader holds nothing of the writer and advertises no cut). The
+vectors also recorded a disagreement in the contract itself: TV-17's wording says
+"neither is applied", and R20 says the reader keeps the first entry and refuses the
+second. R20 governs, and the disagreement is written down rather than papered over.
+
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
 dropping the entry and reporting success (R9), the crash-recovery path and the
@@ -167,51 +187,57 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The trait exposes a reader-state read and a writer-LSN accessor, so that a
+- [x] The trait exposes a reader-state read and a writer-LSN accessor, so that a
       vector can assert what the reader holds.
-- [ ] A writer commits ten rows into a text-keyed table and a reader applies the
+- [x] A writer commits ten rows into a text-keyed table and a reader applies the
       range: the reader's **contents**, looked up **by key**, equal the writer's, and
       the reader's watermark is the writer's ordering key.
-- [ ] The same range applied twice leaves the state unchanged and the watermark
+- [x] The same range applied twice leaves the state unchanged and the watermark
       unmoved.
-- [ ] An older post-image applied after a newer one is refused, and the newer row
+- [x] An older post-image applied after a newer one is refused, and the newer row
       stands.
-- [ ] A replicated row whose key holds a local row does not overwrite it.
-- [ ] A replicated row for a table the reader lacks is reported, the range **aborts**
+- [x] A replicated row whose key holds a local row does not overwrite it.
+- [x] A replicated row for a table the reader lacks is reported, the range **aborts**
       there, and the watermark does not advance.
-- [ ] A replicated row whose payload does not decode is reported, and the watermark
+- [x] A replicated row whose payload does not decode is reported, and the watermark
       does not advance.
-- [ ] A replicated delete of a row the reader wrote is refused, and a replicated
+- [x] A replicated delete of a row the reader wrote is refused, and a replicated
       delete on an append-only table is refused.
-- [ ] A replicated `CreateTable` with a matching schema leaves the reader's rows
+- [x] A replicated `CreateTable` with a matching schema leaves the reader's rows
       alone, and one with a different schema is reported as a drift.
-- [ ] A byte of the entry's header flipped fails the integrity check, and the entry
+- [x] A byte of the entry's header flipped fails the integrity check, and the entry
       is refused.
 - [ ] A snapshot installed into a live reader sets the watermark to the snapshot's
-      cut, and the gap after the cut is re-requestable.
-- [ ] The reader's own local rows and the peer's rows coexist without colliding.
-- [ ] An entry at or below the applied watermark with different content is reported
+      cut, and the gap after the cut is re-requestable. **Blocked on R13**: the
+      substrate's install exists, but the trait exposes no path to it.
+- [x] The reader's own local rows and the peer's rows coexist without colliding.
+- [x] An entry at or below the applied watermark with different content is reported
       as a regression, and the watermark does not move.
-- [ ] The reader applies entries 1 to 10 and then 12 to 20: the watermark stops at
+- [x] The reader applies entries 1 to 10 and then 12 to 20: the watermark stops at
       10, the hole is recorded, and the reader does not claim to hold 20.
-- [ ] A batch whose third entry names a table the reader lacks applies the first
+- [x] A batch whose third entry names a table the reader lacks applies the first
       two, reports the third, sits the watermark at the boundary, and reports a
       **distinguishable** cause.
-- [ ] Two different entries for one writer and one ordering key are reported as
-      equivocation, and neither is applied.
-- [ ] A row whose revoker's signature does not verify is kept but not attributed,
+- [x] Two different entries for one writer and one ordering key are reported as
+      equivocation, and neither is applied. **Executed against R20's rule**: the
+      reader keeps the first entry and refuses the second. The vector's own
+      wording says "neither is applied", and R20 says the reader keeps the first
+      — R20 governs, and the disagreement is written down in the test.
+- [x] A row whose revoker's signature does not verify is kept but not attributed,
       and is not applied as though it were.
-- [ ] A row whose content address does not match its bytes is refused.
+- [x] A row whose content address does not match its bytes is refused.
 - [ ] The reader restarts and its watermark is the one it had, not zero.
-- [ ] The writer is rotated and the new writer's first entry is applied, not refused
+      **Blocked on R14**: the watermark is kept in memory, so a restarted reader
+      holds nothing of the writer and advertises no cut.
+- [x] The writer is rotated and the new writer's first entry is applied, not refused
       as a regression.
-- [ ] A peer whose table has a column the reader's does not is refused or mapped by
+- [x] A peer whose table has a column the reader's does not is refused or mapped by
       name, and never mapped by position.
-- [ ] A replicated table named `../../somewhere/else` is refused as an invalid
+- [x] A replicated table named `../../somewhere/else` is refused as an invalid
       identifier, and no directory is created outside the database's own.
-- [ ] The reader joined the writer's stream at key 500: the run opens at 500, the keys
+- [x] The reader joined the writer's stream at key 500: the run opens at 500, the keys
       below it are not reported missing, and the watermark after key 501 is 501.
-- [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
+- [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [ ] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`
       pass.

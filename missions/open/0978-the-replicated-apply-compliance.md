@@ -79,7 +79,30 @@ are the sender's to choose. The substrate verifies the check itself now, on both
 its entry points, and a substrate that holds no key refuses the entry rather than
 applying it unverified.
 
-**What remains owed** is the requirements the ledger names: **R23, R24, R26 and R27**.
+**What remains owed** is the requirements the ledger names: **R23, R24, R26 and R27** —
+and they are not four independent pieces of work.
+
+- **R23 — the attested opening of a run** is the keystone. The reader opens its run
+  at the first key it applies, so a writer whose log was truncated leaves the reader
+  holding one entry while telling the peer it holds the writer's whole state at that
+  key. The fix is a protocol change on both sides: the writer publishes the point its
+  log starts at, the served range carries it, and the reader opens its run there.
+- **R27 — the record of an entry that can never be applied** depends on R23. A delete
+  for a key the reader never received is permanently inapplicable only when the
+  reader knows the key is below the writer's start; without the attested opening the
+  reader cannot tell "the writer's log does not go back that far" from "I have not
+  received it yet", so the position stays a hole and the run is held open by it.
+- **R26 — the retained record of an applied position** is the equivocation window: it
+  is in memory, a restart forgets every position, and the window is smaller than the
+  range the peer may send. The reader's own log holds the relayed entries, so the
+  record can be rebuilt from there — the way the watermark is — and kept for as long
+  as the peer may send those positions.
+- **R24 — the binding of an epoch to the peer that established it** is the
+  transport's half: the epoch arrives from the peer and the substrate's window is
+  keyed by the epoch alone. The binding belongs in the contract and in the
+  substrate's window, and it cannot be fixed in the substrate alone.
+
+**The order is therefore R23, then R27, then R26 and R24.**
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of

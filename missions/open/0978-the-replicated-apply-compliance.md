@@ -1,33 +1,34 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. It is deferred because RFC-0978 is a Draft and the substrate's work is external."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-four test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
 metadata:
   node_type: mission
   type: implementation
   created: 2026-11-29T00:00:00.000Z
-  v: "1.0"
+  v: "2.0"
   depends_on:
     - RFC-0978
 ---
 
 # Mission: the replicated apply's compliance
 
-> **Deferred — the RFC is pending and the substrate's work is external.**
+> **Open — RFC-0978 is Accepted, and the substrate's work is external.**
 >
-> RFC-0978 is a Draft, so the contract this mission verifies is not yet a
-> commitment. And the work it verifies is the fork's: the apply path lives in the
-> Stoolap fork, under the fork's own RFC and mission process. Filing this as
-> `deferred` rather than `open` because `docs/BLUEPRINT.md` §Mission Lifecycle
-> names "RFC pending" and "upstream blocker" as triggers for that state, and this
-> is both.
+> RFC-0978 was promoted to Accepted on 2026-12-03 after sixteen rounds of adversarial
+> review against the landed substrate. The contract this mission verifies is now a
+> commitment, and the acceptance criteria below are a statement about the substrate
+> rather than about the tree.
 >
-> **It moves to `open` when RFC-0978 is Accepted**, and its acceptance criteria
-> then become a statement about the substrate rather than about the tree.
+> What it moved to `open` with is the substrate's compliance, and the ledger names
+> what is still owed: R23, R24, R26 and R27 are owed outright, and R25 is partly
+> landed. The mission's vectors are the proof of the rest.
 
 ## Status
 
-Deferred (2026-11-29) — RFC-0978 is a Draft, and the substrate's compliance with
-its requirements is the fork's work.
+Open (2026-12-03) — RFC-0978 was promoted to Accepted after sixteen rounds of
+adversarial review, and the substrate's compliance with its requirements is the
+fork's work. The mission was `deferred` while the RFC was pending; the RFC is not
+pending now, and what remains here is the proof.
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
@@ -99,7 +100,7 @@ that failure looks exactly like a forgery.
 **What this means for the mission.** The vectors for the refusals can be written
 against the substrate now; the vectors for the ordering, the contiguity and the
 authority cannot, because the substrate does not yet have the state they assert.
-The mission stays deferred until RFC-0978 is Accepted, and it does not stop being
+The mission was deferred until RFC-0978 was Accepted, and it does not stop being
 the proof.
 
 RFC-0978 states what the substrate's apply path must do: twenty-eight requirements

@@ -159,8 +159,11 @@ meet. CipherOcto does not specify the fork's storage semantics, and this RFC doe
 try to.
 
 **That requirement is now written down.** RFC-0978, _The Replicated Apply Contract_,
-states it as twelve requirements (R1–R12) against the fork's own apply path, with that
-path's defects written down with their evidence. The correspondence is not one to one,
+states it as twenty-eight requirements (R1–R28) against the fork's own apply path, with
+that path's defects written down with their evidence. RFC-0978 was promoted to
+**Accepted** on 2026-12-03, after sixteen rounds of adversarial review against the
+landed substrate; the requirements are stable, and the substrate's compliance with the
+five it does not yet meet is tracked in RFC-0978's landing ledger. The correspondence is not one to one,
 and RFC-0978 says where it is not: this RFC's Rules S1–S10 are the cipherocto-side
 statement of the guarantees, and RFC-0978's Appendix A maps each S-number onto the
 R-numbers that carry it, recording the five S-numbers that do not map cleanly.
@@ -508,7 +511,7 @@ channel propagates a revocation in a way that can lose it, and the RFC says so r
 than assuming otherwise.
 
 The requirement is written down as RFC-0978 in this repository, which keeps the
-Stoolap-side documents here; S1–S10 and R1–R12 are the same guarantees stated from
+Stoolap-side documents here; S1–S10 and R1–R28 are the same guarantees stated from
 each side, and RFC-0978's Appendix A maps them onto each other. The fork's own RFC
 process has not yet adopted it, which is why S9 stays blocking.
 

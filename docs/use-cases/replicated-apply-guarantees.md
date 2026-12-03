@@ -1,7 +1,7 @@
 # Use Case: A replicated apply that cannot lose a fact
 
 **Date:** 2026-11-29
-**Status:** Draft v0.2 (feeding RFC-0978)
+**Status:** Defined v0.3 (RFC-0978 Accepted)
 
 ---
 
@@ -153,7 +153,7 @@ What changes if this is implemented:
   sixteen vectors are proved over a real adapter and a real registry file; the two that
   are not — the snapshot catch-up (Rule S7) and the staleness gate (Rule S10) — are
   **marked blocked in the test itself**, with the requirement each waits for.
-- `missions/deferred/0978-the-replicated-apply-compliance.md` — the proof that the
+- `missions/open/0978-the-replicated-apply-compliance.md` — the proof that the
   substrate meets the contract: the twenty-two vectors, the adapter API they need, and
   the fork's own inverted assertion.
 
@@ -171,4 +171,4 @@ What changes if this is implemented:
 **Category:** Networking (with Storage overlap)
 **Priority:** High — it is the precondition for every propagation guarantee the tree makes
 **RFCs:** RFC-0977 (amended by RFC-0978), RFC-0862
-**Status:** Defined → Draft RFC (RFC-0978)
+**Status:** Defined → Accepted RFC (RFC-0978)

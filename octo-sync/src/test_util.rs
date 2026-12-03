@@ -17,8 +17,8 @@ use parking_lot::Mutex;
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
-    TableId, WalRange, WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
+    SegmentIndex, ServedRange, TableId, WalRange, WriterEpoch, WriterState,
 };
 
 /// In-memory implementation of [`DatabaseSyncAdapter`] for unit tests.
@@ -66,6 +66,15 @@ struct MockAdapterInner {
     /// parse entries. A test that needs a batch to stop at a boundary says
     /// which entry fails here.
     fail_at: Mutex<Option<usize>>,
+    /// The rows the reader holds, keyed by the table and the key's values.
+    ///
+    /// The mock does not parse entries, so it cannot derive a row from one.
+    /// A test that needs the reader to hold a row says so here.
+    ///
+    /// The key is a **signature**, not the values themselves: a value may be
+    /// a float, and a float is neither `Eq` nor `Hash`, and the mock's map
+    /// needs a key it can hash.
+    reader_rows: Mutex<HashMap<(TableId, String), ReaderRow>>,
     /// Identity.
     mission_id: MissionId,
     node_id: NodeId,
@@ -84,6 +93,7 @@ impl MockAdapter {
                 writer_states: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
+                reader_rows: Mutex::new(HashMap::new()),
                 integrity_key: Mutex::new(None),
                 served_epoch: Mutex::new(1),
                 mission_id,
@@ -158,6 +168,48 @@ impl MockAdapter {
     pub fn set_batch_failure_at(&self, index: Option<usize>) {
         *self.inner.fail_at.lock() = index;
     }
+
+    /// Test-only helper: say that the reader holds a row under a key.
+    ///
+    /// The mock's apply does not parse entries, so it cannot know what the
+    /// reader holds. A test that needs the reader's state says so here, and
+    /// the reader-state read answers from it.
+    pub fn put_reader_row(&self, table_id: TableId, key_values: Vec<RowValue>, row: ReaderRow) {
+        self.inner
+            .reader_rows
+            .lock()
+            .insert((table_id, key_signature(&key_values)), row);
+    }
+}
+
+/// The signature of a key's values, for the mock's row map.
+///
+/// A key's values are hashed into one string, because a value may be a
+/// float and a float is neither `Eq` nor `Hash`. The signature is only ever
+/// compared with another signature of the same values, so the encoding does
+/// not have to be reversible — it has to be **total**, so that two
+/// different keys do not collide into one row.
+fn key_signature(values: &[RowValue]) -> String {
+    let mut signature = String::new();
+    for value in values {
+        match value {
+            RowValue::Null => signature.push_str("null\u{1}"),
+            RowValue::Bool(value) => signature.push_str(&format!("bool:{value}\u{1}")),
+            RowValue::Int(value) => signature.push_str(&format!("int:{value}\u{1}")),
+            RowValue::Float(value) => signature.push_str(&format!("float:{value}\u{1}")),
+            RowValue::Text(value) => {
+                signature.push_str(&format!("text:{}:{value}\u{1}", value.len()))
+            }
+            RowValue::Bytes(value) => {
+                signature.push_str(&format!("bytes:{}:", value.len()));
+                for byte in value {
+                    signature.push_str(&format!("{byte:02x}"));
+                }
+                signature.push('\u{1}');
+            }
+        }
+    }
+    signature
 }
 
 impl DatabaseSyncAdapter for MockAdapter {
@@ -315,6 +367,19 @@ impl DatabaseSyncAdapter for MockAdapter {
         Ok(writers)
     }
 
+    fn reader_row(
+        &self,
+        table_id: TableId,
+        key_values: &[RowValue],
+    ) -> Result<Option<ReaderRow>, SyncError> {
+        Ok(self
+            .inner
+            .reader_rows
+            .lock()
+            .get(&(table_id, key_signature(key_values)))
+            .cloned())
+    }
+
     fn mission_id(&self) -> Result<MissionId, SyncError> {
         Ok(self.inner.mission_id)
     }
@@ -441,6 +506,47 @@ mod tests {
         let a = MockAdapter::new(mid, nid);
         assert_eq!(a.mission_id().unwrap(), mid);
         assert_eq!(a.node_id().unwrap(), nid);
+    }
+
+    #[test]
+    fn the_reader_states_the_row_it_holds_under_a_key() {
+        // The reader's own state, read **by key**. The key is the question:
+        // a reader that could only be asked by row number could not say
+        // which rows it holds, and the contract's vectors would be
+        // unanswerable.
+        //
+        // See RFC-0978 §The requirements, R1 and R17.
+        let (mid, nid) = sample_identity();
+        let a = MockAdapter::new(mid, nid);
+
+        let key = vec![RowValue::Text("alice".to_string())];
+        a.put_reader_row(
+            7,
+            key.clone(),
+            ReaderRow {
+                values: vec![RowValue::Text("alice".to_string()), RowValue::Int(1)],
+                origin: crate::types::RowOrigin::Peer,
+                writer_epoch: 3,
+                ordering_key: 11,
+                deleted: false,
+            },
+        );
+
+        let row = a.reader_row(7, &key).unwrap().expect("the row is held");
+        assert_eq!(row.values.len(), 2);
+        assert_eq!(row.value(0), Some(&RowValue::Text("alice".to_string())));
+        assert_eq!(row.ordering_key, 11);
+        assert_eq!(row.origin, crate::types::RowOrigin::Peer);
+
+        // A key the reader holds nothing under is not a row: it is the
+        // absence of one, and the two are different answers.
+        assert_eq!(
+            a.reader_row(7, &[RowValue::Text("bob".to_string())])
+                .unwrap(),
+            None
+        );
+        // And so is a key in a table the reader does not have.
+        assert_eq!(a.reader_row(8, &key).unwrap(), None);
     }
 
     #[test]

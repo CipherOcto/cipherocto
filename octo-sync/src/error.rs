@@ -23,6 +23,7 @@
 //! | `SchemaDrift` | `E_SYNC_SCHEMA_DRIFT` |
 //! | `AuthorityInvalid { table, reason }` | `E_SYNC_AUTH_FAIL` |
 //! | `Equivocation { writer_epoch, writer_lsn }` | `E_SYNC_EQUIVOCATION` |
+//! | `ReaderStateUnavailable { reason }` | `E_SYNC_RATE_LIMIT` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -31,7 +32,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 15 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 16 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -217,6 +218,31 @@ pub enum SyncError {
         /// The ordering key the two entries both claimed.
         writer_lsn: u64,
     },
+
+    /// The adapter cannot state what the reader holds under a key.
+    ///
+    /// The trait's reader-state read has a **default** implementation that
+    /// refuses, because an adapter that cannot answer the question must say
+    /// so rather than answer it with an empty row. A reader that reported
+    /// "no row" for a row it holds would make the peer ask again for
+    /// something it already has, and would make the reader's own claim
+    /// about what it holds false.
+    ///
+    /// A conforming adapter overrides this. The default exists so that the
+    /// trait's addition does not break an adapter that has not caught up —
+    /// and it is loud, so the gap is visible rather than silent.
+    ///
+    /// Maps to `E_SYNC_RATE_LIMIT`: the generic "the backend could not
+    /// answer" code. No new wire code was added, because RFC-0862's code set
+    /// is frozen and this is a backend capability gap, not a protocol
+    /// failure.
+    ///
+    /// See RFC-0978 §The requirements, R17.
+    #[error("the reader's state is not readable: {reason}")]
+    ReaderStateUnavailable {
+        /// Why the reader's state could not be read.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -332,6 +358,9 @@ impl From<SyncError> for WireError {
             // in its own log. It is not a storage failure and it does not
             // resolve by retrying.
             SyncError::Equivocation { .. } => WireError::Equivocation,
+            // The backend cannot answer the question. It is the generic
+            // "the backend did not answer" code; no new wire code was added.
+            SyncError::ReaderStateUnavailable { .. } => WireError::RateLimit,
         }
     }
 }
@@ -498,5 +527,18 @@ mod tests {
         };
         assert_eq!(WireError::from(err), WireError::Equivocation);
         assert_eq!(WireError::Equivocation.code(), 0x0C);
+    }
+
+    #[test]
+    fn a_reader_state_that_cannot_be_read_reaches_the_backend_code() {
+        // The reader-state read has a default that refuses, and the refusal
+        // is a backend fact: the adapter cannot answer the question. No new
+        // wire code was added — RFC-0862's code set is frozen — and the
+        // generic "the backend did not answer" code is the one that names
+        // it.
+        let err = SyncError::ReaderStateUnavailable {
+            reason: "this adapter does not expose a reader-state read".to_string(),
+        };
+        assert_eq!(WireError::from(err), WireError::RateLimit);
     }
 }

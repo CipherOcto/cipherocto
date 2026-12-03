@@ -49,6 +49,102 @@ pub type SegmentIndex = u32;
 /// See RFC-0978 §The requirements, R19.
 pub type WriterEpoch = u64;
 
+/// A value in a row, as the reader holds it.
+///
+/// The trait boundary cannot speak in the substrate's own value type — the
+/// substrate's types live behind the trait, and the trait is what the
+/// substrate implements — so the value is stated here, in the smallest set
+/// that covers what a replicated apply carries.
+///
+/// A value the substrate holds that this enum does not name is **not**
+/// silently dropped: the substrate reports it, because a reader that cannot
+/// state what it holds cannot claim to hold the writer's state.
+///
+/// See RFC-0978 §The requirements, R1 and R17.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowValue {
+    /// The column holds no value.
+    Null,
+    /// A boolean.
+    Bool(bool),
+    /// A signed integer.
+    Int(i64),
+    /// A floating-point number.
+    Float(f64),
+    /// Text.
+    Text(String),
+    /// Bytes.
+    Bytes(Vec<u8>),
+}
+
+impl RowValue {
+    /// The value as text, when it is text.
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            RowValue::Text(text) => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The value as an integer, when it is one.
+    pub fn as_int(&self) -> Option<i64> {
+        match self {
+            RowValue::Int(value) => Some(*value),
+            _ => None,
+        }
+    }
+}
+
+/// Who wrote the row the reader holds.
+///
+/// The origin is the row's **provenance**: whether the row is one this node
+/// wrote or one a peer wrote. It is what tells a destructive operation that
+/// the row it would remove is the reader's own, and it is what a test reads
+/// to know that a peer's write did not take the reader's row.
+///
+/// See RFC-0978 §The requirements, R12 and R22.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowOrigin {
+    /// This node wrote the row.
+    Local,
+    /// A peer wrote the row. The reader holds it; the reader did not write it.
+    Peer,
+}
+
+/// The row the reader holds under a key.
+///
+/// This is the reader's own state, read **by key**: the answer to "what do
+/// you hold here?" rather than "what do you hold at row number N?". The
+/// distinction is the whole of RFC-0978's first requirement — over a table
+/// whose key is the row number, the two questions have the same answer, and
+/// a reader that installs a peer's row at the peer's row number passes every
+/// vector the contract was written to catch.
+///
+/// See RFC-0978 §The requirements, R1 and R17.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReaderRow {
+    /// The row's column values, in the table's column order.
+    pub values: Vec<RowValue>,
+    /// Who wrote the row.
+    pub origin: RowOrigin,
+    /// The writer epoch of the write that produced the installed version.
+    /// Zero means "no writer's key".
+    pub writer_epoch: WriterEpoch,
+    /// The ordering key of the write that produced the installed version.
+    /// Zero means "no writer's key".
+    pub ordering_key: u64,
+    /// Whether the row is deleted. A deleted row is a tombstone: the reader
+    /// holds the fact that the row is gone, and that fact is a row's content.
+    pub deleted: bool,
+}
+
+impl ReaderRow {
+    /// The value of the column at `index`, when the row has one.
+    pub fn value(&self, index: usize) -> Option<&RowValue> {
+        self.values.get(index)
+    }
+}
+
 /// What the reader holds of one writer.
 ///
 /// This is the reader's own statement, and it is the substrate's half of

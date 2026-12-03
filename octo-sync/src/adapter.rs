@@ -31,8 +31,8 @@
 
 use crate::error::SyncError;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
-    TableId, WalRange, WriterEpoch, WriterState,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
+    SegmentIndex, ServedRange, TableId, WalRange, WriterEpoch, WriterState,
 };
 
 /// Snapshot segment payload returned by [`DatabaseSyncAdapter::read_snapshot_segment`].
@@ -70,14 +70,18 @@ pub struct SnapshotSegment {
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
+/// | [`reader_row`](Self::reader_row) | reader | The row the reader holds under a key |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 14 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
+/// 15 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
 /// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers
-/// claim + 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
-/// databases that don't support writer-side pause to opt out; the cipherocto sync
-/// engine falls back to per-peer rate-limiting. The other 13 are required.
+/// claim + 1 RFC-0978 reader-state read + 1 backpressure + 2 auxiliary. The
+/// default no-op `set_paused` allows databases that don't support writer-side
+/// pause to opt out; the cipherocto sync engine falls back to per-peer
+/// rate-limiting. The default refusing `reader_row` allows an adapter that
+/// cannot yet state what the reader holds to say so rather than answer it
+/// with an empty row. The other 13 are required.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 
@@ -425,6 +429,51 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     ///
     /// See RFC-0978 §The requirements, R14 and R17.
     fn held_writers(&self) -> Result<Vec<WriterState>, SyncError>;
+
+    // ── C2. The reader's own state (RFC-0978 §The requirements, R17) ──
+
+    /// The row the reader holds under a **key**.
+    ///
+    /// The reader's statement about what it holds has two halves, and this
+    /// is the one that says what the rows *are*. `held_writer_state` says
+    /// where the reader's cut is; this says what the reader holds at a
+    /// key. Without it, "the reader holds the writer's state" cannot be
+    /// asserted by anything: the reader's own count of rows cannot say
+    /// *which* rows it holds, and a reader that answered the question by
+    /// row number would be answering a different question.
+    ///
+    /// The key is the table's **key columns' values**, in the schema's
+    /// key-column order — the same values the replicated apply addresses a
+    /// row by (RFC-0978 R1). Asking by row number is not the same
+    /// question, and the trait does not offer it: over a table whose key is
+    /// the row number the two questions coincide, and that coincidence is
+    /// what the contract's vectors are written to break.
+    ///
+    /// `Ok(None)` means the reader holds **no row** under that key: either
+    /// the key names no row, or the row it named is deleted. The two are
+    /// told apart by the `deleted` flag on the row the read returns — a
+    /// tombstone is a row the reader holds, and the fact that it is gone is
+    /// a fact the reader holds.
+    ///
+    /// The default implementation **refuses**, with
+    /// [`SyncError::ReaderStateUnavailable`]. An adapter that cannot answer
+    /// the question must say so: an adapter that answered "no row" for a
+    /// row it holds would make the peer ask again for what the reader
+    /// already has, and would make the reader's claim about what it holds
+    /// false. The default exists so that the trait's addition does not
+    /// break an adapter that has not caught up — and it is loud, so the gap
+    /// is visible rather than silent.
+    ///
+    /// See RFC-0978 §The requirements, R1, R12 and R17.
+    fn reader_row(
+        &self,
+        _table_id: TableId,
+        _key_values: &[RowValue],
+    ) -> Result<Option<ReaderRow>, SyncError> {
+        Err(SyncError::ReaderStateUnavailable {
+            reason: "this adapter does not expose a reader-state read".to_string(),
+        })
+    }
 
     // ── D. Identity, key hierarchy, and trust (RFC-0862 §4.3.1) ──────
 

@@ -152,11 +152,63 @@ impl Node {
     }
 
     /// Apply a list of entries, as the peer does.
-    fn apply(&self, entries: &[Vec<u8>]) -> Result<(), octo_sync::error::SyncError> {
+    ///
+    /// The registry's **tracker** is the reader's own bookkeeping: the peer
+    /// wrote its own tracker row when it applied the registry's schema, and
+    /// RFC-0978 R22 says a peer's write may not replace a row the reader
+    /// wrote. So the writer's tracker entry is **refused** — by design — and
+    /// the reader's own version line stands. That refusal is counted and
+    /// returned; every other refusal is returned as the error it is.
+    fn apply(&self, entries: &[Vec<u8>]) -> Result<usize, octo_sync::error::SyncError> {
+        let mut tracker_refusals = 0usize;
         for entry in entries {
-            self.adapter.apply_wal_entry(entry)?;
+            if let Err(error) = self.adapter.apply_wal_entry(entry) {
+                if is_the_tracker_refusal(&error) {
+                    tracker_refusals += 1;
+                    continue;
+                }
+                return Err(error);
+            }
         }
-        Ok(())
+        Ok(tracker_refusals)
+    }
+
+    /// Apply the entries, expecting **only** the tracker to be refused.
+    ///
+    /// Every other entry must apply, and the tracker's own rows are the ones
+    /// the reader keeps: a peer's write may not replace a row the reader
+    /// wrote (RFC-0978 R22). The tracker records one row per applied
+    /// migration, so the number of refusals is the number of rows the
+    /// reader's own tracker holds.
+    fn apply_all(&self, entries: &[Vec<u8>]) {
+        let tracker_refusals = self.apply(entries).expect("the peer applies the entries");
+        assert_eq!(
+            tracker_refusals,
+            self.tracker_row_count(),
+            "the only refusals are the registry's own tracker rows: the peer's write may not \
+             replace the row the reader wrote (RFC-0978 R22)"
+        );
+    }
+
+    /// The number of rows in the registry's own tracker table.
+    ///
+    /// The tracker records one row per applied migration, and it is
+    /// per-node bookkeeping: the reader's own version line is the reader's.
+    fn tracker_row_count(&self) -> usize {
+        let sql = format!(
+            "SELECT COUNT(*) FROM {}",
+            octo_ident_storage::migrations::REGISTRY_SCHEMA_VERSION_TABLE
+        );
+        let rows = self
+            .db
+            .query(&sql, ())
+            .expect("the tracker table is readable");
+        let mut iter = rows.into_iter();
+        let count = match iter.next() {
+            Some(row) => row.expect("the row is readable").get::<i64>(0).unwrap_or(0),
+            None => 0,
+        };
+        usize::try_from(count).unwrap_or(0)
     }
 
     /// The number of rows in the registry's event table.
@@ -183,6 +235,26 @@ impl Node {
             Some(row) => row.expect("the row is readable").get::<i64>(0).unwrap_or(0),
             None => 0,
         }
+    }
+}
+
+/// Whether a refusal is the registry's **own tracker row**.
+///
+/// The tracker is per-node bookkeeping: the reader wrote its own tracker row
+/// when it applied the registry's schema, so the writer's tracker entry
+/// names a key the reader holds — and RFC-0978 R22 refuses a peer's write
+/// that would replace a row the reader wrote. The reader's own version line
+/// stands, which is the correct outcome: each node's file records the
+/// version **it** applied.
+///
+/// The refusal names the table it is about, so the check is on the table the
+/// registry owns, and not on the shape of the message.
+fn is_the_tracker_refusal(error: &octo_sync::error::SyncError) -> bool {
+    match error {
+        octo_sync::error::SyncError::WalAppendFail { reason } => {
+            reason.contains(octo_ident_storage::migrations::REGISTRY_SCHEMA_VERSION_TABLE)
+        }
+        _ => false,
     }
 }
 
@@ -237,7 +309,7 @@ fn tv_0977_1_the_peer_refuses_a_revoked_capability() {
     // The row travels.
     let entries = writer.served_entries();
     assert!(!entries.is_empty(), "the writer has entries to serve");
-    peer.apply(&entries).expect("the peer applies the entries");
+    peer.apply_all(&entries);
 
     // The peer's answer is the proof.
     assert!(
@@ -285,7 +357,7 @@ fn tv_0977_2_the_same_entry_applied_twice_changes_nothing() {
         .expect("the revocation is written");
 
     let entries = writer.served_entries();
-    peer.apply(&entries).expect("the peer applies the entries");
+    peer.apply_all(&entries);
 
     let epoch = writer
         .adapter
@@ -299,7 +371,7 @@ fn tv_0977_2_the_same_entry_applied_twice_changes_nothing() {
         .expect("the peer holds a state for that writer");
 
     // The same entries again.
-    peer.apply(&entries).expect("the replay applies");
+    peer.apply_all(&entries);
 
     let held_after = peer
         .adapter
@@ -359,20 +431,39 @@ fn tv_0977_3_a_holder_row_applied_after_the_event_row_does_not_clear_it() {
     // The peer applies the **event row first** and the holder row second:
     // the arrival order the vector names. The holder row is the older fact,
     // and it lands on a peer that already holds the revocation.
-    peer.apply(event_entries)
+    let tracker_refusals = peer
+        .apply(event_entries)
         .expect("the peer applies the event row");
+    assert_eq!(
+        tracker_refusals, 0,
+        "the event row is the only entry, and it applies"
+    );
 
-    // The older row is **refused**, and the refusal is the safety. The
-    // substrate's ordering rule does not let an entry that is behind the
-    // watermark replace what is installed (RFC-0978 R4, RFC-0977 Rule S2),
-    // so a stale holder row cannot clear a revocation (Rules P5, G3).
-    let refused = peer
+    // The older row is **behind** the event row, and the substrate's
+    // ordering rule does not let it clear what is installed (RFC-0978 R4,
+    // RFC-0977 Rule S2), so the stale holder row cannot clear a revocation
+    // (Rules P5, G3).
+    //
+    // The **mechanism** changed under the contract's own reading, and the
+    // change is recorded here rather than papered over. The refusal this
+    // vector used to assert — an ordering regression — is not what the
+    // contract requires here: the event row is a **different row**, so the
+    // ordering rule that governs a row's own versions (R3) does not apply
+    // to it, and the entry is above the reader's watermark (nothing was
+    // contiguous, because the peer skipped the keys before the event row).
+    // A key below the run's opening is not a regression: the run opens
+    // lower there, and the key is applied (RFC-0978 R10).
+    //
+    // What the vector is for is the **outcome**, and the outcome holds:
+    // the event row survives, and the capability stays revoked.
+    let tracker_refusals = peer
         .apply(&before)
-        .expect_err("the stale holder row is refused");
-    match refused {
-        octo_sync::error::SyncError::LsnRegression { .. } => {}
-        other => panic!("the stale row must be refused as a regression, got: {other:?}"),
-    }
+        .expect("the older row applies: it is a different row, and it is not a regression");
+    assert_eq!(
+        tracker_refusals,
+        peer.tracker_row_count(),
+        "the only refusals are the registry's own tracker rows"
+    );
 
     assert_eq!(peer.event_row_count(), 1, "the event row survived");
     assert!(
@@ -462,7 +553,7 @@ fn tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_a
         .expect("the forged row is written");
 
     let entries = writer.served_entries();
-    peer.apply(&entries).expect("the peer applies the entries");
+    peer.apply_all(&entries);
 
     // The revocation stands.
     assert!(
@@ -708,7 +799,7 @@ fn tv_0977_11_the_timestamp_orders_nothing() {
         .expect("a revocation dated in the future is accepted");
 
     let entries = writer.served_entries();
-    peer.apply(&entries).expect("the peer applies the entries");
+    peer.apply_all(&entries);
 
     assert!(
         peer.registry.is_revoked(&cap).expect("the peer answers"),
@@ -750,7 +841,7 @@ fn tv_0977_12_a_delete_on_the_replicated_table_is_refused() {
         .expect("the revocation is written");
 
     let entries = writer.served_entries();
-    peer.apply(&entries).expect("the peer applies the entries");
+    peer.apply_all(&entries);
     assert_eq!(peer.event_row_count(), 1, "the peer holds the event row");
 
     // The destructive operation, on the writer's file. The registry's own
@@ -762,10 +853,15 @@ fn tv_0977_12_a_delete_on_the_replicated_table_is_refused() {
         .execute("DELETE FROM revocation_events", ())
         .expect("the delete reaches the writer's log");
 
-    // The peer applies the writer's log, delete included.
+    // The peer applies the writer's log, delete included. The registry's own
+    // tracker rows are refused on the way — the reader wrote its own — so
+    // the loop looks for the refusal that is **not** the tracker's.
     let mut refusal = None;
     for entry in writer.served_entries() {
         if let Err(e) = peer.adapter.apply_wal_entry(&entry) {
+            if is_the_tracker_refusal(&e) {
+                continue;
+            }
             refusal = Some(e);
             break;
         }

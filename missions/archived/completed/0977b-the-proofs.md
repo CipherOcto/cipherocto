@@ -42,6 +42,23 @@ than writing a test that passes for the wrong reason: the drift error (Rule S6),
 snapshot catch-up (Rule S7) and the destructive-operation refusal (Rule S8) need the
 substrate to meet RFC-0977's Rules S1–S8.
 
+**The proofs were moved onto the substrate as it stands (2026-12-03).** The fork's
+apply path changed while the contract was under review, and two proofs had been
+written against the older behaviour. Both are recorded here rather than papered over:
+
+- **The registry's tracker is the reader's own row.** The peer writes its own
+  tracker row when it applies the registry's schema, and RFC-0978 R22 refuses a
+  peer's write that would replace a row the reader wrote — so the writer's tracker
+  entries are refused, by design, and the reader's own version line stands. The
+  proofs now say so, and assert that the tracker rows are the **only** refusals.
+- **TV-0977-3's mechanism changed, and its claim did not.** The older holder row
+  used to be refused as an ordering regression. It is not one: the event row is a
+  **different row**, so the ordering rule that governs a row's own versions does not
+  apply to it, and the entry sits above the reader's watermark. A key below the
+  run's opening is not a regression either — the run opens lower there. What the
+  vector is for is the **outcome**, and the outcome holds: the event row survives,
+  and the capability stays revoked.
+
 ## RFC
 
 RFC-0977 (Networking): The Propagation Model — the row carries the state and the

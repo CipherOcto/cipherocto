@@ -37,3 +37,10 @@ thiserror = "2.0"
 [dev-dependencies]
 # A temporary directory for the file-backed open.
 tempfile = "3"
+# The revocation record's canonical encoding, for RFC-0978's authority
+# vectors. The substrate's authority check reaches the same encoding
+# through the fork's own dependency on this crate, and the workspace
+# patch makes both sides read ONE copy of it: two copies would mean two
+# encodings, and a genuine revocation would be refused — a refusal that
+# looks exactly like a forgery.
+octo-protocol = { path = "../octo-protocol" }

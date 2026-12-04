@@ -278,6 +278,17 @@ review:
   local file — needs a new `octo-storage-core` API, because `apply_pending`
   takes one database and creates the tracker in it.
 
+  **The shape it would take.** The fork's `TableKind` (`core/schema.rs`) is
+  exactly the right home and already has the right precedent: it carries
+  `Mutable` and `AppendOnly`, and its own comment says the kind "is a property
+  of the **schema**, so that 'a revocation is never cleared' is a property of
+  the data rather than of a write path: the reader refuses the destructive
+  operations against an append-only table whatever the peer asks for". A third
+  kind with the same character — the writer does not serve the table's entries
+  and the reader refuses a replicated entry naming it — is the same rule applied
+  to a different question, and it needs no new wire code: the refusal is a
+  refusal the reader already knows how to report.
+
   **What lands with the fix, not before it.** The lint's `RUST_DDL_CRATES` must
   be widened to the crates that can create a table in a synced file, or the
   blind spot stays open for the next table. Widening it alone turns CI red

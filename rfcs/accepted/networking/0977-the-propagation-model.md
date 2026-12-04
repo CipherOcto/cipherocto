@@ -21,7 +21,14 @@
 
 ## Status
 
-**Accepted (v0.11) — 2026-12-02.**
+**Accepted (v0.12) — 2026-12-04.**
+
+**v0.12 records that the substrate meets S1–S8**, which is the condition Rule S9
+names, and it names the work that is left: Rule S10's cipherocto-side limb and Rule
+F7's staleness gate, carried by mission `0977c`. The proof is in the tree — RFC-0978
+is at v1.1.1 with all twenty-eight requirements landed, and mission `0978` — archived
+as completed — executes its thirty-one vectors over a text-keyed table and a real
+adapter, none blocked.
 
 **Promoted on the maintainer's instruction.** Three rounds of adversarial review ran,
 and the reports are in `docs/reviews/`:
@@ -512,18 +519,33 @@ than assuming otherwise.
 
 The requirement is written down as RFC-0978 in this repository, which keeps the
 Stoolap-side documents here; S1–S10 and R1–R28 are the same guarantees stated from
-each side, and RFC-0978's Appendix A maps them onto each other. The fork's own RFC
-process has not yet adopted it, which is why S9 stays blocking.
+each side, and RFC-0978's Appendix A maps them onto each other.
+
+> **The condition S9 names is met (v0.12).** The substrate meets S1–S8: RFC-0978 is
+> at v1.1.1 with every one of its twenty-eight requirements landed, and mission
+> `0978` — archived as completed — executes its thirty-one vectors over a text-keyed
+> table and a real adapter, none blocked. The **fork's own** RFC process has still not
+> adopted the requirement as a fork-side document, and this programme cannot make that
+> filing: the Stoolap-side documents live here, and the fork receives code. So the
+> condition this repository owns is met, and the formality that remains is stated
+> rather than assumed away. The work that S9 was holding is carried by mission
+> `0977c`.
 
 **Rule S10 (the peer tracks the writer's LSN).** The peer MUST track the **writer's**
 LSN per peer, taken from the protocol's own fields — the WAL tail chunk's `to_lsn` and
 the summary's `lsn_watermark` — and MUST persist it across restarts. The adapter's
 local LSN counter is not it.
 
-> **This requirement is cipherocto-side, not fork-side, and it is unmet.** The reader's
-> apply path deduplicates by a byte hash in an in-memory cache and never reads the
-> chunk's LSN range; the session's LSN tracker exists but is never advanced. Until S10
-> lands, a peer cannot say whether it is behind, and Rule F7 has nothing to compare.
+> **This requirement is cipherocto-side, not fork-side, and its cipherocto-side limb
+> is still unmet (corrected in v0.12).** The note this replaces said the reader's apply
+> path deduplicates by a byte hash in an in-memory cache and never reads the chunk's
+> LSN range, and that the session's LSN tracker exists but is never advanced. Both were
+> true when it was written; neither is true now. The reader's apply path tracks the
+> **writer's** keys and persists them across restarts (RFC-0978's R14 and R17), and
+> the session's tracker advances on the LSN ack. What is still unmet is the
+> **cipherocto-side** limb the requirement names: the per-peer tracker is in memory,
+> so a peer cannot say whether it is behind the writer's advertised watermark — which
+> is exactly what Rule F7 compares. Mission `0977c` carries that limb and the gate.
 
 ### Data Structures
 
@@ -1054,7 +1076,10 @@ deleted.
 ### Phase 1 — The substrate
 
 - The substrate meets Rules S1–S8 (**external**: the Stoolap fork, under its own
-  process). Until it does, nothing below is safe.
+  process). Until it does, nothing below is safe. **Met (2026-12-04)**: RFC-0978 is
+  at v1.1.1 with every one of its twenty-eight requirements landed, proved by mission
+  `0978`. The fork's own RFC filing of the requirement is still outstanding, and this
+  programme cannot make it.
 - ~~Settle the `stoolap` pin~~ — **done (2026-11-29)**: the two dead rev-pinned
   declarations are deleted and the build carries one package.
 - Give the storage substrate a sync-aware open, so a file can be opened with the sync
@@ -1090,9 +1115,10 @@ deleted.
 - The peer set is the sync session's configured peers; the RFC adds no second peer-set
   artifact.
 - The peer-side watermark (Rule S10): the reader tracks the writer's LSN from the
-  protocol's own fields and persists it.
+  protocol's own fields and persists it. **The cipherocto-side limb is owed** — the
+  tracker is in memory — and it is mission `0977c`.
 - The staleness gate (Rule F7): a peer behind the writer's watermark refuses or marks
-  its answer.
+  its answer. **Owed**, and it is mission `0977c`.
 
 ### Phase 5 — The proofs
 
@@ -1326,6 +1352,7 @@ to.
 
 | 0.10 | 2026-11-30 | **Amendment 4's second claim is corrected, and the substrate's own model is what showed it.** The amendment said the accessor reports "whether it holds that writer's **state** at that cut". The substrate's model is the other way round: the watermark is the last **contiguous** writer LSN applied, so a hole always sits **above** the cut — the cut is what the reader holds, and the hole is what it has not got. A reader that applied an entry past the hole holds a **torn** state: the cut below the hole, plus a fragment above it, and not the writer's state. The wording now says "the writer's **state** or only a **cut** of it", and the reason is stated rather than left implicit. The meaning of the flag did not change — it still says "not merely a cut" — but an implementation that took the earlier sentence literally would have built the check the wrong way round. RFC-0862 carries the same correction in v1.8.1 and RFC-0978 in v0.18. |
 | 0.11 | 2026-12-02 | **Amendment 5: the attribution is separate from the revocation.** The peer verifies a revocation event row **when it reads it** — the record is rebuilt from the row, the row's key is checked against the record's content address, and the signature and the DID binding are checked — and a row that fails the check keeps the capability revoked while the attribution is withheld (Rule F5). The registry's `revocation_event` therefore answers with an **attribution** rather than with a record. Both of the registry's tables are declared `APPEND ONLY`, so the substrate refuses a replicated `DELETE`, `TRUNCATE` and `DROP` on them (Rule S8, RFC-0978's Rule R12). The registry's rows do **not** carry the substrate's `authority` column, and the amendment says why: a row refused by the substrate's gate never reaches the registry, so the capability would not be revoked at the peer at all. The tier table names the registry's tracker table, `registry_schema_version`, alongside the two registry tables. |
+| 0.12 | 2026-12-04 | **The substrate now meets S1–S8, and the remaining work is named.** Rule S9's blocking condition was that the substrate meet S1–S8, and it now does: the requirement is stated in this repository as RFC-0978, and every one of its twenty-eight requirements is landed — proved in the tree by mission `0978`, whose thirty-one vectors are executed over a text-keyed table and a real adapter, none blocked. The fork's **own** RFC process has still not adopted the requirement as a fork-side document, and this programme cannot make that filing: the Stoolap-side documents live here and the fork receives code. So the condition S9 names is met on the side this repository owns, and the formality that remains is stated rather than assumed away. **Rule S10's state is corrected**: its note said the requirement was unmet and that the session's LSN tracker "exists but is never advanced", which is no longer true — the tracker advances on the LSN ack, and the substrate-side limbs of the requirement landed with R14 and R17 (the reader's watermark over the writer's keys, persisted across restarts). What is still unmet is the **cipherocto-side** limb: the per-peer tracker is in memory, and a peer therefore cannot say whether it is behind the writer's advertised watermark — which is what Rule F7 compares. That limb, and the staleness gate itself, are carried by mission `0977c`. §Implementation Phases records Phase 1's substrate condition as met and names the mission for Phase 4's remaining two items. |
 
 ## Related RFCs
 

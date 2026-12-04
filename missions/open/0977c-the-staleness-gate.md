@@ -27,12 +27,12 @@ Open (2026-12-04) — Rule S10's cipherocto-side limb and Rule F7's staleness ga
 the remaining work in RFC-0977's Phase 4, and they are the two halves of one thing: a
 peer that knows it is behind, and a peer that says so instead of answering.
 
-**The two decisions are taken, and then revised (2026-12-04).** The first
-analysis is in
-[`docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md`](../../docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md),
-now at v2. **Two independent reviewers returned FAIL on its first version**, and
-their findings are folded into v2. The review artifacts are local
-(`docs/reviews/`, not committed).
+**The two decisions are taken, and then revised (2026-12-04).** The analysis is at
+v2 after **two independent reviewers returned FAIL on its first version**. The
+analysis and both review artifacts are local scratchpads under `docs/reviews/`,
+which this repository does not commit: `2026-12-04-the-staleness-gate-fault-tolerance.md`,
+`2026-12-04-staleness-gate-adversarial-review.md` and
+`2026-12-04-staleness-gate-second-pass.md`.
 
 - **The verdict reaches `lookup_active` by changing its return type.** Rule F7
   names `lookup_active`, and its signature has no channel to carry a mark; an
@@ -49,6 +49,28 @@ their findings are folded into v2. The review artifacts are local
 - **Only admissible advertisements are recorded** — ones in the named writer's
   number space. See the blocking dependencies below; today the summary's
   watermark is the node's own counter and a relay's `to_lsn` is its own cut.
+
+**The decision on the blocking dependencies: the narrowed first cut (2026-12-04).**
+C2 and C3 touch the fork and the wire, and C1 amends an Accepted RFC. This mission
+does **not** wait for them and does **not** claim what it cannot do. It lands the
+part that is sound on its own:
+
+- `lookup_active` returns a **verdict-carrying answer** — a tree-only clean break,
+  since the pinned fork does not implement `HolderRegistry`;
+- the gate is wired as an **injected freshness source**, with the verdict type in
+  `octo-protocol`, so the registry stays ignorant of sync;
+- the verdicts are `Authoritative`, `Stale`, `Torn`, `Unknown` and `NeverSeen`,
+  with `NeverSeen` and `Unknown` distinct and `Unknown` never authoritative;
+- **nothing refuses**, and the comparison is epoch-scoped in the substrate's epoch
+  space, taking the worst verdict when several epochs contribute rows;
+- the **advertisement comparison is deferred**, not faked. Until C2 lands, no
+  advertisement is admissible, so the gate never claims a node is level on a number
+  it cannot compare.
+
+**What this first cut does not do, stated plainly:** it does **not** satisfy Rule F7
+on its own. Without C3 there is no torn signal, and without C2 there is no
+advertisement to compare against. It lands the mechanism and the wiring; the rule is
+met when C2 and C3 land, and the criteria that depend on them stay marked blocked.
 
 **What is already in the tree, and what is not.**
 

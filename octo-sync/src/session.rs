@@ -115,7 +115,7 @@ pub struct SyncSessionManager {
     /// space can promote a behind node to level.
     ///
     /// See RFC-0977's Rule F7 and mission `0977c`.
-    advertisements: crate::advertisement::AdvertisementStore,
+    advertisements: Arc<crate::advertisement::AdvertisementStore>,
 }
 
 impl SyncSessionManager {
@@ -141,6 +141,21 @@ impl SyncSessionManager {
         let segment_indexer = SegmentIndexer::new(adapter.clone());
         let writer_owners: Mutex<HashMap<crate::types::WriterEpoch, SyncPeerId>> =
             Mutex::new(HashMap::new());
+        // The advertisement record, persisted when the configuration names a
+        // path. A record that cannot be read is **refused**: a node that cannot
+        // read its own record must not start with no memory of it, because that
+        // would turn a corrupt file into a fail-open gate.
+        let advertisements = match config.advertisement_path.as_ref() {
+            Some(path) => Arc::new(
+                crate::advertisement::AdvertisementStore::open(path).map_err(|error| {
+                    SyncError::BackendNotReady(format!(
+                        "the advertisement record at {} could not be read: {error}",
+                        path.display()
+                    ))
+                })?,
+            ),
+            None => Arc::new(crate::advertisement::AdvertisementStore::new()),
+        };
 
         // The substrate authenticates the entries it serves and the entries
         // it applies, with the transport's session key — this tree's mission
@@ -161,7 +176,7 @@ impl SyncSessionManager {
             replay_caches: Mutex::new(ReplayCacheManager::new()),
             peers: Mutex::new(HashMap::new()),
             writer_owners,
-            advertisements: crate::advertisement::AdvertisementStore::new(),
+            advertisements,
         })
     }
 
@@ -424,6 +439,35 @@ impl SyncSessionManager {
         writer_epoch: crate::types::WriterEpoch,
     ) -> Option<crate::advertisement::Advertisement> {
         self.advertisements.get(writer_epoch)
+    }
+
+    /// The advertisement record this session records into.
+    ///
+    /// A freshness source is built over this: `HeldStateFreshness::with_advertisements`
+    /// compares what the substrate says this node holds against what this record
+    /// says the writer advertised, and the two numbers are in the writer's own
+    /// number space on both sides.
+    ///
+    /// See RFC-0977's Rule F7 and mission `0977c`.
+    #[must_use]
+    pub fn advertisements(&self) -> Arc<crate::advertisement::AdvertisementStore> {
+        Arc::clone(&self.advertisements)
+    }
+
+    /// Retire a writer epoch: the writer rotated, and this node observed it.
+    ///
+    /// The epoch can never be recorded again, and that survives a restart.
+    ///
+    /// See RFC-0978 §The requirements, R23 and R29.
+    pub fn retire_writer_epoch(
+        &self,
+        writer_epoch: crate::types::WriterEpoch,
+    ) -> Result<(), SyncError> {
+        self.advertisements.retire(writer_epoch).map_err(|error| {
+            SyncError::BackendNotReady(format!(
+                "the advertisement record could not be written: {error}"
+            ))
+        })
     }
 
     /// The reader's statement of what it holds **of the writer this peer

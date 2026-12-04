@@ -65,6 +65,17 @@ pub struct SyncConfig {
     pub rate_limit_per_sec: u32,
     /// Per-peer rate limit burst. Default: 500.
     pub rate_limit_burst: u32,
+    /// Where the advertised watermarks are persisted, when they are.
+    ///
+    /// `None` keeps the record in memory, and a node that restarts then has no
+    /// advertisement and answers `Unknown` — which is never authoritative, so a
+    /// caller that requires authority denies. That is why a node that wires the
+    /// staleness gate must set this: the gate's verdict has to survive a
+    /// restart, or a restart denies every capability verification on the node
+    /// until it hears from the writer again.
+    ///
+    /// See mission `0977c` and RFC-0977's Rule F7.
+    pub advertisement_path: Option<std::path::PathBuf>,
 }
 
 impl Default for SyncConfig {
@@ -80,6 +91,7 @@ impl Default for SyncConfig {
             reconnect_attempts: 5,
             rate_limit_per_sec: 100,
             rate_limit_burst: 500,
+            advertisement_path: None,
         }
     }
 }
@@ -104,6 +116,13 @@ impl SyncConfig {
     /// Set the transport carrier.
     pub fn with_transport(mut self, transport: impl Into<String>) -> Self {
         self.transport = transport.into();
+        self
+    }
+
+    /// Persist the advertised watermarks at `path`, so the gate's verdict
+    /// survives a restart.
+    pub fn with_advertisement_path(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.advertisement_path = Some(path.into());
         self
     }
 }

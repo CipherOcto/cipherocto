@@ -8272,6 +8272,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "proptest",
  "rand 0.8.6",
+ "tempfile",
  "thiserror 1.0.69",
  "tokio",
 ]

@@ -43,9 +43,16 @@ which this repository does not commit: `2026-12-04-the-staleness-gate-fault-tole
   nothing in the tree ever calls `note_writer_start`, so an ordinary caught-up
   reader has `holds_state == false` forever. Refusing on it would be a permanent
   self-inflicted outage.
-- **The store persists the value, the owner and a retired-epoch floor**, not a
+- **The store persists the value, the owner and the retired epochs**, not a
   marker alone. Rule S10 says the peer MUST persist the writer's LSN across
   restarts, and a mission cannot narrow an Accepted MUST.
+  **The retired epochs are a set and not a floor (corrected 2026-12-04).** A
+  writer epoch is a **random number**, not a counter: the substrate draws a fresh
+  random `u64` per writer and never hands out zero. So epochs from two writers are
+  unrelated, and "every epoch at or below the highest retired one" is not a rule
+  that can be applied — it would retire another writer's live epoch because a
+  first writer happened to draw a larger number. The set is also what makes
+  retirement survive a restart; a scalar floor would not have.
 - **Only admissible advertisements are recorded** — ones in the named writer's
   number space. See the blocking dependencies below; today the summary's
   watermark is the node's own counter and a relay's `to_lsn` is its own cut.
@@ -217,9 +224,9 @@ Missions that build on this one:
 - **The advertised watermark's tracking and persistence.** The peer holds, per writer,
   where the **writer** says it is, and keeps it across a restart. It is written down
   in a tree-side store in `octo-sync`, keyed by writer epoch, holding the value, the
-  owning peer id and a retired-epoch floor. The store needs new configuration
-  plumbing: `octo-sync` has never touched the filesystem and `SyncConfig` has no
-  data path.
+  owning peer id and the retired epochs. The store needs new configuration
+  plumbing: `octo-sync` had never touched the filesystem and `SyncConfig` had no
+  data path — both now exist (`SyncConfig::with_advertisement_path`).
 - **The staleness gate.** A peer that is behind does not answer `lookup_active` as
   authoritative. The verdict travels **on `lookup_active`'s return type**, which
   changes; nothing refuses in the first cut, because no forge-proof refusal trigger
@@ -252,8 +259,12 @@ Missions that build on this one:
 **Blocked.** C2 and C3 gate the criteria that compare the two numbers; until they
 land, those criteria cannot be satisfied and no vector may claim them.
 
-- [ ] The writer's advertised watermark **survives a restart** as a persisted
-      per-epoch value, with the owning peer id and a retired-epoch floor beside it.
+- [x] The writer's advertised watermark **survives a restart** as a persisted
+      per-epoch value, with the owning peer id and the retired epochs beside it.
+      **Landed** — the write is atomic (temporary file, synced, renamed), and a
+      record that does not decode is **refused** rather than read as empty, because
+      starting with no memory of a record this node wrote would turn a corrupt file
+      into a fail-open gate.
 - [ ] An advertisement is recorded **only when it is admissible** — in the named
       writer's number space, from the recorded owner, and not from the summary
       until `build_summary` carries the writer's own watermark. **Blocked on C2.**

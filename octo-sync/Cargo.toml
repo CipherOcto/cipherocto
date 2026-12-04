@@ -64,6 +64,10 @@ parking_lot = "0.12"
 # Hex codec for fixture encoding in tests/phase1_tv_0862.rs (mission
 # `0862-phase1-tv-fixture`). RFC-0862 v1.3.0 Phase 1 TV gate.
 hex = "0.4"
+# Temporary directories for the advertisement record's persistence tests
+# (mission `0977c`): the record must survive a restart, and "a restart" is
+# tested by opening a second store over the same path.
+tempfile = "3"
 # Enable the `test-util` feature for integration tests so they can use the
 # MockAdapter. This is a self-referential dev-dependency on the same crate.
 octo-sync = { path = ".", features = ["test-util"] }

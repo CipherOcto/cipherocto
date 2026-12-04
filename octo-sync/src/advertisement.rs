@@ -32,19 +32,75 @@
 //!
 //! # Persistence
 //!
-//! The record is in memory here. The gate's verdict is therefore **not** a
-//! claim that survives a restart: a restarted node has no advertisement and
-//! answers `Unknown`, which is never authoritative. Persisting the record
-//! across a restart is named in the mission and is not landed, because it
-//! needs a data path `octo-sync` does not have — the crate has never touched
-//! the filesystem and `SyncConfig` has no path in it.
+//! A store opened over a path **persists** what it records: the advertisement's
+//! value, the peer that delivered it, and the retired epochs. A restarted node
+//! therefore still knows where the writer said it was, and still knows which
+//! epochs are dead.
+//!
+//! The write is **atomic**: a temporary file beside the target is written and
+//! synced, then renamed over it. A crash leaves either the old record or the new
+//! one, never a half-written file that would decode as a shorter advertisement.
+//!
+//! A file that does not decode is **refused**, and the refusal is returned to
+//! the caller rather than swallowed. A node that cannot read its own record must
+//! not silently start with no memory of it: that would turn a corrupt file into
+//! a fail-open gate, and the whole point of persisting is that the gate's
+//! verdict survives a restart.
+//!
+//! # The retired epochs are a set, and not a floor
+//!
+//! A **writer epoch is a random number**, not a counter: the substrate draws a
+//! fresh random `u64` per writer and never hands out zero. So epochs from two
+//! writers are unrelated, and "every epoch at or below the highest retired one"
+//! is not a rule that can be applied — it would retire another writer's live
+//! epoch because a first writer happened to draw a larger number.
+//!
+//! What retires an epoch is an **observed rotation**, and a retired epoch stays
+//! retired: recording an advertisement for one is refused, and so is a
+//! *different* peer claiming it. The set is what makes that hold across a
+//! restart; a floor would not have survived one.
+//!
+//! The store does **not** guess when a rotation happened. Retiring an epoch is
+//! an explicit call, because the signal that says a writer rotated — the
+//! attested opening of a run, RFC-0978 R23 — is the caller's to observe and not
+//! something this store can infer from the numbers it holds.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
+use borsh::{BorshDeserialize, BorshSerialize};
 use parking_lot::Mutex;
 
 use crate::identity::SyncPeerId;
 use crate::types::{Lsn, WriterEpoch};
+
+/// The magic a persisted record carries. A file that does not start with it is
+/// not an advertisement record, and is refused rather than parsed.
+const MAGIC: [u8; 8] = *b"OCTOADV1";
+
+/// Why a persisted record could not be read. Every cause is a reason to refuse
+/// to start rather than to start with no memory.
+#[derive(Debug, thiserror::Error)]
+pub enum PersistError {
+    /// The file is not an advertisement record.
+    #[error("not an advertisement record: {0}")]
+    NotARecord(String),
+    /// The file could not be read or written.
+    #[error("advertisement record io: {0}")]
+    Io(String),
+}
+
+/// What is written to disk. The epochs are sorted so that the encoding of one
+/// state is one byte string, which makes the file's contents comparable.
+#[derive(BorshSerialize, BorshDeserialize)]
+struct Persisted {
+    /// Every recorded advertisement, as `(epoch, writer_lsn, owner)`.
+    records: Vec<(WriterEpoch, Lsn, [u8; 32])>,
+    /// Every retired epoch, ascending.
+    retired: Vec<WriterEpoch>,
+}
 
 /// One recorded advertisement: where a writer says it is, and who said it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,12 +130,24 @@ pub enum Inadmissible {
     /// and the writer is not this node's own. Two peers claiming to be one
     /// writer is not resolved by taking the later one.
     Contested,
+    /// The epoch is retired: the writer rotated, and a retired epoch stays
+    /// retired. An advertisement for one can never make a node level again.
+    Retired,
+    /// The record could not be written down. An advertisement that is held only
+    /// in memory would not survive a restart, so it is not treated as recorded.
+    NotPersisted,
 }
 
 /// The advertisements this node has recorded, keyed by writer epoch.
 #[derive(Debug, Default)]
 pub struct AdvertisementStore {
     records: Mutex<HashMap<WriterEpoch, Advertisement>>,
+    /// The epochs that have been retired, kept as a **set**: a writer epoch is a
+    /// random number, so no single highest value can stand for "every epoch
+    /// below this one is dead".
+    retired: Mutex<BTreeSet<WriterEpoch>>,
+    /// Where the record is persisted, when it is.
+    path: Mutex<Option<PathBuf>>,
 }
 
 impl AdvertisementStore {
@@ -88,6 +156,98 @@ impl AdvertisementStore {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Open a store persisted at `path`, reading whatever is already there.
+    ///
+    /// A missing file is an empty store — that is a node's first start, and it
+    /// is not an error. A file that exists and does not decode is **refused**:
+    /// starting with no memory of a record this node wrote would turn a corrupt
+    /// file into a fail-open gate, which is the opposite of what persisting is
+    /// for.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, PersistError> {
+        let path = path.as_ref().to_path_buf();
+        let store = Self {
+            records: Mutex::new(HashMap::new()),
+            retired: Mutex::new(BTreeSet::new()),
+            path: Mutex::new(Some(path.clone())),
+        };
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(store),
+            Err(error) => return Err(PersistError::Io(error.to_string())),
+        };
+        if bytes.len() < MAGIC.len() || bytes[..MAGIC.len()] != MAGIC {
+            return Err(PersistError::NotARecord(
+                "the file does not start with the record's magic".to_string(),
+            ));
+        }
+        let persisted: Persisted = borsh::from_slice(&bytes[MAGIC.len()..])
+            .map_err(|error| PersistError::NotARecord(error.to_string()))?;
+        {
+            let mut records = store.records.lock();
+            for (writer_epoch, writer_lsn, owner) in persisted.records {
+                records.insert(
+                    writer_epoch,
+                    Advertisement {
+                        writer_epoch,
+                        writer_lsn,
+                        owner: SyncPeerId(owner),
+                    },
+                );
+            }
+        }
+        {
+            let mut retired = store.retired.lock();
+            retired.extend(persisted.retired);
+        }
+        Ok(store)
+    }
+
+    /// Write the record, atomically.
+    ///
+    /// The temporary file is written and synced **before** the rename, so a
+    /// crash leaves either the old record or the new one and never a
+    /// half-written file that would decode as a shorter advertisement.
+    fn persist(&self) -> Result<(), PersistError> {
+        let path = {
+            let guard = self.path.lock();
+            match guard.as_ref() {
+                Some(path) => path.clone(),
+                // An in-memory store has nothing to write.
+                None => return Ok(()),
+            }
+        };
+        let persisted = {
+            let records = self.records.lock();
+            let retired = self.retired.lock();
+            Persisted {
+                records: records
+                    .values()
+                    .map(|ad| (ad.writer_epoch, ad.writer_lsn, ad.owner.0))
+                    .collect(),
+                retired: retired.iter().copied().collect(),
+            }
+        };
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(
+            &borsh::to_vec(&persisted).map_err(|error| PersistError::Io(error.to_string()))?,
+        );
+        // The temporary name is derived from the target so that the two sit in
+        // one directory, which is what makes the rename atomic.
+        let mut temp = path.clone().into_os_string();
+        temp.push(".tmp");
+        let temp = PathBuf::from(temp);
+        {
+            let mut file =
+                fs::File::create(&temp).map_err(|error| PersistError::Io(error.to_string()))?;
+            file.write_all(&bytes)
+                .map_err(|error| PersistError::Io(error.to_string()))?;
+            file.sync_all()
+                .map_err(|error| PersistError::Io(error.to_string()))?;
+        }
+        fs::rename(&temp, &path).map_err(|error| PersistError::Io(error.to_string()))?;
+        Ok(())
     }
 
     /// Record an advertisement, **if it is admissible**.
@@ -109,6 +269,11 @@ impl AdvertisementStore {
         // A writer's epoch is never zero.
         if writer_epoch == 0 {
             return Err(Inadmissible::NotAWriter);
+        }
+        // A retired epoch stays retired. An advertisement for one must never be
+        // recorded, or a writer that rotated could be read as level again.
+        if self.retired.lock().contains(&writer_epoch) {
+            return Err(Inadmissible::Retired);
         }
         // Only the writer's own tip is an advertisement. A chunk that does not
         // claim the tip carries entries and says nothing about where the writer
@@ -136,7 +301,43 @@ impl AdvertisementStore {
                 owner,
             },
         );
+        drop(records);
+        // A record that is not written down does not survive a restart, and the
+        // whole reason this store persists is that the verdict does.
+        self.persist().map_err(|_| Inadmissible::NotPersisted)?;
         Ok(())
+    }
+
+    /// Retire an epoch: the writer rotated, and this node observed it.
+    ///
+    /// The advertisement for a retired epoch is **dropped** and the epoch is
+    /// remembered as dead, so it can never be recorded again — not by the peer
+    /// that delivered it, and not by another peer claiming it. Both facts are
+    /// persisted: a retired epoch that came back after a restart would be a
+    /// promotion path, which is what this store exists to close.
+    ///
+    /// Retiring is explicit. A writer epoch is a random number, so there is no
+    /// ordering to infer a rotation from, and a store that guessed would retire
+    /// live writers.
+    pub fn retire(&self, writer_epoch: WriterEpoch) -> Result<(), PersistError> {
+        {
+            let mut records = self.records.lock();
+            records.remove(&writer_epoch);
+            self.retired.lock().insert(writer_epoch);
+        }
+        self.persist()
+    }
+
+    /// Whether an epoch has been retired.
+    #[must_use]
+    pub fn is_retired(&self, writer_epoch: WriterEpoch) -> bool {
+        self.retired.lock().contains(&writer_epoch)
+    }
+
+    /// The retired epochs, ascending.
+    #[must_use]
+    pub fn retired_epochs(&self) -> Vec<WriterEpoch> {
+        self.retired.lock().iter().copied().collect()
     }
 
     /// The recorded advertisement for a writer, if one was admissible.
@@ -155,10 +356,15 @@ impl AdvertisementStore {
         self.records.lock().contains_key(&writer_epoch)
     }
 
-    /// Forget every advertisement. A restart begins here, and a node that
-    /// begins here answers `Unknown` until it hears from a writer again.
+    /// Forget every advertisement, and every retirement.
+    ///
+    /// This is what a node that discards its record does. A node that merely
+    /// restarts does **not** come here: [`AdvertisementStore::open`] reads the
+    /// record back, so a restarted node still knows where the writer said it
+    /// was and which epochs are dead.
     pub fn clear(&self) {
         self.records.lock().clear();
+        self.retired.lock().clear();
     }
 }
 
@@ -239,14 +445,142 @@ mod tests {
         assert_eq!(store.get(7).unwrap().writer_lsn, 43);
     }
 
+    /// A restarted node still knows where the writer said it was. This is what
+    /// makes the gate safe to wire: the wallet denies every non-authoritative
+    /// verdict, so a node that forgot its advertisement on restart would deny
+    /// every capability verification until it heard from the writer again.
     #[test]
-    fn a_restart_forgets_every_advertisement() {
-        // The store is in memory, so this is what a restart does — and a node
-        // that begins here answers `Unknown`, which is never authoritative.
+    fn an_advertisement_survives_a_restart() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+
+        {
+            let store = AdvertisementStore::open(&path).expect("a first start is an empty store");
+            store.record(7, 42, peer(1), false, true).unwrap();
+            store.record(9, 3, peer(2), false, true).unwrap();
+        }
+
+        // A new process: nothing is in memory any more.
+        let reopened = AdvertisementStore::open(&path).expect("the record is read back");
+        let ad = reopened.get(7).expect("the advertisement survived");
+        assert_eq!(ad.writer_lsn, 42);
+        assert_eq!(ad.owner, peer(1));
+        assert_eq!(reopened.get(9).unwrap().writer_lsn, 3);
+    }
+
+    /// A retired epoch stays retired across a restart. Without this, a restart
+    /// would be a promotion path: the writer rotates, the node restarts, and the
+    /// dead epoch could be advertised again.
+    #[test]
+    fn a_retired_epoch_stays_retired_across_a_restart() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+
+        {
+            let store = AdvertisementStore::open(&path).unwrap();
+            store.record(7, 42, peer(1), false, true).unwrap();
+            store.retire(7).unwrap();
+            assert!(store.is_retired(7));
+            assert!(store.get(7).is_none(), "retiring drops the advertisement");
+        }
+
+        let reopened = AdvertisementStore::open(&path).unwrap();
+        assert!(reopened.is_retired(7), "the retirement survived");
+        assert_eq!(reopened.retired_epochs(), vec![7]);
+        assert_eq!(
+            reopened.record(7, 9999, peer(1), false, true),
+            Err(Inadmissible::Retired),
+            "a retired epoch can never be recorded again"
+        );
+        assert_eq!(
+            reopened.record(7, 9999, peer(2), false, true),
+            Err(Inadmissible::Retired),
+            "and no other peer may claim it either"
+        );
+    }
+
+    /// A retired epoch is refused even in the process that retired it.
+    #[test]
+    fn a_retired_epoch_cannot_be_recorded_again() {
         let store = AdvertisementStore::new();
         store.record(7, 42, peer(1), false, true).unwrap();
+        store
+            .retire(7)
+            .expect("an in-memory store has nothing to write");
+        assert_eq!(
+            store.record(7, 43, peer(1), false, true),
+            Err(Inadmissible::Retired)
+        );
+        assert!(store.get(7).is_none());
+    }
+
+    /// A missing file is a node's first start, not an error.
+    #[test]
+    fn a_missing_file_is_an_empty_store() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let store = AdvertisementStore::open(dir.path().join("never-written")).unwrap();
+        assert!(store.get(7).is_none());
+        assert!(store.retired_epochs().is_empty());
+    }
+
+    /// A file that is not an advertisement record is **refused**, not ignored.
+    /// Starting with no memory of a record this node wrote would turn a corrupt
+    /// file into a fail-open gate.
+    #[test]
+    fn a_file_that_is_not_a_record_is_refused() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+        fs::write(&path, b"this is not an advertisement record").unwrap();
+        assert!(matches!(
+            AdvertisementStore::open(&path),
+            Err(PersistError::NotARecord(_))
+        ));
+    }
+
+    /// A file with the right magic and a truncated body is refused too: a
+    /// half-written record would decode as a shorter advertisement, which is
+    /// exactly the promotion the store exists to prevent.
+    #[test]
+    fn a_truncated_record_is_refused() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+        {
+            let store = AdvertisementStore::open(&path).unwrap();
+            store.record(7, 42, peer(1), false, true).unwrap();
+        }
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, &bytes[..bytes.len() - 4]).unwrap();
+        assert!(matches!(
+            AdvertisementStore::open(&path),
+            Err(PersistError::NotARecord(_))
+        ));
+    }
+
+    /// The write leaves no temporary file behind.
+    #[test]
+    fn the_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+        let store = AdvertisementStore::open(&path).unwrap();
+        store.record(7, 42, peer(1), false, true).unwrap();
+        assert!(path.exists());
+        assert!(
+            !dir.path().join("advertisements.tmp").exists(),
+            "the temporary file is renamed over the target"
+        );
+    }
+
+    #[test]
+    fn discarding_the_record_forgets_everything() {
+        // This is **not** what a restart does — `open` reads the record back.
+        // It is what a node that discards its record does, and it is here so
+        // that the difference is a test rather than an assumption.
+        let store = AdvertisementStore::new();
+        store.record(7, 42, peer(1), false, true).unwrap();
+        store.retire(9).unwrap();
         store.clear();
         assert!(store.get(7).is_none());
         assert!(!store.has_heard_of(7));
+        assert!(store.retired_epochs().is_empty());
     }
 }

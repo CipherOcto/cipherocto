@@ -27,6 +27,26 @@ Open (2026-12-04) — Rule S10's cipherocto-side limb and Rule F7's staleness ga
 the remaining work in RFC-0977's Phase 4, and they are the two halves of one thing: a
 peer that knows it is behind, and a peer that says so instead of answering.
 
+**The two decisions this mission left open are taken (2026-12-04)**, on the
+fault-tolerance analysis in
+[`docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md`](../../docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md)
+and its adversarial review in
+[`docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`](../../docs/reviews/2026-12-04-staleness-gate-adversarial-review.md):
+
+- **A stale answer is marked, and the advertisement can only ever degrade an
+  answer — never deny one.** The fields that carry the advertisement are plaintext,
+  and the one inside a MAC is inside a MAC that no receive path applies and that any
+  mission member could forge, so a refusal driven by an advertisement would be an
+  outage any member could trigger.
+- **The refusal trigger is a torn hold.** `held_writer_state` answers
+  `holds_state`, and `holds_state == false` is the substrate's own verified
+  statement that this node's state is not a state. It is forge-proof, and it is the
+  only condition that refuses an authoritative answer.
+- **The advertisement is written down in `octo-sync`, not in the substrate.** Only a
+  per-epoch "advertisement seen" marker has to be durable: `Unknown` is never
+  authoritative, so a lost value degrades and never promotes. There is no fork
+  change and no pin bump.
+
 **What is already in the tree, and what is not.**
 
 - **The substrate-side limbs of Rule S10 have landed** (RFC-0978's R14 and R17): the
@@ -79,13 +99,16 @@ Missions that build on this one:
 
 - **The advertised watermark's tracking and persistence.** The peer holds, per writer,
   where the **writer** says it is — from the WAL tail chunk's `to_lsn` and the
-  summary's `lsn_watermark` — and keeps it across a restart. Where it is written down
-  is this mission's decision.
+  summary's `lsn_watermark` — and keeps it across a restart. It is written down in a
+  tree-side store in `octo-sync`, keyed by writer epoch: a durable per-epoch
+  "advertisement seen" marker, and the latest value, which may be volatile.
 - **The staleness gate.** A peer whose tracked writer-LSN is behind the writer's
-  advertised watermark does not answer `lookup_active` as authoritative: it refuses, or
-  it marks the answer stale. Which of the two is this mission's decision, and the
-  answer is a **distinguishable one** — a caller must be able to tell a stale answer
-  from an authoritative one, because the caller decides whether to ask someone else.
+  advertised watermark does not answer `lookup_active` as authoritative. It **marks**
+  the answer stale — a refusal on an advertisement would be an outage any mission
+  member could trigger — and it **refuses** only when its own hold is torn. Either
+  way the answer is a **distinguishable one**: a caller must be able to tell a stale
+  answer from an authoritative one, because the caller decides whether to ask someone
+  else.
 - **The two answers' plumbing.** Where the tracked writer-LSN is read from, where the
   advertised watermark is held, and how the comparison reaches the answer path.
 - **The proof.** The gate is stated as a rule, so it is proved as one: a peer that is
@@ -105,16 +128,23 @@ Missions that build on this one:
 
 ## Acceptance Criteria
 
-- [ ] The writer's advertised watermark **survives a restart**: a node that restarts
-      still knows where the writer said it was, and can still compare it with the hold
-      it keeps of that writer.
+- [ ] The writer's advertisement **survives a restart** as a durable per-epoch
+      marker: a node that restarts still knows **that** the writer advertised for that
+      epoch, re-learns **where** from the next advertisement, and answers `Unknown`
+      until it does. A lost value degrades; it never promotes.
 - [ ] The writer's **advertised** watermark is taken from the **protocol's own
       fields** — the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark` — and
       not from the adapter's local LSN counter, which counts this node's own writes
       and is neither number.
 - [ ] A peer whose tracked writer-LSN is behind the writer's advertised watermark
-      **does not answer `lookup_active` as authoritative**: it refuses, or it marks the
-      answer stale.
+      **does not answer `lookup_active` as authoritative**: it marks the answer stale.
+- [ ] The advertisement can only **degrade** an answer, never deny one, and a **torn
+      hold** — `holds_state == false` — is the only condition that refuses an
+      authoritative answer.
+- [ ] `Unknown` is a distinguishable verdict, and no caller presents it as
+      authoritative.
+- [ ] The comparison is in the **substrate's** epoch space, and reads nothing from the
+      election's term.
 - [ ] The stale answer is **distinguishable** from an authoritative one, and the
       caller can act on the difference.
 - [ ] A peer that is level with the writer's advertised watermark answers
@@ -124,6 +154,9 @@ Missions that build on this one:
 - [ ] The gate is **not** a blanket refusal: a node with no writer, or a node that has
       never seen the writer's advertisement, answers as it does today — the gate
       speaks only when it can compare.
+- [ ] An advertisement that **expires** with its session degrades the answer to
+      `Unknown` and never restores the never-seen state; only an observed **epoch
+      rotation** retires an epoch.
 - [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 
@@ -162,3 +195,11 @@ None yet.
 The gate is the last piece of RFC-0977 that is not the substrate's. Everything the
 substrate owes is landed and proved in this repository, and the two items this mission
 carries are the ones that were always the tree's own.
+
+The adversarial review that produced these decisions was run by the analysis's own
+author: all six independent lens reviewers terminated on the platform's token limit
+before producing findings. A second independent pass is still owed, and the decisions
+above should be re-attacked by someone who did not write them. Two things are named
+as implementation preconditions rather than settled facts: whether any quota-router
+caller of `lookup_active` fails open on an error, and receive-path verification of a
+summary, which does not exist today.

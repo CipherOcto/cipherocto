@@ -158,6 +158,18 @@ review:
   advertise its own writer-LSN rather than its file LSN, and the relay branch and
   the empty-hold echo must stop presenting a local cut as the writer's watermark.
   This is a wire-semantics change to RFC-0862 and RFC-0978, plus the fork.
+  **Tree limb landed (2026-12-04) as RFC-0862 v1.20.0 and RFC-0978 v1.2.0 (R29).**
+  The trait gains `own_writer()`, which states the node's own writer epoch and its
+  watermark in its own number space, with a refusing default. `is_last` now means
+  **the named writer's own tip** and only the writer may set it: a relay serves with
+  the flag false, the empty-hold echo says false, and a node that is not a writer
+  names no writer and advertises nothing. A summary's watermark is the node's own
+  writer's position; a node with no writer carries none. **No envelope field,
+  discriminator, framing or wire code changed** — the fields were already on the
+  wire, and what changed is what they mean and who may set them.
+  **Remaining:** the fork's `own_writer` implementation, the pin bump, and — the part
+  this mission still owes — the tree-side store that records an admissible
+  advertisement and the comparison that turns it into `Stale`.
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.

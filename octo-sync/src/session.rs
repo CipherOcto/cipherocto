@@ -557,7 +557,22 @@ impl SyncSessionManager {
         let tree = MerkleSegmentTree::from_segments(&segments);
         let root = tree.root();
         let segment_count = segments.len() as u32;
-        let lsn_watermark = self.adapter.current_lsn()?;
+        // The watermark the summary carries is the node's **own writer's**
+        // watermark, in the writer's own number space — the space a reader's
+        // hold is stated in. It used to be the adapter's file LSN, which is a
+        // different counter: a node that relays another writer's entries takes
+        // slots in it, so the two could not be compared and a behind node
+        // could read as level.
+        //
+        // A node that is not a writer has no watermark to advertise, and says
+        // so with zero. Zero is never a writer's position, so a summary that
+        // carries it is a summary that carries no advertisement.
+        //
+        // See RFC-0978 §The requirements, R29.
+        let lsn_watermark = match self.adapter.own_writer()? {
+            Some(own) => own.writer_lsn,
+            None => 0,
+        };
 
         // Build the summary body for HMAC binding.
         let mut body = Vec::with_capacity(4 + 4 + 32 + 8);

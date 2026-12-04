@@ -32,7 +32,7 @@
 use crate::error::SyncError;
 use crate::identity::SyncPeerId;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, OwnWriter, ReaderRow, RowValue,
     SegmentIndex, ServedRange, SnapshotInstallOutcome, SnapshotSet, TableId, WalRange, WriterEpoch,
     WriterState,
 };
@@ -76,6 +76,7 @@ pub struct SnapshotSegment {
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`held_writer_is_contiguous`](Self::held_writer_is_contiguous) | reader | Whether that hold is unbroken (refusing default) |
 /// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
+/// | [`own_writer`](Self::own_writer) | writer | The node's own writer and its watermark (refusing default) |
 /// | [`reader_row`](Self::reader_row) | reader | The row the reader holds under a key (refusing default) |
 /// | [`note_writer_start`](Self::note_writer_start) | reader | The attested opening of a writer's run (refusing default) |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
@@ -557,6 +558,36 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     ///
     /// See RFC-0978 §The requirements, R14 and R17.
     fn held_writers(&self) -> Result<Vec<WriterState>, SyncError>;
+
+    /// The node's **own** writer: the epoch it writes under, and its watermark
+    /// in its own number space.
+    ///
+    /// This is the statement that makes an advertisement **admissible**. A
+    /// watermark is only a watermark when the node that says it is the writer
+    /// it names, and only when the number is in that writer's own space —
+    /// the space [`WriterState::held_lsn`] is in. A node's file LSN is a
+    /// different counter, and a node that relays another writer's entries
+    /// takes slots in it, so a file-LSN watermark overshoots the node's true
+    /// position as a writer.
+    ///
+    /// `Ok(None)` means this node is **not a writer**: it has no run of its
+    /// own, so it has no watermark to advertise and must not be read as
+    /// advertising one. That is a different statement from a writer that has
+    /// not written anything yet.
+    ///
+    /// The default implementation **refuses**, with
+    /// [`SyncError::ReaderStateUnavailable`]: an adapter that cannot state its
+    /// own writer must say so rather than let a caller read an unanswered
+    /// question as "not a writer", which would silently strip every
+    /// advertisement the node could legitimately make. The default exists so
+    /// the trait's addition does not break an adapter that has not caught up.
+    ///
+    /// See RFC-0978 §The requirements, R17 and R29.
+    fn own_writer(&self) -> Result<Option<OwnWriter>, SyncError> {
+        Err(SyncError::ReaderStateUnavailable {
+            reason: "this adapter does not expose its own writer".to_string(),
+        })
+    }
 
     // ── C3. The attested opening of a run (RFC-0978 §The requirements, R23) ──
 

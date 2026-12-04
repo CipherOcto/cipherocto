@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use crate::adapter::{DatabaseSyncAdapter, SnapshotSegment};
 use crate::error::SyncError;
 use crate::types::{
-    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
+    BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, OwnWriter, ReaderRow, RowValue,
     SegmentIndex, ServedRange, SnapshotInstallOutcome, SnapshotSet, TableId, WalRange, WriterEpoch,
     WriterState,
 };
@@ -55,6 +55,14 @@ struct MockAdapterInner {
     /// The hold's contiguity, **separately** from `holds_state`: the mock does
     /// not conflate them, because the real substrate does not.
     contiguity: Mutex<HashMap<WriterEpoch, bool>>,
+    /// The node's **own** writer, when a test says this node is a writer.
+    ///
+    /// Deliberately separate from `writer_states`: that map is what this node
+    /// *holds* of writers, and this is what this node *is*. A node can hold
+    /// another writer's entries without being a writer, and a mock that
+    /// derived one from the other would hide exactly the distinction an
+    /// advertisement's admissibility rests on.
+    own_writer: Mutex<Option<OwnWriter>>,
     /// Pause flag.
     paused: AtomicBool,
     /// The key the entries are authenticated with, when a test says so.
@@ -100,6 +108,7 @@ impl MockAdapter {
                 snapshots: Mutex::new(HashMap::new()),
                 writer_states: Mutex::new(HashMap::new()),
                 contiguity: Mutex::new(HashMap::new()),
+                own_writer: Mutex::new(None),
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
                 reader_rows: Mutex::new(HashMap::new()),
@@ -169,6 +178,15 @@ impl MockAdapter {
             .contiguity
             .lock()
             .insert(writer_epoch, contiguous);
+    }
+
+    /// Set the node's **own** writer, or clear it with `None`.
+    ///
+    /// `None` means this node is not a writer at all — it has no run of its
+    /// own and therefore no watermark to advertise, which is a different
+    /// statement from a writer that has not written anything yet.
+    pub fn set_own_writer(&self, own: Option<OwnWriter>) {
+        *self.inner.own_writer.lock() = own;
     }
 
     /// Test-only helper: the key the adapter authenticates the entries with.
@@ -419,6 +437,10 @@ impl DatabaseSyncAdapter for MockAdapter {
         writer_epoch: WriterEpoch,
     ) -> Result<Option<bool>, SyncError> {
         Ok(self.inner.contiguity.lock().get(&writer_epoch).copied())
+    }
+
+    fn own_writer(&self) -> Result<Option<OwnWriter>, SyncError> {
+        Ok(*self.inner.own_writer.lock())
     }
 
     fn held_writers(&self) -> Result<Vec<WriterState>, SyncError> {

@@ -195,6 +195,31 @@ pub struct SnapshotInstallOutcome {
     pub cut: Lsn,
 }
 
+/// The node's **own** writer: the epoch it writes under, and its watermark in
+/// its own number space.
+///
+/// This is the only statement a node can make about where **it** is as a
+/// writer, and it is what makes an advertisement admissible: a watermark is
+/// only a watermark when the node that says it is the writer it names.
+///
+/// See RFC-0978 §The requirements, R17 and R29.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnWriter {
+    /// The epoch this node writes under. Never zero: zero is reserved for
+    /// "the writer whose name the reader does not know yet".
+    pub writer_epoch: WriterEpoch,
+    /// The node's own watermark, in **its own** number space — the same space
+    /// [`WriterState::held_lsn`] is in, and not the file's LSN.
+    ///
+    /// The two counters are not the same counter. A node that relays another
+    /// writer's entries takes slots in the file's LSN space, so a file-LSN
+    /// watermark overshoots the node's true position as a writer. A gate that
+    /// compared the two would read a behind node as level.
+    ///
+    /// See RFC-0978 §The requirements, R17 and R29.
+    pub writer_lsn: Lsn,
+}
+
 /// What the reader holds of one writer.
 ///
 /// This is the reader's own statement, and it is the substrate's half of

@@ -310,12 +310,24 @@ impl WalTailStreamer {
         //    parsing the entries.
         //
         //    See RFC-0978 §The requirements, R17 and R19.
+        // `is_last` means **the writer's own tip**, and only the writer may say
+        // it. This node's commit is the writer's own, so the chunk advertises
+        // when the range it carries ends at the writer's own watermark — and
+        // not otherwise. A chunk that ended below the tip would otherwise read
+        // as an advertisement of a tip the writer has already passed.
+        //
+        // See RFC-0978 §The requirements, R29.
+        let is_last = match self.adapter.own_writer()? {
+            Some(own) => own.writer_epoch == served.writer_epoch && to_lsn == own.writer_lsn,
+            // This node is not a writer, so it has no tip to advertise.
+            None => false,
+        };
         let chunk = Arc::new(WalTailChunk {
             from_lsn,
             to_lsn,
             writer_epoch: served.writer_epoch,
             entries: served.entries,
-            is_last: true,
+            is_last,
         });
         {
             let subs = self.subscribers.lock();
@@ -342,33 +354,67 @@ impl WalTailStreamer {
     /// side's own writer. It is how a reader that does not know the writer's
     /// epoch yet asks for it: the chunk that comes back names it.
     ///
-    /// The `is_last` flag is set based on a single read of `current_lsn`,
-    /// so the returned chunk is internally consistent (no TOCTOU race
-    /// between reading `current_lsn` for `to_lsn` and for `is_last`).
+    /// # What the chunk advertises
+    ///
+    /// `is_last` means **the named writer's own tip**, and only the writer may
+    /// say it. A node that merely holds another writer's entries serves them and
+    /// says `is_last: false`: its cut is where *its own hold* ends, which is not
+    /// a statement about where the writer is. Reading a relay's cut as the
+    /// writer's watermark is what would let a behind node look level, so the
+    /// flag is what makes an advertisement admissible and the reading side must
+    /// treat a false flag as no advertisement at all.
+    ///
+    /// See RFC-0978 §The requirements, R17, R19 and R29.
     pub async fn handle_wal_tail_request(
         &self,
         writer_epoch: crate::types::WriterEpoch,
         from_lsn: Lsn,
     ) -> Result<WalTailChunk, SyncError> {
-        // The upper bound of the range is the writer's own cut, and it is
-        // the **named** writer's cut: the node's own writer ends at this
-        // node's LSN, and another writer's ends where this node's hold of it
-        // ends.
-        let (epoch, to_lsn) = if writer_epoch == 0 {
-            // The writer you are. Read `current_lsn` ONCE under the lock;
-            // use the same value for both `to_lsn` and the `is_last` check.
-            let prev = *self.current_lsn.lock();
-            (0, prev)
+        // The node's own writer, read **once**: the epoch it writes under and
+        // its watermark in its own number space. An adapter that cannot say
+        // refuses, and the refusal propagates — an unanswered question must
+        // never be read as "this node is not a writer".
+        let own = self.adapter.own_writer()?;
+
+        // Is this node the writer the request names? Zero means "the writer you
+        // are", and a named epoch that equals the node's own epoch is the same
+        // question asked the explicit way.
+        let is_own_writer = match (writer_epoch, own) {
+            (0, Some(_)) => true,
+            (0, None) => false,
+            (asked, Some(own)) => asked == own.writer_epoch,
+            (_, None) => false,
+        };
+
+        let (epoch, to_lsn, advertises) = if is_own_writer {
+            // The writer serving its own run. The upper bound is the writer's
+            // **own** watermark — not the file's LSN, which is a different
+            // counter and overshoots a node that also relays.
+            let own = own.expect("is_own_writer is only true when the node has an own writer");
+            (own.writer_epoch, own.writer_lsn, true)
+        } else if writer_epoch == 0 {
+            // "The writer you are", asked of a node that is not a writer. There
+            // is no writer to name and nothing to serve, and the chunk must not
+            // pretend otherwise: epoch zero is not a writer's epoch, and
+            // `is_last: false` says there is no advertisement here.
+            return Ok(WalTailChunk {
+                from_lsn,
+                to_lsn: from_lsn,
+                writer_epoch: 0,
+                entries: Vec::new(),
+                is_last: false,
+            });
         } else {
-            // The named writer: the cut this node holds of it. A node that
-            // holds nothing of it serves an empty range — and says which
-            // writer it is about, so the peer is not left guessing.
+            // The named writer, which this node is **not**: the cut this node
+            // holds of it. A node that holds nothing of it serves an empty
+            // range — and says which writer it is about, so the peer is not
+            // left guessing. It never advertises: only the writer may.
             let cut = self
                 .adapter
                 .held_writer_state(writer_epoch)?
                 .map(|state| state.held_lsn)
                 .unwrap_or(0);
-            (writer_epoch, cut)
+            (writer_epoch, cut, false)
         };
         if from_lsn == 0 {
             return Err(SyncError::InvalidLsnRange {
@@ -376,7 +422,7 @@ impl WalTailStreamer {
                 to: to_lsn,
             });
         }
-        if epoch != 0 && to_lsn == 0 {
+        if !is_own_writer && to_lsn == 0 {
             // The serving side holds **nothing** of this writer. The answer
             // is an empty chunk that names the writer: the peer is told
             // which writer it is about and that there is nothing of it.
@@ -384,13 +430,17 @@ impl WalTailStreamer {
             // would leave the peer unable to tell an empty writer from a
             // writer it never heard of.
             //
-            // See RFC-0978 §The requirements, R14.
+            // The range echoes the requester's own number, because an empty
+            // range has no other bound — so it must not read as an
+            // advertisement, and `is_last: false` is what says so.
+            //
+            // See RFC-0978 §The requirements, R14 and R29.
             return Ok(WalTailChunk {
                 from_lsn,
                 to_lsn: from_lsn,
                 writer_epoch: epoch,
                 entries: Vec::new(),
-                is_last: true,
+                is_last: false,
             });
         }
         if from_lsn > to_lsn {
@@ -400,19 +450,17 @@ impl WalTailStreamer {
             });
         }
         let served = self.adapter.read_wal_range(epoch, from_lsn, to_lsn)?;
-        // `is_last` semantics: per RFC-0862 §4.3, true if to_lsn == writer.current_lsn.
-        // At this point, `to_lsn == prev == current_lsn` (we hold no locks, but
-        // the read above captured the value). The `is_last` flag is true.
+        // The chunk names the writer the entries belong to, and says whether it
+        // is that writer's own tip. A relay's chunk carries the writer's epoch
+        // and that relay's cut, with the flag false.
         //
-        // The chunk names the writer the entries belong to.
-        //
-        // See RFC-0978 §The requirements, R14, R17 and R19.
+        // See RFC-0978 §The requirements, R14, R17, R19 and R29.
         Ok(WalTailChunk {
             from_lsn,
             to_lsn,
             writer_epoch: served.writer_epoch,
             entries: served.entries,
-            is_last: true,
+            is_last: advertises,
         })
     }
 
@@ -484,8 +532,12 @@ impl WalTailStreamer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::SnapshotSegment;
     use crate::test_util::MockAdapter;
-    use crate::types::WriterState;
+    use crate::types::{
+        BatchApplyFailure, BatchApplyOutcome, MissionId, NodeId, OwnWriter, SegmentIndex,
+        ServedRange, TableId, WalRange, WriterEpoch, WriterState,
+    };
 
     fn make_streamer() -> (WalTailStreamer, Arc<MockAdapter>) {
         let adapter = Arc::new(MockAdapter::new([1u8; 32], [2u8; 32]));
@@ -608,11 +660,202 @@ mod tests {
         let (s, adapter) = make_streamer();
         adapter.append_wal_entry(1, b"entry1".to_vec());
         adapter.append_wal_entry(2, b"entry2".to_vec());
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 2,
+        }));
         s.on_commit(1, 1, 2).unwrap();
 
         let chunk = s.handle_wal_tail_request(0, 1).await.unwrap();
         assert_eq!(chunk.writer_epoch, 1);
         assert_eq!(chunk.entries.len(), 2);
+        assert!(
+            chunk.is_last,
+            "the writer serving its own run to its own tip may advertise it"
+        );
+    }
+
+    /// The advertisement is the writer's **own** watermark, and not the file's
+    /// LSN. The two are different counters — a node that relays another
+    /// writer's entries takes slots in the file's LSN space — so a chunk whose
+    /// `to_lsn` came from the file counter would overshoot the writer's true
+    /// position and a behind reader could compare as level.
+    ///
+    /// See RFC-0978 §The requirements, R29.
+    #[tokio::test]
+    async fn the_writers_tip_is_its_own_watermark_and_not_the_file_lsn() {
+        let (s, adapter) = make_streamer();
+        adapter.append_wal_entry(1, b"entry1".to_vec());
+        adapter.append_wal_entry(2, b"entry2".to_vec());
+        adapter.append_wal_entry(3, b"entry3".to_vec());
+        // The file's LSN is 3; this node's own position as a writer is 2.
+        assert_eq!(adapter.current_lsn().unwrap(), 3);
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 2,
+        }));
+
+        let chunk = s.handle_wal_tail_request(0, 1).await.unwrap();
+        assert_eq!(
+            chunk.to_lsn, 2,
+            "the tip is the writer's own watermark, not the file's LSN"
+        );
+        assert_eq!(
+            chunk.entries.len(),
+            2,
+            "the range stops at the writer's tip"
+        );
+        assert!(chunk.is_last);
+    }
+
+    /// A node that merely **holds** another writer's entries serves them and
+    /// advertises nothing: its cut is where its own hold ends, which is not a
+    /// statement about where the writer is. Reading a relay's cut as the
+    /// writer's watermark is exactly what would let a behind node look level.
+    ///
+    /// See RFC-0978 §The requirements, R29.
+    #[tokio::test]
+    async fn a_relay_never_advertises_the_writers_tip() {
+        let (s, adapter) = make_streamer();
+        adapter.set_served_epoch(42);
+        adapter.append_wal_entry(1, b"relayed1".to_vec());
+        adapter.append_wal_entry(2, b"relayed2".to_vec());
+        // This node is a writer of epoch 1, and holds epoch 42's entries up to 2.
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 9,
+        }));
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 42,
+            held_lsn: 2,
+            holds_state: true,
+        });
+
+        let chunk = s.handle_wal_tail_request(42, 1).await.unwrap();
+        assert_eq!(chunk.writer_epoch, 42);
+        assert_eq!(chunk.to_lsn, 2);
+        assert!(
+            !chunk.is_last,
+            "a relay's cut is not the writer's tip and must not advertise one"
+        );
+    }
+
+    /// An empty hold echoes the requester's own number as the range's upper
+    /// bound — an empty range has no other — so the flag is the only thing that
+    /// keeps it from reading as an advertisement the asker chose for itself.
+    ///
+    /// See RFC-0978 §The requirements, R14 and R29.
+    #[tokio::test]
+    async fn an_empty_hold_is_not_an_advertisement() {
+        let (s, adapter) = make_streamer();
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 5,
+        }));
+
+        let chunk = s.handle_wal_tail_request(42, 7).await.unwrap();
+        assert_eq!(chunk.writer_epoch, 42);
+        assert!(chunk.entries.is_empty());
+        assert_eq!(chunk.to_lsn, 7, "the empty range echoes the asker's number");
+        assert!(
+            !chunk.is_last,
+            "an echo of the asker's own number is not the writer's tip"
+        );
+    }
+
+    /// A node that is not a writer has no run of its own, so it has no tip to
+    /// advertise — and the chunk must not name a writer it is not.
+    #[tokio::test]
+    async fn a_node_that_is_not_a_writer_advertises_nothing() {
+        let (s, _adapter) = make_streamer();
+        let chunk = s.handle_wal_tail_request(0, 1).await.unwrap();
+        assert_eq!(
+            chunk.writer_epoch, 0,
+            "no writer is named, because there is none"
+        );
+        assert!(chunk.entries.is_empty());
+        assert!(!chunk.is_last);
+    }
+
+    /// An adapter that cannot state its own writer **refuses**, and the refusal
+    /// propagates: an unanswered question must never be read as "this node is
+    /// not a writer", which would silently strip every advertisement the node
+    /// could legitimately make.
+    #[tokio::test]
+    async fn an_adapter_that_cannot_state_its_own_writer_refuses() {
+        struct NoOwnWriter(Arc<MockAdapter>);
+        // Delegating wrapper that leaves `own_writer` to the trait's default.
+        impl DatabaseSyncAdapter for NoOwnWriter {
+            fn read_wal_range(
+                &self,
+                e: WriterEpoch,
+                from: Lsn,
+                to: Lsn,
+            ) -> Result<ServedRange, SyncError> {
+                self.0.read_wal_range(e, from, to)
+            }
+            fn read_wal_range_with_gaps(
+                &self,
+                e: WriterEpoch,
+                from: Lsn,
+                to: Lsn,
+            ) -> Result<WalRange, SyncError> {
+                self.0.read_wal_range_with_gaps(e, from, to)
+            }
+            fn current_lsn(&self) -> Result<Lsn, SyncError> {
+                self.0.current_lsn()
+            }
+            fn apply_wal_entry(&self, entry: &[u8]) -> Result<(), SyncError> {
+                self.0.apply_wal_entry(entry)
+            }
+            fn apply_wal_entries(
+                &self,
+                entries: &[Vec<u8>],
+            ) -> Result<BatchApplyOutcome, BatchApplyFailure> {
+                self.0.apply_wal_entries(entries)
+            }
+            fn set_integrity_key(&self, key: [u8; 32]) -> Result<(), SyncError> {
+                self.0.set_integrity_key(key)
+            }
+            fn read_snapshot_segment(
+                &self,
+                t: TableId,
+                i: SegmentIndex,
+            ) -> Result<Option<SnapshotSegment>, SyncError> {
+                self.0.read_snapshot_segment(t, i)
+            }
+            fn write_snapshot_segment(
+                &self,
+                t: TableId,
+                i: SegmentIndex,
+                payload: &[u8],
+            ) -> Result<(), SyncError> {
+                self.0.write_snapshot_segment(t, i, payload)
+            }
+            fn regenerate_snapshot(&self, t: TableId) -> Result<u32, SyncError> {
+                self.0.regenerate_snapshot(t)
+            }
+            fn held_writer_state(&self, e: WriterEpoch) -> Result<Option<WriterState>, SyncError> {
+                self.0.held_writer_state(e)
+            }
+            fn held_writers(&self) -> Result<Vec<WriterState>, SyncError> {
+                self.0.held_writers()
+            }
+            fn mission_id(&self) -> Result<MissionId, SyncError> {
+                self.0.mission_id()
+            }
+            fn node_id(&self) -> Result<NodeId, SyncError> {
+                self.0.node_id()
+            }
+        }
+
+        let adapter = Arc::new(MockAdapter::new([1u8; 32], [2u8; 32]));
+        let s = WalTailStreamer::new(Arc::new(NoOwnWriter(adapter)));
+        let err = s.handle_wal_tail_request(0, 1).await.unwrap_err();
+        assert!(
+            matches!(err, SyncError::ReaderStateUnavailable { .. }),
+            "an adapter that cannot state its own writer must refuse, not answer"
+        );
     }
 
     #[test]
@@ -674,7 +917,11 @@ mod tests {
 
     #[test]
     fn drain_outbox_returns_chunks() {
-        let (s, _) = make_streamer();
+        let (s, adapter) = make_streamer();
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 3,
+        }));
         let peer = SyncPeerId([7u8; 32]);
         s.subscribe(peer, RateLimiter::new(100, 500));
         s.on_commit(1, 1, 3).unwrap();
@@ -682,7 +929,31 @@ mod tests {
         assert_eq!(chunks.len(), 1);
         assert_eq!(chunks[0].from_lsn, 1);
         assert_eq!(chunks[0].to_lsn, 3);
-        assert!(chunks[0].is_last);
+        assert!(
+            chunks[0].is_last,
+            "a commit that ends at the writer's own watermark is its tip"
+        );
+    }
+
+    /// A commit that does **not** end at the writer's own watermark is not the
+    /// tip, and must not read as one: a chunk claiming to be the tip while
+    /// sitting below it would advertise a position the writer has passed.
+    #[test]
+    fn a_commit_below_the_writers_watermark_is_not_the_tip() {
+        let (s, adapter) = make_streamer();
+        adapter.set_own_writer(Some(OwnWriter {
+            writer_epoch: 1,
+            writer_lsn: 9,
+        }));
+        let peer = SyncPeerId([9u8; 32]);
+        s.subscribe(peer, RateLimiter::new(100, 500));
+        s.on_commit(1, 1, 3).unwrap();
+        let chunks = s.drain_outbox(&peer);
+        assert_eq!(chunks.len(), 1);
+        assert!(
+            !chunks[0].is_last,
+            "a chunk below the writer's own watermark is not the tip"
+        );
     }
 
     #[test]

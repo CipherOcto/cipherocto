@@ -174,8 +174,17 @@ impl SegmentIndexer {
             };
         // CRC32 over the raw (uncompressed) payload.
         let crc = crc32(&segment.payload);
-        // LSN watermark comes from the adapter (NOT from self.engine.wal_manager()).
-        let lsn_watermark = self.adapter.current_lsn()?;
+        // The watermark comes from the adapter (NOT from self.engine.wal_manager()),
+        // and it is the node's **own writer's** watermark in the writer's own
+        // number space — the same space the summary's watermark and a reader's
+        // hold are stated in. A node that is not a writer has none, and says so
+        // with zero.
+        //
+        // See RFC-0978 §The requirements, R29.
+        let lsn_watermark = match self.adapter.own_writer()? {
+            Some(own) => own.writer_lsn,
+            None => 0,
+        };
         Ok(SegmentLookupResult::Segment(SyncSegment {
             table_id,
             segment_index,

@@ -208,10 +208,14 @@ pub struct SnapshotInstallOutcome {
 pub struct WriterState {
     /// The writer epoch this statement is about.
     pub writer_epoch: WriterEpoch,
-    /// The last **contiguous** writer LSN the reader applied for this writer.
+    /// The last **contiguous** writer LSN the reader holds for this writer.
     /// This is the cut the reader can honestly claim to hold: it does not
     /// advance over a hole, so a reader with a hole states a cut below it
-    /// rather than a state it does not have.
+    /// rather than a state it does not have. An entry that can never be
+    /// applied is **consumed** rather than held, and the cut moves over it:
+    /// the position is not a hole the reader can fill.
+    ///
+    /// See RFC-0978 §The requirements, R10 and R27.
     pub held_lsn: Lsn,
     /// Whether the reader holds the writer's **state**, or only a **cut** of
     /// it.

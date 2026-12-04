@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 use octo_protocol::revocation::REVOCATION_TV_FIXTURE;
 use octo_sync::adapter::DatabaseSyncAdapter;
+use octo_sync::error::SyncError;
 use octo_sync::types::{
     MissionId, NodeId, RowOrigin, RowValue, SnapshotSet, SnapshotSetSegment, WriterEpoch,
 };
@@ -1387,5 +1388,119 @@ fn tv_0978_25_the_opening_the_writer_published_is_attested() {
     assert!(
         reader_db.engine().missing_writer_keys(WRITER).is_empty(),
         "the keys below the opening are the writer's history, not the reader's holes"
+    );
+}
+
+// ── TV-0978-26: the delete that can never be applied ─────────────────────
+
+/// **TV-0978-26.** The writer published where its run starts, and the reader
+/// took that point. The run then carries a delete for a row the reader does
+/// not hold and may not hold: the row was created below the opening, or
+/// never existed, and the writer's own state does not hold it either.
+///
+/// The delete can never be applied, and the reader says so with a cause of
+/// its own. The position is consumed: the watermark moves over it, the
+/// reader does not ask for it again, and it does not hold the writer's run
+/// open.
+///
+/// See RFC-0978 §The requirements, R9, R10, R23 and R27.
+#[test]
+fn tv_0978_26_a_delete_that_can_never_be_applied_does_not_hold_the_run_open() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (db, reader) = reader(dir.path(), "reader.db");
+
+    // The writer published where its run starts, and the reader took it.
+    reader
+        .note_writer_start(WRITER, 500)
+        .expect("the published start is taken");
+    reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .expect("the first entry applies");
+
+    // The delete names a row the reader does not hold and may not hold.
+    let failure = reader
+        .apply_wal_entry(&delete(
+            TABLE,
+            WRITER,
+            501,
+            "k999",
+            "a row the reader never held",
+        ))
+        .expect_err("the delete is refused");
+    assert!(
+        matches!(failure, SyncError::EntryInapplicable { .. }),
+        "the refusal has a cause of its own: {failure:?}"
+    );
+
+    // The position is consumed: the watermark moves over it, and the reader
+    // does not claim a hole it can never fill.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(state.held_lsn, 501, "the watermark moves over the position");
+    assert!(state.holds_state, "the run is not held open");
+    assert!(
+        db.engine().missing_writer_keys(WRITER).is_empty(),
+        "the reader does not claim a hole it can never fill"
+    );
+    assert_eq!(
+        db.engine().inapplicable_writer_positions(WRITER),
+        vec![501],
+        "the position is recorded as permanently inapplicable"
+    );
+}
+
+// ── TV-0978-27: the delete of a row the reader may hold ──────────────────
+
+/// **TV-0978-27.** The reader joined the writer's stream at key 500 with
+/// nothing attesting the opening, and the run carries the same delete. The
+/// reader cannot tell that the row is out of reach: the writer's log may go
+/// back further, and the row may still arrive. So the position is a hole:
+/// it is named, it is asked for again, and the watermark stays below it.
+///
+/// The two vectors are one requirement: an entry that can never be applied
+/// is recorded as such, and an entry that may still be applied is not.
+///
+/// See RFC-0978 §The requirements, R9, R10 and R27.
+#[test]
+fn tv_0978_27_a_delete_of_a_row_the_reader_may_hold_is_a_hole() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (db, reader) = reader(dir.path(), "reader.db");
+
+    reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .expect("the first entry applies");
+
+    let failure = reader
+        .apply_wal_entry(&delete(
+            TABLE,
+            WRITER,
+            501,
+            "k999",
+            "a row the reader never held",
+        ))
+        .expect_err("the delete is refused");
+    assert!(
+        !matches!(failure, SyncError::EntryInapplicable { .. }),
+        "the refusal is not the permanent one: {failure:?}"
+    );
+
+    // The position is a hole: it is named, and the watermark stays below it.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(
+        state.held_lsn, 500,
+        "the watermark does not move over a hole"
+    );
+    assert!(
+        db.engine().missing_writer_keys(WRITER).contains(&501),
+        "the position is named, and the peer is asked for it again"
+    );
+    assert!(
+        db.engine().inapplicable_writer_positions(WRITER).is_empty(),
+        "the position is not permanently inapplicable"
     );
 }

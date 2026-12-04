@@ -1,11 +1,11 @@
 ---
 name: 0977c-the-staleness-gate
-description: "A peer that has fallen behind the writer answers a lookup with what it holds, and what it holds may be older than the revocation. The reader tracks the writer's LSN and the writer advertises its watermark, and the two are comparable — so a peer can say it is behind. Until it says so, the answer is served as authoritative and a revoked capability is served as active."
+description: "A peer that has fallen behind the writer answers a lookup with what it holds, and what it holds may be older than the revocation. The reader tracks the writer's LSN and the writer advertises its watermark — but the two are not yet in the same number space, so the comparison the gate needs cannot be made until that is fixed. Until it can, the answer is served as authoritative and a revoked capability is served as active."
 metadata:
   node_type: mission
   type: implementation
   created: 2026-12-04T00:00:00.000Z
-  v: "1.0"
+  v: "2.0"
   depends_on:
     - RFC-0977
 ---
@@ -27,25 +27,28 @@ Open (2026-12-04) — Rule S10's cipherocto-side limb and Rule F7's staleness ga
 the remaining work in RFC-0977's Phase 4, and they are the two halves of one thing: a
 peer that knows it is behind, and a peer that says so instead of answering.
 
-**The two decisions this mission left open are taken (2026-12-04)**, on the
-fault-tolerance analysis in
-[`docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md`](../../docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md)
-and its adversarial review, which this repository keeps as a local artifact
-(`docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`, not committed):
+**The two decisions are taken, and then revised (2026-12-04).** The first
+analysis is in
+[`docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md`](../../docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md),
+now at v2. **Two independent reviewers returned FAIL on its first version**, and
+their findings are folded into v2. The review artifacts are local
+(`docs/reviews/`, not committed).
 
-- **A stale answer is marked, and the advertisement can only ever degrade an
-  answer — never deny one.** The fields that carry the advertisement are plaintext,
-  and the one inside a MAC is inside a MAC that no receive path applies and that any
-  mission member could forge, so a refusal driven by an advertisement would be an
-  outage any member could trigger.
-- **The refusal trigger is a torn hold.** `held_writer_state` answers
-  `holds_state`, and `holds_state == false` is the substrate's own verified
-  statement that this node's state is not a state. It is forge-proof, and it is the
-  only condition that refuses an authoritative answer.
-- **The advertisement is written down in `octo-sync`, not in the substrate.** Only a
-  per-epoch "advertisement seen" marker has to be durable: `Unknown` is never
-  authoritative, so a lost value degrades and never promotes. There is no fork
-  change and no pin bump.
+- **The verdict reaches `lookup_active` by changing its return type.** Rule F7
+  names `lookup_active`, and its signature has no channel to carry a mark; an
+  additive method that no caller calls is not compliance. The change is tree-only
+  — the pinned fork does not implement `HolderRegistry`.
+- **Nothing refuses in the first cut.** The refusal trigger v1 chose — a torn
+  hold — is wrong: `holds_state` is `is_contiguous && opening_is_attested`, and
+  nothing in the tree ever calls `note_writer_start`, so an ordinary caught-up
+  reader has `holds_state == false` forever. Refusing on it would be a permanent
+  self-inflicted outage.
+- **The store persists the value, the owner and a retired-epoch floor**, not a
+  marker alone. Rule S10 says the peer MUST persist the writer's LSN across
+  restarts, and a mission cannot narrow an Accepted MUST.
+- **Only admissible advertisements are recorded** — ones in the named writer's
+  number space. See the blocking dependencies below; today the summary's
+  watermark is the node's own counter and a relay's `to_lsn` is its own cut.
 
 **What is already in the tree, and what is not.**
 
@@ -68,11 +71,14 @@ and its adversarial review, which this repository keeps as a local artifact
   writer's advertised watermark, and `lookup_active` answers as authoritative whatever
   the node holds.
 
-**The two numbers are comparable, and that is the whole design.** The tracked
-writer-LSN is in the writer's number space — the reader's watermark over the writer's
-keys — and the advertised watermark is in the same number space. The gate is a
-comparison between them, and Rule F7 says what the answer must be when the first is
-behind the second: the peer either refuses or marks the answer stale.
+**The two numbers are supposed to be comparable, and today they are not.** The
+tracked writer-LSN is in the writer's number space — `held_writer_state` answers
+the reader's hold over the writer's keys. The advertised watermark is **not**: the
+summary's `lsn_watermark` is filled from the adapter's own file-LSN counter, a
+relay's chunk `to_lsn` is that relay's own cut, and a node holding nothing of an
+epoch echoes the requester's own number back with `is_last: true`. Comparing them
+makes a behind node look level. Fixing that is a wire-semantics change, and it is
+one of this mission's blocking dependencies.
 
 ## RFC
 
@@ -89,6 +95,21 @@ Missions that must be completed before this one:
   requirements landed, proved by mission `0978`. The fork's own RFC filing of the
   requirement is still outstanding, and this programme cannot make it.
 
+**Blocking dependencies found by the second review (2026-12-04).** This mission is
+**not completable as a tree-only change**, which is what it assumed until the
+review:
+
+- **C1 — an RFC-0977 amendment.** RFC-0977 says the actors are stateless per node
+  and that it "adds no state and no transition"; the gate adds a durable store and
+  a verdict. RFC-0977 also defines neither `Staleness` nor `LookupAnswer`.
+- **C2 — the advertisement must be in the writer's number space.** The writer must
+  advertise its own writer-LSN rather than its file LSN, and the relay branch and
+  the empty-hold echo must stop presenting a local cut as the writer's watermark.
+  This is a wire-semantics change to RFC-0862 and RFC-0978, plus the fork.
+- **C3 — contiguity must be observable.** `held_writer_state` exposes
+  `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
+  `holds_state` must not be used as a torn signal.
+
 Missions that build on this one:
 
 - None. This is the last of RFC-0977's phases.
@@ -98,21 +119,25 @@ Missions that build on this one:
 ### In Scope
 
 - **The advertised watermark's tracking and persistence.** The peer holds, per writer,
-  where the **writer** says it is — from the WAL tail chunk's `to_lsn` and the
-  summary's `lsn_watermark` — and keeps it across a restart. It is written down in a
-  tree-side store in `octo-sync`, keyed by writer epoch: a durable per-epoch
-  "advertisement seen" marker, and the latest value, which may be volatile.
-- **The staleness gate.** A peer whose tracked writer-LSN is behind the writer's
-  advertised watermark does not answer `lookup_active` as authoritative. It **marks**
-  the answer stale — a refusal on an advertisement would be an outage any mission
-  member could trigger — and it **refuses** only when its own hold is torn. Either
-  way the answer is a **distinguishable one**: a caller must be able to tell a stale
-  answer from an authoritative one, because the caller decides whether to ask someone
-  else.
+  where the **writer** says it is, and keeps it across a restart. It is written down
+  in a tree-side store in `octo-sync`, keyed by writer epoch, holding the value, the
+  owning peer id and a retired-epoch floor. The store needs new configuration
+  plumbing: `octo-sync` has never touched the filesystem and `SyncConfig` has no
+  data path.
+- **The staleness gate.** A peer that is behind does not answer `lookup_active` as
+  authoritative. The verdict travels **on `lookup_active`'s return type**, which
+  changes; nothing refuses in the first cut, because no forge-proof refusal trigger
+  exists in the tree. The verdicts are `Authoritative`, `Stale`, `Torn`, `Unknown`
+  and `NeverSeen`, and `NeverSeen` and `Unknown` are distinct because they require
+  opposite behaviour.
 - **The two answers' plumbing.** Where the tracked writer-LSN is read from, where the
   advertised watermark is held, and how the comparison reaches the answer path.
+- **The wiring.** A freshness-source trait beside the verdict type, injected into
+  `StoolapHolderRegistry` at construction and implemented on the `octo-sync` side.
+  The registry stays ignorant of sync; `octo-sync` is currently only a
+  dev-dependency of `octo-ident-storage`, and no production registry has an adapter.
 - **The proof.** The gate is stated as a rule, so it is proved as one: a peer that is
-  behind refuses or marks; a peer that is level answers.
+  behind is marked; a peer that is level answers.
 
 ### Out of Scope
 
@@ -128,46 +153,47 @@ Missions that build on this one:
 
 ## Acceptance Criteria
 
-- [ ] The writer's advertisement **survives a restart** as a durable per-epoch
-      marker: a node that restarts still knows **that** the writer advertised for that
-      epoch, re-learns **where** from the next advertisement, and answers `Unknown`
-      until it does. A lost value degrades; it never promotes.
-- [ ] The writer's **advertised** watermark is taken from the **protocol's own
-      fields** — the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark` — and
-      not from the adapter's local LSN counter, which counts this node's own writes
-      and is neither number.
-- [ ] A peer whose tracked writer-LSN is behind the writer's advertised watermark
-      **does not answer `lookup_active` as authoritative**: it marks the answer stale.
-- [ ] The advertisement can only **degrade** an answer, never deny one, and a **torn
-      hold** — `holds_state == false` — is the only condition that refuses an
-      authoritative answer.
-- [ ] `Unknown` is a distinguishable verdict, and no caller presents it as
+**Blocked.** C2 and C3 gate the criteria that compare the two numbers; until they
+land, those criteria cannot be satisfied and no vector may claim them.
+
+- [ ] The writer's advertised watermark **survives a restart** as a persisted
+      per-epoch value, with the owning peer id and a retired-epoch floor beside it.
+- [ ] An advertisement is recorded **only when it is admissible** — in the named
+      writer's number space, from the recorded owner, and not from the summary
+      until `build_summary` carries the writer's own watermark. **Blocked on C2.**
+- [ ] `lookup_active`'s return type **carries the verdict**, and a peer that is
+      behind does not answer it as authoritative. Tree-only; the fork does not
+      implement `HolderRegistry`.
+- [ ] Nothing refuses: `Torn` degrades like `Stale`, and no verdict denies an
+      answer. **Blocked on C3** for the `Torn` half, which needs contiguity.
+- [ ] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
       authoritative.
-- [ ] The comparison is in the **substrate's** epoch space, and reads nothing from the
-      election's term.
-- [ ] The stale answer is **distinguishable** from an authoritative one, and the
-      caller can act on the difference.
-- [ ] A peer that is level with the writer's advertised watermark answers
-      `lookup_active` as authoritative, and says so.
-- [ ] The comparison is in the **writer's** number space on both sides, and the two
-      numbers cannot be confused with the node's own LSN.
-- [ ] The gate is **not** a blanket refusal: a node with no writer, or a node that has
-      never seen the writer's advertisement, answers as it does today — the gate
-      speaks only when it can compare.
-- [ ] An advertisement that **expires** with its session degrades the answer to
-      `Unknown` and never restores the never-seen state; only an observed **epoch
-      rotation** retires an epoch.
-- [ ] Every vector that the substrate does not yet meet is **marked as blocked** with
-      the requirement it is blocked on written in it.
+- [ ] The comparison is in the **substrate's** epoch space and reads nothing from
+      the election's term.
+- [ ] A peer that is level with the writer's advertised watermark answers as
+      authoritative, and the verdict says so.
+- [ ] The two numbers are in the **writer's** number space on both sides, as
+      distinct types, so they cannot be confused with the node's own LSN.
+      **Blocked on C2.**
+- [ ] An advertisement that **expires** degrades to `Unknown` and never restores
+      `NeverSeen`; only an observed **epoch rotation** retires an epoch, and a
+      retired epoch stays retired.
+- [ ] When more than one epoch contributes rows, the verdict is the **worst** over
+      them.
+- [ ] A vector that the substrate or a blocking dependency does not yet meet is
+      **marked blocked** with the requirement it is blocked on written in it.
 
 ## Type Coverage
 
-| RFC Type       | Implemented By | Notes                                                   |
-| -------------- | -------------- | ------------------------------------------------------- |
-| `Staleness`    | This mission   | the tracked watermark, the advertised one, and the gate |
-| `LookupAnswer` | This mission   | the answer, and whether it is authoritative             |
+| Type           | Implemented By | Notes                                                                 |
+| -------------- | -------------- | --------------------------------------------------------------------- |
+| `Staleness`    | This mission   | the verdict: `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen` |
+| `LookupAnswer` | This mission   | the answer, carrying the verdict                                      |
 
-No RFC type is unaccounted for.
+**Neither type is defined by RFC-0977.** The earlier version of this table claimed
+both as RFC types; they are not, and defining them is part of blocking dependency
+C1. The verdict type should live in `octo-protocol`, which both `octo-cap-macaroon`
+and `octo-sync` already depend on.
 
 ## Implementation Guide
 
@@ -196,10 +222,18 @@ The gate is the last piece of RFC-0977 that is not the substrate's. Everything t
 substrate owes is landed and proved in this repository, and the two items this mission
 carries are the ones that were always the tree's own.
 
-The adversarial review that produced these decisions was run by the analysis's own
-author: all six independent lens reviewers terminated on the platform's token limit
-before producing findings. A second independent pass is still owed, and the decisions
-above should be re-attacked by someone who did not write them. Two things are named
-as implementation preconditions rather than settled facts: whether any quota-router
-caller of `lookup_active` fails open on an error, and receive-path verification of a
-summary, which does not exist today.
+**The review record.** The first pass was run by the analysis's own author, because
+all six lens subagents terminated on the platform's token limit. The **second pass
+was independent** — two reviewers, on implementability and on internal consistency —
+and **both returned FAIL**. Their convergent findings are why the analysis is at v2
+and why this mission now has blocking dependencies it did not have.
+
+**One owed question is answered.** There are no fail-open callers of `lookup_active`
+today: the wallet path propagates the error and denies, the issuer-node call sites
+are tests, and quota-router's two implementors are `#[cfg(test)]` stubs. The
+invariant should be stated rather than the current fact, because it stops being true
+the moment a caller lands.
+
+**Still owed.** Receive-path verification of a summary does not exist, and the
+summary MAC binds the mission rather than the sender; until both are fixed the
+summary is a hint from any mission member and is struck from the gate's sources.

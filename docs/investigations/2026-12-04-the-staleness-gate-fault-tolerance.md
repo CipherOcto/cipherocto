@@ -1,409 +1,336 @@
 ---
 name: 2026-12-04-the-staleness-gate-fault-tolerance
-description: "The fault-tolerance analysis behind mission 0977c's two open decisions: how a peer that is behind the writer answers a lookup, and where the writer's advertised watermark is written down. It covers crash consistency, writer election and epoch rotation, forged advertisements, and what is provable enough to slash."
+description: "The fault-tolerance analysis behind mission 0977c's decisions, revised after two independent adversarial passes. Both passes returned FAIL on the first design. This version states what the code actually carries, corrects the two decisions, and names what must change outside the mission — an RFC-0977 amendment and a number-space fix — before the gate can be built at all."
 metadata:
   node_type: investigation
   type: analysis
   created: 2026-12-04T00:00:00.000Z
-  v: "1.0"
+  v: "2.0"
 ---
 
 # Investigation: the staleness gate under fault tolerance
 
-> **Scope.** Mission `0977c` left two decisions to its claimant: whether a peer
-> that is behind the writer **refuses** or **marks** the answer, and where the
-> writer's **advertised watermark** is written down. This document analyses both
-> under fault tolerance — crash, restart, writer rotation and election, forged
-> advertisements, and slashing — and recommends an answer to each. It changes
-> no code and no RFC; it is the input to the mission's decisions.
-
-## 1. What the gate compares, and what the code actually carries
-
-The gate is a comparison between two numbers in the **writer's** number space:
-
-- the **tracked** writer-LSN — what this node has applied of that writer, which
-  `DatabaseSyncAdapter::held_writer_state` answers and which the substrate
-  persists (RFC-0978's R14 and R17);
-- the **advertised** watermark — where the writer says it is, which the protocol
-  carries in the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark`.
-
-A peer whose tracked number is behind the advertised one must not answer a
-lookup as authoritative (RFC-0977's Rule F7), because a revocation it has not
-yet applied would be served as an active capability.
-
-Four facts about the wire shape decide everything that follows. They are read
-off the current tree, not assumed.
-
-| Fact                                                                                                    | Where                       | Consequence                                                                                                                              |
-| ------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `WalTailChunk` carries `from_lsn`, `to_lsn`, `writer_epoch`, `is_last` in **plaintext**                 | `octo-sync/src/envelope.rs` | The chunk's advertisement is an **unauthenticated claim** by whoever delivered it                                                        |
-| `SummaryResponse.writer_lsn` sits **outside** every HMAC                                                | `octo-sync/src/envelope.rs` | The field named "the writer's current LSN" is unauthenticated too                                                                        |
-| `SyncSummary.lsn_watermark` **is** inside the MAC body, but **nothing verifies a received summary**     | `octo-sync/src/summary.rs`  | `verify_hmac` has no caller on any receive path, so the MAC is not applied in practice — and `SyncError::FakeSummary` is unreachable     |
-| The summary MAC is keyed with the **mission-wide** transport key, and `node_id` is appended as **data** | `octo-sync/src/keyring.rs`  | Any node holding the mission key can produce a valid summary for any node id and any watermark. Mission membership is forgery capability |
-| A writer rotation **resets** the number space — the next writer starts again at one                     | `octo-sync/src/types.rs`    | Comparing across epochs is meaningless; the comparison must be epoch-scoped on both sides                                                |
-
-The entries inside a chunk are a different matter: the substrate verifies them
-cryptographically and refuses what does not verify (RFC-0978's R11 and R15). The
-**entries** are authenticated; the **position the chunk claims** is not.
-
-That asymmetry is the first design constraint, and it is sharper than "some fields
-are unauthenticated":
-
-> **An advertisement is an untrusted hint, not a proof.** The fields that carry it
-> are plaintext, and the one field inside a MAC is inside a MAC that no receive path
-> applies and that any mission member could forge. The only forge-proof facts a node
-> holds are the ones the **substrate** verified: the entries it applied, the cut they
-> reach, and whether that hold is a state or a torn cut.
-
-So the gate may be driven **downward** by an advertisement — it can make an answer
-less authoritative — but it may never be driven into a **denial** by one.
-
-## 2. Decision 1 — refuse, or mark
-
-### 2.1 What each option buys and costs
-
-| Dimension                   | Refuse (fail-closed)                                                                       | Mark (answer plus a freshness verdict)                                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| A revoked capability        | Never served                                                                               | Served, but never as authoritative                                                       |
-| A careless caller           | Safe by construction                                                                       | No better than today: a caller that ignores the verdict is exactly as wrong as it is now |
-| An honest node catching up  | Every lookup fails until it is level — including the ordinary seconds after a restart      | Lookups continue, flagged                                                                |
-| A forged or inflated advert | **Total outage**: one peer claiming a huge watermark silences the node's whole answer path | Degradation: answers are flagged stale, nothing is denied                                |
-| A dead writer               | Permanent outage — nothing can ever close the gap                                          | Answers stay flagged until the advertisement is retired                                  |
-| Blast radius                | `lookup_active`'s behaviour changes for every caller and implementor                       | Additive: a new method, the old one untouched                                            |
-| What the caller must do     | Distinguish the refusal from a storage failure, and deny rather than fail open             | Read the verdict and decide whether to ask someone else                                  |
-
-### 2.2 The asymmetry that decides it
-
-The asset being protected is a **revocation**: a capability that was withdrawn
-must not be served as active. Refusing protects it unconditionally, which is why
-it is the instinctive answer. But refusing also converts an **unauthenticated
-claim into an availability primitive**. With today's wire shape, a single peer
-that delivers a chunk whose `to_lsn` is `u64::MAX` — a field no MAC covers —
-would make a refusing node deny every lookup forever. The attacker does not need
-to break anything; they need to be one peer the node listens to.
-
-Marking has the mirror weakness: it protects availability and leaves the
-security gain to the caller's discipline. A caller that ignores the verdict is
-no safer than it is today — but it is also **no less safe**, and no attacker can
-turn the gate into an outage.
-
-So the choice is not "secure or available". It is: **which failure does the tree
-tolerate — a stale answer that is labelled, or a denial that an attacker can
-trigger at will?**
-
-§1 sharpens the question further. Since an advertisement is an untrusted hint, a
-refusal may not be driven by one **at all** — not even after receive-path
-verification is built, because the MAC is keyed with the mission-wide key. The
-refusal needs a trigger the attacker cannot reach, and the substrate already
-provides one: `held_writer_state` answers `holds_state`, and `holds_state ==
-false` means the reader's state is **torn** — a cut below a hole plus a fragment
-above it. That is a verified local fact, it is not forgeable by any peer, and a
-node holding a torn state must not answer as authoritative whatever anybody
-advertises.
-
-### 2.3 Recommendation
-
-**Mark on the advertisement; refuse only on a forge-proof local fact.** Concretely:
-
-1. A **new** method returns the record together with a freshness verdict:
-   `Authoritative`, `Stale` (behind, with both numbers), `Torn` (the node's own
-   hold is not a state), or `Unknown` (cannot compare). The existing
-   `lookup_active` keeps its signature.
-2. `lookup_active` — the path every existing caller already uses — **refuses
-   when the node's hold is torn**, with a new `RegistryError` variant that is
-   distinguishable from a storage failure. A torn hold is the substrate's own
-   verified statement that this node's state is not a state, so the refusal
-   carries no attacker-reachable trigger. The tree is pre-production and owes no
-   compatibility, so the default path should be the safe one.
-3. The **advertisement** can only ever degrade an answer — to `Stale`, or to
-   `Unknown` when it has expired — and can never deny one. A stale verdict is a
-   label, not a refusal.
-
-The ordering is the whole point. Fail-closed where the trigger is forge-proof;
-fail-open-and-labelled where it is not. A refusal driven by an advertisement
-would ship an outage primitive that any mission member could pull.
-
-## 3. Decision 2 — where the advertisement is written down
-
-### 3.1 The durability-ordering argument
-
-The gate compares two numbers, and the comparison is only as sound as the
-**joint** durability of the two. Consider a crash between two independent
-stores:
-
-| After the crash                   | The gate concludes                | Direction                                              |
-| --------------------------------- | --------------------------------- | ------------------------------------------------------ |
-| Advertisement survived, hold lost | Behind                            | Safe — it under-claims authority                       |
-| Hold survived, advertisement lost | Cannot compare → answers as today | **Unsafe** — it serves a stale answer as authoritative |
-
-The second row is the one that matters, and it is the row a **tree-side file
-next to the substrate's own state** produces by construction: two stores, no
-atomic commit between them, and an fsync ordering that no protocol in the tree
-defines. A file written by `octo-sync` and a hold written by the substrate can
-land in either order across a power loss.
-
-The mission's own acceptance criterion — a node that restarts still knows where
-the writer said it was — is therefore not sufficient on its own.
-
-But look at what makes the second row unsafe: it is unsafe **only because
-"never seen" is allowed to answer authoritatively while "seen and lost" is not**.
-If `Unknown` is never authoritative — and §2.3 makes it a verdict no caller may
-present as authority — then losing the advertisement is **safe**: it degrades to
-`Unknown`, and it never upgrades to authoritative. The unsafe row disappears, and
-with it the requirement that the two numbers be durable together.
-
-What remains is much smaller: the node must durably remember **that** it saw an
-advertisement for an epoch, so that a restart does not silently promote it back
-to the never-seen state. The watermark's **value** may be volatile; the node
-re-learns it from the next chunk or summary, and until it does it answers
-`Unknown`.
-
-### 3.2 The three options
-
-| Option                                                          | Durability story                                                                                         | Cost                                                                                         |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| **A. Tree-side store in `octo-sync`, keyed by writer epoch**    | A second store; ordering against the substrate's own durability is undefined                             | No fork change, no pin bump; a parallel durability mechanism                                 |
-| **B. New optional adapter methods, persisted by the substrate** | One store, one recovery, one crash boundary — the same place floors and owners already live              | Fork change, `Cargo.lock` pin bump, a fork CI round                                          |
-| **C. A table in the registry's own database**                   | Durable, but in a third store with its own migration catalog, and it puts protocol state in the registry | Couples `octo-sync` to `octo-ident-storage`; the registry's rows travel over the row channel |
-
-Option C has a specific defect beyond coupling: the holder registry's rows are
-**replicated** — they travel over the row channel. An advertisement written
-there would travel to peers as if it were registry state, and a peer receiving
-it would be reading one node's claim about a writer as if it were the writer's
-own. The advertisement is a fact about **this node's** sync session, not a row
-of the registry.
-
-### 3.3 Recommendation
-
-**Option A — a tree-side store in `octo-sync`, keyed by writer epoch — holding a
-per-epoch "advertisement seen" marker and the latest value.** The reasons, in
-order:
-
-1. Only the marker needs to be durable (§3.1). The value may be volatile, because
-   `Unknown` is never authoritative and a lost value degrades rather than
-   promotes.
-2. It needs no fork change, no `Cargo.lock` pin bump and no fork CI round. The
-   earlier recommendation — persisting the value in the substrate — bought a
-   property the design does not need, and the review reversed it.
-3. It keeps the substrate out of a fact that is not the substrate's: what a peer
-   _said_ is a session fact, and the substrate's own state is what the substrate
-   verified.
-
-The rules that make it safe:
-
-- the marker is written and fsynced **before** any answer depends on it;
-- a restart that finds a marker but no value answers `Unknown`, never
-  authoritative;
-- the store is versioned by epoch and pruned to the epochs the node tracks;
-- the value is written **after** the entries it refers to are durable, so a crash
-  cannot leave a value ahead of the hold it will be compared against.
-
-The cost, stated plainly: a restarted node does not know _where_ the writer said
-it was until the next advertisement arrives, so it answers `Unknown` for that
-window. The mission's criterion is rewritten accordingly (§8).
-
-## 4. Fault tolerance: the failure modes the gate must survive
-
-### 4.1 The gate's states
-
-```mermaid
-stateDiagram-v2
-    [*] --> Unknown: no advertisement for the epoch
-    Unknown --> Authoritative: advertisement seen, hold level or ahead
-    Unknown --> Stale: advertisement seen, hold behind
-    Unknown --> Torn: the hold is not a state
-    Stale --> Authoritative: hold reaches the advertisement
-    Authoritative --> Stale: a higher advertisement arrives
-    Authoritative --> Torn: the hold stops being a state
-    Stale --> Torn: the hold stops being a state
-    Stale --> Unknown: the advertisement expires
-    Authoritative --> Unknown: the advertisement expires
-    Torn --> Unknown: the hole is filled and the hold is a state again
-    Unknown --> [*]: the epoch is retired by an observed rotation
-```
-
-Four states, not two. The mission's criteria name the two the **gate** acts on
-— behind, and level — and assume everything else answers as it does today. The
-other two exist because "never seen", "seen and lost" and "holding a torn state"
-are different facts, and §3.1 shows the second must not be served as
-authoritative while §2.3 shows the third must not be served at all.
-
-Two transitions carry the design's weight:
-
-- **Expiry degrades to `Unknown`.** It never returns the node to the never-seen
-  state, because a peer that advertises once and then waits out the expiry would
-  otherwise promote the node back to authoritative.
-- **Only an observed epoch rotation retires an epoch.** A rotation is a new
-  number space, so the old epoch's verdicts stop meaning anything.
-
-### 4.2 The failure modes
-
-| #   | Failure                                              | What the gate must do                                                                                                                                         | Why                                                                                                                                       |
-| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | Node crashes between the two stores                  | The **marker** survives; the value may be lost, which degrades to `Unknown` (§3.1)                                                                            | The unsafe direction is a lost value treated as authoritative, and `Unknown` is never authoritative                                       |
-| F2  | Torn or partial write of the marker or the value     | Atomic record — write-then-fsync-then-rename; a torn value is dropped and the node answers `Unknown`                                                          | A half-written watermark is a wrong number, not a missing one                                                                             |
-| F3  | Advertisement regresses within an epoch              | Refuse the regression; keep the higher one; treat as the existing LSN-regression misbehaviour                                                                 | A writer's log does not shrink within an epoch; a lower number is either a bug or a lie                                                   |
-| F4  | A new writer is elected (new epoch)                  | Compare only within an epoch; retire the old epoch's advertisement; a hold of epoch E is **behind** epoch E' > E                                              | A rotation resets the number space, so an old hold is not "level" with a new writer                                                       |
-| F5  | The writer dies and no successor is elected          | The advertisement **expires** with the owning peer's session liveness; expiry moves the gate to `Unknown`, never back to the never-seen state                 | Otherwise the node is degraded forever — and an attacker could advertise once and wait out the expiry to promote it back to authoritative |
-| F6  | A peer inflates `to_lsn` (unauthenticated)           | It can only **degrade** the answer, never deny it (§2.3); bind it to the peer that established the writer                                                     | §1 — the chunk's position is a claim anyone delivering it can set                                                                         |
-| F7  | A relay tampers with the advertisement               | Same as F6; the owner binding (R19/R24) makes the delivering peer accountable, not the writer                                                                 | The relay is the party that lied, and it is the party the reader can name                                                                 |
-| F8  | An attacker advertises `u64::MAX`                    | The ask is bounded: once per epoch per peer, rate-limited, range-capped; a peer that cannot serve what it advertised loses the advertisement and is evidenced | Removes the DoS lever that §2.2 is about — an unbounded ask would be a second one                                                         |
-| F9  | The node restarts with a marker but no value         | `Unknown`, not authoritative                                                                                                                                  | §3.1 — a lost value degrades; it never promotes                                                                                           |
-| F10 | Two writers in one epoch (split brain)               | The substrate's equivocation refusal (R20) decides the rows; the gate keeps **no independent advertisement policy** — it records what it was told             | Taking the highest advertisement would reward an equivocator who inflates                                                                 |
-| F11 | The advertisement map grows with epochs a peer names | Bound it: only epochs the node tracks, and only from the peer that owns them                                                                                  | The precedent is RFC-0978's R23 — a start for an untracked writer is refused, not stored                                                  |
-| F12 | A peer serves an authoritative answer while behind   | Out of this node's control; it is the **peer's** Rule F7 violation, detectable only by a caller that cross-checks                                             | See §6 — it is not provable enough to slash in the first cut                                                                              |
-| F13 | The node's hold is **torn** (`holds_state == false`) | Refuse an authoritative answer; this is the one forge-proof trigger (§2.3)                                                                                    | A torn state is the substrate's own verified statement that this node's state is not a state                                              |
-| F14 | The advertisement expires while the peer stays alive | `Unknown`, and it stays `Unknown` — expiry never restores the never-seen state                                                                                | Otherwise advertise-once-then-wait promotes a behind node back to authoritative                                                           |
-| F15 | A mission member forges a summary MAC                | The MAC bounds outsiders, not members (§1); the gate treats the watermark as a hint either way                                                                | The key is mission-wide and `node_id` is data, so any member can produce a valid summary for any node                                     |
-
-### 4.3 What F5 costs, stated plainly
-
-Expiry is the one place where the honest answer is uncomfortable. If the writer
-is gone, the node cannot catch up, and there is no authority left to be behind.
-The options are: refuse forever (an outage that outlives the writer), or serve
-answers that are known to be possibly stale. The third state is what makes this
-survivable: after expiry the answer is **`Unknown`, and `Unknown` is not
-`Authoritative`** — a caller that needs authority asks someone else, and a
-caller that merely needs the record still gets it, labelled.
-
-That is a change to the mission's criterion "a node that has never seen the
-writer's advertisement answers as it does today". It should be split: **never
-seen** answers as today; **seen and retired** answers as `Unknown`.
-
-## 5. Election, rotation, and what a new writer means for the gate
-
-The tree already elects writers: RFC-0862's writer election gives a
-`WriterIdentity { writer_node_id, mission_id, term, elected_at_hlc, shard_key }`,
-a seven-state lifecycle, a lease window, a suspect threshold, and a
-governance-attested force-relinquish. The gate inherits all of it.
-
-| Election event                   | Gate consequence                                                                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| A new term begins                | A new epoch. The old advertisement is retired; the gate compares nothing across the boundary                          |
-| The writer is `Suspect`          | The advertisement is still evidence; the owner peer's session liveness is what expires it (§4.2 F5)                   |
-| `CampaignTimeout` — no successor | The advertisement expires; the gate returns to `Unknown`; nothing is denied                                           |
-| Force-relinquish by governance   | The relinquishing writer must stop advertising; an advertisement that survives its writer is dropped on the next term |
-| A higher epoch is observed       | Epoch-scoped comparison means the node is **behind** until it applies the new writer's run — which is correct         |
-
-Two gaps the mission should record rather than paper over:
-
-1. **The election's `term` and the sync layer's `WriterEpoch` are not the same
-   number, and the gate does not need them to be.** There is no conversion
-   between them anywhere in `octo-sync`. The resolution is that the gate compares
-   in the **substrate's** epoch space — the applied entries carry
-   `writer_epoch`, and the substrate keys its per-writer state by it — and it
-   observes a rotation as a new epoch in what it applied. The election's term is
-   not the gate's business, and nothing in the gate should read it.
-2. **A new writer must inherit the revocation log.** If a successor started an
-   empty registry, the gate would correctly call every node behind while the
-   successor served revoked capabilities as active — the gate cannot fix that,
-   and must not be read as fixing it.
-
-## 6. Slashing: what is provable, and what is not
-
-The tree has five sync-peer slash codes: corrupted WAL entry, fake summary, LSN
-regression, rate-limit violation, and equivocation, bridged to the network
-layer's slash envelope. The gate raises the question of which new behaviours
-are provable enough to slash.
-
-| Behaviour                                                   | Provable?                                                                                                                                                     | Disposition                                                                                                                          |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| An advertisement whose HMAC does not verify                 | Yes — `SyncSummary::verify_hmac`                                                                                                                              | Existing `SyncFakeSummary` (0x0021)                                                                                                  |
-| An advertisement that regresses within an epoch             | Yes — the reader holds the previous one                                                                                                                       | Existing `SyncLsnRegression` (0x0022)                                                                                                |
-| Two different entries at one position                       | Yes — the substrate refuses the second                                                                                                                        | Existing `SyncEquivocation` (0x0024)                                                                                                 |
-| **An advertisement the peer cannot serve**                  | Yes — the reader asks for the tail up to it and the peer cannot produce it                                                                                    | **New class.** It is not a bad HMAC, not a regression, not an equivocation; it is a claim about the future that the peer cannot back |
-| A forged epoch — a peer claiming a writer it does not serve | Yes — the owner binding refuses it (R19/R24)                                                                                                                  | Map the existing peer-binding refusal; decide separately whether it earns a code                                                     |
-| A peer answering authoritatively while behind               | **No** — the evidence is the peer's own statement plus a caller's cross-check, and an honest peer cannot be distinguished from a lying one by one observation | Not slashable in the first cut. Record it as a known gap                                                                             |
-
-**Two constraints the code imposes on any new code.**
-
-- `SyncSlash::from_sync_error` maps **four** errors to slash codes — corrupted
-  entry, fake summary, LSN regression, equivocation — and returns `None` for
-  everything else, including RFC-0978's R24 and R26 refusals. So a peer that
-  binds an epoch it did not establish, or serves a position below the reader's
-  floor, is **not slashed today**, and the gate must not assume it is.
-- The regression evidence is **truncated**: `SyncSlash.sub_code` packs the
-  expected and actual positions into sixteen bits each. A regression above
-  65 535 cannot be evidenced in that slot. Any new code must carry the epoch and
-  the full position rather than a truncated pair, or a third party cannot check
-  the claim.
-
-**Anti-framing rules.** A slash must never be reachable by an attacker's
-manipulation of an honest peer:
-
-- the slash names the peer that **delivered** the advertisement — the owner
-  binding — never the writer behind it;
-- a reader's own failure (a lost hold, a restart, a dropped session) is never
-  evidence against a peer;
-- an advertisement that is merely **ahead** of the reader is not misbehaviour —
-  that is what an advertisement is;
-- the evidence carried in the slash envelope must be the advertisement itself and
-  the failed request, so a third party can check it.
-
-## 7. The invariants the implementation must obey
-
-1. The comparison is **epoch-scoped on both sides**, in the **substrate's** epoch
-   space. A hold of epoch E is never compared with an advertisement of epoch E'.
-2. An advertisement can only **degrade** an answer. It never produces a denial.
-3. A **torn hold** — `holds_state == false` — refuses an authoritative answer.
-   This is the only refusal trigger, and it is forge-proof.
-4. An advertisement is recorded only from the peer that **established** the
-   writer, and is **monotonic within an epoch**; a regression is refused.
-5. The per-epoch **"advertisement seen" marker** is durable; the watermark's
-   **value** may be volatile, and a lost value is `Unknown`.
-6. `Unknown` is never authoritative, and no caller may present it as such.
-7. **Expiry degrades to `Unknown`** and never restores the never-seen state; only
-   an observed **epoch rotation** retires an epoch.
-8. The advertisement map is **bounded** to epochs the node tracks.
-9. The gate keeps **no independent advertisement policy** across an equivocation;
-   the substrate's refusal decides the rows.
-10. Verifying an advertisement by asking is **bounded**: once per epoch per peer,
-    rate-limited, range-capped — and a failure drops the advertisement.
-11. Nothing in the gate changes what the substrate applies. The gate is an
-    answer-path gate; it is not a second apply policy.
-
-## 8. What this changes in the mission
-
-- The persistence criterion is **rewritten**: a node that restarts still knows
-  **that** the writer advertised for that epoch, and re-learns **where** from the
-  next advertisement; until it does, it answers `Unknown`. A lost value degrades;
-  it never promotes.
-- The criterion "a peer that has never seen the writer's advertisement answers as
-  it does today" is split into **never seen** (answers as today) and **seen and
-  expired** (`Unknown`, not authoritative).
-- A new criterion: a **torn hold** refuses an authoritative answer, and it is the
-  only refusal trigger.
-- A new criterion: an advertisement can only degrade an answer, never deny one.
-- A new criterion: `Unknown` is a distinguishable verdict that no caller may
-  present as authoritative.
-- A new criterion: the gate compares in the substrate's epoch space and reads
-  nothing from the election's term.
-- The mission's "where it is written down is this mission's decision" is answered
-  by §3.3: a tree-side store in `octo-sync` holding a per-epoch marker and the
-  latest value — **no fork change, no pin bump**.
-- The refusal in `lookup_active` is a deliberate behaviour change for every
-  implementor, not a side effect. The tree is pre-production and owes no
-  compatibility; the decision is recorded so it is not mistaken for an accident.
-
-## 9. Out of scope
-
-- Multi-writer registries. The model has one writer (RFC-0977's Future Work F3);
-  the gate is written per epoch so that it does not preclude more.
-- The fork's apply semantics, which are the fork's own and are met.
-- Election itself, which RFC-0862 owns. The gate consumes its outcomes.
+> **Version 2 — after two independent adversarial passes, both of which returned
+> FAIL on version 1.** Version 1 recommended marking on the advertisement,
+> refusing on a torn hold, and a tree-side durable marker with a volatile value.
+> Two independent reviewers found that the refusal trigger fires permanently on
+> ordinary readers, that the advertisement can **promote** rather than degrade,
+> that the rule the mission implements cannot be met on the path it names, and
+> that a mission cannot narrow an Accepted RFC's MUST. This version corrects all
+> four, and names the work that now sits **outside** the mission.
+>
+> **The review artifacts are local** (`docs/reviews/`), because this repository
+> does not commit review scratchpads. The findings that changed this analysis are
+> folded in below; §10 records the passes and what survived.
+
+## 1. What the code actually carries
+
+The gate compares two numbers in the **writer's** number space: the **tracked**
+writer-LSN this node has applied, and the **advertised** watermark the writer
+publishes. Version 1 assumed both were in that space. They are not, and that is
+the finding that breaks the design.
+
+| Fact                                                                                                                   | Where                                        | Consequence                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The summary's `lsn_watermark` is filled from `adapter.current_lsn()` — the node's **own** file LSN                     | `octo-sync/src/session.rs::build_summary`    | The only producer of the summary's watermark publishes the number Rule S10 explicitly excludes         |
+| A **relay's** chunk `to_lsn` is that node's own `held_lsn`, not the writer's position                                  | `octo-sync/src/stream.rs` (the relay branch) | A relay advertises its own cut as the writer's watermark                                               |
+| A node holding **nothing** of an epoch answers `to_lsn = from_lsn` — the requester's own number — with `is_last: true` | `octo-sync/src/stream.rs`                    | An advertisement can be whatever the asker chose                                                       |
+| `is_last` is hardcoded `true` in every constructor                                                                     | `octo-sync/src/stream.rs`, `envelope.rs`     | It carries no information and cannot distinguish "the writer's tip" from "the end of what I can serve" |
+| The writer's own run is served under **epoch 0**                                                                       | `octo-sync/src/stream.rs`                    | "Zero is never a writer's epoch", yet the writer's own run travels as epoch 0                          |
+| `held_writer_state(own_epoch).held_lsn` is `own_writer_lsn()` — a **different counter** from the file LSN              | the pinned fork's `engine.rs`                | The tracked side is in writer-key space; the writer's own advertisement is in file-LSN space           |
+| `held_writer_state` returns `None` for a writer never applied                                                          | `octo-sync/src/adapter.rs`                   | "Holds nothing" is neither torn, behind, nor level — the verdicts have no mapping for it               |
+| `holds_state` is `is_contiguous(epoch) && opening_is_attested(epoch)`                                                  | the pinned fork's `applied_keys.rs`          | It is **not** a torn-state signal, and it is `false` for an ordinary caught-up reader                  |
+| `note_writer_start` has **no production caller** anywhere in the tree                                                  | `octo-sync/src/adapter.rs`, tests only       | Nothing ever attests an opening, so `opening_is_attested` is false for every real reader               |
+| `WalTailChunk.to_lsn` and `SummaryResponse.writer_lsn` are plaintext                                                   | `octo-sync/src/envelope.rs`                  | The advertisement is an unauthenticated claim                                                          |
+| The summary MAC is keyed with the **mission-wide** transport key, `node_id` appended as data                           | `octo-sync/src/keyring.rs`                   | Any mission member can forge a valid summary for any node                                              |
+| `SyncSummary::verify_hmac` has **no caller on any receive path**                                                       | `octo-sync/src/summary.rs`                   | Nothing verifies a received summary; `SyncFakeSummary` is unreachable                                  |
+| The registry rows carry **no writer epoch**, and `lookup_active` takes none                                            | `crates/octo-ident-storage`                  | The answer path cannot say which epoch an answer depends on                                            |
+| Every production registry is `open_in_memory()` and has **no adapter**                                                 | issuer node, wallet node                     | The gate is inert on every production path today                                                       |
+
+Three of these are load-bearing, and they are stated here because version 1 got
+them wrong:
+
+1. **An advertisement can promote, not only degrade.** If the advertisement is in
+   the wrong number space — the summary's own-counter watermark, a relay's own
+   cut, an empty holder's echo of the requester's number — a node that is behind
+   compares as **level** and answers authoritatively. Version 1's invariant "an
+   advertisement can only degrade an answer" was false.
+2. **`holds_state == false` is not a torn state.** It is the conjunction of
+   contiguity and an attested opening, and nothing in the tree ever attests an
+   opening. A fully caught-up, contiguous reader has `holds_state == false`
+   **forever**. Version 1's sole refusal trigger would have been a permanent
+   self-inflicted outage on every ordinary node.
+3. **The rule cannot be met on the path it names.** Rule F7 says a behind peer
+   MUST NOT answer `lookup_active` as authoritative. `lookup_active` returns
+   `Result<Option<HolderRecord>, RegistryError>` — there is no channel in that
+   signature to carry a mark, and no staleness variant in the error. An additive
+   method that no existing caller calls does not satisfy the rule.
+
+## 2. The two decisions, corrected
+
+### 2.1 Refuse or mark
+
+Version 1 chose "mark on the advertisement, refuse on a torn hold". Both halves
+were wrong, for reasons only the code shows.
+
+**There is no forge-proof refusal trigger available in the tree.** The torn
+signal is `is_contiguous`, which the adapter does not expose — `held_writer_state`
+returns only its conjunction with the attested-opening flag. A refusal therefore
+needs either a fork change to split the flag, or a tree-side re-derivation from
+`reader_row`, which is blocked for the half that matters: the revocation's
+primary key is `event_id`, not the capability hash, and `reader_row`'s `Ok(None)`
+is indistinguishable from "a revocation row I have not applied yet". Absence is
+unobservable locally, which is the entire threat.
+
+**So the first cut refuses nothing.** Every non-authoritative condition degrades
+the answer, and the design's safety comes from making the verdict impossible to
+ignore rather than from denying service.
+
+### 2.2 How the verdict reaches the answer path
+
+**Change `lookup_active`'s return type to carry the verdict.** Not an additive
+method: the rule names `lookup_active`, and an additive method that nothing calls
+is not a compliance argument. This is a clean break, which the tree permits and
+which the pre-production rule was written for — and it is **tree-only**, because
+the pinned fork does not implement `HolderRegistry` at all, so there is no pin
+bump and no fork CI round.
+
+The verdict type should live in `octo-protocol`, which both `octo-cap-macaroon`
+and `octo-sync` already depend on. Putting it in `octo-cap-macaroon` would give a
+Layer-B identity crate a sync-protocol concept — writer epochs, advertisements,
+expiry — and putting it in `octo-sync` would make it unreachable for the other
+five implementors.
+
+The **wiring** is a gate object, not a crate edge: a small freshness-source trait
+defined beside the verdict type, injected into `StoolapHolderRegistry` at
+construction, implemented on the `octo-sync` side over the adapter and the
+advertisement store. The registry stays ignorant of sync. This matters because
+`octo-sync` is currently only a **dev-dependency** of `octo-ident-storage`, and
+because no production registry has an adapter to ask.
+
+### 2.3 Where the advertisement is written down
+
+Version 1 recommended a durable per-epoch marker with a **volatile** value, on the
+argument that `Unknown` is never authoritative so a lost value cannot promote.
+
+That argument was wrong in one place and right in another. It is right that a
+lost value degrades. It is wrong that a mission may narrow an Accepted RFC's
+MUST: Rule S10 says the peer MUST persist **the writer's LSN** across restarts,
+and persisting a boolean does not persist "it". The mission's criterion was
+rewritten to match the design; the RFC was not amended, and a mission cannot do
+that quietly.
+
+**Persist the value with the marker.** The store is already tree-side and already
+durable, so one `u64` per epoch costs nothing, and it removes three defects at
+once: a promotion after expiry, an undecidable regression — monotonicity with no
+referent — and a permanently-`Unknown` window after every restart.
+
+The store needs **three** things per epoch, not one:
+
+| Field                 | Why                                                                                                                                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the advertised value  | Rule S10's MUST, and the referent monotonicity needs                                                                                                                                                                 |
+| the owning peer id    | The owner map is in-memory, so after a restart ownership is re-capturable by whoever speaks first, and a marker without an owner cannot attribute anything                                                           |
+| a retired-epoch floor | Pruning markers for retired epochs would convert "seen" into "never seen" and re-open the promote-after-retirement attack; a single `max_retired_epoch` scalar bounds the map **and** keeps never-seen unrecoverable |
+
+Cost, stated plainly: `octo-sync` has never touched the filesystem. `SyncConfig`
+has no data path, `SyncSessionManager::new` takes none, and no construction site
+has one to pass. So this needs a new configuration field, a decision about who
+owns the directory, and a hand-rolled atomic record writer with no existing
+helper. "No fork change, no pin bump" survives; "no new plumbing" does not.
+
+## 3. The corrected gate
+
+### 3.1 It is a decision table, not a state machine
+
+Version 1's state machine had three defects the second pass found: a repaired
+tear could never leave `Torn`, `Unknown` was entered twice with opposite required
+behaviours, and the marker-present/marker-absent distinction it depended on was
+not representable. The verdict is a **pure function of four inputs**, evaluated
+per answer:
+
+| Input                                    | Source                                                     |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| `held_writer_state(E)` — `None` / `Some` | the adapter; `None` means this node applied nothing of `E` |
+| contiguity of the hold                   | **not exposed today** — see §4                             |
+| the recorded advertised value for `E`    | the tree-side store                                        |
+| the marker, the owner, and expiry        | the tree-side store and the session's liveness             |
+
+Mapping, with the cases version 1 left undecided now decided:
+
+- `held_writer_state(E)` is `None` → **`Stale`**. Holding nothing of a writer is
+  maximally behind, not "cannot compare".
+- The hold is contiguous and at or above the recorded value → **`Authoritative`**.
+- The hold is contiguous and below the recorded value → **`Stale`**.
+- The hold is **not** contiguous → **`Torn`**, which degrades like `Stale` in the
+  first cut and refuses nothing.
+- No marker and no value → **`NeverSeen`**, which answers as today. This is a
+  distinct verdict from `Unknown`, because the two require opposite behaviour and
+  version 1 collapsed them.
+- A marker with no value, or an expired advertisement → **`Unknown`**, which is
+  never authoritative.
+- More than one epoch contributes rows → the **worst** verdict over them. Taking
+  the best is unsafe; taking the worst is an availability cost that is visible
+  rather than silent.
+- An epoch at or below `max_retired_epoch` → ignored entirely.
+
+### 3.2 Admissibility: which advertisements may be recorded
+
+This is new in version 2, and it is a precondition rather than an implementation
+detail. An advertisement may be recorded only when it is in the **named writer's**
+number space, which today means:
+
+- a `WalTailChunk` whose epoch is a real writer's epoch — not the writer's own run
+  served under epoch 0 — and whose `to_lsn` is that writer's watermark, not a
+  relay's own cut and not an echo of the requester's number;
+- **not** the summary's `lsn_watermark`, which is the node's own counter until
+  `build_summary` is changed — and changing it changes the MAC'd body;
+- **not** from a peer that is not the recorded owner for that epoch.
+
+Until those hold, the summary is struck from the sources and the relay branch is
+excluded. Recording an inadmissible advertisement is worse than recording none,
+because it can promote.
+
+### 3.3 Invariants
+
+1. The comparison is epoch-scoped, in the substrate's epoch space. A hold of
+   epoch E is never compared with an advertisement of epoch E'.
+2. An advertisement that is **admissible** can only degrade an answer. An
+   inadmissible one is not recorded at all.
+3. Nothing refuses in the first cut. `Torn` degrades.
+4. `NeverSeen` and `Unknown` are distinct verdicts, and `Unknown` is never
+   authoritative.
+5. The recorded value is **monotonic** per epoch and persisted, so monotonicity
+   always has a referent and expiry cannot be followed by a promotion.
+6. A retired-epoch floor bounds the map and makes never-seen unrecoverable for a
+   retired epoch.
+7. Expiry degrades to `Unknown`; it never restores `NeverSeen`.
+8. The owner is persisted with the marker; an advertisement without a recorded
+   owner is not attributable and must not be slashed.
+9. The gate keeps no independent advertisement policy across an equivocation; the
+   substrate's refusal decides the rows.
+10. Verifying an advertisement by asking is bounded, and a peer that
+    **legitimately cannot serve** — one whose log was truncated below its attested
+    floor — is not misbehaviour (§6).
+11. Nothing in the gate changes what the substrate applies.
+
+## 4. What must change outside this mission
+
+Version 1 claimed the gate needed no fork change and no RFC change. Both claims
+were wrong, and this is the most important output of the second pass.
+
+| #   | Change                                                                                                                                                                                                                                                                                             | Why                                                                                                       | Owner                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| C1  | **An RFC-0977 amendment.** RFC-0977 says the actors are stateless per node and that it "adds no state and no transition"; the gate adds a durable store and a verdict. It also defines neither `Staleness` nor `LookupAnswer`, which the mission's Type Coverage table wrongly claims as RFC types | A mission cannot add state to an Accepted RFC's model, and it cannot narrow an Accepted MUST              | This repository's RFC process                                 |
+| C2  | **The advertisement must be in the writer's number space.** The writer must advertise its own writer-LSN, not its file LSN; the relay branch and the empty-hold echo must stop presenting a local cut as the writer's watermark                                                                    | Otherwise the gate compares two different number spaces and a behind node compares as level — a promotion | A wire-semantics change: RFC-0862 and RFC-0978, plus the fork |
+| C3  | **Contiguity must be observable.** `held_writer_state` exposes `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, or a tree-side re-derivation                                                                                                                          | Otherwise there is no torn signal at all, and `holds_state` must not be used as one                       | The fork, or a tree-side derivation                           |
+| C4  | **Receive-path summary verification**, which does not exist, and a MAC that binds the sender rather than the mission                                                                                                                                                                               | Until then a summary is a hint from any mission member                                                    | This repository, and the key derivation                       |
+| C5  | **The registry's rows need a writer epoch**, or the verdict must be defined over `held_writers()` as the worst case                                                                                                                                                                                | The answer path cannot otherwise say which epoch an answer depends on                                     | This repository's migrations                                  |
+
+C2 and C3 are the two that decide whether the gate is buildable at all. Neither is
+a mission-sized change.
+
+## 5. Failure modes
+
+| #   | Failure                                              | What the gate must do                                                                                                           |
+| --- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Crash between the store and the substrate            | The value is persisted and monotonic; the answer is `Stale` whenever `value > held_lsn`, which is safe under either crash order |
+| F2  | Torn write of the store                              | Atomic record — write, fsync, rename; a torn value is dropped and the epoch answers `Unknown`                                   |
+| F3  | Advertisement regresses within an epoch              | Refuse the regression and keep the higher value; it reuses the existing LSN-regression misbehaviour                             |
+| F4  | A new writer is elected                              | A new epoch; the old epoch's records are retired below `max_retired_epoch`                                                      |
+| F5  | The writer dies with no successor                    | Expiry degrades to `Unknown`; it never restores `NeverSeen`                                                                     |
+| F6  | A peer inflates `to_lsn`                             | It can only degrade, and only if admissible (§3.2); the ask is bounded — once per epoch per peer, rate-limited, range-capped    |
+| F7  | A relay serves its own cut as the watermark          | Not admissible; the relay branch is excluded until C2                                                                           |
+| F8  | A mission member forges a summary MAC                | The summary is struck from the sources until C4                                                                                 |
+| F9  | Restart with a marker but no value                   | `Unknown`, never authoritative                                                                                                  |
+| F10 | Two writers in one epoch                             | The substrate's equivocation refusal decides the rows; the gate records and does not resolve                                    |
+| F11 | The map grows with epochs a peer names               | Bounded by `max_retired_epoch` and by the epochs the node tracks                                                                |
+| F12 | A peer answers authoritatively while behind          | Not this node's control; not provable enough to slash (§6)                                                                      |
+| F13 | A peer induces a hole and never fills it             | `Torn` degrades and does not refuse — which is why the first cut refuses nothing                                                |
+| F14 | A peer advertises once and waits out expiry          | `Unknown`, and it stays `Unknown`; expiry never restores `NeverSeen`                                                            |
+| F15 | An honest peer cannot serve below its attested floor | Not misbehaviour; the refusal must be verifiable (§6)                                                                           |
+
+## 6. Slashing
+
+**No new slash code in the first cut.** Two reasons the second pass established:
+
+- The reservation is hard-asserted: `ALL_SYNC_SLASH_CODES.len() == 5` and
+  `is_sync_slash_code(0x0025) == false` are existing tests, and `SyncSlash`'s
+  shape is on the wire. Adding a code is an RFC amendment plus a network-side
+  envelope change, not an implementation detail.
+- **An honest peer can legitimately fail to serve what it advertised.** RFC-0978's
+  R23 makes the opening of a run an attested cut: a writer whose log was truncated
+  cannot serve below its floor, and that is correct behaviour. A reader's ask is
+  derived from an unauthenticated advertisement, so "the peer could not serve my
+  ask" is attacker-influenceable. Slashing on it would let an attacker frame an
+  honest peer.
+
+`from_sync_error` maps four errors today — corrupted entry, fake summary, LSN
+regression, equivocation — and returns `None` for the R24 and R26 refusals, so
+peer-binding and unverifiable-position misbehaviour is not slashed either. The
+regression evidence packs two positions into sixteen bits each, so it cannot
+evidence a position above 65 535.
+
+## 7. What this changes in the mission
+
+- **The mission gains blocking dependencies it did not have**: C1 (an RFC-0977
+  amendment), and C2 and C3 (a wire-semantics fix and an observable contiguity
+  flag). It cannot be completed as a tree-only change.
+- **The Type Coverage table is wrong** and must be corrected: `Staleness` and
+  `LookupAnswer` are not RFC-0977 types.
+- **The verdict reaches `lookup_active` by changing its return type**, not by
+  adding a method. Tree-only; the fork does not implement the trait.
+- **Nothing refuses in the first cut.** `Torn` degrades.
+- **The store persists the value, the owner and a retired-epoch floor**, and needs
+  new configuration plumbing in `octo-sync`.
+- **Criteria that are not test-checkable as written** must be rewritten: "no
+  caller presents `Unknown` as authoritative" is a repo-wide audit, not a test;
+  "the advertisement is taken from the protocol's own fields and not the adapter's
+  counter" is **currently false against the code** and cannot be satisfied until
+  C2; "every vector the substrate does not yet meet is marked blocked" is empty,
+  because the substrate meets all twenty-eight.
+- **One owed question is answered**: there are no fail-open callers of
+  `lookup_active` today. The wallet path propagates the error and denies, the
+  issuer-node call sites are tests, and quota-router's two implementors are
+  `#[cfg(test)]` stubs. The mission should state the invariant rather than the
+  current fact, because it stops being true the moment a caller lands.
+
+## 8. Out of scope
+
+- Multi-writer registries, which RFC-0977's Future Work F3 excludes. The gate is
+  written per epoch so it does not preclude more, and it takes the worst verdict
+  when several epochs contribute rows.
+- The fork's apply semantics, which are met and are the fork's own.
+- Election itself, which RFC-0862 owns. The gate consumes its outcomes and reads
+  nothing from its term.
 - A convergence metric over a fleet the tree does not have.
-- Any change to what a caller does with a verdict. The gate's contract ends at
-  making the three verdicts distinguishable.
 
-## 10. Adversarial review
+## 9. What survived both passes
 
-The review rounds, their lenses, findings and dispositions are recorded in a
-review artifact, `docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`.
-This repository does not commit review scratchpads, so that file is local to the
-machine that produced it; the findings that changed this analysis are folded into
-the sections above, and §8 names what they changed.
+- The advertisement is unauthenticated in practice, and the summary MAC bounds
+  outsiders rather than mission members.
+- An advertisement must never be able to deny an answer.
+- The refusal-on-`holds_state` idea is dead, and the reason is worth keeping: a
+  trigger that fires on ordinary readers is worse than no trigger.
+- The tree is pre-production, so changing `lookup_active`'s return type is cheap
+  and is the only way to meet the rule on the path the rule names.
+- Persisting in the substrate is not needed; a tree-side store suffices — but it
+  must persist the value, not only a marker.
 
-**The review was not independent.** All six lens reviewers were to be separate
-agents; all six terminated on the platform's token limit before producing findings,
-so the rounds were run by this analysis's own author. A second independent pass is
-still owed, and the severities in the artifact are one reviewer's.
+## 10. The review record
+
+| Pass | Lenses                                               | Reviewer                                                                         | Verdict            |
+| ---- | ---------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------ |
+| 1    | safety, liveness, security, consensus, slashing, API | the analysis's own author — all six subagents died on the platform's token limit | Findings folded in |
+| 2    | implementability and wiring; internal consistency    | **two independent reviewers**                                                    | **FAIL**           |
+
+The second pass's two verdicts, in their own words: the gate "is not implementable
+in this codebase without either a fork change or a wire-semantics change — the two
+things it claims to avoid", and the design "does not meet RFC-0977's Rule F7 or
+Rule S10 as written".
+
+Both reviewers independently reached the same three conclusions: `lookup_active`
+has no channel to carry a mark; the advertisement's number space is wrong on the
+writer's own path; and the refusal trigger fires on ordinary readers. Convergent
+findings from independent reviewers are the strongest evidence in this document,
+and they are why version 2 is a rewrite rather than a patch.

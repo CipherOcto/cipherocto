@@ -1504,3 +1504,97 @@ fn tv_0978_27_a_delete_of_a_row_the_reader_may_hold_is_a_hole() {
         "the position is not permanently inapplicable"
     );
 }
+
+// ── TV-0978-28: the entry whose identity is no longer retained ───────────
+
+/// **TV-0978-28.** The writer truncated its log and published where its run
+/// starts now, and the entry for the position it retired arrives. The
+/// reader kept the identity of that position only for as long as the writer
+/// might serve it, and the writer said it will not: the identity is gone,
+/// and the entry cannot be told apart from an equivocation against an entry
+/// the reader no longer holds.
+///
+/// So the entry is refused, the refusal has a **cause of its own**, and the
+/// reader's state does not move. A position the reader never applied is not
+/// refused this way — it is a hole, and the peer is asked for it again.
+///
+/// See RFC-0978 §The requirements, R9 and R26.
+#[test]
+fn tv_0978_28_an_entry_below_the_retention_floor_cannot_be_verified() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (_db, reader) = reader(dir.path(), "reader.db");
+
+    // The writer published where its run starts, and the reader took it.
+    reader
+        .note_writer_start(WRITER, 500)
+        .expect("the published start is taken");
+    reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .expect("the first entry applies");
+
+    // The writer truncated its log, and published where its run starts now.
+    reader
+        .note_writer_start(WRITER, 600)
+        .expect("the new floor is taken");
+
+    // The entry for the retired position arrives.
+    let failure = reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .expect_err("the entry is refused");
+    assert!(
+        matches!(failure, SyncError::EntryUnverifiable { .. }),
+        "the refusal has a cause of its own: {failure:?}"
+    );
+
+    // The reader's state did not move: the entry was not applied.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(
+        state.held_lsn, 500,
+        "the watermark did not move over a refused entry"
+    );
+}
+
+// ── TV-0978-29: the identity of an applied position survives a restart ──
+
+/// **TV-0978-29.** The reader restarts, and a **different** entry arrives
+/// for a position it had applied. The identity of that position is what
+/// tells a replay from an equivocation, and it survived the restart: it is
+/// rebuilt from the reader's **own log**, which is where the reader's state
+/// is persisted already.
+///
+/// A reader that forgot the identity would accept the second entry, and its
+/// state would then depend on which of the two arrived last.
+///
+/// See RFC-0978 §The requirements, R14, R20 and R26.
+#[test]
+fn tv_0978_29_the_identity_of_an_applied_position_survives_a_restart() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+
+    {
+        let (_db, reader) = reader(dir.path(), "reader.db");
+        reader
+            .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+            .expect("the first entry applies");
+    }
+
+    // The reader restarts: the same file, opened again.
+    let (_db, reader) = reopen(dir.path(), "reader.db");
+
+    // The same entry again is a replay, and it is not applied twice.
+    reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+        .expect("the replay is a no-op");
+
+    // A different entry at the same position is an equivocation, and the
+    // reader still sees it after the restart.
+    let failure = reader
+        .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "a different row"))
+        .expect_err("the entry is refused");
+    assert!(
+        matches!(failure, SyncError::Equivocation { .. }),
+        "the position's identity survived the restart: {failure:?}"
+    );
+}

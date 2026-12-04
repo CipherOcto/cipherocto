@@ -154,13 +154,14 @@ What changes if this is implemented:
   are not — the snapshot catch-up (Rule S7) and the staleness gate (Rule S10) — are
   **marked blocked in the test itself**, with the requirement each waits for.
 - `missions/open/0978-the-replicated-apply-compliance.md` — the proof that the
-  substrate meets the contract: the twenty-seven vectors, the adapter API they need,
-  and the fork's own inverted assertion. **All twenty-seven are proved** over a real
-  adapter and a text-keyed table. Four of them needed work on both sides to get there
+  substrate meets the contract: the twenty-nine vectors, the adapter API they need,
+  and the fork's own inverted assertion. **All twenty-nine are proved** over a real
+  adapter and a text-keyed table. Five of them needed work on both sides to get there
   — the snapshot install (R13), which the trait did not expose, the watermark across a
   restart (R14), which the substrate lost, the attested opening of a run (R23), which
-  the substrate could not know at all, and the entry that can never be applied (R27),
-  which held the run open for good — and all four are proved now.
+  the substrate could not know at all, the entry that can never be applied (R27),
+  which held the run open for good, and the retained record of an applied position
+  (R26), which a restart forgot — and all five are proved now.
 
 ## Related RFCs
 

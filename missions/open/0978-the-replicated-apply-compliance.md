@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-seven test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-nine test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
 metadata:
   node_type: mission
   type: implementation
@@ -20,7 +20,7 @@ metadata:
 > rather than about the tree.
 >
 > What it moved to `open` with is the substrate's compliance, and the ledger names
-> what is still owed: **R24 and R26**. The mission's twenty-seven vectors
+> what is still owed: **R24**. The mission's twenty-nine vectors
 > are all executed, and none is blocked.
 
 ## Status
@@ -122,34 +122,47 @@ are added**, and they are the two halves: the delete is consumed and the run is 
 held open, and the same delete without the attested opening is a hole that is asked
 for again.
 
-**What remains owed** is the requirements the ledger names: **R24 and R26** — and
-they are not two independent pieces of work.
+**R26's retained record landed (2026-12-04).** The record of an applied position's
+identity — the digest that tells a **replay** from an **equivocation** — was a window
+of sixty-four positions, in memory. A position older than the window could be
+contradicted without notice, and a restart forgot every position: a reader that
+restarted could not tell the two apart, and would accept a second entry at a position
+it had already applied.
 
-- **R26 — the retained record of an applied position** is now first. It is the
-  equivocation window: it is in memory, a restart forgets every position, and the
-  window is smaller than the range the peer may send. The reader's own log holds
-  the relayed entries, so the record can be rebuilt from there — the way the
-  watermark is — and kept for as long as the peer may send those positions. R27's
-  work showed the way: the reader's log is what a restart reads, and the point the
-  writer published is written down beside it.
+The identity is now kept for as long as the reader may receive an entry for that
+position, and the **retention floor** says where that ends: the point the writer
+published for that epoch, which is the lowest position the writer may still serve. A
+log is truncated and never un-truncated, so the floor only rises; below it the writer
+will not serve the position again, the reader releases the identity, and an entry
+that arrives there **cannot be verified** — it may be a replay and it may be an
+equivocation, and the reader cannot tell the two apart. The entry is refused, with a
+**cause of its own**, and never applied.
 
-  **There is a tension with R23 here, and it is worth writing down before the
-  work starts.** The record has to cover every position the peer may send, and the
-  peer sends what the reader asks for. R23's **naming** puts the keys below an
-  opening the reader merely received into that ask-list, so the ask-list reaches
-  down to the epoch's first key, and a retention window measured from it would
-  never close. The two have to be settled together: either the keys below an
-  unattested opening are named but **not asked for** — the reader cannot know
-  whether the writer retired them, and asking is how it finds out — or the
-  retention is measured from somewhere else, and the disagreement is recorded in
-  the RFC rather than left in the substrate.
+The identity is **persisted across restarts**: it is rebuilt from the reader's **own
+log**, which is where the reader's state is persisted already. A position the reader
+never applied is not refused on this ground — it is a hole, and the peer is asked for
+it again. **TV-0978-28 and TV-0978-29 are added**, and they are the two halves: the
+entry for a retired position is refused as unverifiable, and the identity of an
+applied position survives a restart, so an equivocation is still seen after it.
 
-- **R24 — the binding of an epoch to the peer that established it** is the
-  transport's half: the epoch arrives from the peer and the substrate's window is
-  keyed by the epoch alone. The binding belongs in the contract and in the
-  substrate's window, and it cannot be fixed in the substrate alone.
+**The tension R23 and R26 had between them is settled, and the settlement is
+recorded in the RFC.** R23's naming puts the keys below an opening the reader merely
+received into the ask-list, and the ask-list reaches down to the epoch's first key —
+so a retention window measured from it would never close. The floor is **not** the
+ask-list. A named key is a **question**, not a promise that the writer can answer it:
+what ends the retention is the writer's published floor, which is the answer to "what
+will you still serve?". RFC-0978 v1.0.6 says so in the requirement itself and in
+§The retention of an applied position's identity.
 
-**The order is therefore R26, then R24.**
+**What remains owed** is the requirement the ledger names: **R24**.
+
+- **R24 — the binding of an epoch to the peer that established it** is what is
+  left. It is the transport's half: the epoch arrives from the peer and the
+  substrate's window is keyed by the epoch alone. The binding belongs in the
+  contract and in the substrate's window, and it cannot be fixed in the substrate
+  alone.
+
+**R26 is landed, and R24 is what remains.**
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
@@ -254,7 +267,7 @@ Missions that must be completed before this one:
 
 ### In Scope
 
-- **The twenty-two vectors.** RFC-0978's §Test Vectors, run against a substrate that
+- **The twenty-nine vectors.** RFC-0978's §Test Vectors, run against a substrate that
   claims R1–R28, and each of them either passing or **marked as blocked** with the
   reason written in it.
 - **The adapter API the vectors need.** The trait exposes no reader-state read and no
@@ -352,6 +365,13 @@ Missions that must be completed before this one:
 - [x] The reader joined the run at a key nothing attested, and the run carries the
       same delete: the delete may still be applied, the position is a hole, it is
       asked for again, and the watermark stays below it. **R27's second half.**
+- [x] The writer truncated its log and published the new floor, and the entry for the
+      retired position arrives: the entry cannot be **verified**, the refusal has a
+      cause of its own, the entry is not applied, and the reader's state does not
+      move. **R26's first half.**
+- [x] The reader restarts, and a different entry arrives for a position it had
+      applied: the position's identity survived the restart, the entry is reported as
+      an **equivocation**, and neither is applied. **R26's second half.**
 - [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

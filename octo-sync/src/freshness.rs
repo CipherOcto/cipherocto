@@ -109,6 +109,24 @@ impl HeldStateFreshness {
     }
 }
 
+/// The freshness source for a session: the adapter it applies through, and the
+/// advertisement record it records into.
+///
+/// This is the whole of the wiring, in one call. A caller that owns both a
+/// session and a registry uses this and cannot get the composition subtly wrong
+/// — in particular it cannot forget the advertisement record and silently get
+/// `Unknown` for every hold, which is the failure mode a hand-built source has.
+///
+/// The session's record is the one that is **persisted**, so a source built here
+/// keeps its verdict across a restart when the session was configured with an
+/// advertisement path.
+///
+/// See RFC-0977's Rule F7 and mission `0977c`.
+#[must_use]
+pub fn for_session(session: &crate::session::SyncSessionManager) -> HeldStateFreshness {
+    HeldStateFreshness::with_advertisements(Arc::clone(session.adapter()), session.advertisements())
+}
+
 impl FreshnessSource for HeldStateFreshness {
     fn staleness(&self) -> Staleness {
         // A node that cannot state what it holds may not claim authority.
@@ -124,11 +142,40 @@ impl FreshnessSource for HeldStateFreshness {
             return Staleness::NeverSeen;
         }
 
+        // The node's own writer, when it can say which writer it is. A node
+        // **cannot be behind itself**: it holds its own writer's entries by
+        // writing them, so its own run needs no advertisement to be level, and
+        // demanding one would make every writer's own answers `Unknown` — a
+        // node that holds one replicated writer and writes as itself would
+        // never be able to answer as authoritative.
+        //
+        // An adapter that cannot state its own writer leaves this `None`, and
+        // then no hold can be recognised as the node's own, so every hold needs
+        // an advertisement. That is the safe direction: it can only make the
+        // verdict worse, never better.
+        let own_epoch = self
+            .adapter
+            .own_writer()
+            .ok()
+            .flatten()
+            .map(|own| own.writer_epoch);
+
         // Over the writers this node holds, the worst verdict wins: an answer
         // that depends on rows from two writers is only as good as the worse
         // hold.
         let mut verdict = Staleness::Authoritative;
         for writer in &writers {
+            // The node's own run: level by construction, and torn only if the
+            // substrate says so.
+            if Some(writer.writer_epoch) == own_epoch {
+                let for_writer = match self.adapter.held_writer_is_contiguous(writer.writer_epoch) {
+                    Ok(Some(false)) => Staleness::Torn,
+                    Ok(Some(true)) => Staleness::Authoritative,
+                    Ok(None) | Err(_) => Staleness::Unknown,
+                };
+                verdict = verdict.worst(for_writer);
+                continue;
+            }
             let for_writer = match self.adapter.held_writer_is_contiguous(writer.writer_epoch) {
                 // A **torn** hold is the one thing this node can say for itself
                 // without an advertisement: a cut below a hole plus a fragment
@@ -295,6 +342,89 @@ mod tests {
             holds_state: true,
         });
         assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+    }
+
+    /// A node cannot be behind **itself**. Its own run needs no advertisement
+    /// to be level, because it holds its own writer's entries by writing them.
+    ///
+    /// Demanding an advertisement for it would make every writer's own answers
+    /// `Unknown` — and a node that both replicates a writer and writes as itself
+    /// could then never answer as authoritative at all, because the worst verdict
+    /// over its writers would always be the `Unknown` of its own run.
+    #[test]
+    fn a_nodes_own_writer_needs_no_advertisement() {
+        let adapter = adapter();
+        adapter.set_own_writer(Some(crate::types::OwnWriter {
+            writer_epoch: 7,
+            writer_lsn: 42,
+        }));
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+
+        let store = Arc::new(AdvertisementStore::new());
+        assert_eq!(
+            source_with(&adapter, &store).staleness(),
+            Staleness::Authoritative,
+            "a node is level with its own writer by construction"
+        );
+    }
+
+    /// A node that both replicates a writer and writes as itself answers on the
+    /// **worse** of the two holds — so a replicated hold that is behind still
+    /// degrades the answer even though the node's own run is level.
+    #[test]
+    fn a_behind_replicated_hold_still_degrades_a_node_that_writes_as_itself() {
+        let adapter = adapter();
+        adapter.set_own_writer(Some(crate::types::OwnWriter {
+            writer_epoch: 7,
+            writer_lsn: 42,
+        }));
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 9,
+            held_lsn: 3,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(9, true);
+
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(9, 100, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+        assert_eq!(
+            source_with(&adapter, &store).staleness(),
+            Staleness::Stale,
+            "the own run is level, and the replicated hold is behind"
+        );
+    }
+
+    /// An adapter that cannot state its own writer leaves every hold needing an
+    /// advertisement: the safe direction, because it can only make the verdict
+    /// worse.
+    #[test]
+    fn an_adapter_that_cannot_name_its_own_writer_needs_advertisements() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        // No own writer is set, so the mock answers `None`.
+        let store = Arc::new(AdvertisementStore::new());
+        assert_eq!(
+            source_with(&adapter, &store).staleness(),
+            Staleness::Unknown
+        );
     }
 
     fn source_with(

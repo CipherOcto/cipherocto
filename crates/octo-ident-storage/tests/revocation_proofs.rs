@@ -24,13 +24,20 @@ use std::sync::Arc;
 
 use ed25519_dalek::{Signer, SigningKey};
 use octo_cap_macaroon::revocation::RevocationAttribution;
-use octo_cap_macaroon::{BearerCapsule, FixedClock, HolderRecord, HolderRegistry, RegistryError};
+use octo_cap_macaroon::{
+    BearerCapsule, FixedClock, HolderRecord, HolderRegistry, LookupAnswer, RegistryError,
+};
 use octo_ident::did_forms::canonical_did_from_key;
 use octo_ident_storage::holder_registry::StoolapHolderRegistry;
 use octo_protocol::authorization::Ed25519SignatureBytes;
 use octo_protocol::revocation::RevocationRecord;
+use octo_protocol::staleness::Staleness;
 use octo_storage_core::Database;
 use octo_sync::adapter::DatabaseSyncAdapter;
+use octo_sync::advertisement::AdvertisementStore;
+use octo_sync::freshness::HeldStateFreshness;
+use octo_sync::identity::SyncPeerId;
+use octo_sync::types::{WriterEpoch, WriterState};
 
 /// The clock the proofs read the holder records at.
 ///
@@ -131,6 +138,33 @@ impl Node {
             .set_integrity_key(INTEGRITY_KEY)
             .expect("the session key is set");
         octo_ident_storage::migrations::apply_pending(&db).expect("the registry's schema applies");
+        let registry = StoolapHolderRegistry::from_database(db.clone());
+        Self {
+            db,
+            adapter,
+            registry,
+        }
+    }
+
+    /// Open a node that has **not** applied the registry's schema itself: its
+    /// tables arrive over the row channel.
+    ///
+    /// This is the topology where a peer's hold of the writer can be
+    /// **unbroken**. A node that applied the migrations itself wrote its own
+    /// tracker rows, and the writer's tracker entries are then refused by R22 —
+    /// a peer's write may not replace a row the reader wrote. Those refusals
+    /// are permanent holes, so that peer's hold is torn for good. See
+    /// `a_peer_that_wrote_its_own_tracker_holds_a_torn_state`.
+    fn open_receiving_schema(path: &Path, node_id: [u8; 32]) -> Self {
+        let (db, adapter) = Database::open_with_sync(
+            path.to_str().expect("the path is utf-8"),
+            MISSION_ID,
+            node_id,
+        )
+        .expect("the node's file opens");
+        adapter
+            .set_integrity_key(INTEGRITY_KEY)
+            .expect("the session key is set");
         let registry = StoolapHolderRegistry::from_database(db.clone());
         Self {
             db,
@@ -275,6 +309,202 @@ fn tables_in(node: &Node) -> Vec<String> {
     names
 }
 
+// ── The staleness gate, end to end ──────────────────────────────────────────
+
+/// The composition the first cut could not make: a registry whose rows arrive
+/// over the row channel, answering `lookup_active` with a verdict derived from
+/// what this node holds of the writer **and** from what the writer advertised.
+/// Both numbers are in the writer's own number space.
+///
+/// The peer here receives the schema over the row channel, so its hold of the
+/// writer is unbroken and the comparison decides. The topology where the peer
+/// wrote its own tracker is proved separately, because there the hold is torn
+/// and the verdict is not the comparison's to make.
+///
+/// See RFC-0977's Rule F7, RFC-0978 R29 and mission `0977c`.
+struct Gate {
+    /// The directory both nodes' files live in, kept alive for the fixture.
+    dir: tempfile::TempDir,
+    /// The peer whose hold the gate is asked about.
+    peer: Node,
+    /// The writer's epoch, as the row channel states it.
+    epoch: WriterEpoch,
+    /// What the peer states it holds of that writer.
+    held: WriterState,
+    /// The capability the writer minted, which stays **active**.
+    cap: [u8; 32],
+    /// The peer that established the writer.
+    owner: SyncPeerId,
+}
+
+impl Gate {
+    /// A writer holding one **active** capability, and a peer that has applied
+    /// the whole of the writer's log over the row channel.
+    ///
+    /// The capability stays active on purpose: the verdict is about how much of
+    /// the writer's log this node has applied, and a revocation would make the
+    /// record absent and the question moot.
+    fn new(seed: u8) -> Self {
+        let dir = tempfile::tempdir().expect("the temp dir is made");
+        let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+        let peer = Node::open_receiving_schema(&dir.path().join("peer"), PEER_NODE_ID);
+
+        let holder = holder_with_canonical_did(seed);
+        writer
+            .registry
+            .insert(holder.clone())
+            .expect("the holder row is written");
+
+        // The row travels, so the peer holds the writer's state and its cut.
+        let entries = writer.served_entries();
+        assert!(!entries.is_empty(), "the writer has entries to serve");
+        peer.apply(&entries).expect("the peer applies the entries");
+
+        let epoch = writer
+            .adapter
+            .read_wal_range(0, 1, 1)
+            .expect("the writer serves")
+            .writer_epoch;
+        let held = peer
+            .adapter
+            .held_writer_state(epoch)
+            .expect("the peer states what it holds")
+            .expect("the peer holds a state for that writer");
+        assert_eq!(
+            peer.adapter
+                .held_writer_is_contiguous(epoch)
+                .expect("the peer states its contiguity"),
+            Some(true),
+            "a peer that received the schema over the row channel holds an unbroken run"
+        );
+
+        Self {
+            cap: holder.cap_root_hash,
+            owner: SyncPeerId(WRITER_NODE_ID),
+            dir,
+            peer,
+            epoch,
+            held,
+        }
+    }
+
+    /// The directory the fixture's files live in.
+    fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// The instant the fixture's record is read at.
+    ///
+    /// The record is minted at zero with a ttl of `NOW_MILLIS`, so it is active
+    /// at any instant strictly before that. The proof is about the **verdict**,
+    /// and reading at an instant where the record has expired would ask a
+    /// different question.
+    fn clock() -> FixedClock {
+        FixedClock::new(NOW_MILLIS - 1)
+    }
+
+    /// A registry over the peer's own file, gated by the advertisements in
+    /// `store`.
+    fn registry(&self, store: Arc<AdvertisementStore>) -> StoolapHolderRegistry {
+        StoolapHolderRegistry::from_database(self.peer.db.clone()).with_freshness(Arc::new(
+            HeldStateFreshness::with_advertisements(self.peer.adapter.clone(), store),
+        ))
+    }
+
+    /// The peer's answer, which must carry the record — so that the only
+    /// question left is the verdict.
+    fn answer(&self, store: Arc<AdvertisementStore>) -> LookupAnswer {
+        let answer = self
+            .registry(store)
+            .lookup_active(&self.cap, &Self::clock())
+            .expect("the peer answers");
+        assert!(
+            answer.record.is_some(),
+            "the peer holds the active record, so the only question left is the verdict"
+        );
+        answer
+    }
+}
+
+/// **A node behind the writer's own tip is stale, and the safe read yields
+/// nothing.**
+///
+/// The advertisement is the writer's own watermark, above what the peer holds.
+/// An answer from here can serve a capability the writer has since revoked, so
+/// the verdict is `Stale` and the safe read yields nothing.
+#[test]
+fn a_node_behind_the_writers_own_tip_answers_stale() {
+    let gate = Gate::new(21);
+    let store = AdvertisementStore::new();
+    store
+        .record(gate.epoch, gate.held.held_lsn + 1, gate.owner, false, true)
+        .expect("the writer's own tip is admissible");
+
+    let answer = gate.answer(Arc::new(store));
+    assert_eq!(
+        answer.staleness,
+        Staleness::Stale,
+        "a node behind the writer's own tip is stale"
+    );
+    assert!(
+        answer.authoritative_record().is_none(),
+        "the safe read yields nothing for a node that is behind"
+    );
+}
+
+/// **A node level with the writer's own tip answers normally.**
+#[test]
+fn a_node_level_with_the_writers_own_tip_answers_authoritatively() {
+    let gate = Gate::new(21);
+    let store = AdvertisementStore::new();
+    store
+        .record(gate.epoch, gate.held.held_lsn, gate.owner, false, true)
+        .expect("the writer's own tip is admissible");
+
+    let answer = gate.answer(Arc::new(store));
+    assert_eq!(
+        answer.staleness,
+        Staleness::Authoritative,
+        "a node level with the writer's own tip answers normally"
+    );
+    assert!(
+        answer.authoritative_record().is_some(),
+        "a level node serves the capability it holds"
+    );
+}
+
+/// **A relay's cut cannot promote a behind node.**
+///
+/// A chunk that does not claim the writer's own tip carries no advertisement,
+/// so nothing is recorded and the node cannot claim to be level. It is refused
+/// rather than recorded, and the verdict is `Unknown` — never authoritative,
+/// and never a promotion.
+#[test]
+fn a_relays_cut_cannot_promote_a_behind_node() {
+    let gate = Gate::new(21);
+    let store = AdvertisementStore::new();
+    assert!(
+        store
+            .record(
+                gate.epoch,
+                gate.held.held_lsn + 1000,
+                SyncPeerId(PEER_NODE_ID),
+                false,
+                false
+            )
+            .is_err(),
+        "a chunk that does not claim the tip is not an advertisement"
+    );
+
+    let answer = gate.answer(Arc::new(store));
+    assert_eq!(
+        answer.staleness,
+        Staleness::Unknown,
+        "an inadmissible advertisement cannot make a behind node level"
+    );
+    assert!(answer.authoritative_record().is_none());
+}
+
 // ── TV-0977-1: the convergence proof ───────────────────────────────────────
 
 /// **TV-0977-1.** A revocation on node A is refused by node B's
@@ -334,6 +564,106 @@ fn tv_0977_1_the_peer_refuses_a_revoked_capability() {
         1,
         "the peer holds the holder row too"
     );
+}
+
+/// **A peer that wrote its own tracker holds a permanently torn state, and the
+/// gate says so.**
+///
+/// This is a finding, not a passing proof of the gate's comparison. A node that
+/// applied the registry's migrations itself wrote its own tracker rows, and the
+/// writer's tracker entries are then **refused** by R22 — a peer's write may not
+/// replace a row the reader wrote. Those refusals are permanent: the entries can
+/// never be applied, so the holes they leave can never be filled, and the
+/// substrate reports the hold as not contiguous for good.
+///
+/// The consequence is that in this topology the gate answers `Torn` — never
+/// authoritative — **permanently**, and the wallet's safe read would deny every
+/// capability verification at every such peer. That is the outage the gate must
+/// not cause, reached by a different route than the one the first review found.
+///
+/// What is wrong is not the verdict: a hold with holes in it is torn, and the
+/// gate is right to say so. What is wrong is that an entry which can **never**
+/// be applied is left as a hole instead of being consumed as permanently
+/// inapplicable (RFC-0978 R27), and that its refusal is not a distinguishable
+/// cause — it arrives as `WalAppendFail` with a reason string. R27 exists for
+/// exactly this: an entry the reader can never apply must not hold the run open.
+///
+/// See RFC-0978 R22 and R27, and mission `0977c`'s blocking dependency C4.
+#[test]
+fn a_peer_that_wrote_its_own_tracker_holds_a_torn_state() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(23);
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
+    let entries = writer.served_entries();
+    peer.apply_all(&entries);
+
+    let epoch = writer
+        .adapter
+        .read_wal_range(0, 1, 1)
+        .expect("the writer serves")
+        .writer_epoch;
+    assert_eq!(
+        peer.adapter
+            .held_writer_is_contiguous(epoch)
+            .expect("the peer states its contiguity"),
+        Some(false),
+        "the writer's tracker entries are refused by R22 and can never be applied, \
+         so the holes they leave are permanent"
+    );
+
+    // Even an advertisement saying the peer is level cannot undo a torn hold:
+    // the advertisement is about where the writer is, and contiguity is about
+    // what this node holds.
+    let store = AdvertisementStore::new();
+    store
+        .record(epoch, 1, SyncPeerId(WRITER_NODE_ID), false, true)
+        .expect("the writer's own tip is admissible");
+    let registry = StoolapHolderRegistry::from_database(peer.db.clone()).with_freshness(Arc::new(
+        HeldStateFreshness::with_advertisements(peer.adapter.clone(), Arc::new(store)),
+    ));
+    let verdict = registry.staleness();
+    assert_eq!(verdict, octo_protocol::staleness::Staleness::Torn);
+    assert!(
+        !verdict.is_authoritative(),
+        "a torn hold is never authoritative, whatever the writer advertised"
+    );
+}
+
+/// **The gate's verdict survives a restart.**
+///
+/// The wallet denies every non-authoritative verdict, so a node that forgot its
+/// advertisement on restart would deny every capability verification until it
+/// heard from the writer again. The record is persisted, and this proves it
+/// over the real path: a second store opened on the same file still
+/// discriminates a behind node from a level one.
+#[test]
+fn the_staleness_gate_survives_a_restart() {
+    let gate = Gate::new(22);
+    let path = gate.dir().join("advertisements");
+
+    // The node records what the writer advertised, then the process ends.
+    {
+        let store = AdvertisementStore::open(&path).expect("a first start is an empty record");
+        store
+            .record(gate.epoch, gate.held.held_lsn, gate.owner, false, true)
+            .expect("the writer's own tip is admissible");
+    }
+
+    // A restart: a new store over the same file, and a registry built over it.
+    let reopened = AdvertisementStore::open(&path).expect("the record is read back");
+    let answer = gate.answer(Arc::new(reopened));
+    assert_eq!(
+        answer.staleness,
+        octo_protocol::staleness::Staleness::Authoritative,
+        "a restarted node that is level still answers normally"
+    );
+    assert!(answer.authoritative_record().is_some());
 }
 
 /// **TV-0977-2.** The same entry applied twice leaves one row, and the state
@@ -755,26 +1085,86 @@ fn tv_0977_9_the_snapshot_catch_up_is_blocked_on_rule_s7() {
     // snapshot install lands.
 }
 
-/// **TV-0977-10.** A peer restored from an older snapshot refuses or marks
-/// its answer stale until it has caught up (Rule F7).
+/// **TV-0977-10.** A peer that is behind the writer refuses or marks its
+/// answer stale until it has caught up (Rule F7).
 ///
-/// **Blocked on Rule S10** (the peer tracks the writer's LSN per peer and
-/// persists it). The substrate states what the reader holds of a writer
-/// (RFC-0978 R17), but the registry has no way to be told that it is behind:
-/// the registry answers `lookup_active` from its own rows and has no
-/// watermark to compare. Until the cipherocto side of Rule S10 lands, the
-/// gate has nothing to compare and the answer cannot be marked stale.
+/// **Executed.** This vector was blocked on Rule S10 — "the registry has no
+/// watermark to compare and cannot mark an answer stale" — and that is no
+/// longer true: the peer tracks what it holds of the writer, the writer's own
+/// advertised watermark is recorded when it is admissible, and the comparison
+/// marks the answer. A vector that says *blocked* when it is met is as false as
+/// one that passes for the wrong reason, so it is executed here.
+///
+/// The **snapshot-restore** half of the vector's wording is a different
+/// question and stays blocked on its own requirement: catching a peer up from an
+/// older snapshot needs the substrate's snapshot install (RFC-0978 R13), which
+/// TV-0977-9 names. What is proved here is the marking, over a peer that is
+/// behind the writer's advertised watermark.
 #[test]
-fn tv_0977_10_the_staleness_gate_is_blocked_on_rule_s10() {
-    let reason = "RFC-0977 Rule F7 and Rule S10: the peer does not yet track the writer's LSN \
-                  per peer, so the registry has no watermark to compare and cannot mark an \
-                  answer stale";
+fn tv_0977_10_a_peer_behind_the_writer_marks_its_answer_stale() {
+    use octo_sync::advertisement::AdvertisementStore;
+    use octo_sync::freshness::HeldStateFreshness;
+    use octo_sync::identity::SyncPeerId;
+
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let peer = Node::open_receiving_schema(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(24);
+    let cap = holder.cap_root_hash;
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
+    let entries = writer.served_entries();
+    peer.apply(&entries).expect("the peer applies the entries");
+
+    let epoch = writer
+        .adapter
+        .read_wal_range(0, 1, 1)
+        .expect("the writer serves")
+        .writer_epoch;
+    let held = peer
+        .adapter
+        .held_writer_state(epoch)
+        .expect("the peer states what it holds")
+        .expect("the peer holds a state for that writer");
+
+    // The writer has moved past what the peer holds: its own advertised
+    // watermark is above the peer's cut.
+    let store = AdvertisementStore::new();
+    store
+        .record(
+            epoch,
+            held.held_lsn + 1,
+            SyncPeerId(WRITER_NODE_ID),
+            false,
+            true,
+        )
+        .expect("the writer's own tip is admissible");
+    let registry = StoolapHolderRegistry::from_database(peer.db.clone()).with_freshness(Arc::new(
+        HeldStateFreshness::with_advertisements(peer.adapter.clone(), Arc::new(store)),
+    ));
+
+    // The record is there and active — the peer holds it — and the answer is
+    // still marked, because a node that is behind cannot vouch for it.
+    let answer = registry
+        .lookup_active(&cap, &FixedClock::new(NOW_MILLIS - 1))
+        .expect("the peer answers");
     assert!(
-        reason.contains("S10"),
-        "the blocked reason names the requirement it waits for"
+        answer.record.is_some(),
+        "the peer holds the record: the verdict is about how much it has applied, \
+         not about whether the row is there"
     );
-    // TODO(mission 0977b): write the staleness proof when the peer tracks
-    // the writer's LSN.
+    assert_eq!(
+        answer.staleness,
+        octo_protocol::staleness::Staleness::Stale,
+        "a peer behind the writer's advertised watermark marks its answer"
+    );
+    assert!(
+        answer.authoritative_record().is_none(),
+        "the safe read refuses a node that is behind"
+    );
 }
 
 // ── TV-0977-11: the timestamp proof ─────────────────────────────────────────

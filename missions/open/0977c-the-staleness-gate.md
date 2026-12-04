@@ -79,17 +79,21 @@ on its own. C3 has since landed — contiguity is observable — but without C2 
 no advertisement to compare against. It lands the mechanism and the **seam**; the rule
 is met when C2 lands, and the criteria that depend on it stay marked blocked.
 
-**The narrowed first cut has landed (2026-12-04), and the comparison landed with C2.**
-The mechanism, the seam and now the comparison are in the tree. **Nothing constructs
-the freshness source in production and no non-mock adapter exists in the tree**, so a
-registry built today answers `Authoritative` exactly as it did before — the gate still
-fails **open**. The reason has changed and it is narrower: the outage risk that made
-wiring dangerous is gone, because a level node now answers `Authoritative` and only a
-node that is actually behind is denied. What still blocks the wiring is that the
-advertisement record is **in memory**, so a restarted node has no advertisement and
-would answer `Unknown` — and with the wallet denying every non-authoritative verdict,
-a restart would deny every capability verification on that node until it heard from the
-writer again. The wiring therefore waits for the record to be persisted:
+**The gate is composed and proved end to end (2026-12-04), over a real adapter and a
+real registry file.** `octo_sync::freshness::for_session` is the whole wiring in one
+call, and `the_staleness_gate_answers_over_a_real_adapter_and_registry` proves the
+three claims that matter: a node behind the writer's own tip answers `Stale` and its
+safe read yields nothing; a node level with it answers `Authoritative`; and a relay's
+chunk cannot promote a behind node. `the_staleness_gate_survives_a_restart` proves the
+verdict outlives the process. **TV-0977-10 is executed**, because its stated reason —
+"the registry has no watermark to compare" — stopped being true.
+
+**Nothing constructs the source in production**, and the reason is now **C4**, not the
+record's persistence (which landed): in the topology where each node applies the
+registry's migrations itself, the writer's tracker entries are refused by R22 and left
+as permanent holes, so every peer's hold is torn for good and the gate would deny
+everything. The gate fails **open** until C4 is fixed: a registry built without a
+freshness source answers `Authoritative`, exactly as before.
 
 - `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
   `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and
@@ -212,6 +216,30 @@ review:
   writer is answered the way `held_writer_state` answers it, because the node
   holds its own writer's entries by writing them. The tree's `stoolap` pin moves
   to the fork commit, and all **31** RFC-0978 compliance vectors pass against it.
+
+- **C4 — an entry that can never be applied must not be left as a hole.** Found
+  by the end-to-end proof over a real adapter (2026-12-04). A node that applied
+  the registry's migrations itself wrote its own **tracker** rows, and the
+  writer's tracker entries are then refused by R22 — a peer's write may not
+  replace a row the reader wrote. Those refusals are permanent: the entries can
+  never be applied, so the holes they leave can never be filled, and the
+  substrate reports the hold as **not contiguous for good**. Two defects, both
+  in the substrate:
+  - the position is left as a **hole** instead of being **consumed as
+    permanently inapplicable** (RFC-0978 R27), which is the requirement written
+    for exactly this case — an entry the reader can never apply must not hold
+    the run open;
+  - the refusal is **not a distinguishable cause**: it arrives as
+    `WalAppendFail` with a reason string, and R9 requires a machine-readable
+    cause the consumer can act on.
+
+  **Why this blocks the wiring.** The gate is right to call such a hold torn —
+  a hold with holes in it _is_ torn — and `Torn` is never authoritative, so the
+  wallet's safe read would deny **every** capability verification at every such
+  peer, permanently. That is the outage the gate must not cause, reached by a
+  different route than the one the first review found. It is proved, not
+  assumed: `a_peer_that_wrote_its_own_tracker_holds_a_torn_state` in
+  `crates/octo-ident-storage/tests/revocation_proofs.rs`.
 
 Missions that build on this one:
 

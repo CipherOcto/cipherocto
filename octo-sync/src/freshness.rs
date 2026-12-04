@@ -58,9 +58,12 @@ impl HeldStateFreshness {
 impl FreshnessSource for HeldStateFreshness {
     fn staleness(&self) -> Staleness {
         match self.adapter.held_writers() {
-            // A node that replicates nothing has no writer to be behind, so it
-            // answers as it always has.
-            Ok(writers) if writers.is_empty() => Staleness::Authoritative,
+            // A node that replicates nothing has no writer to be behind. The
+            // verdict is `NeverSeen` rather than `Authoritative` because the
+            // distinction is the point of the type: a caller can tell "there is
+            // no writer here" from "this node can speak for the writer". Both
+            // are authoritative, so no caller's behaviour changes.
+            Ok(writers) if writers.is_empty() => Staleness::NeverSeen,
             // A node that holds something of a writer cannot say whether it is
             // behind: the advertisement it would compare against is not in the
             // writer's number space yet. Saying `Authoritative` here would be a
@@ -89,7 +92,11 @@ mod tests {
     #[test]
     fn a_node_that_holds_no_writer_answers_as_it_always_has() {
         let adapter = adapter();
-        assert_eq!(source(&adapter).staleness(), Staleness::Authoritative);
+        assert_eq!(source(&adapter).staleness(), Staleness::NeverSeen);
+        assert!(
+            source(&adapter).staleness().is_authoritative(),
+            "a node with no writer is not behind anything"
+        );
     }
 
     #[test]
@@ -107,7 +114,7 @@ mod tests {
     fn the_verdict_is_a_function_of_the_hold_and_not_of_a_transition() {
         let adapter = adapter();
         let freshness = source(&adapter);
-        assert_eq!(freshness.staleness(), Staleness::Authoritative);
+        assert_eq!(freshness.staleness(), Staleness::NeverSeen);
         adapter.set_held_writer_state(WriterState {
             writer_epoch: 7,
             held_lsn: 42,

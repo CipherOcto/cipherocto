@@ -492,6 +492,73 @@ mod tests {
         ));
     }
 
+    /// A source that always gives the same verdict.
+    struct FixedFreshness(octo_protocol::staleness::Staleness);
+
+    impl octo_protocol::staleness::FreshnessSource for FixedFreshness {
+        fn staleness(&self) -> octo_protocol::staleness::Staleness {
+            self.0
+        }
+    }
+
+    /// A record that is **not** revoked and **not** expired still does not
+    /// resolve when this node may not speak for the writer.
+    ///
+    /// This is the caller side of RFC-0977's Rule F7: the verdict travels on the
+    /// answer, and a caller that needs authority acts only on an authoritative
+    /// one. A node that is behind the writer can hold a capability the writer has
+    /// since revoked, so an answer it cannot stand behind must not verify.
+    #[test]
+    fn verify_with_resolve_returns_holder_not_active_when_the_node_is_behind() {
+        let clock = Arc::new(FixedClock::new(1_700_000_000_000));
+        let reg = Arc::new(
+            StoolapHolderRegistry::open_in_memory()
+                .unwrap()
+                .with_freshness(Arc::new(FixedFreshness(
+                    octo_protocol::staleness::Staleness::Stale,
+                ))),
+        );
+        let ctx = VerifyContext::with_registry(clock, reg);
+
+        let minted = crate::capability::macaroon::Macaroon::mint(&[0x44; 32]).unwrap();
+        let wired = super::super::wire::serialize_wire(&crate::capability::CapabilityToken {
+            macaroon: minted,
+            issuer_pub: vec![0xCC; 32],
+            holder_did: octo_ident::test_helpers::sample_did(32),
+            issuer_sig: crate::capability::IssuerSignature::new(
+                octo_algo_ed25519::ed25519_algorithm_id(),
+                &[0u8; 64],
+            )
+            .expect("64-byte signature"),
+            discharges: vec![],
+            issuer_sig_stale: false,
+        })
+        .unwrap();
+        let cap_root_hash = super::super::wire::compute_cap_root_hash_from_wire(&wired).unwrap();
+
+        let signing = crate::ed25519_dalek::SigningKey::from_bytes(&[0xCC; 32]);
+        let pub_key = signing.verifying_key().to_bytes();
+        let holder_did = octo_ident::did_forms::canonical_did_from_key(&pub_key);
+        let rec = HolderRecord::from_capability(
+            &CapabilityTokenLike {
+                cap_root_hash,
+                class: CapabilityClass::V1,
+            },
+            &pub_key,
+            holder_did.as_str(),
+            None,
+            1_700_000_000_000,
+        );
+        // Inserted, never revoked, and its TTL is in the future: the record is
+        // active, and only the verdict makes the answer unusable.
+        ctx.registry().insert(rec).unwrap();
+
+        assert!(matches!(
+            verify_with_resolve(&ctx, &wired),
+            Err(VerifyError::HolderNotActive)
+        ));
+    }
+
     #[test]
     fn kind_v1_serializes_to_zero_byte() {
         // TV6 adjacent: verify Kind byte stable.

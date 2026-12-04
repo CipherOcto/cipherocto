@@ -5,14 +5,14 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-11-29T00:00:00.000Z
-  v: "2.0"
+  v: "3.0"
   depends_on:
     - RFC-0978
 ---
 
 # Mission: the replicated apply's compliance
 
-> **Open — RFC-0978 is Accepted, and the substrate's work is external.**
+> **Completed (2026-12-04) — the proof is landed, and nothing is owed.**
 >
 > RFC-0978 was promoted to Accepted on 2026-12-03 after sixteen rounds of adversarial
 > review against the landed substrate. The contract this mission verifies is now a
@@ -25,9 +25,11 @@ metadata:
 
 ## Status
 
-Open (2026-12-03) — RFC-0978 was promoted to Accepted after sixteen rounds of
-adversarial review, and the substrate's compliance with its requirements is the
-fork's work. The mission was `deferred` while the RFC was pending; the RFC is not
+**Completed (2026-12-04).** Every one of RFC-0978's twenty-eight requirements is
+landed, all thirty-one vectors are executed, and none is blocked. RFC-0978 was
+promoted to Accepted after sixteen rounds of adversarial review against the landed
+substrate, and the substrate's compliance with its requirements — the fork's work —
+is now proved. The mission was `deferred` while the RFC was pending; the RFC is not
 pending now, and what remains here is the proof.
 
 **The tree's side has landed (2026-12-03).** The adapter trait now carries the

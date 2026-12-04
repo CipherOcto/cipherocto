@@ -153,7 +153,7 @@ What changes if this is implemented:
   sixteen vectors are proved over a real adapter and a real registry file; the two that
   are not — the snapshot catch-up (Rule S7) and the staleness gate (Rule S10) — are
   **marked blocked in the test itself**, with the requirement each waits for.
-- `missions/open/0978-the-replicated-apply-compliance.md` — the proof that the
+- `missions/archived/completed/0978-the-replicated-apply-compliance.md` — the proof that the
   substrate meets the contract: the thirty-one vectors, the adapter API they need,
   and the fork's own inverted assertion. **All thirty-one are proved** over a real
   adapter and a text-keyed table. Six of them needed work on both sides to get there

@@ -132,6 +132,18 @@ they are not two independent pieces of work.
   watermark is — and kept for as long as the peer may send those positions. R27's
   work showed the way: the reader's log is what a restart reads, and the point the
   writer published is written down beside it.
+
+  **There is a tension with R23 here, and it is worth writing down before the
+  work starts.** The record has to cover every position the peer may send, and the
+  peer sends what the reader asks for. R23's **naming** puts the keys below an
+  opening the reader merely received into that ask-list, so the ask-list reaches
+  down to the epoch's first key, and a retention window measured from it would
+  never close. The two have to be settled together: either the keys below an
+  unattested opening are named but **not asked for** — the reader cannot know
+  whether the writer retired them, and asking is how it finds out — or the
+  retention is measured from somewhere else, and the disagreement is recorded in
+  the RFC rather than left in the substrate.
+
 - **R24 — the binding of an epoch to the peer that established it** is the
   transport's half: the epoch arrives from the peer and the substrate's window is
   keyed by the epoch alone. The binding belongs in the contract and in the

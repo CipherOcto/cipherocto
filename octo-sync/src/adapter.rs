@@ -294,11 +294,7 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     /// promise the adapter never made.
     ///
     /// See RFC-0978 §The requirements, R19 and R24.
-    fn apply_wal_entry_from(
-        &self,
-        _peer: &SyncPeerId,
-        _entry: &[u8],
-    ) -> Result<(), SyncError> {
+    fn apply_wal_entry_from(&self, _peer: &SyncPeerId, _entry: &[u8]) -> Result<(), SyncError> {
         Err(SyncError::PeerBindingUnsupported {
             reason: "this adapter cannot bind a writer's epoch to the peer that established it"
                 .to_string(),

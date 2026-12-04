@@ -1437,3 +1437,55 @@ fn tv_0977_16_the_registry_file_holds_only_the_registry_tables() {
         );
     }
 }
+
+// ── The allowlist's blind spot ──────────────────────────────────────────────
+
+/// **A per-node table is on the replication path, and the lint that forbids it
+/// cannot see it.**
+///
+/// This is a finding, not a passing proof. The registry's file is the unit the
+/// row channel replicates (RFC-0977 Rule T2), and it holds three tables. The
+/// third — the migration **tracker** — is per-node bookkeeping: it records the
+/// version **this** node applied, and every node that opens the registry
+/// applies the migrations itself. So every node writes its own tracker rows,
+/// the writer's tracker entries name keys the reader already wrote, and R22
+/// refuses them permanently. Those refusals are holes that can never be filled,
+/// which is what `a_peer_that_wrote_its_own_tracker_holds_a_torn_state` proves.
+///
+/// The sync allowlist exists to forbid exactly this: its own header says a
+/// synced file "replicates every row of every table in it", and the allowlist
+/// for the registry file names two tables. It passes clean because it reads SQL
+/// catalogs and scans only `crates/octo-audit` for DDL declared in Rust, and the
+/// tracker is created by `octo_storage_core::_legacy_apply_pending` through
+/// `ApplyConfig::with_tracker_table` — Rust, in a crate the lint does not read.
+///
+/// **Delete this test when the tracker leaves the replication path**, and widen
+/// the lint's `RUST_DDL_CRATES` in the same change: a blind spot that is not
+/// closed is a blind spot the next table walks through.
+///
+/// See mission `0977c`'s blocking dependency C4.
+#[test]
+fn a_per_node_table_is_in_the_synced_file_and_not_on_the_allowlist() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let tables = tables_in(&writer);
+    let tracker = octo_ident_storage::migrations::REGISTRY_SCHEMA_VERSION_TABLE;
+
+    assert!(
+        tables.iter().any(|t| t == tracker),
+        "the synced file holds the per-node tracker {tracker}: {tables:?}"
+    );
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("the workspace root is two levels up");
+    let lint = std::fs::read_to_string(root.join("scripts/lint-sync-allowlist.py"))
+        .expect("the lint is there");
+    assert!(
+        !lint.contains(tracker),
+        "the sync allowlist names the tracker {tracker}, so the disagreement this \
+         test records is gone: delete this test and check the tracker has left the \
+         replication path"
+    );
+}

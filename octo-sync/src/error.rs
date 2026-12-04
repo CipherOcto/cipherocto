@@ -26,6 +26,7 @@
 //! | `ReaderStateUnavailable { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `SnapshotInstallUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `WriterStartUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
+//! | `EntryInapplicable { reason }` | `E_SYNC_WAL_APPEND_FAIL` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -284,6 +285,31 @@ pub enum SyncError {
         /// Why the opening could not be taken.
         reason: String,
     },
+
+    /// The entry can **never** be applied: it names a row the reader does
+    /// not hold and may not hold.
+    ///
+    /// This cause is **distinguishable** from every other refusal, and the
+    /// distinction matters to the peer: an entry that is missing may arrive
+    /// later and is asked for again, and an entry that can never be applied
+    /// is not. A peer that cannot tell the two apart keeps sending an entry
+    /// the reader will never hold, and the reader's run stays open over it.
+    ///
+    /// The reader consumes the position — the watermark moves over it — and
+    /// records it as permanently inapplicable, so that it does not hold the
+    /// writer's run open and does not claim a hole it can never fill.
+    ///
+    /// Maps to `E_SYNC_WAL_APPEND_FAIL`, the code the other refusals map
+    /// to: **no new wire code was needed and no code value changed**. What
+    /// the wire carries is the cause in the reason, and the code says that
+    /// the entry was refused.
+    ///
+    /// See RFC-0978 §The requirements, R9 and R27.
+    #[error("the entry can never be applied: {reason}")]
+    EntryInapplicable {
+        /// Why the entry can never be applied.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -406,6 +432,10 @@ impl From<SyncError> for WireError {
             SyncError::SnapshotInstallUnsupported { .. } => WireError::RateLimit,
             // And the same, for the attested opening of a run.
             SyncError::WriterStartUnsupported { .. } => WireError::RateLimit,
+            // An entry that can never be applied is a refusal, and it maps
+            // to the code the other refusals map to: no new wire code was
+            // added, and the cause travels in the reason.
+            SyncError::EntryInapplicable { .. } => WireError::WalAppendFail,
         }
     }
 }
@@ -572,6 +602,18 @@ mod tests {
         };
         assert_eq!(WireError::from(err), WireError::Equivocation);
         assert_eq!(WireError::Equivocation.code(), 0x0C);
+    }
+
+    #[test]
+    fn an_entry_that_can_never_be_applied_reaches_the_refusal_code() {
+        // The cause is a cause of its own: an entry that can never be
+        // applied is not an entry that is missing. The wire code is the one
+        // the other refusals use — no new code was added, and RFC-0862's
+        // code set is frozen — and the cause travels in the reason.
+        let err = SyncError::EntryInapplicable {
+            reason: "the delete names a row the reader does not hold and may not hold".to_string(),
+        };
+        assert_eq!(WireError::from(err), WireError::WalAppendFail);
     }
 
     #[test]

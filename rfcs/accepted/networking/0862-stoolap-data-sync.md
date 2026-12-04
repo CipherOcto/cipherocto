@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-06-20) — **Updated v1.15.0 (2026-12-01): the node holds its own writer, and says so.** Updated v1.14.0 (2026-12-01): the request names the writer, and the peer states the writers it holds.** Updated v1.13.0 (2026-12-01): the reader's statement names the writer's cut, and says whether it holds the writer's state.** Updated v1.12.0 (2026-12-01): the writer's epoch travels with the entries, and the session binds the peer to the writer it serves.** Updated v1.11.0 (2026-12-01): the error surface gains the equivocation, and the equivocation has a wire code of its own.** Updated v1.10.0 (2026-11-30): the trait gains the integrity key, and the transport stops parsing the entry's bytes.** Updated v1.9.0 (2026-11-30): the trait gains a batch apply, so a partial apply is detectable and the watermark sits at the failure boundary.** Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
+Accepted (2026-06-20) — **Updated v1.16.0 (2026-12-03): the error surface gains the inapplicable entry, and the trait's opening is recorded.** Updated v1.15.0 (2026-12-01): the node holds its own writer, and says so.** Updated v1.14.0 (2026-12-01): the request names the writer, and the peer states the writers it holds.** Updated v1.13.0 (2026-12-01): the reader's statement names the writer's cut, and says whether it holds the writer's state.** Updated v1.12.0 (2026-12-01): the writer's epoch travels with the entries, and the session binds the peer to the writer it serves.** Updated v1.11.0 (2026-12-01): the error surface gains the equivocation, and the equivocation has a wire code of its own.** Updated v1.10.0 (2026-11-30): the trait gains the integrity key, and the transport stops parsing the entry's bytes.** Updated v1.9.0 (2026-11-30): the trait gains a batch apply, so a partial apply is detectable and the watermark sits at the failure boundary.** Updated v1.8.1 (2026-11-30): the accessor's second claim is stated against the substrate's actual model — a hole sits above the cut, not below it.** Updated v1.8.0 (2026-11-30): the trait gains a writer-LSN accessor, so the reader can state which writer LSN it holds.** Updated v1.7.0 (2026-11-29): a row whose authority does not verify reaches the wire as an authentication failure.** Updated v1.6.0 (2026-11-29): the substrate's adapter now maps its refusals onto the wire codes that name them.** Updated v1.5.0 (2026-11-29): the trait gains `read_wal_range_with_gaps`, so the serving side can say where the holes in a range are.** Updated v1.4.0 (2026-11-29): the adapter's error surface gains the two refusals RFC-0862 §Error Handling names — `E_SYNC_WAL_APPEND_FAIL` and `E_SYNC_SCHEMA_DRIFT` — which §Error Model said originated outside the adapter and so could not be produced at all.** Updated v1.3.1 (2026-11-26): the amendment this RFC's v1.3.0 made — the envelope subtype allocation map brought up to date with RFC-0850's platform identifiers — is ratified**, together with the ORR review loop's amendments to the other Accepted RFCs it touched. Updated v1.3.0 (2026-11-26): the envelope subtype allocation map now reflects RFC-0850's platform identifiers as they stand, including `TCP=0x0016` and `UDP=0x0017`. Updated v1.2.0 (2026-06-25): clarified bootstrap integration path via RFC-0863 `BootstrapOrchestrator` (RFC-0863 Phase 4 mission 0851p-a-base). Updated v1.1.0 (2026-06-21): added the `DatabaseSyncAdapter` trait boundary and the `octo-sync` leaf-workspace architecture per the Phase 1 + Phase 2 dep-avoidance research.
 
 ## Authors
 
@@ -244,6 +244,9 @@ pub struct WalTailChunk {
 pub struct ServedRange {
     pub writer_epoch: u64,               // the writer the entries belong to
     pub entries: Vec<Vec<u8>>,
+    // The point the writer's run for that epoch starts at, when the writer
+    // published one. None means the writer named no starting point.
+    pub published_start: Option<u64>,
 }
 
 /// A reader's request for a writer's entries (envelope 0xB0).
@@ -932,10 +935,30 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── D. Identity, key hierarchy, and trust (RFC-0862 §4.3.1) ──────
     fn mission_id(&self) -> Result<MissionId, SyncError>;
     fn node_id(&self) -> Result<NodeId, SyncError>;
+
+    // ── E. The reader's own state, the snapshot install, and the run's
+    //    opening (RFC-0978 R13, R17, R23) ────────────────────────────
+
+    /// The row the reader holds under a key, and where it came from.
+    fn reader_row(&self, table_id: TableId, key_values: &[RowValue])
+        -> Result<Option<ReaderRow>, SyncError>;
+
+    /// Install a snapshot into this reader, at the cut the segments share.
+    fn install_snapshot(&self, set: &SnapshotSet) -> Result<SnapshotInstallOutcome, SyncError>;
+
+    /// Take the **attested opening** of a writer's run: the point the
+    /// writer published for that epoch.
+    fn note_writer_start(&self, writer_epoch: WriterEpoch, start: u64) -> Result<(), SyncError>;
 }
 ```
 
-14 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers claim + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 13 are required.
+17 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers claim + 1 RFC-0978 reader-state read + 1 RFC-0978 snapshot install + 1 RFC-0978 attested opening + 1 backpressure + 2 auxiliary. `set_paused` has a default no-op (databases that don't support writer-side pause ignore the call; the cipherocto sync engine falls back to per-peer rate-limiting). The other 16 are required.
+
+`reader_row` is the substrate's half of RFC-0978 R17. A reader that cannot say what it holds under a key cannot be told that it is complete, and the claim it makes is about the writer's state.
+
+`install_snapshot` is the substrate's half of RFC-0978 R13. The segments arrive as bytes, and the cut they share is the watermark the reader holds afterwards.
+
+`note_writer_start` is the substrate's half of RFC-0978 R23. A writer's log is truncated: it cannot serve the entries it no longer holds, and a reader that opened its run at the first key it received would then claim the writer's whole state at that key. The writer publishes where its run starts, and the reader opens its run there. The method has a default that **refuses**: an adapter that cannot be told where a run starts must say so rather than open the run somewhere of its own.
 
 `read_wal_range_with_gaps` is the serving side's half of RFC-0978's contract. `read_wal_range` returns the entries of a range and says nothing about the range's completeness, so a peer that receives a short range cannot tell a short range from a whole one — and the entry the writer could not read is lost without anyone knowing it was lost. The two methods differ only in what they say about the holes: `read_wal_range` is the plain read, and it is kept because the range's bytes are what a peer applies.
 
@@ -970,11 +993,63 @@ pub struct WriterState {
     pub held_lsn: Lsn,      // the last *contiguous* writer LSN applied
     pub holds_state: bool,  // whether the writer's *state* is held at that cut
 }
+
+/// A value of a key's column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+/// Who wrote the row the reader holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowOrigin {
+    Local,   // this node wrote it
+    Peer,    // a peer wrote it
+}
+
+/// The row the reader holds under a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderRow {
+    pub values: Vec<RowValue>,
+    pub origin: RowOrigin,
+    pub writer_epoch: WriterEpoch,
+    pub ordering_key: u64,
+    pub deleted: bool,
+}
+
+/// One segment of a snapshot set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotSetSegment {
+    pub table_id: TableId,
+    pub segment_index: SegmentIndex,
+    pub payload: Vec<u8>,
+}
+
+/// The segments of a snapshot, and the cut they share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotSet {
+    pub segments: Vec<SnapshotSetSegment>,
+    pub cut: Lsn,
+    pub writer_epoch: WriterEpoch,
+}
+
+/// What a snapshot installation did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotInstallOutcome {
+    pub tables: Vec<TableId>,
+    pub rows: u64,
+    pub cut: Lsn,
+}
 ```
 
 ### Error Model
 
-The trait returns `Result<T, SyncError>`. `SyncError` is an **internal** error enum (15 variants) used by `DatabaseSyncAdapter` implementers. The cipherocto sync engine maps `SyncError` to the wire-level error codes defined in §Error Handling (10 codes) via `impl From<SyncError> for WireError` in `octo-sync/src/error.rs`. **Note:** the mapping is many-to-one: the internal variants collapse into a subset of the wire codes because the wire codes also cover errors that originate outside the database adapter (envelope validation, DDL, schema drift, heartbeat timeout, role checks, etc.).
+The trait returns `Result<T, SyncError>`. `SyncError` is an **internal** error enum (19 variants) used by `DatabaseSyncAdapter` implementers. The cipherocto sync engine maps `SyncError` to the wire-level error codes defined in §Error Handling (10 codes) via `impl From<SyncError> for WireError` in `octo-sync/src/error.rs`. **Note:** the mapping is many-to-one: the internal variants collapse into a subset of the wire codes because the wire codes also cover errors that originate outside the database adapter (envelope validation, DDL, schema drift, heartbeat timeout, role checks, etc.).
 
 | `SyncError` variant                                        | Wire code                  | Notes                                                                                                                 |
 | ---------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -991,6 +1066,10 @@ The trait returns `Result<T, SyncError>`. `SyncError` is an **internal** error e
 | `SchemaDrift { table, reason }`                            | `E_SYNC_SCHEMA_DRIFT`      | the reader's schema does not match the entry's — added in v1.4.0                                                      |
 | `AuthorityInvalid { table, reason }`                       | `E_SYNC_AUTH_FAIL`         | the row's authority did not verify — the revoker's signature or the row's content address — added in v1.7.0           |
 | `Equivocation { writer_epoch, writer_lsn }`                | `E_SYNC_EQUIVOCATION`      | the peer contradicted itself about one place in its own log — added in v1.11.0                                        |
+| `ReaderStateUnavailable { reason }`                        | `E_SYNC_RATE_LIMIT`        | the adapter cannot answer the reader-state read — added in v1.16.0                                                    |
+| `SnapshotInstallUnsupported { reason }`                    | `E_SYNC_RATE_LIMIT`        | the adapter cannot install a snapshot — added in v1.16.0                                                              |
+| `WriterStartUnsupported { reason }`                        | `E_SYNC_RATE_LIMIT`        | the adapter cannot take an attested opening of a run — added in v1.16.0                                               |
+| `EntryInapplicable { reason }`                             | `E_SYNC_WAL_APPEND_FAIL`   | the entry can never be applied: it names a row the reader does not hold and may not hold — added in v1.16.0           |
 
 Wire codes that originate **outside** the adapter (and thus have no `SyncError` variant): `E_SYNC_SEGMENT_CORRUPTION` (BLAKE3/CRC32 mismatch — fired by the envelope validator), `E_SYNC_HEARTBEAT_TIMEOUT` (liveness — fired by the heartbeat scheduler), `E_SYNC_ROLE_NOT_SYNC_CAPABLE` (mission role check — fired before adapter is even called).
 
@@ -1149,3 +1228,4 @@ stateDiagram-v2
 | 1.13.0  | 2026-12-01 | **The reader's statement names the writer's cut, and says whether it holds the writer's state.** The ack carried the reader's own LSN and nothing else, and that was not enough: the reader holds rows from several writers, and only the reader knows which of the writer's LSNs it has applied as a **contiguous** run. A writer that believed it had caught a reader up, when the reader holds a cut below a hole, would stop serving entries the reader still needs — so the reader states the writer's cut as well, and says whether that cut is the writer's **state** or only a piece of it. The two claims travel together: a reader that reported only the cut would let a peer read it as completeness, when a hole above the cut means the reader's state is torn. The ack carries the reader's epoch in the statement, so the cut is read in the writer's number space and not in the reader's. **No envelope field, discriminator, framing or wire format changed** — the ack is a payload that grows, and the shape it had is deleted with it: the tree is pre-production, so there is nothing to be compatible with. See RFC-0978 §The requirements, R10 and R17.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 1.14.0  | 2026-12-01 | **The request names the writer, and the peer states the writers it holds.** The serving side is not always the writer: a node that holds another writer's entries has to serve them under that writer's epoch, in that writer's number space, and the local LSN space is the node's own. So the **request** names the writer it asks for, and the range is read **by writer**. The trait's `read_wal_range` and `read_wal_range_with_gaps` take the writer's epoch as their first argument, and the holes are in the named writer's number space, because that is the space the range is in. A writer epoch of **zero** means "the writer you are": it is how a reader that does not know the writer's epoch yet asks for it, and the chunk that comes back names it. Zero is never a writer's epoch — it is reserved for "this entry carries no writer key" — so it is free to carry that meaning. A writer the serving side does not hold is served as an **empty range that names that writer**, so the peer is told which writer it is about and that there is nothing of it; an error would say less, and where the range is read with its holes, the range the serving side cannot serve is named as the hole it is, because a range the log does not reach is a gap and not a silent short read. The peer says which writers it holds in a **new envelope**, `HeldWriters` (`0xB4`), because a reader that does not know that a peer holds a writer would never ask it for that writer's entries. The statement is **per peer**, and it lives in that peer's session. The trait gains the **held-writers claim** (`held_writers`), so the method count goes from thirteen to fourteen. **The request's old shape is deleted in the same change** — the tree is pre-production, so there is nothing to be compatible with. See RFC-0978 §The requirements, R14, R17 and R19. |
 | 1.15.0  | 2026-12-01 | **The node holds its own writer, and says so.** The claim a node makes about the writers it holds is the substrate's own, and it was missing the node's **own** writer: the applied window tracks the writers a node **replicated**, and the node's own entries are not a replication of anything. So a node that had written fifty rows said that it held nothing at all, and a peer that asked it for entries was told that there was nothing to ask for — and a reader that could not learn that the peer was a writer would never ask it for anything. The node holds its own writer's entries by writing them: they are in its own log, and it is the writer. So the own writer is answered alongside the replicated ones, with the cut this node's own LSN says. The claim is what a peer needs, and it is now complete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.16.0  | 2026-12-03 | **The error surface gains the entry that can never be applied, and the trait's opening is recorded.** An entry that names a row the reader does not hold and may not hold can never be applied: the reader consumes the position, records it as permanently inapplicable, and does not hold the writer's run open over it. A peer that cannot tell that refusal from a missing entry keeps sending an entry the reader will never hold, and the run stays open. `SyncError` gains `EntryInapplicable { reason }`, and it maps to `E_SYNC_WAL_APPEND_FAIL` — the code the other refusals map to — so **no new wire code was needed and no code value changed**; the cause travels in the reason. **The trait's own surface was stale and is now recorded**: `reader_row` (R17), `install_snapshot` (R13) and `note_writer_start` (R23) were added to the trait in the rounds that closed those requirements, and the trait surface block did not carry them; the count now reads **17 methods total** and the block carries the three. `ServedRange` carries the point the writer's run starts at (`published_start`), which is what lets a reader open its run at a cut the writer attested rather than at the first key it received. See RFC-0978 §The requirements, R9, R13, R17, R23 and R27.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

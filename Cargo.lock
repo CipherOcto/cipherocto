@@ -11587,7 +11587,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#b096be658b33d33bed2bf743b9814d306f5459b4"
+source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a"
 dependencies = [
  "ahash",
  "anyhow",

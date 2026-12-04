@@ -220,10 +220,11 @@ review:
   holds its own writer's entries by writing them. The tree's `stoolap` pin moves
   to the fork commit, and all **31** RFC-0978 compliance vectors pass against it.
 
-- **C4 — a per-node table is being replicated, and the lint that forbids it
-  cannot see it.** Found by the end-to-end proof over a real adapter
-  (2026-12-04), and **restated the same day**: the first framing named the
-  substrate, and the substrate is not where the defect is.
+- **C4 — a per-node table was being replicated, and the lint that forbids it
+  could not see it. LANDED (2026-12-04), both sides.** Found by the end-to-end
+  proof over a real adapter, **restated the same day** (the first framing named
+  the substrate, and the substrate was not where the defect was), and resolved
+  the same day.
 
   **The fact.** The registry's file holds **three** tables — `holder_registry`,
   `revocation_events` and `registry_schema_version` — and the file is the unit
@@ -232,75 +233,53 @@ review:
   applied. Every node that opens the registry applies the migrations itself, so
   every node writes its own tracker rows, and the writer's tracker entries then
   name keys the reader already wrote. R22 refuses a peer's write that would
-  replace a row the reader wrote, and those refusals are permanent — a tombstone
-  the reader wrote keeps its key, so the peer's write under it is refused for
-  good. Each refusal leaves a hole that can never be filled, so the substrate
-  reports the hold as **not contiguous for good** and the gate answers `Torn`
-  at every such peer, forever.
+  replace a row the reader wrote, and those refusals are permanent. Each left a
+  hole that could never be filled, so the substrate reported the hold as **not
+  contiguous for good** and the gate answered `Torn` at every such peer, for
+  ever — a wallet denying every capability verification at every peer.
 
   **Why the allowlist did not catch it.** `scripts/lint-sync-allowlist.py`
-  exists for exactly this — the allowlist for the registry file is
-  `{holder_registry, revocation_events}` and the lint's own header says a
-  synced file "replicates every row of every table in it". It passes clean
-  because it reads **SQL catalogs** and, for DDL declared in Rust, scans
-  **only `crates/octo-audit`**. The tracker table is created by
-  `octo_storage_core::_legacy_apply_pending` through
-  `ApplyConfig::with_tracker_table(REGISTRY_SCHEMA_VERSION_TABLE)` — Rust, in
-  `octo-storage-core` — so it is invisible to the lint. `tv_0977_16` compounds
-  it: the file-contents proof **exempts** `registry_schema_version` by name from
-  its "nothing else" check. The disagreement is therefore already inside a
-  passing test.
+  exists for exactly this. It passed clean because it read **SQL catalogs** and,
+  for DDL declared in Rust, scanned **only `crates/octo-audit`**, and the tracker
+  is created by `octo_storage_core::_legacy_apply_pending` through
+  `ApplyConfig::with_tracker_table` — Rust, in a crate the lint did not read.
+  `tv_0977_16` compounded it by **exempting** the tracker by name from its own
+  "nothing else" check, so the disagreement was already inside a passing test.
 
-  **What is not wrong.** The gate's verdict is right: a hold with permanent
-  holes in it _is_ torn. The substrate is right to refuse: R22 is a safety rule
-  and the reader's own row is the reader's. The lint is right about the rule and
-  wrong about its coverage. Nothing here is a substrate bug in R22 or in R27's
-  landed delete-below-the-opening rule, which does not cover this case and was
-  never written to.
+  **What landed — fork.** `TableKind` gains `NodeLocal`, declared in the DDL as
+  `NODE LOCAL` and carried with the schema, so a reader learns it from the
+  replicated DDL. A replicated entry naming such a table is **consumed as
+  permanently inapplicable** — the watermark moves over it, the reader does not
+  ask for it again, and the run is not held open. The writer still **serves**
+  the entry: a reader must learn the position exists, or the writer's run would
+  have a hole in it, so filtering on the serving side would have traded one hole
+  for another. A peer may not create a node-local table at a reader, and a node
+  does not apply a relayed node-local entry from its own log. An unknown kind
+  byte is **not** read as node-local. Two engine tests and a parser test carry
+  it, and the R22/R27 tests still pass.
 
-  **Why the first framing was wrong.** It proposed consuming the position as
-  permanently inapplicable under R27 and giving the refusal a distinguishable
-  cause under R9. The cause already exists — `SyncError::EntryInapplicable`,
-  landed in RFC-0978 v1.0.5 — so R9 is already met for the class R27 covers.
-  And consuming the position would make a reader claim completeness over an
-  entry it does not hold, to paper over a table that should never have been on
-  the replication path. That treats the symptom and leaves the cause: every
-  future per-node table would need the same patch.
+  **What landed — tree.** The tracker's DDL declares `NODE LOCAL`. The lint
+  reads the crates that can create a table in a synced file, excludes
+  `#[cfg(test)]` modules and test crates, reads DDL only inside string
+  literals, and **a `CREATE TABLE` whose name is not a literal must declare
+  `NODE LOCAL`** — a table the lint cannot name is a table nobody has thought
+  about. The lint was verified by mutation: removing `NODE LOCAL` from the
+  tracker's DDL turns it red, and restoring it turns it green. RFC-0978 gains
+  **R30**.
 
-  **The recommended resolution.** A table that is **not replicated** must be
-  expressible, because the substrate has no such notion today — Rule T2 says the
-  WAL is table-agnostic and the subscription list is "a subscription hint, not
-  an enforcement boundary". The tracker is the first per-node table to meet a
-  synced file, and it will not be the last. This is a Layer C / RFC-level
-  decision, not a mission-level one: a table kind that the writer does not serve
-  and the reader does not expect, amended into RFC-0978 and RFC-0862, with the
-  fork changed to honour it. The alternative — moving the tracker to a second,
-  local file — needs a new `octo-storage-core` API, because `apply_pending`
-  takes one database and creates the tracker in it.
+  **Why the first framing was wrong.** It proposed consuming the position under
+  R27 and adding a distinguishable cause under R9. The cause already existed —
+  `SyncError::EntryInapplicable`, RFC-0978 v1.0.5 — so R9 was already met for
+  the class R27 covers, and consuming the position alone would have made a
+  reader claim completeness over an entry it does not hold, papering over a
+  table that should never have been on the replication path. What the second
+  framing added was the **kind**: the refusal is right because the table is
+  per-node, and the kind says so once for every such table.
 
-  **The shape it would take.** The fork's `TableKind` (`core/schema.rs`) is
-  exactly the right home and already has the right precedent: it carries
-  `Mutable` and `AppendOnly`, and its own comment says the kind "is a property
-  of the **schema**, so that 'a revocation is never cleared' is a property of
-  the data rather than of a write path: the reader refuses the destructive
-  operations against an append-only table whatever the peer asks for". A third
-  kind with the same character — the writer does not serve the table's entries
-  and the reader refuses a replicated entry naming it — is the same rule applied
-  to a different question, and it needs no new wire code: the refusal is a
-  refusal the reader already knows how to report.
-
-  **What lands with the fix, not before it.** The lint's `RUST_DDL_CRATES` must
-  be widened to the crates that can create a table in a synced file, or the
-  blind spot stays open for the next table. Widening it alone turns CI red
-  without the fix, so the two land together.
-
-  **Why this blocks the wiring.** `Torn` is never authoritative, so the wallet's
-  safe read would deny **every** capability verification at every peer that
-  applied the registry's own migrations, permanently. That is the outage the
-  gate must not cause, reached by a different route than the one the first
-  review found. It is proved, not assumed:
-  `a_peer_that_wrote_its_own_tracker_holds_a_torn_state` in
-  `crates/octo-ident-storage/tests/revocation_proofs.rs`.
+  **The proof, before and after.** `a_peer_that_wrote_its_own_tracker_holds_an_unbroken_state`
+  in `crates/octo-ident-storage/tests/revocation_proofs.rs` is the same topology
+  the finding was proved on. Before, it asserted `Some(false)` and `Torn`; now it
+  asserts `Some(true)` and `Authoritative`.
 
 Missions that build on this one:
 

@@ -59,12 +59,31 @@ pub fn ensure_tracker_table(
     }
 
     // Step 1 — substrate-friendly schema (no-op when table already exists).
+    //
+    // The table is declared **NODE LOCAL**, because that is what a migration
+    // tracker is: it records the version **this** node applied, and each node
+    // applies the migrations itself. A tracker in a synced file was a per-node
+    // table on the replication path, and every node's own rows made the
+    // writer's tracker entries permanently inapplicable — refusals that left
+    // holes which could never be filled, so the reader's hold of the writer
+    // was never contiguous.
+    //
+    // Declaring the kind makes the substrate **consume** the position instead:
+    // the writer still serves the entry, so the reader learns the position
+    // exists, and the reader consumes it as permanently inapplicable without
+    // applying it. A peer's version line is not this node's version line.
+    //
+    // `IF NOT EXISTS` leaves an existing tracker as it was created, so a file
+    // whose tracker predates the kind keeps the old behaviour. The tree is
+    // pre-production and no such file exists.
+    //
+    // See RFC-0978 §The requirements, R30.
     let ddl = format!(
         "CREATE TABLE IF NOT EXISTS {table_name} (\
          version INTEGER PRIMARY KEY, \
          name TEXT NOT NULL, \
          applied_at_unix INTEGER NOT NULL\
-         )"
+         ) NODE LOCAL"
     );
     db.execute(&ddl, ())
         .map(|_| ())

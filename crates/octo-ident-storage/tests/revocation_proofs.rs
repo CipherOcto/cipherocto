@@ -146,33 +146,6 @@ impl Node {
         }
     }
 
-    /// Open a node that has **not** applied the registry's schema itself: its
-    /// tables arrive over the row channel.
-    ///
-    /// This is the topology where a peer's hold of the writer can be
-    /// **unbroken**. A node that applied the migrations itself wrote its own
-    /// tracker rows, and the writer's tracker entries are then refused by R22 —
-    /// a peer's write may not replace a row the reader wrote. Those refusals
-    /// are permanent holes, so that peer's hold is torn for good. See
-    /// `a_peer_that_wrote_its_own_tracker_holds_a_torn_state`.
-    fn open_receiving_schema(path: &Path, node_id: [u8; 32]) -> Self {
-        let (db, adapter) = Database::open_with_sync(
-            path.to_str().expect("the path is utf-8"),
-            MISSION_ID,
-            node_id,
-        )
-        .expect("the node's file opens");
-        adapter
-            .set_integrity_key(INTEGRITY_KEY)
-            .expect("the session key is set");
-        let registry = StoolapHolderRegistry::from_database(db.clone());
-        Self {
-            db,
-            adapter,
-            registry,
-        }
-    }
-
     /// The writer's entries, as the row channel serves them.
     ///
     /// The writer epoch of zero means "the writer you are", and the range is
@@ -187,12 +160,14 @@ impl Node {
 
     /// Apply a list of entries, as the peer does.
     ///
-    /// The registry's **tracker** is the reader's own bookkeeping: the peer
-    /// wrote its own tracker row when it applied the registry's schema, and
-    /// RFC-0978 R22 says a peer's write may not replace a row the reader
-    /// wrote. So the writer's tracker entry is **refused** — by design — and
-    /// the reader's own version line stands. That refusal is counted and
-    /// returned; every other refusal is returned as the error it is.
+    /// The registry's **tracker** is node-local: it records the version
+    /// **this** node applied, and a peer's version line is not this node's.
+    /// So the writer's tracker entries are **refused** — by design — and the
+    /// substrate consumes their positions as permanently inapplicable, so the
+    /// writer's run is not held open over them (RFC-0978 R30).
+    ///
+    /// That refusal is counted and returned; every other refusal is returned
+    /// as the error it is.
     fn apply(&self, entries: &[Vec<u8>]) -> Result<usize, octo_sync::error::SyncError> {
         let mut tracker_refusals = 0usize;
         for entry in entries {
@@ -210,17 +185,19 @@ impl Node {
     /// Apply the entries, expecting **only** the tracker to be refused.
     ///
     /// Every other entry must apply, and the tracker's own rows are the ones
-    /// the reader keeps: a peer's write may not replace a row the reader
-    /// wrote (RFC-0978 R22). The tracker records one row per applied
-    /// migration, so the number of refusals is the number of rows the
-    /// reader's own tracker holds.
+    /// the reader keeps: the tracker is node-local, so a peer's write names a
+    /// table whose rows are never replicated (RFC-0978 R30). The tracker
+    /// records one row per applied migration, and the writer's log carries one
+    /// further tracker entry — the `CREATE TABLE` that made the table — so the
+    /// refusals are the reader's own tracker rows **plus that one**.
     fn apply_all(&self, entries: &[Vec<u8>]) {
         let tracker_refusals = self.apply(entries).expect("the peer applies the entries");
         assert_eq!(
             tracker_refusals,
-            self.tracker_row_count(),
-            "the only refusals are the registry's own tracker rows: the peer's write may not \
-             replace the row the reader wrote (RFC-0978 R22)"
+            self.tracker_row_count() + 1,
+            "the only refusals are the registry's own tracker rows and the tracker's own \
+             creation: the tracker is node-local, and a peer's version line is not this \
+             node's (RFC-0978 R30)"
         );
     }
 
@@ -274,18 +251,17 @@ impl Node {
 
 /// Whether a refusal is the registry's **own tracker row**.
 ///
-/// The tracker is per-node bookkeeping: the reader wrote its own tracker row
-/// when it applied the registry's schema, so the writer's tracker entry
-/// names a key the reader holds — and RFC-0978 R22 refuses a peer's write
-/// that would replace a row the reader wrote. The reader's own version line
-/// stands, which is the correct outcome: each node's file records the
-/// version **it** applied.
+/// The tracker is node-local: it records the version **this** node applied,
+/// and a peer's version line is not this node's. The substrate refuses a
+/// replicated entry naming it and consumes the position as permanently
+/// inapplicable, so the writer's run is not held open (RFC-0978 R30).
 ///
-/// The refusal names the table it is about, so the check is on the table the
-/// registry owns, and not on the shape of the message.
+/// The refusal is a cause of its own — `EntryInapplicable`, not a generic
+/// append failure — so the check is on the cause and not on the shape of a
+/// message.
 fn is_the_tracker_refusal(error: &octo_sync::error::SyncError) -> bool {
     match error {
-        octo_sync::error::SyncError::WalAppendFail { reason } => {
+        octo_sync::error::SyncError::EntryInapplicable { reason } => {
             reason.contains(octo_ident_storage::migrations::REGISTRY_SCHEMA_VERSION_TABLE)
         }
         _ => false,
@@ -316,12 +292,15 @@ fn tables_in(node: &Node) -> Vec<String> {
 /// what this node holds of the writer **and** from what the writer advertised.
 /// Both numbers are in the writer's own number space.
 ///
-/// The peer here receives the schema over the row channel, so its hold of the
-/// writer is unbroken and the comparison decides. The topology where the peer
-/// wrote its own tracker is proved separately, because there the hold is torn
-/// and the verdict is not the comparison's to make.
+/// The peer is an ordinary node: it opened the registry and applied the
+/// migrations itself, so it wrote its own tracker rows. That used to make its
+/// hold of the writer **permanently torn**, and the fixture used a
+/// schema-arrives-over-the-channel peer to get an unbroken hold instead. The
+/// tracker is now **node-local** (RFC-0978 R30), so the writer's tracker entries
+/// are consumed as permanently inapplicable and the ordinary peer holds an
+/// unbroken run — which is the topology a real node is actually in.
 ///
-/// See RFC-0977's Rule F7, RFC-0978 R29 and mission `0977c`.
+/// See RFC-0977's Rule F7, RFC-0978 R29 and R30, and mission `0977c`.
 struct Gate {
     /// The directory both nodes' files live in, kept alive for the fixture.
     dir: tempfile::TempDir,
@@ -347,7 +326,7 @@ impl Gate {
     fn new(seed: u8) -> Self {
         let dir = tempfile::tempdir().expect("the temp dir is made");
         let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
-        let peer = Node::open_receiving_schema(&dir.path().join("peer"), PEER_NODE_ID);
+        let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
 
         let holder = holder_with_canonical_did(seed);
         writer
@@ -375,7 +354,8 @@ impl Gate {
                 .held_writer_is_contiguous(epoch)
                 .expect("the peer states its contiguity"),
             Some(true),
-            "a peer that received the schema over the row channel holds an unbroken run"
+            "a peer that applied the migrations itself holds an unbroken run: the writer's \
+             tracker entries are node-local and are consumed as permanently inapplicable"
         );
 
         Self {
@@ -566,31 +546,29 @@ fn tv_0977_1_the_peer_refuses_a_revoked_capability() {
     );
 }
 
-/// **A peer that wrote its own tracker holds a permanently torn state, and the
-/// gate says so.**
+/// **A peer that wrote its own tracker holds an unbroken state, and the gate
+/// answers authoritatively.**
 ///
-/// This is a finding, not a passing proof of the gate's comparison. A node that
+/// This is the topology that was **permanently torn** before R30. A node that
 /// applied the registry's migrations itself wrote its own tracker rows, and the
-/// writer's tracker entries are then **refused** by R22 — a peer's write may not
-/// replace a row the reader wrote. Those refusals are permanent: the entries can
-/// never be applied, so the holes they leave can never be filled, and the
-/// substrate reports the hold as not contiguous for good.
+/// writer's tracker entries then named keys the reader already wrote. R22
+/// refused them — a peer's write may not replace a row the reader wrote — and
+/// those refusals were permanent, so the holes they left could never be filled
+/// and the substrate reported the hold as not contiguous for good.
 ///
-/// The consequence is that in this topology the gate answers `Torn` — never
-/// authoritative — **permanently**, and the wallet's safe read would deny every
-/// capability verification at every such peer. That is the outage the gate must
-/// not cause, reached by a different route than the one the first review found.
+/// The tracker is now declared **node-local**: its rows are this node's own and
+/// are never replicated. The writer still serves the entries, so the reader
+/// learns the positions exist, and the reader consumes them as permanently
+/// inapplicable instead of applying them. The run is not held open, and the
+/// hold is contiguous.
 ///
-/// What is wrong is not the verdict: a hold with holes in it is torn, and the
-/// gate is right to say so. What is wrong is that an entry which can **never**
-/// be applied is left as a hole instead of being consumed as permanently
-/// inapplicable (RFC-0978 R27), and that its refusal is not a distinguishable
-/// cause — it arrives as `WalAppendFail` with a reason string. R27 exists for
-/// exactly this: an entry the reader can never apply must not hold the run open.
+/// The gate therefore answers `Authoritative` here rather than `Torn` — which
+/// is the difference between a wallet that verifies capabilities at this peer
+/// and a wallet that denies every one of them, permanently.
 ///
-/// See RFC-0978 R22 and R27, and mission `0977c`'s blocking dependency C4.
+/// See RFC-0978 R30, and mission `0977c`'s C4.
 #[test]
-fn a_peer_that_wrote_its_own_tracker_holds_a_torn_state() {
+fn a_peer_that_wrote_its_own_tracker_holds_an_unbroken_state() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
@@ -612,27 +590,39 @@ fn a_peer_that_wrote_its_own_tracker_holds_a_torn_state() {
         peer.adapter
             .held_writer_is_contiguous(epoch)
             .expect("the peer states its contiguity"),
-        Some(false),
-        "the writer's tracker entries are refused by R22 and can never be applied, \
-         so the holes they leave are permanent"
+        Some(true),
+        "the writer's tracker entries are consumed as permanently inapplicable, so the \
+         positions they hold are not holes the reader can never fill"
     );
 
-    // Even an advertisement saying the peer is level cannot undo a torn hold:
-    // the advertisement is about where the writer is, and contiguity is about
-    // what this node holds.
+    // The hold is unbroken, so an advertisement saying the peer is level makes
+    // the gate answer authoritatively — where before it answered `Torn` for
+    // ever and the wallet denied every capability verification at this peer.
+    let held = peer
+        .adapter
+        .held_writer_state(epoch)
+        .expect("the peer states what it holds")
+        .expect("the peer holds a state for that writer");
     let store = AdvertisementStore::new();
     store
-        .record(epoch, 1, SyncPeerId(WRITER_NODE_ID), false, true)
+        .record(
+            epoch,
+            held.held_lsn,
+            SyncPeerId(WRITER_NODE_ID),
+            false,
+            true,
+        )
         .expect("the writer's own tip is admissible");
     let registry = StoolapHolderRegistry::from_database(peer.db.clone()).with_freshness(Arc::new(
         HeldStateFreshness::with_advertisements(peer.adapter.clone(), Arc::new(store)),
     ));
     let verdict = registry.staleness();
-    assert_eq!(verdict, octo_protocol::staleness::Staleness::Torn);
-    assert!(
-        !verdict.is_authoritative(),
-        "a torn hold is never authoritative, whatever the writer advertised"
+    assert_eq!(
+        verdict,
+        octo_protocol::staleness::Staleness::Authoritative,
+        "a peer whose tracker is node-local holds an unbroken run and answers normally"
     );
+    assert!(verdict.is_authoritative());
 }
 
 /// **The gate's verdict survives a restart.**
@@ -792,8 +782,9 @@ fn tv_0977_3_a_holder_row_applied_after_the_event_row_does_not_clear_it() {
         .expect("the older row applies: it is a different row, and it is not a regression");
     assert_eq!(
         tracker_refusals,
-        peer.tracker_row_count(),
-        "the only refusals are the registry's own tracker rows"
+        peer.tracker_row_count() + 1,
+        "the only refusals are the registry's own tracker rows and the tracker's own creation: \
+         the tracker is node-local (RFC-0978 R30)"
     );
 
     assert_eq!(peer.event_row_count(), 1, "the event row survived");
@@ -1108,7 +1099,7 @@ fn tv_0977_10_a_peer_behind_the_writer_marks_its_answer_stale() {
 
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
-    let peer = Node::open_receiving_schema(&dir.path().join("peer"), PEER_NODE_ID);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
 
     let holder = holder_with_canonical_did(24);
     let cap = holder.cap_root_hash;
@@ -1438,34 +1429,36 @@ fn tv_0977_16_the_registry_file_holds_only_the_registry_tables() {
     }
 }
 
-// ── The allowlist's blind spot ──────────────────────────────────────────────
+// ── The node-local tracker ──────────────────────────────────────────────────
 
-/// **A per-node table is on the replication path, and the lint that forbids it
-/// cannot see it.**
+/// **The per-node table in the synced file is node-local, and the lint that
+/// guards the file can see it.**
 ///
-/// This is a finding, not a passing proof. The registry's file is the unit the
-/// row channel replicates (RFC-0977 Rule T2), and it holds three tables. The
-/// third — the migration **tracker** — is per-node bookkeeping: it records the
-/// version **this** node applied, and every node that opens the registry
-/// applies the migrations itself. So every node writes its own tracker rows,
-/// the writer's tracker entries name keys the reader already wrote, and R22
-/// refuses them permanently. Those refusals are holes that can never be filled,
-/// which is what `a_peer_that_wrote_its_own_tracker_holds_a_torn_state` proves.
+/// The registry's file is the unit the row channel replicates (RFC-0977 Rule
+/// T2), and it holds three tables. The third — the migration **tracker** — is
+/// per-node bookkeeping: it records the version **this** node applied, and every
+/// node that opens the registry applies the migrations itself. So every node
+/// writes its own tracker rows, and the writer's tracker entries name keys the
+/// reader already wrote.
 ///
-/// The sync allowlist exists to forbid exactly this: its own header says a
-/// synced file "replicates every row of every table in it", and the allowlist
-/// for the registry file names two tables. It passes clean because it reads SQL
-/// catalogs and scans only `crates/octo-audit` for DDL declared in Rust, and the
-/// tracker is created by `octo_storage_core::_legacy_apply_pending` through
-/// `ApplyConfig::with_tracker_table` — Rust, in a crate the lint does not read.
+/// It is declared **NODE LOCAL**, so the substrate consumes those entries as
+/// permanently inapplicable instead of applying them, and the hold stays
+/// unbroken — which is what
+/// `a_peer_that_wrote_its_own_tracker_holds_an_unbroken_state` proves.
 ///
-/// **Delete this test when the tracker leaves the replication path**, and widen
-/// the lint's `RUST_DDL_CRATES` in the same change: a blind spot that is not
-/// closed is a blind spot the next table walks through.
+/// The sync allowlist forbids a table in a synced file that is not accounted
+/// for, and this table is accounted for by its kind and not by the allowlist:
+/// the allowlist is the set of tables that **replicate**, and a node-local table
+/// does not. The lint that guards it used to be blind here — it read SQL
+/// catalogs and scanned only `crates/octo-audit` for DDL declared in Rust, and
+/// the tracker is created by `octo_storage_core`'s `apply_pending` through
+/// `with_tracker_table`. It now reads the crates that can create a table in a
+/// synced file, and a `CREATE TABLE` whose name is not a literal must declare
+/// `NODE LOCAL`.
 ///
-/// See mission `0977c`'s blocking dependency C4.
+/// See RFC-0978 R30, and mission `0977c`'s C4.
 #[test]
-fn a_per_node_table_is_in_the_synced_file_and_not_on_the_allowlist() {
+fn the_per_node_table_in_the_synced_file_is_node_local() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let tables = tables_in(&writer);
@@ -1484,8 +1477,12 @@ fn a_per_node_table_is_in_the_synced_file_and_not_on_the_allowlist() {
         .expect("the lint is there");
     assert!(
         !lint.contains(tracker),
-        "the sync allowlist names the tracker {tracker}, so the disagreement this \
-         test records is gone: delete this test and check the tracker has left the \
-         replication path"
+        "the sync allowlist names the tracker {tracker}: a node-local table is accounted \
+         for by its kind, and the allowlist is the set of tables that replicate"
+    );
+    assert!(
+        lint.contains("NODE LOCAL"),
+        "the lint no longer enforces that a CREATE TABLE it cannot name declares NODE LOCAL, \
+         so the next per-node table walks straight through the gap this one did"
     );
 }

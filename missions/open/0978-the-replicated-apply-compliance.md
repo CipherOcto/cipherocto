@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-nine test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the thirty-one test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
 metadata:
   node_type: mission
   type: implementation
@@ -20,7 +20,7 @@ metadata:
 > rather than about the tree.
 >
 > What it moved to `open` with is the substrate's compliance, and the ledger names
-> what is still owed: **R24**. The mission's twenty-nine vectors
+> what is still owed: **nothing**. The mission's thirty-one vectors
 > are all executed, and none is blocked.
 
 ## Status
@@ -154,15 +154,33 @@ what ends the retention is the writer's published floor, which is the answer to 
 will you still serve?". RFC-0978 v1.0.6 says so in the requirement itself and in
 §The retention of an applied position's identity.
 
-**What remains owed** is the requirement the ledger names: **R24**.
+**R24's binding of the epoch to the peer that established it landed (2026-12-04,
+later still).** The reader's window is keyed by the writer's epoch, and the epoch
+arrives from a peer. A peer that learned the epoch could send entries that install as
+the first writer's facts, and the reader's state would then depend on which peer
+spoke first.
 
-- **R24 — the binding of an epoch to the peer that established it** is what is
-  left. It is the transport's half: the epoch arrives from the peer and the
-  substrate's window is keyed by the epoch alone. The binding belongs in the
-  contract and in the substrate's window, and it cannot be fixed in the substrate
-  alone.
+The peer now travels with the entry. The trait's apply carries it, the adapter hands
+it to the substrate, and the substrate's window records **the peer that established
+each writer epoch** and refuses an entry for an epoch another peer established. The
+owner is **written down**, so a restart keeps it.
 
-**R26 is landed, and R24 is what remains.**
+The **relay** is the exception, and it is why the exception exists: in a chain relay
+(A → B → C) the reader at C receives writer W's entries from B, and the epoch was
+established by A. A faithful relay carries **the same content**, and the reader's own
+record of the applied position says so — so the entry is allowed. A peer that sends
+something else under that epoch is refused. The refusal has a **cause of its own**,
+and it reaches the wire through the authentication failure: the peer is not the one
+the reader bound the epoch to, and the binding is an authorization fact.
+
+**TV-0978-30 and TV-0978-31 are added**, and they are the two halves: the entry from
+a peer that did not establish the writer is refused, and the relay of the same entry is
+allowed.
+
+**Nothing is owed.** Every one of RFC-0978's twenty-eight requirements is landed, and
+all thirty-one vectors are executed.
+
+**R24 is landed, and nothing is owed.**
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
@@ -267,7 +285,7 @@ Missions that must be completed before this one:
 
 ### In Scope
 
-- **The twenty-nine vectors.** RFC-0978's §Test Vectors, run against a substrate that
+- **The thirty-one vectors.** RFC-0978's §Test Vectors, run against a substrate that
   claims R1–R28, and each of them either passing or **marked as blocked** with the
   reason written in it.
 - **The adapter API the vectors need.** The trait exposes no reader-state read and no
@@ -372,6 +390,12 @@ Missions that must be completed before this one:
 - [x] The reader restarts, and a different entry arrives for a position it had
       applied: the position's identity survived the restart, the entry is reported as
       an **equivocation**, and neither is applied. **R26's second half.**
+- [x] Another peer sends an entry under a writer epoch the first peer established:
+      the entry is refused, the refusal has a cause of its own, and the reader's
+      state does not move. **R24's first half.**
+- [x] The same entry arrives from another peer — a **relay** of the same writer's
+      entries: it is allowed, because the relay carries the same content and the
+      reader's own record of the applied position says so. **R24's second half.**
 - [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

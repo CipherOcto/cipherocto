@@ -36,6 +36,7 @@ use std::sync::Arc;
 use octo_protocol::revocation::REVOCATION_TV_FIXTURE;
 use octo_sync::adapter::DatabaseSyncAdapter;
 use octo_sync::error::SyncError;
+use octo_sync::identity::SyncPeerId;
 use octo_sync::types::{
     MissionId, NodeId, RowOrigin, RowValue, SnapshotSet, SnapshotSetSegment, WriterEpoch,
 };
@@ -62,6 +63,15 @@ const WRITER: WriterEpoch = 7;
 
 /// The table the vectors write into.
 const TABLE: &str = "users";
+
+/// The peer the vectors' entries arrive from.
+///
+/// The reader's window is keyed by the writer's epoch **and** the peer that
+/// established it, so the peer is part of the apply (RFC-0978 R24).
+const PEER: SyncPeerId = SyncPeerId([0xE1u8; 32]);
+
+/// The peer that did **not** establish the writer.
+const OTHER_PEER: SyncPeerId = SyncPeerId([0xE2u8; 32]);
 
 // ── The fixtures ────────────────────────────────────────────────────────────
 
@@ -227,7 +237,7 @@ fn tv_0978_01_the_reader_holds_the_writers_rows_by_key() {
     // The reader applies it.
     let (_reader_db, reader) = reader(dir.path(), "reader.db");
     let outcome = reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect("the range applies");
     assert_eq!(outcome.applied, 10, "every entry of the range applied");
 
@@ -284,7 +294,7 @@ fn tv_0978_02_the_same_range_applied_twice_changes_nothing() {
         .collect();
 
     reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect("the range applies the first time");
 
     let before: Vec<_> = (0..10u32)
@@ -302,7 +312,7 @@ fn tv_0978_02_the_same_range_applied_twice_changes_nothing() {
 
     // The second apply.
     reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect("the replay applies as a no-op");
 
     for (index, values) in before.iter().enumerate() {
@@ -334,11 +344,11 @@ fn tv_0978_03_an_older_post_image_does_not_replace_a_newer_one() {
     let (_db, reader) = reader(dir.path(), "reader.db");
 
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 5, "alice", "new"))
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 5, "alice", "new"))
         .expect("the newer post-image applies");
 
     // The older one arrives late.
-    let outcome = reader.apply_wal_entry(&insert(TABLE, WRITER, 3, "alice", "old"));
+    let outcome = reader.apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 3, "alice", "old"));
     assert!(
         outcome.is_err(),
         "the older post-image is refused, not applied"
@@ -374,7 +384,10 @@ fn tv_0978_04_a_peers_row_does_not_overwrite_the_readers_own_row() {
     .expect("the reader writes its own row");
 
     // The peer writes the same key.
-    let outcome = reader.apply_wal_entry(&insert(TABLE, WRITER, 1, "alice", "the peer wrote this"));
+    let outcome = reader.apply_wal_entry_from(
+        &PEER,
+        &insert(TABLE, WRITER, 1, "alice", "the peer wrote this"),
+    );
     assert!(
         outcome.is_err(),
         "a peer's write under the reader's own key is refused"
@@ -414,7 +427,7 @@ fn tv_0978_05_a_table_the_reader_lacks_aborts_the_range() {
     ];
 
     let failure = reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect_err("the range aborts at the table the reader lacks");
     assert_eq!(failure.applied, 1, "the first entry applied");
     assert_eq!(
@@ -460,7 +473,7 @@ fn tv_0978_06_a_payload_that_does_not_decode_is_reported() {
     entry.writer_lsn = 1;
     let broken = seal(entry);
 
-    let outcome = reader.apply_wal_entry(&broken);
+    let outcome = reader.apply_wal_entry_from(&PEER, &broken);
     assert!(
         outcome.is_err(),
         "a payload that does not decode is reported, not applied"
@@ -497,8 +510,10 @@ fn tv_0978_07_a_replicated_delete_of_the_readers_own_row_is_refused() {
     )
     .expect("the reader writes its own row");
 
-    let outcome =
-        reader.apply_wal_entry(&delete(TABLE, WRITER, 1, "alice", "the reader wrote this"));
+    let outcome = reader.apply_wal_entry_from(
+        &PEER,
+        &delete(TABLE, WRITER, 1, "alice", "the reader wrote this"),
+    );
     assert!(
         outcome.is_err(),
         "a peer's delete of the reader's own row is refused"
@@ -544,13 +559,14 @@ fn tv_0978_08_a_replicated_delete_on_an_append_only_table_is_refused() {
     entry.writer_lsn = 1;
     let create = seal(entry);
     reader
-        .apply_wal_entry(&create)
+        .apply_wal_entry_from(&PEER, &create)
         .expect("the append-only table is created");
 
     reader
-        .apply_wal_entry(&insert("events", WRITER, 2, "e1", "an event"))
+        .apply_wal_entry_from(&PEER, &insert("events", WRITER, 2, "e1", "an event"))
         .expect("the append applies");
-    let outcome = reader.apply_wal_entry(&delete("events", WRITER, 3, "e1", "an event"));
+    let outcome =
+        reader.apply_wal_entry_from(&PEER, &delete("events", WRITER, 3, "e1", "an event"));
     assert!(
         outcome.is_err(),
         "a replicated delete on an append-only table is refused"
@@ -584,7 +600,7 @@ fn tv_0978_09_a_replicated_create_table_leaves_the_readers_rows_alone() {
     let create = seal(entry);
 
     reader
-        .apply_wal_entry(&create)
+        .apply_wal_entry_from(&PEER, &create)
         .expect("a create-table for a table the reader has, with the same shape, is a no-op");
 
     let row = row_at(&reader, TABLE, "alice").expect("the reader's row survived");
@@ -627,7 +643,7 @@ fn tv_0978_10_a_replicated_create_table_with_a_different_schema_is_a_drift() {
     entry.writer_lsn = 1;
     let create = seal(entry);
 
-    let outcome = reader.apply_wal_entry(&create);
+    let outcome = reader.apply_wal_entry_from(&PEER, &create);
     assert!(
         outcome.is_err(),
         "a create-table with a different shape is a drift, and a drift is reported"
@@ -656,7 +672,7 @@ fn tv_0978_11_a_flipped_header_byte_fails_the_integrity_check() {
     // The header's first byte is the magic. Flip it.
     entry[0] ^= 0xFF;
 
-    let outcome = reader.apply_wal_entry(&entry);
+    let outcome = reader.apply_wal_entry_from(&PEER, &entry);
     assert!(
         outcome.is_err(),
         "an entry whose header was changed does not verify, and is refused"
@@ -768,7 +784,10 @@ fn tv_0978_13_the_readers_rows_and_the_peers_rows_coexist() {
     .expect("the reader writes its own row");
 
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 1, "bob", "the peer wrote this"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 1, "bob", "the peer wrote this"),
+        )
         .expect("the peer's row applies");
 
     db.execute(
@@ -820,11 +839,11 @@ fn tv_0978_14_an_entry_below_the_watermark_is_a_regression() {
         .map(|lsn| insert(TABLE, WRITER, lsn, &format!("k{lsn:02}"), "first"))
         .collect();
     reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect("the range applies");
 
     // An entry from below the watermark, with different content.
-    let outcome = reader.apply_wal_entry(&insert(TABLE, WRITER, 5, "k05", "second"));
+    let outcome = reader.apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 5, "k05", "second"));
     assert!(
         outcome.is_err(),
         "an entry below the watermark with different content is reported, not applied"
@@ -860,7 +879,7 @@ fn tv_0978_15_the_watermark_stops_below_a_hole() {
         .map(|lsn| insert(TABLE, WRITER, lsn, &format!("k{lsn:02}"), "first"))
         .collect();
     reader
-        .apply_wal_entries(&first)
+        .apply_wal_entries_from(&PEER, &first)
         .expect("the first run applies");
 
     // The hole: entry 11 never arrives.
@@ -868,7 +887,7 @@ fn tv_0978_15_the_watermark_stops_below_a_hole() {
         .map(|lsn| insert(TABLE, WRITER, lsn, &format!("k{lsn:02}"), "second"))
         .collect();
     reader
-        .apply_wal_entries(&second)
+        .apply_wal_entries_from(&PEER, &second)
         .expect("the entries above the hole apply");
 
     let state = reader
@@ -905,7 +924,7 @@ fn tv_0978_16_a_batch_stops_at_its_first_failure_and_says_where() {
     ];
 
     let failure = reader
-        .apply_wal_entries(&entries)
+        .apply_wal_entries_from(&PEER, &entries)
         .expect_err("the batch stops at the table the reader lacks");
     assert_eq!(failure.applied, 2, "the first two entries applied");
     assert_eq!(
@@ -955,11 +974,12 @@ fn tv_0978_17_two_different_entries_at_one_position_are_equivocation() {
     let (_db, reader) = reader(dir.path(), "reader.db");
 
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 3, "alice", "the first word"))
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 3, "alice", "the first word"))
         .expect("the first entry applies");
 
     // The peer says something else about the same place in its own log.
-    let outcome = reader.apply_wal_entry(&insert(TABLE, WRITER, 3, "alice", "the second word"));
+    let outcome =
+        reader.apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 3, "alice", "the second word"));
     assert!(
         outcome.is_err(),
         "the second entry at the same position is refused, not applied"
@@ -1001,7 +1021,7 @@ fn tv_0978_18_a_row_whose_authority_does_not_verify_is_not_applied() {
     entry.writer_epoch = WRITER;
     entry.writer_lsn = 1;
     reader
-        .apply_wal_entry(&seal(entry))
+        .apply_wal_entry_from(&PEER, &seal(entry))
         .expect("the table is created");
 
     // A signed record with one byte of its signature changed: the authority
@@ -1018,7 +1038,7 @@ fn tv_0978_18_a_row_whose_authority_does_not_verify_is_not_applied() {
         &["id", "authority"],
         vec![Value::text("r1"), Value::blob(authority)],
     );
-    let outcome = reader.apply_wal_entry(&row);
+    let outcome = reader.apply_wal_entry_from(&PEER, &row);
     assert!(
         outcome.is_err(),
         "a row whose authority does not verify is refused, not applied as though it were"
@@ -1055,7 +1075,7 @@ fn tv_0978_19_a_row_whose_content_address_does_not_match_is_refused() {
     entry.writer_epoch = WRITER;
     entry.writer_lsn = 1;
     reader
-        .apply_wal_entry(&seal(entry))
+        .apply_wal_entry_from(&PEER, &seal(entry))
         .expect("the table is created");
 
     // The record's bytes change, so the address they hash to changes with
@@ -1071,7 +1091,7 @@ fn tv_0978_19_a_row_whose_content_address_does_not_match_is_refused() {
         &["id", "authority"],
         vec![Value::text("r1"), Value::blob(authority)],
     );
-    let outcome = reader.apply_wal_entry(&row);
+    let outcome = reader.apply_wal_entry_from(&PEER, &row);
     assert!(
         outcome.is_err(),
         "a row whose content address does not match its bytes is refused"
@@ -1107,7 +1127,7 @@ fn tv_0978_20_the_watermark_survives_a_restart() {
             .map(|lsn| insert(TABLE, WRITER, lsn, &format!("k{lsn:02}"), "first"))
             .collect();
         reader
-            .apply_wal_entries(&entries)
+            .apply_wal_entries_from(&PEER, &entries)
             .expect("the range applies");
         let state = reader
             .held_writer_state(WRITER)
@@ -1167,13 +1187,16 @@ fn tv_0978_21_a_rotated_writer_starts_a_new_number_space() {
         })
         .collect();
     reader
-        .apply_wal_entries(&first)
+        .apply_wal_entries_from(&PEER, &first)
         .expect("the first writer's run applies");
 
     // The writer is rotated: the next writer starts again at one.
     let rotated = WRITER + 1;
     reader
-        .apply_wal_entry(&insert(TABLE, rotated, 1, "b01", "the second writer"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, rotated, 1, "b01", "the second writer"),
+        )
         .expect("the new writer's first entry is applied, not refused as a regression");
 
     let state = reader
@@ -1216,7 +1239,7 @@ fn tv_0978_22_a_peers_extra_column_is_never_mapped_by_position() {
         ],
     );
 
-    match reader.apply_wal_entry(&entry) {
+    match reader.apply_wal_entry_from(&PEER, &entry) {
         Err(_) => {
             // Refused: the reader's schema is left alone.
             assert!(
@@ -1254,7 +1277,8 @@ fn tv_0978_23_a_name_that_is_not_an_identifier_is_refused() {
     let outside = dir.path().parent().expect("the temp dir has a parent");
     let escape = format!("{}/somewhere", outside.display());
 
-    let outcome = reader.apply_wal_entry(&insert("../../somewhere/else", WRITER, 1, "x", "y"));
+    let outcome =
+        reader.apply_wal_entry_from(&PEER, &insert("../../somewhere/else", WRITER, 1, "x", "y"));
     assert!(
         outcome.is_err(),
         "a name that is not an identifier is refused"
@@ -1286,10 +1310,16 @@ fn tv_0978_24_an_opening_the_reader_assumed_is_not_the_writers_state() {
     let (db, reader) = reader(dir.path(), "reader.db");
 
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect("the entry the reader joined at applies");
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 501, "k501", "the writer's next row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 501, "k501", "the writer's next row"),
+        )
         .expect("the next entry applies");
 
     let state = reader
@@ -1343,10 +1373,16 @@ fn tv_0978_25_the_opening_the_writer_published_is_attested() {
     // The writer: the node that holds the writer's entries.
     let (_writer_db, writer) = reader(dir.path(), "writer.db");
     writer
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect("the writer's entry applies");
     writer
-        .apply_wal_entry(&insert(TABLE, WRITER, 501, "k501", "the writer's next row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 501, "k501", "the writer's next row"),
+        )
         .expect("the writer's next entry applies");
 
     // The peer asks for the writer's range, and the writer publishes where
@@ -1372,7 +1408,7 @@ fn tv_0978_25_the_opening_the_writer_published_is_attested() {
         )
         .expect("the published start is taken");
     let outcome = reader
-        .apply_wal_entries(&served.entries)
+        .apply_wal_entries_from(&PEER, &served.entries)
         .expect("the range applies");
     assert_eq!(outcome.applied, 2, "every entry of the range applied");
 
@@ -1414,18 +1450,18 @@ fn tv_0978_26_a_delete_that_can_never_be_applied_does_not_hold_the_run_open() {
         .note_writer_start(WRITER, 500)
         .expect("the published start is taken");
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect("the first entry applies");
 
     // The delete names a row the reader does not hold and may not hold.
     let failure = reader
-        .apply_wal_entry(&delete(
-            TABLE,
-            WRITER,
-            501,
-            "k999",
-            "a row the reader never held",
-        ))
+        .apply_wal_entry_from(
+            &PEER,
+            &delete(TABLE, WRITER, 501, "k999", "a row the reader never held"),
+        )
         .expect_err("the delete is refused");
     assert!(
         matches!(failure, SyncError::EntryInapplicable { .. }),
@@ -1469,17 +1505,17 @@ fn tv_0978_27_a_delete_of_a_row_the_reader_may_hold_is_a_hole() {
     let (db, reader) = reader(dir.path(), "reader.db");
 
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect("the first entry applies");
 
     let failure = reader
-        .apply_wal_entry(&delete(
-            TABLE,
-            WRITER,
-            501,
-            "k999",
-            "a row the reader never held",
-        ))
+        .apply_wal_entry_from(
+            &PEER,
+            &delete(TABLE, WRITER, 501, "k999", "a row the reader never held"),
+        )
         .expect_err("the delete is refused");
     assert!(
         !matches!(failure, SyncError::EntryInapplicable { .. }),
@@ -1529,7 +1565,10 @@ fn tv_0978_28_an_entry_below_the_retention_floor_cannot_be_verified() {
         .note_writer_start(WRITER, 500)
         .expect("the published start is taken");
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect("the first entry applies");
 
     // The writer truncated its log, and published where its run starts now.
@@ -1539,7 +1578,10 @@ fn tv_0978_28_an_entry_below_the_retention_floor_cannot_be_verified() {
 
     // The entry for the retired position arrives.
     let failure = reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 500, "k500", "the writer's row"))
+        .apply_wal_entry_from(
+            &PEER,
+            &insert(TABLE, WRITER, 500, "k500", "the writer's row"),
+        )
         .expect_err("the entry is refused");
     assert!(
         matches!(failure, SyncError::EntryUnverifiable { .. }),
@@ -1576,7 +1618,7 @@ fn tv_0978_29_the_identity_of_an_applied_position_survives_a_restart() {
     {
         let (_db, reader) = reader(dir.path(), "reader.db");
         reader
-            .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+            .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 1, "k01", "the writer's row"))
             .expect("the first entry applies");
     }
 
@@ -1585,16 +1627,98 @@ fn tv_0978_29_the_identity_of_an_applied_position_survives_a_restart() {
 
     // The same entry again is a replay, and it is not applied twice.
     reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 1, "k01", "the writer's row"))
         .expect("the replay is a no-op");
 
     // A different entry at the same position is an equivocation, and the
     // reader still sees it after the restart.
     let failure = reader
-        .apply_wal_entry(&insert(TABLE, WRITER, 1, "k01", "a different row"))
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 1, "k01", "a different row"))
         .expect_err("the entry is refused");
     assert!(
         matches!(failure, SyncError::Equivocation { .. }),
         "the position's identity survived the restart: {failure:?}"
     );
+}
+
+// ── TV-0978-30: the entry from a peer that did not establish the writer ──
+
+/// **TV-0978-30.** One writer has one number space, and the epoch that names
+/// it arrives from a peer. The peer that first delivered the writer's
+/// entries established it, and another peer that learned the epoch must not
+/// be able to install its own entries as that writer's facts: the reader's
+/// state would then depend on which peer spoke first.
+///
+/// The entry is refused, the refusal has a **cause of its own**, and the
+/// reader's state does not move.
+///
+/// See RFC-0978 §The requirements, R9, R19 and R24.
+#[test]
+fn tv_0978_30_an_entry_from_another_peer_is_refused() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (_db, reader) = reader(dir.path(), "reader.db");
+
+    // The first peer delivers the writer's entries, and it establishes the
+    // writer.
+    reader
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+        .expect("the peer's entry applies");
+
+    // Another peer sends an entry under the same epoch.
+    let failure = reader
+        .apply_wal_entry_from(
+            &OTHER_PEER,
+            &insert(TABLE, WRITER, 2, "k02", "somebody else's row"),
+        )
+        .expect_err("the entry is refused");
+    assert!(
+        matches!(failure, SyncError::EntryFromAnotherPeer { .. }),
+        "the refusal has a cause of its own: {failure:?}"
+    );
+
+    // The reader's state did not move: the entry was not applied.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(
+        state.held_lsn, 1,
+        "the watermark did not move over a refused entry"
+    );
+}
+
+// ── TV-0978-31: the relay of the same entry is not a forgery ─────────────
+
+/// **TV-0978-31.** In a chain relay (A → B → C) the reader at C receives
+/// writer W's entries from B, but the epoch was established by A. A
+/// faithful relay carries **the same content**, and the reader's own record
+/// of the applied position says so — so the entry is allowed.
+///
+/// The two vectors are one requirement: an entry from a peer that did not
+/// establish the writer is refused, and a relay of the same entry is not.
+///
+/// See RFC-0978 §The requirements, R19, R20 and R24.
+#[test]
+fn tv_0978_31_a_relay_of_the_same_entry_is_allowed() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (_db, reader) = reader(dir.path(), "reader.db");
+
+    reader
+        .apply_wal_entry_from(&PEER, &insert(TABLE, WRITER, 1, "k01", "the writer's row"))
+        .expect("the peer's entry applies");
+
+    // The same entry, from another peer: a relay.
+    reader
+        .apply_wal_entry_from(
+            &OTHER_PEER,
+            &insert(TABLE, WRITER, 1, "k01", "the writer's row"),
+        )
+        .expect("a relay of the same entry is not a forgery");
+
+    // The reader still holds what it applied.
+    let state = reader
+        .held_writer_state(WRITER)
+        .expect("the reader's state is readable")
+        .expect("the reader holds the writer");
+    assert_eq!(state.held_lsn, 1, "the reader still holds what it applied");
 }

@@ -318,7 +318,12 @@ impl SyncSessionManager {
             // reader's watermark sits at that boundary.
             //
             // See RFC-0978 §The requirements, R11 and R15.
-            self.adapter.apply_wal_entry(entry)?;
+            // The peer is part of the apply: the reader's window is keyed by
+            // the writer's epoch **and** the peer that established it, and
+            // the substrate is where that window is.
+            //
+            // See RFC-0978 §The requirements, R19 and R24.
+            self.adapter.apply_wal_entry_from(&peer_id, entry)?;
             cache.insert(envelope_id, 0); // timestamp not critical for dedup
             applied += 1;
             // The peer that **establishes** a writer is the one that first

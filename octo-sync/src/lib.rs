@@ -76,6 +76,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod adapter;
+pub mod advertisement;
 pub mod carrier;
 pub mod config;
 pub mod dgp_bridge;

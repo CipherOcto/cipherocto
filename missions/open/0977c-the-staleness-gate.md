@@ -72,14 +72,17 @@ on its own. C3 has since landed — contiguity is observable — but without C2 
 no advertisement to compare against. It lands the mechanism and the **seam**; the rule
 is met when C2 lands, and the criteria that depend on it stay marked blocked.
 
-**The narrowed first cut has landed (2026-12-04).** The mechanism and the seam are in
-the tree; the comparison is not, and is not faked. **Nothing constructs the freshness
-source in production and no non-mock adapter exists in the tree**, so a registry built
-today answers `Authoritative` exactly as it did before — the gate fails **open**. That
-is deliberate: the wallet's verify path treats every non-authoritative verdict as not
-active, and a replicating node answers `Unknown` even for an unbroken hold, so wiring
-the source before C2 would deny every capability verification on that node. The seam is
-in place; the wiring waits for the number space:
+**The narrowed first cut has landed (2026-12-04), and the comparison landed with C2.**
+The mechanism, the seam and now the comparison are in the tree. **Nothing constructs
+the freshness source in production and no non-mock adapter exists in the tree**, so a
+registry built today answers `Authoritative` exactly as it did before — the gate still
+fails **open**. The reason has changed and it is narrower: the outage risk that made
+wiring dangerous is gone, because a level node now answers `Authoritative` and only a
+node that is actually behind is denied. What still blocks the wiring is that the
+advertisement record is **in memory**, so a restarted node has no advertisement and
+would answer `Unknown` — and with the wallet denying every non-authoritative verdict,
+a restart would deny every capability verification on that node until it heard from the
+writer again. The wiring therefore waits for the record to be persisted:
 
 - `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
   `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and
@@ -167,9 +170,21 @@ review:
   writer's position; a node with no writer carries none. **No envelope field,
   discriminator, framing or wire code changed** — the fields were already on the
   wire, and what changed is what they mean and who may set them.
-  **Remaining:** the fork's `own_writer` implementation, the pin bump, and — the part
-  this mission still owes — the tree-side store that records an admissible
-  advertisement and the comparison that turns it into `Stale`.
+  **Fork limb landed (2026-12-04).** The fork implements `own_writer` over the two
+  counters its engine already held, an epoch of zero meaning the node is not a
+  writer at all; the tree's pin moves to it and all 31 RFC-0978 vectors pass.
+  **The store and the comparison landed (2026-12-04).** `octo_sync::advertisement`
+  records an advertisement only when it is admissible — the writer is real, the
+  sender is the writer, and the chunk claims the writer's own tip — and
+  `HeldStateFreshness::with_advertisements` compares an unbroken hold against it:
+  a hold at or above the advertised watermark answers `Authoritative`, a hold
+  below it answers `Stale`. A relay's chunk and an empty-hold echo record nothing
+  and therefore cannot promote a behind node. **The gate now discriminates**, which
+  is what the first cut could not do.
+  **Still owed:** the record is **in memory**, so a restarted node has no
+  advertisement and answers `Unknown`; persisting it needs a data path `octo-sync`
+  does not have. And the freshness source is still not constructed in production —
+  see the wiring note below.
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.

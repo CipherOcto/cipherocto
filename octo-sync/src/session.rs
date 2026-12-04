@@ -105,6 +105,17 @@ pub struct SyncSessionManager {
     ///
     /// See RFC-0978 §The requirements, R19.
     writer_owners: Mutex<HashMap<crate::types::WriterEpoch, SyncPeerId>>,
+    /// The advertised watermarks this node has recorded, when admissible.
+    ///
+    /// The gate compares what this node **holds** of a writer against where
+    /// the writer **says** it is, and this is the second number. It is recorded
+    /// only when admissible (RFC-0978 R29): the writer is real, the sender is
+    /// the writer, and the chunk claims the writer's own tip. An inadmissible
+    /// one is not recorded at all, because recording a number in the wrong
+    /// space can promote a behind node to level.
+    ///
+    /// See RFC-0977's Rule F7 and mission `0977c`.
+    advertisements: crate::advertisement::AdvertisementStore,
 }
 
 impl SyncSessionManager {
@@ -150,6 +161,7 @@ impl SyncSessionManager {
             replay_caches: Mutex::new(ReplayCacheManager::new()),
             peers: Mutex::new(HashMap::new()),
             writer_owners,
+            advertisements: crate::advertisement::AdvertisementStore::new(),
         })
     }
 
@@ -340,6 +352,30 @@ impl SyncSessionManager {
                 .or_insert(peer_id);
         }
 
+        // The advertisement, if this chunk carries one. `is_last` is the named
+        // writer's own tip, and only the writer may set it — so a relay's chunk
+        // and an empty-hold echo carry entries and no advertisement, and the
+        // refusal is the ordinary outcome rather than an error.
+        //
+        // The sender must be the peer that established the writer: a watermark
+        // from a peer that does not serve that writer is not that writer's
+        // watermark.
+        //
+        // See RFC-0978 §The requirements, R29.
+        let is_own_writer = self
+            .adapter
+            .own_writer()?
+            .is_some_and(|own| own.writer_epoch == chunk.writer_epoch);
+        let owner_is_the_writer =
+            is_own_writer || self.writer_owner(chunk.writer_epoch) == Some(peer_id);
+        let _ = self.advertisements.record(
+            chunk.writer_epoch,
+            chunk.to_lsn,
+            peer_id,
+            is_own_writer,
+            chunk.is_last && owner_is_the_writer,
+        );
+
         // The chunk names the writer the entries belong to, and the session
         // binds the peer to that writer: the peer is the one that serves it,
         // and the reader's statement about what it holds is a statement
@@ -373,6 +409,21 @@ impl SyncSessionManager {
     /// See RFC-0978 §The requirements, R19.
     pub fn writer_owner(&self, writer_epoch: crate::types::WriterEpoch) -> Option<SyncPeerId> {
         self.writer_owners.lock().get(&writer_epoch).copied()
+    }
+
+    /// The advertisement recorded for a writer, if one was admissible.
+    ///
+    /// `None` means this node has no admissible statement of where that writer
+    /// is — which is not the same as the writer being at zero. A node that
+    /// cannot compare answers `Unknown`, and `Unknown` is never authoritative.
+    ///
+    /// See RFC-0978 §The requirements, R29, and RFC-0977's Rule F7.
+    #[must_use]
+    pub fn advertisement(
+        &self,
+        writer_epoch: crate::types::WriterEpoch,
+    ) -> Option<crate::advertisement::Advertisement> {
+        self.advertisements.get(writer_epoch)
     }
 
     /// The reader's statement of what it holds **of the writer this peer

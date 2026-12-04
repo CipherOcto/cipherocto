@@ -36,38 +36,76 @@
 //! the answer, and a caller cannot receive a record without it — and refuses to
 //! claim a comparison it cannot make.
 //!
-//! # Do not wire this before the advertisement lands
+//! # What the comparison can say, and what it still cannot
 //!
-//! **A replicating node answers `Unknown` for an unbroken hold, and `Unknown` is
-//! never authoritative.** The only production caller of `lookup_active` — the
-//! wallet's capability verification — reads through `authoritative_record()` and
-//! treats any non-authoritative verdict as `HolderNotActive`. Composed, wiring
-//! this source into a replicating registry today would deny **every** capability
-//! verification on that node: a total authorization outage, not a degradation.
+//! With an advertisement recorded for a writer, an unbroken hold **at or above**
+//! the writer's advertised tip answers `Authoritative` and one **below** it
+//! answers `Stale`. That is the discrimination the gate exists for: only a node
+//! that is actually behind is denied.
 //!
-//! That is why nothing constructs this type in production yet. The gate fails
-//! **open** — a registry built without a freshness source answers `Authoritative`
-//! — and it must keep failing open until the writer's advertisement is in the
-//! writer's own number space, at which point a level node can be told from a
-//! behind one and only the behind ones are denied. Wiring it earlier would trade
-//! a fail-open default for a fail-closed outage on every ordinary node.
+//! The advertisement is only recorded when it is admissible (RFC-0978 R29) — the
+//! writer is real, the sender is the writer, and the chunk claims the writer's
+//! own tip — so a relay's chunk and an empty-hold echo record nothing and cannot
+//! promote a behind node.
+//!
+//! **The record is in memory.** A restarted node has no advertisement, so it
+//! answers `Unknown` until it hears from a writer again, and `Unknown` is never
+//! authoritative. The only production caller of `lookup_active` — the wallet's
+//! capability verification — reads through `authoritative_record()` and treats
+//! any non-authoritative verdict as `HolderNotActive`, so a restart would deny
+//! every capability verification on that node in the meantime. That is why
+//! nothing constructs this type in production yet, and why the gate still fails
+//! **open**: a registry built without a freshness source answers `Authoritative`,
+//! exactly as before. The wiring waits for the record to be persisted.
 
 use std::sync::Arc;
 
 use octo_protocol::staleness::{FreshnessSource, Staleness};
 
 use crate::adapter::DatabaseSyncAdapter;
+use crate::types::WriterState;
 
-/// A freshness source backed by what this node holds of its writers.
+/// A freshness source backed by what this node holds of its writers, and by
+/// the advertisements it has recorded for them.
 pub struct HeldStateFreshness {
     adapter: Arc<dyn DatabaseSyncAdapter>,
+    /// The recorded advertisements, when this node has a session to record
+    /// them from. `None` means no advertisement can ever be available, so every
+    /// hold answers `Unknown`.
+    advertisements: Option<Arc<crate::advertisement::AdvertisementStore>>,
 }
 
 impl HeldStateFreshness {
-    /// Build a source over the adapter this node applies through.
+    /// Build a source over the adapter this node applies through, with no
+    /// advertisement available.
+    ///
+    /// Every unbroken hold then answers `Unknown`, because there is nothing to
+    /// compare against. This is the constructor to use while the advertisement
+    /// path is not wired, and it is deliberately **not** the one that claims
+    /// authority.
     #[must_use]
     pub fn new(adapter: Arc<dyn DatabaseSyncAdapter>) -> Self {
-        Self { adapter }
+        Self {
+            adapter,
+            advertisements: None,
+        }
+    }
+
+    /// Build a source that compares against recorded advertisements.
+    ///
+    /// With an advertisement recorded for a writer, the comparison can be made
+    /// and an unbroken hold that is **level** with the writer answers
+    /// `Authoritative` — which is the whole point of the gate: only a node that
+    /// is actually behind is denied.
+    #[must_use]
+    pub fn with_advertisements(
+        adapter: Arc<dyn DatabaseSyncAdapter>,
+        advertisements: Arc<crate::advertisement::AdvertisementStore>,
+    ) -> Self {
+        Self {
+            adapter,
+            advertisements: Some(advertisements),
+        }
     }
 }
 
@@ -99,12 +137,15 @@ impl FreshnessSource for HeldStateFreshness {
                 // withholding the hole, which is why it degrades and does not
                 // refuse.
                 Ok(Some(false)) => Staleness::Torn,
-                // An unbroken hold, a writer the adapter cannot describe, and an
-                // adapter that refuses the question are all the same here: this
-                // node cannot say whether it is behind, because there is no
-                // admissible advertisement to compare against. Saying
-                // `Authoritative` would be a claim it cannot support.
-                Ok(Some(true)) | Ok(None) | Err(_) => Staleness::Unknown,
+                // An unbroken hold: the comparison decides, and it can only be
+                // made when an admissible advertisement was recorded for this
+                // writer. Without one there is nothing to compare against, and
+                // saying `Authoritative` would be a claim this node cannot
+                // support.
+                Ok(Some(true)) => self.compare(writer),
+                // A writer the adapter cannot describe, and an adapter that
+                // refuses the question, are both ignorance.
+                Ok(None) | Err(_) => Staleness::Unknown,
             };
             verdict = verdict.worst(for_writer);
         }
@@ -112,11 +153,44 @@ impl FreshnessSource for HeldStateFreshness {
     }
 }
 
+impl HeldStateFreshness {
+    /// Compare an unbroken hold against the writer's advertised watermark.
+    ///
+    /// Both numbers are in the writer's own number space: `held_lsn` is what
+    /// this node holds, and the advertisement is where the writer says it is.
+    /// A hold at or above the advertisement is level, and a hold below it is
+    /// behind. The comparison is **only** made against a recorded advertisement,
+    /// so a node that has never heard a writer's own tip answers `Unknown`
+    /// rather than claiming to be level.
+    fn compare(&self, writer: &WriterState) -> Staleness {
+        let Some(advertisement) = self
+            .advertisements
+            .as_ref()
+            .and_then(|store| store.get(writer.writer_epoch))
+        else {
+            // Nothing admissible was ever recorded for this writer. This node
+            // cannot tell whether it is behind, and it must not guess.
+            return Staleness::Unknown;
+        };
+        if writer.held_lsn >= advertisement.writer_lsn {
+            Staleness::Authoritative
+        } else {
+            // Behind the writer's own tip: an answer from here can serve a
+            // capability the writer has since revoked. The verdict degrades
+            // rather than refusing — the registry never denies an answer, and
+            // a caller that requires authority asks someone else.
+            Staleness::Stale
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::adapter::SnapshotSegment;
+    use crate::advertisement::AdvertisementStore;
     use crate::error::SyncError;
+    use crate::identity::SyncPeerId;
     use crate::test_util::MockAdapter;
     use crate::types::{
         BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
@@ -220,6 +294,174 @@ mod tests {
             held_lsn: 42,
             holds_state: true,
         });
+        assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+    }
+
+    fn source_with(
+        adapter: &Arc<MockAdapter>,
+        store: &Arc<AdvertisementStore>,
+    ) -> HeldStateFreshness {
+        HeldStateFreshness::with_advertisements(adapter.clone(), store.clone())
+    }
+
+    /// An unbroken hold **level** with the writer's own advertised tip is
+    /// authoritative. This is what the gate exists to allow: a node that is not
+    /// behind answers normally, and only a node that is behind is denied.
+    #[test]
+    fn a_hold_level_with_the_writers_tip_is_authoritative() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+
+        let verdict = source_with(&adapter, &store).staleness();
+        assert_eq!(verdict, Staleness::Authoritative);
+        assert!(verdict.is_authoritative());
+    }
+
+    /// A hold **below** the writer's advertised tip is behind, and an answer
+    /// from a behind node can serve a capability the writer has since revoked.
+    #[test]
+    fn a_hold_below_the_writers_tip_is_stale() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 41,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+
+        let verdict = source_with(&adapter, &store).staleness();
+        assert_eq!(verdict, Staleness::Stale);
+        assert!(
+            !verdict.is_authoritative(),
+            "a node behind the writer may not answer as authoritative"
+        );
+    }
+
+    /// A hold **above** the recorded advertisement is level. The advertisement
+    /// is a watermark the writer said at some point, and a node that has since
+    /// caught up past it is not behind it.
+    #[test]
+    fn a_hold_above_the_recorded_advertisement_is_authoritative() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 50,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+
+        assert_eq!(
+            source_with(&adapter, &store).staleness(),
+            Staleness::Authoritative
+        );
+    }
+
+    /// An **inadmissible** advertisement is not recorded, so it cannot promote a
+    /// behind node. A relay's chunk carries no advertisement at all, and the node
+    /// that received only that has nothing to compare against.
+    #[test]
+    fn a_relays_chunk_cannot_promote_a_behind_node() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 1,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        // A relay's chunk: it does not claim the writer's own tip, so the
+        // advertisement is refused and nothing is recorded.
+        assert!(store
+            .record(7, 9999, SyncPeerId([2u8; 32]), false, false)
+            .is_err());
+
+        let verdict = source_with(&adapter, &store).staleness();
+        assert_eq!(
+            verdict,
+            Staleness::Unknown,
+            "a behind node must not be promoted by an inadmissible advertisement"
+        );
+        assert!(!verdict.is_authoritative());
+    }
+
+    /// A torn hold stays torn even when an advertisement says the node is level.
+    /// The advertisement is about where the writer is, and contiguity is about
+    /// what this node holds; neither answers the other's question.
+    #[test]
+    fn a_torn_hold_is_torn_whatever_the_advertisement_says() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, false);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+
+        assert_eq!(source_with(&adapter, &store).staleness(), Staleness::Torn);
+    }
+
+    /// The comparison is epoch-scoped: an advertisement for one writer says
+    /// nothing about a hold of another.
+    #[test]
+    fn an_advertisement_for_one_writer_says_nothing_about_another() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 9,
+            held_lsn: 3,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(9, true);
+        let store = Arc::new(AdvertisementStore::new());
+        // Only writer 7's tip was ever advertised.
+        store
+            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .unwrap();
+
+        assert_eq!(
+            source_with(&adapter, &store).staleness(),
+            Staleness::Unknown,
+            "writer 9 was never heard from, so this node cannot say it is level"
+        );
+    }
+
+    /// Without an advertisement store the source still refuses to claim
+    /// authority — the constructor that takes no store is the fail-safe one.
+    #[test]
+    fn a_source_with_no_advertisements_never_claims_authority() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
         assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
     }
 

@@ -28,6 +28,8 @@
 //! | `WriterStartUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `EntryInapplicable { reason }` | `E_SYNC_WAL_APPEND_FAIL` |
 //! | `EntryUnverifiable { reason }` | `E_SYNC_WAL_APPEND_FAIL` |
+//! | `PeerBindingUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
+//! | `EntryFromAnotherPeer { reason }` | `E_SYNC_AUTH_FAIL` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -36,7 +38,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 21 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 23 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -341,6 +343,48 @@ pub enum SyncError {
         /// Why the entry cannot be verified.
         reason: String,
     },
+
+    /// The adapter cannot bind a writer's epoch to the peer that established
+    /// it.
+    ///
+    /// The reader's window is keyed by the writer's epoch **and** the peer
+    /// that established it, and an adapter that cannot say which peer
+    /// established an epoch cannot keep that binding. The default
+    /// implementation of the peer-aware apply refuses rather than apply the
+    /// entry unbound: a binding that is not made is a promise the adapter
+    /// never made.
+    ///
+    /// Maps to `E_SYNC_RATE_LIMIT`, the code the other "this adapter cannot
+    /// do that" refusals map to. **No new wire code was needed and no code
+    /// value changed.**
+    ///
+    /// See RFC-0978 §The requirements, R24.
+    #[error("the peer binding is not supported: {reason}")]
+    PeerBindingUnsupported {
+        /// Why the peer binding could not be made.
+        reason: String,
+    },
+
+    /// The entry's epoch was established by **another peer**.
+    ///
+    /// One writer has one number space, and the peer that first delivered its
+    /// entries established it. A peer that learned the epoch must not be able
+    /// to install its own entries as that writer's facts: the reader's state
+    /// would then depend on which peer spoke first.
+    ///
+    /// The exception is a **relay**: an entry that carries the same content
+    /// as one already applied for that epoch is the same writer's entry
+    /// travelling onward, and a faithful relay is not a forgery.
+    ///
+    /// Maps to `E_SYNC_AUTH_FAIL`: the peer is not the one the reader bound
+    /// the epoch to, and the binding is an authorization fact.
+    ///
+    /// See RFC-0978 §The requirements, R19 and R24.
+    #[error("the entry is from another peer: {reason}")]
+    EntryFromAnotherPeer {
+        /// Why the entry was refused.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -471,6 +515,13 @@ impl From<SyncError> for WireError {
             // the code the other refusals map to: no new wire code was
             // added, and the cause travels in the reason.
             SyncError::EntryUnverifiable { .. } => WireError::WalAppendFail,
+            // The adapter cannot bind the epoch to the peer that established
+            // it: the same code the other "this adapter cannot do that"
+            // refusals use.
+            SyncError::PeerBindingUnsupported { .. } => WireError::RateLimit,
+            // The peer is not the one the epoch was bound to: the binding is
+            // an authorization fact, and the code says so.
+            SyncError::EntryFromAnotherPeer { .. } => WireError::AuthFailure,
         }
     }
 }

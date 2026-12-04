@@ -30,6 +30,7 @@
 //! `From<SyncError> for WireError` in [`crate::error`].
 
 use crate::error::SyncError;
+use crate::identity::SyncPeerId;
 use crate::types::{
     BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, ReaderRow, RowValue,
     SegmentIndex, ServedRange, SnapshotInstallOutcome, SnapshotSet, TableId, WalRange, WriterEpoch,
@@ -268,6 +269,64 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
         &self,
         entries: &[Vec<u8>],
     ) -> Result<BatchApplyOutcome, BatchApplyFailure>;
+
+    /// Apply a WAL entry that arrived **from a peer**.
+    ///
+    /// The peer is part of the apply, because the reader's window is keyed by
+    /// the writer's epoch **and** the peer that established it: one writer has
+    /// one number space, and a peer that learned the epoch must not be able
+    /// to install its own entries as that writer's facts.
+    ///
+    /// An entry for an epoch another peer established is **refused**, unless
+    /// it carries the same content as one already applied for that epoch —
+    /// which is a **relay** of the same writer's entries, and a faithful
+    /// relay is not a forgery. The refusal has a cause of its own.
+    ///
+    /// This is the path the **transport** uses. The path without a peer is
+    /// the node's own: an entry the node applies to its own log is not a
+    /// peer's entry, and nothing binds it to a peer.
+    ///
+    /// # The default implementation refuses
+    ///
+    /// An adapter that cannot bind an epoch to the peer that established it
+    /// must say so. A default that applied the entry anyway would leave the
+    /// reader's window unbound, and the guarantee R24 asks for would be a
+    /// promise the adapter never made.
+    ///
+    /// See RFC-0978 §The requirements, R19 and R24.
+    fn apply_wal_entry_from(
+        &self,
+        _peer: &SyncPeerId,
+        _entry: &[u8],
+    ) -> Result<(), SyncError> {
+        Err(SyncError::PeerBindingUnsupported {
+            reason: "this adapter cannot bind a writer's epoch to the peer that established it"
+                .to_string(),
+        })
+    }
+
+    /// Apply a **batch** of WAL entries that arrived **from a peer**.
+    ///
+    /// It is the batch's counterpart of
+    /// [`apply_wal_entry_from`](Self::apply_wal_entry_from), and it says the
+    /// same thing about the peer: the batch is the peer's, and the reader's
+    /// window binds the epoch to that peer.
+    ///
+    /// See RFC-0978 §The requirements, R11 and R24.
+    fn apply_wal_entries_from(
+        &self,
+        _peer: &SyncPeerId,
+        _entries: &[Vec<u8>],
+    ) -> Result<BatchApplyOutcome, BatchApplyFailure> {
+        Err(BatchApplyFailure {
+            applied: 0,
+            failed_at: 0,
+            error: SyncError::PeerBindingUnsupported {
+                reason: "this adapter cannot bind a writer's epoch to the peer that established it"
+                    .to_string(),
+            },
+        })
+    }
 
     /// Set the key the adapter authenticates the entries it serves and the
     /// entries it applies with.

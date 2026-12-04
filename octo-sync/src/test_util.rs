@@ -309,6 +309,17 @@ impl DatabaseSyncAdapter for MockAdapter {
         Ok(())
     }
 
+    fn apply_wal_entry_from(
+        &self,
+        _peer: &crate::identity::SyncPeerId,
+        entry: &[u8],
+    ) -> Result<(), SyncError> {
+        // The mock does not parse the entry, and it keeps no window keyed by
+        // a writer's epoch, so there is nothing to bind: the peer-aware path
+        // is the same path.
+        self.apply_wal_entry(entry)
+    }
+
     fn apply_wal_entries(
         &self,
         entries: &[Vec<u8>],

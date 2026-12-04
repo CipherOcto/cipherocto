@@ -76,12 +76,15 @@ impl Staleness {
     /// best would let a node that is level with one writer speak for another it
     /// is behind; taking the worst is an availability cost that is visible
     /// rather than silent.
+    ///
+    /// The ranking, worst last: `NeverSeen` and `Authoritative` (a caller may
+    /// act), then `Stale`, then `Torn`, then `Unknown`. **`Unknown` is the worst
+    /// verdict**, because a node that cannot tell may be behind on anything,
+    /// while a torn hold is a bounded and known defect — fill the hole and it is
+    /// gone. `NeverSeen` is not "worse than nothing": it is the absence of a
+    /// writer, so any real verdict wins over it.
     #[must_use]
     pub const fn worst(self, other: Self) -> Self {
-        // The ordering is the one the table above reads in: the later variant is
-        // the worse one. `NeverSeen` is not "worse than nothing" — it is the
-        // absence of a writer — so it is treated as authoritative for the
-        // purpose of a comparison, and any real verdict wins over it.
         match (self, other) {
             (Self::NeverSeen, other) => other,
             (other, Self::NeverSeen) => other,

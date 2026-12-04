@@ -218,9 +218,37 @@ def rfc_declared_types() -> set[str]:
     return declared
 
 
+def source_roots() -> list[Path]:
+    """Every directory whose Rust sources are landed truth.
+
+    `crates/` holds most of the workspace, but it is not all of it: `octo-sync`
+    — the substrate RFC-0862 specifies — sits at the repository root, as do
+    `octo-transport` and `quota-router`. Indexing only `crates/` made the lint
+    blind to the very crate RFC-0862 is about, so a reference to a real
+    `SyncError` variant read as a type that exists nowhere and the only
+    available "fix" was to stop naming it in the RFC. A gate that can be
+    satisfied by hiding a true fact is measuring the wrong thing.
+
+    Top-level crates are discovered by their manifest rather than hardcoded, so
+    a crate added at the root is indexed without editing this file. Discovery
+    reads `ROOT`, so `--root` still points the whole linter at a fixture corpus.
+
+    Adding symbols can only resolve references — never create one — so this is
+    monotone: widening cannot turn a green run red.
+    """
+    roots = [CRATES_ROOT]
+    if ROOT.is_dir():
+        for manifest in sorted(ROOT.glob("*/Cargo.toml")):
+            roots.append(manifest.parent)
+    return roots
+
+
 def crate_symbols() -> set[str]:
     symbols: set[str] = set()
-    for path in list(CRATES_ROOT.rglob("*.rs")) + list(CRATES_ROOT.rglob("*.cairo")):
+    paths: list[Path] = []
+    for root in source_roots():
+        paths += list(root.rglob("*.rs")) + list(root.rglob("*.cairo"))
+    for path in paths:
         if "/target/" in str(path):
             continue
         try:

@@ -57,21 +57,42 @@ impl HeldStateFreshness {
 
 impl FreshnessSource for HeldStateFreshness {
     fn staleness(&self) -> Staleness {
-        match self.adapter.held_writers() {
-            // A node that replicates nothing has no writer to be behind. The
-            // verdict is `NeverSeen` rather than `Authoritative` because the
-            // distinction is the point of the type: a caller can tell "there is
-            // no writer here" from "this node can speak for the writer". Both
-            // are authoritative, so no caller's behaviour changes.
-            Ok(writers) if writers.is_empty() => Staleness::NeverSeen,
-            // A node that holds something of a writer cannot say whether it is
-            // behind: the advertisement it would compare against is not in the
-            // writer's number space yet. Saying `Authoritative` here would be a
-            // claim this node cannot support.
-            Ok(_) => Staleness::Unknown,
-            // A node that cannot state what it holds may not claim authority.
-            Err(_) => Staleness::Unknown,
+        // A node that cannot state what it holds may not claim authority.
+        let Ok(writers) = self.adapter.held_writers() else {
+            return Staleness::Unknown;
+        };
+        // A node that replicates nothing has no writer to be behind. The verdict
+        // is `NeverSeen` rather than `Authoritative` because the distinction is
+        // the point of the type: a caller can tell "there is no writer here" from
+        // "this node can speak for the writer". Both are authoritative, so no
+        // caller's behaviour changes.
+        if writers.is_empty() {
+            return Staleness::NeverSeen;
         }
+
+        // Over the writers this node holds, the worst verdict wins: an answer
+        // that depends on rows from two writers is only as good as the worse
+        // hold.
+        let mut verdict = Staleness::Authoritative;
+        for writer in &writers {
+            let for_writer = match self.adapter.held_writer_is_contiguous(writer.writer_epoch) {
+                // A **torn** hold is the one thing this node can say for itself
+                // without an advertisement: a cut below a hole plus a fragment
+                // above it. It is a statement about this node's own state, and no
+                // peer can put it there by lying — though a peer can induce it by
+                // withholding the hole, which is why it degrades and does not
+                // refuse.
+                Ok(Some(false)) => Staleness::Torn,
+                // An unbroken hold, a writer the adapter cannot describe, and an
+                // adapter that refuses the question are all the same here: this
+                // node cannot say whether it is behind, because there is no
+                // admissible advertisement to compare against. Saying
+                // `Authoritative` would be a claim it cannot support.
+                Ok(Some(true)) | Ok(None) | Err(_) => Staleness::Unknown,
+            };
+            verdict = verdict.worst(for_writer);
+        }
+        verdict
     }
 }
 
@@ -130,13 +151,79 @@ mod tests {
     fn a_hold_that_reports_no_state_is_not_read_as_torn() {
         // `holds_state` is `is_contiguous && opening_is_attested`, and nothing
         // in the tree attests an opening — so an ordinary caught-up reader
-        // reports `false`. Reading it as torn would degrade every node.
+        // reports `false`. Reading it as torn would degrade every node. The
+        // contiguity is asked separately, and it is unbroken.
         let adapter = adapter();
         adapter.set_held_writer_state(WriterState {
             writer_epoch: 7,
             held_lsn: 42,
             holds_state: false,
         });
+        adapter.set_held_writer_contiguity(7, true);
         assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+    }
+
+    #[test]
+    fn an_unbroken_hold_is_not_torn() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+    }
+
+    #[test]
+    fn a_torn_hold_is_torn() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, false);
+        assert_eq!(source(&adapter).staleness(), Staleness::Torn);
+        assert!(!source(&adapter).staleness().is_authoritative());
+    }
+
+    #[test]
+    fn an_adapter_that_cannot_answer_contiguity_does_not_claim_a_clean_hold() {
+        // The mock answers `None` for a writer whose contiguity was never set:
+        // it holds nothing it can describe. That is not a clean hold, and it is
+        // not torn either.
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+    }
+
+    #[test]
+    fn the_worst_verdict_wins_over_two_writers() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 9,
+            held_lsn: 3,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(9, false);
+        // Level with one writer and torn on another. The answer is `Unknown`,
+        // not `Torn`: a torn hold is a **bounded, known** defect — fill the hole
+        // and it is gone — while a node that cannot compare may be behind on
+        // either writer, and `Unknown` is the verdict that says so. Taking the
+        // best would let a node speak for a writer it is behind; reporting
+        // `Torn` alone would hide the fact that the comparison was never made.
+        assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
+        assert!(!source(&adapter).staleness().is_authoritative());
     }
 }

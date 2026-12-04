@@ -4,8 +4,6 @@ ActionPayload	rfcs/draft/agents/0416-self-verifying-ai-agents.md
 ActionRecord	rfcs/draft/agents/0450-verifiable-agent-runtime.md
 ActionType	rfcs/draft/agents/0450-verifiable-agent-runtime.md
 ActivationFunction	rfcs/draft/numeric/0107-deterministic-transformer-circuit.md
-ActualDrained	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
-AdapterFailure	rfcs/accepted/networking/0870-distributed-quota-router-network.md
 AdjudicationResult	rfcs/draft/proof-systems/0650-proof-aggregation-protocol.md
 Aes256Gcm	rfcs/accepted/numeric/0102-wallet-cryptography.md
 AgentActionStub	rfcs/accepted/process/0011-octo-cli-substrate.md
@@ -170,7 +168,6 @@ DfpNeg	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpSqrt	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpSub	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpValue	rfcs/draft/networking/0854-deterministic-proof-substrate.md
-DimensionExceeded	rfcs/archived/0106-superseded-by-011x.md
 DischargeSet	rfcs/accepted/economics/0957-a1-holder-registry.md
 DischargeSet	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 DischargeSet	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md
@@ -180,7 +177,6 @@ DocumentChunk	rfcs/draft/ai-execution/0550-verifiable-rag-execution.md
 DomainCoordinatorRecord	rfcs/accepted/networking/0863p-a-domain-governed-transport.md
 DqaMicros	rfcs/accepted/process/0206-v30-value-transfer-surface.md
 DqaMicros	rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md
-DuplicateSigner	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 EmbeddingRequest	rfcs/accepted/economics/0917-dual-mode-query-router.md
 EmbeddingResponse	rfcs/accepted/economics/0917-dual-mode-query-router.md
 EmergencyRekey	rfcs/accepted/process/0013-governance-substrate.md
@@ -188,7 +184,6 @@ EncodeError	rfcs/accepted/economics/0937-prometheus-metrics-endpoint.md
 EnterpriseConfig	rfcs/accepted/economics/0917-dual-mode-query-router.md
 EnterpriseConfig	rfcs/accepted/economics/0927-router-config-extension.md
 EntryPage	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
-EnvelopeConstruction	rfcs/accepted/networking/0870-distributed-quota-router-network.md
 EpochProof	rfcs/draft/numeric/0108-deterministic-training-circuits.md
 EpochTransition	rfcs/draft/networking/0856-deterministic-route-selection.md
 ErrorKind	rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
@@ -237,7 +232,6 @@ HNSWGraph	rfcs/planned/retrieval/0916-turbohnsw-quantized-index.md
 HeaderMap	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 HistogramOpts	rfcs/accepted/economics/0937-prometheus-metrics-endpoint.md
 HistogramVec	rfcs/accepted/economics/0937-prometheus-metrics-endpoint.md
-HlcError	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 HnswIndex	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 HttpFallbackConfig	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-adapter.md
 HyperError	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md
@@ -288,7 +282,6 @@ LoadColumn	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 LoadConst	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 LoadNull	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 LogInconsistent	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
-LogicalOverflow	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 LruCache	rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md
 LruCache	rfcs/accepted/economics/0948-prompt-management.md
 LruCache	rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
@@ -326,9 +319,6 @@ MvccSnapshot	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 NaiveDate	rfcs/accepted/economics/0904-real-time-cost-tracking.md
 NegativeSqrt	rfcs/archived/0106-superseded-by-011x.md
 NetworkMetrics	rfcs/draft/networking/0843-octo-network-protocol.md
-NetworkReceiver	rfcs/accepted/networking/0863-general-purpose-network-integration.md
-NetworkReceiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md
-NetworkReceiver	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md
 NoCredentials	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-adapter.md
 NoMatchingCapability	rfcs/planned/economics/0911-capability-based-api-keys.md
 NoModels	rfcs/accepted/economics/0907-configuration-management.md
@@ -338,8 +328,6 @@ NoToken	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-adapter.md
 NodeTransportBuilder	rfcs/accepted/networking/0863p-a-domain-governed-transport.md
 NonZeroUsize	rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
 NonZeroUsize	rfcs/final/economics/0903-virtual-api-key-system.md
-NonceRecord	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
-NonceReplayed	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 NormalizedMessage	rfcs/draft/economics/0906-response-caching.md
 NormalizedRequest	rfcs/draft/economics/0906-response-caching.md
 NormalizerDivByZero	rfcs/accepted/economics/0968-reputation-registry.md
@@ -371,7 +359,6 @@ PathBuf	rfcs/accepted/process/0009-identity-management.md
 PathBuf	rfcs/accepted/process/0011-f-mesh-operations.md
 PathBuf	rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md
 PathBuf	rfcs/accepted/process/0016-audit-receipt-api.md
-PeerIdentity	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 PeerManager	rfcs/draft/networking/0843-octo-network-protocol.md
 PendingDistribution	rfcs/accepted/economics/0955-model-liquidity-layer.md
 PhoneProvided	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-adapter.md
@@ -385,7 +372,6 @@ PrevNonFinite	rfcs/accepted/economics/0968-reputation-registry.md
 PriceOracle	rfcs/accepted/economics/0955-model-liquidity-layer.md
 PriorityQueue	rfcs/archived/0103-unified-vector-sql-storage.md
 PriorityQueue	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
-ProbeResult	rfcs/accepted/numeric/0104-deterministic-floating-point.md
 PrometheusDict	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md
 PrometheusValue	rfcs/accepted/economics/0917-dual-mode-query-router.md
 ProofAnnouncement	rfcs/draft/networking/0843-octo-network-protocol.md
@@ -442,16 +428,12 @@ ReBinding	rfcs/accepted/networking/0850p-c-transport-group-binding.md
 ReaderSignatureInvalid	rfcs/accepted/economics/0968-reputation-registry.md
 RebuildHnsw	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 ReceiptUnsigned	rfcs/accepted/process/0014-settlement-substrate.md
-ReceiveContext	rfcs/accepted/networking/0863-general-purpose-network-integration.md
-ReceiveContext	rfcs/accepted/networking/0870-distributed-quota-router-network.md
-ReceiveContext	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md
 ReceiveError	rfcs/accepted/economics/0959-a1-market-delivery.md
 RecorderLifecycleCorrupted	rfcs/accepted/economics/0968-reputation-registry.md
 RecorderSignatureMissing	rfcs/accepted/economics/0968-reputation-registry.md
 RecoveryError	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 ReedSolomon	rfcs/draft/networking/0843-octo-network-protocol.md
 RelayCommitment	rfcs/draft/networking/0857-deterministic-overlay-mempool.md
-RemoteSkewExceedsCap	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 ReplayError	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 ReplayOlder	rfcs/accepted/economics/0968-reputation-registry.md
 ReplicationError	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
@@ -512,7 +494,6 @@ SetOperation	rfcs/accepted/economics/0912-stoolap-for-update-row-locking.md
 ShardAssignment	rfcs/accepted/economics/0955-model-liquidity-layer.md
 ShardEndpoint	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 ShardFraction	rfcs/accepted/economics/0955-model-liquidity-layer.md
-ShardKeyMismatch	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 ShardStatistics	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 ShareCountMismatch	rfcs/accepted/process/0009-identity-evolution-v12.md
 ShareholderCountMismatch	rfcs/accepted/process/0009-identity-evolution-v12.md
@@ -525,7 +506,6 @@ SmsCodeProvided	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-ada
 SmsCodeSent	rfcs/accepted/networking/0850ab-c-pure-rust-mtproto-telegram-adapter.md
 SnapshotCommit	rfcs/archived/0103-unified-vector-sql-storage.md
 SnapshotFragment	rfcs/draft/networking/0852-deterministic-gossip-protocol.md
-SnapshotSegment	rfcs/accepted/networking/0862-stoolap-data-sync.md
 SpecError	rfcs/accepted/economics/0957-capability-token-format.md
 SquadContention	rfcs/draft/networking/0850p-d-dc-initiated-group-creation.md
 StakeGated	rfcs/accepted/networking/0855-mission-overlay-networks.md
@@ -560,7 +540,6 @@ TeamSpend	rfcs/accepted/economics/0904-real-time-cost-tracking.md
 TextEncoder	rfcs/accepted/economics/0937-prometheus-metrics-endpoint.md
 TextSmall	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md
 ThresholdError	rfcs/accepted/process/0009-identity-evolution-v12.md
-ThresholdMismatch	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 ThresholdSignerRequired	rfcs/accepted/process/0009-identity-evolution-v12.md
 TimestampDrift	rfcs/accepted/economics/0968-reputation-registry.md
 ToParam	rfcs/accepted/storage/0201-binary-blob-type-support.md
@@ -578,7 +557,6 @@ TokenAmount	rfcs/draft/proof-systems/0650-proof-aggregation-protocol.md
 TokenLimitExceeded	rfcs/planned/economics/0911-capability-based-api-keys.md
 TokenStandard	rfcs/accepted/economics/0955-model-liquidity-layer.md
 TomlError	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md
-TooManySignatures	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 TopologyChange	rfcs/accepted/process/0013-governance-substrate.md
 TraceOp	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md
 TradeAction	rfcs/draft/agents/0416-self-verifying-ai-agents.md
@@ -588,19 +566,12 @@ TrainingConfig	rfcs/draft/numeric/0108-deterministic-training-circuits.md
 TransactionId	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
 TransferEvent	rfcs/accepted/process/0206-v30-value-transfer-surface.md
 TransportBuildError	rfcs/accepted/networking/0863p-a-domain-governed-transport.md
-TransportDiscovery	rfcs/accepted/networking/0863-general-purpose-network-integration.md
-TransportDiscovery	rfcs/accepted/networking/0863p-a-domain-governed-transport.md
-TransportError	rfcs/accepted/networking/0863-general-purpose-network-integration.md
-TransportError	rfcs/accepted/networking/0863p-a-domain-governed-transport.md
-TransportError	rfcs/accepted/networking/0870-distributed-quota-router-network.md
-TransportError	rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md
 TrustDegradation	rfcs/draft/networking/0856-deterministic-route-selection.md
 TrustGated	rfcs/accepted/networking/0855-mission-overlay-networks.md
 TrustLevelParseError	rfcs/accepted/process/0011-f-mesh-operations.md
 TurboQuantizer	rfcs/planned/retrieval/0916-turbohnsw-quantized-index.md
 TypeConversion	rfcs/draft/stoolap-fork/dqa-driver.md
 TypeMismatch	rfcs/draft/proof-systems/0651-proof-market-hierarchical-verification.md
-UnauthorizedSigner	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 UnboundQuarantined	rfcs/accepted/networking/0850p-c-transport-group-binding.md
 UnsignedEventView	rfcs/accepted/economics/0968-reputation-registry.md
 UnsupportedExpression	rfcs/accepted/storage/0204-expression-compiler-aggregate-fix.md
@@ -632,15 +603,12 @@ VirtualKeyError	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 VoteAction	rfcs/draft/agents/0416-self-verifying-ai-agents.md
 VotingMechanism	rfcs/draft/agents/0416-self-verifying-ai-agents.md
 VotingStrategy	rfcs/draft/agents/0416-self-verifying-ai-agents.md
-WalAppender	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
-WalReader	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 WalletCrypto	rfcs/accepted/economics/0959-a1-market-delivery.md
 WalletCrypto	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 WalletCrypto	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md
 WindowDefinition	rfcs/accepted/economics/0912-stoolap-for-update-row-locking.md
 WithClause	rfcs/accepted/economics/0912-stoolap-for-update-row-locking.md
 WithExportConfig	rfcs/accepted/economics/0905-observability-logging.md
-WriterElectionError	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
 X25519PublicKey	rfcs/accepted/economics/0959-a1-market-delivery.md
 X25519PublicKey	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 YouGotKicked	rfcs/draft/networking/0850p-e-kick-detection.md

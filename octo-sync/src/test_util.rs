@@ -52,6 +52,9 @@ struct MockAdapterInner {
     /// The writer state the reader holds, per writer epoch. A writer that is
     /// not in this map is one the reader holds nothing of at all.
     writer_states: Mutex<HashMap<WriterEpoch, WriterState>>,
+    /// The hold's contiguity, **separately** from `holds_state`: the mock does
+    /// not conflate them, because the real substrate does not.
+    contiguity: Mutex<HashMap<WriterEpoch, bool>>,
     /// Pause flag.
     paused: AtomicBool,
     /// The key the entries are authenticated with, when a test says so.
@@ -96,6 +99,7 @@ impl MockAdapter {
                 current_lsn: AtomicU64::new(0),
                 snapshots: Mutex::new(HashMap::new()),
                 writer_states: Mutex::new(HashMap::new()),
+                contiguity: Mutex::new(HashMap::new()),
                 paused: AtomicBool::new(false),
                 fail_at: Mutex::new(None),
                 reader_rows: Mutex::new(HashMap::new()),
@@ -152,6 +156,19 @@ impl MockAdapter {
             .writer_states
             .lock()
             .insert(state.writer_epoch, state);
+    }
+
+    /// Set whether the hold of a writer is unbroken.
+    ///
+    /// This is deliberately **separate** from `set_held_writer_state`: a hold can
+    /// be unbroken while `holds_state` is false, because nothing attests an
+    /// opening. A mock that derived one from the other would hide exactly the
+    /// conflation this method exists to break.
+    pub fn set_held_writer_contiguity(&self, writer_epoch: WriterEpoch, contiguous: bool) {
+        self.inner
+            .contiguity
+            .lock()
+            .insert(writer_epoch, contiguous);
     }
 
     /// Test-only helper: the key the adapter authenticates the entries with.
@@ -395,6 +412,13 @@ impl DatabaseSyncAdapter for MockAdapter {
         writer_epoch: WriterEpoch,
     ) -> Result<Option<WriterState>, SyncError> {
         Ok(self.inner.writer_states.lock().get(&writer_epoch).copied())
+    }
+
+    fn held_writer_is_contiguous(
+        &self,
+        writer_epoch: WriterEpoch,
+    ) -> Result<Option<bool>, SyncError> {
+        Ok(self.inner.contiguity.lock().get(&writer_epoch).copied())
     }
 
     fn held_writers(&self) -> Result<Vec<WriterState>, SyncError> {

@@ -155,6 +155,20 @@ review:
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.
+  **Tree limb landed (2026-12-04), fork limb outstanding.** RFC-0862 v1.19.0 adds
+  `held_writer_is_contiguous(writer_epoch) -> Result<Option<bool>, SyncError>` to
+  `DatabaseSyncAdapter`, with a **refusing default** (`ReaderStateUnavailable`) so
+  the pinned fork still compiles and an adapter that cannot answer never lets a
+  caller read an unanswered question as a clean hold. `HeldStateFreshness` now
+  derives the verdict per writer — `NeverSeen` for a node with no writer, `Torn`
+  when any writer's hold is not contiguous, `Unknown` otherwise — and takes the
+  **worst** over the writers it holds, because an answer that depends on rows from
+  two writers is only as good as the worse hold. `Unknown` outranks `Torn`: a torn
+  hold is a bounded, known defect, while a node that cannot compare may be behind
+  on anything. The trait now carries 20 methods, 16 of them required.
+  **Remaining:** the fork's engine accessor (`applied_keys.base(epoch)` and
+  `is_contiguous(epoch)` are already public), its `DatabaseSyncAdapter` impl, and
+  the tree's `cargo update -p stoolap` pin bump with a 31-vector re-run.
 
 Missions that build on this one:
 
@@ -207,12 +221,14 @@ land, those criteria cannot be satisfied and no vector may claim them.
 - [ ] An advertisement is recorded **only when it is admissible** — in the named
       writer's number space, from the recorded owner, and not from the summary
       until `build_summary` carries the writer's own watermark. **Blocked on C2.**
-- [ ] `lookup_active`'s return type **carries the verdict**, and a peer that is
+- [x] `lookup_active`'s return type **carries the verdict**, and a peer that is
       behind does not answer it as authoritative. Tree-only; the fork does not
-      implement `HolderRegistry`.
+      implement `HolderRegistry`. **Landed** — the wallet's caller-policy test
+      proves an unrevoked, unexpired record does not verify when the node is behind.
 - [ ] Nothing refuses: `Torn` degrades like `Stale`, and no verdict denies an
-      answer. **Blocked on C3** for the `Torn` half, which needs contiguity.
-- [ ] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
+      answer. The tree limb is landed and the verdict degrades; the `Torn` half
+      needs the **fork limb of C3** before a real substrate can report a torn hold.
+- [x] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
       authoritative.
 - [ ] The comparison is in the **substrate's** epoch space and reads nothing from
       the election's term.
@@ -224,8 +240,9 @@ land, those criteria cannot be satisfied and no vector may claim them.
 - [ ] An advertisement that **expires** degrades to `Unknown` and never restores
       `NeverSeen`; only an observed **epoch rotation** retires an epoch, and a
       retired epoch stays retired.
-- [ ] When more than one epoch contributes rows, the verdict is the **worst** over
-      them.
+- [x] When more than one epoch contributes rows, the verdict is the **worst** over
+      them. **Landed** in `HeldStateFreshness`, with `Unknown` outranking `Torn`
+      because ignorance may hide anything while a torn hold is a bounded defect.
 - [ ] A vector that the substrate or a blocking dependency does not yet meet is
       **marked blocked** with the requirement it is blocked on written in it.
 

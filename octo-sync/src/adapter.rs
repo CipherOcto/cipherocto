@@ -508,6 +508,38 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
         writer_epoch: WriterEpoch,
     ) -> Result<Option<WriterState>, SyncError>;
 
+    /// Whether the hold this reader keeps of a writer is **unbroken**.
+    ///
+    /// `held_writer_state` answers two things at once: whether the hold is
+    /// contiguous, and whether the run's **opening was attested**. The two are
+    /// not the same question, and the second is not a statement about the
+    /// reader's state: nothing in the tree attests an opening today, so a
+    /// caught-up, unbroken reader reports `holds_state == false` and a caller
+    /// that read it as a torn state would degrade every ordinary node.
+    ///
+    /// This method asks only the first question, so a **torn** hold — a cut
+    /// below a hole plus a fragment above it — can be told from an ordinary one.
+    ///
+    /// `Ok(None)` means the reader holds **nothing** of that writer. `Ok(true)`
+    /// means the hold is unbroken, and `Ok(false)` means it is torn.
+    ///
+    /// The default implementation **refuses**, with
+    /// [`SyncError::ReaderStateUnavailable`]: an adapter that cannot answer must
+    /// say so rather than let a caller read an unanswered question as a clean
+    /// hold. The default exists so the trait's addition does not break an
+    /// adapter that has not caught up — and it is loud, so the gap is visible
+    /// rather than silent.
+    ///
+    /// See RFC-0977's Rule F7 and mission `0977c`.
+    fn held_writer_is_contiguous(
+        &self,
+        _writer_epoch: WriterEpoch,
+    ) -> Result<Option<bool>, SyncError> {
+        Err(SyncError::ReaderStateUnavailable {
+            reason: "this adapter does not expose the hold's contiguity".to_string(),
+        })
+    }
+
     /// The writers this node holds something of, and what it holds of each.
     ///
     /// The statement is **per writer**, and a node can hold more than one: a

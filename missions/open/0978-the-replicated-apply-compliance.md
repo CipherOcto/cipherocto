@@ -1,6 +1,6 @@
 ---
 name: 0978-the-replicated-apply-compliance
-description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-five test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
+description: "The substrate's apply path drops rows silently, applies them in no order, addresses them by physical slot, and serves a peer a range with a hole in it and no error. RFC-0978 states twenty-eight requirements that close thirty-nine defects, and this mission is the proof that the substrate meets them: the twenty-seven test vectors, the adapter API they need, and the fork's own suite's inverted assertion. RFC-0978 is Accepted, and the substrate's work is external: the mission is open, and what remains is the substrate's compliance."
 metadata:
   node_type: mission
   type: implementation
@@ -20,7 +20,7 @@ metadata:
 > rather than about the tree.
 >
 > What it moved to `open` with is the substrate's compliance, and the ledger names
-> what is still owed: **R24, R26 and R27**. The mission's twenty-five vectors
+> what is still owed: **R24 and R26**. The mission's twenty-seven vectors
 > are all executed, and none is blocked.
 
 ## Status
@@ -99,28 +99,45 @@ table said the keys below the opening are not reported missing, and R23 says the
 below an opening the reader merely received must be named as missing. R23 governs,
 and the disagreement is written down rather than papered over.
 
-**All twenty-five vectors are executed, and none is blocked.**
+**All twenty-seven vectors are executed, and none is blocked.**
 
-**What remains owed** is the requirements the ledger names: **R24, R26 and R27** —
-and they are not three independent pieces of work.
+**R27's inapplicable entry landed (2026-12-03, later still).** A replicated delete
+for a key the reader never received was refused, and the refusal was permanent: the
+writer's deletion was unreachable at the reader, and the reader's watermark never
+advanced past it. The reader's run was held open over an entry that could never be
+applied.
 
-- **R27 — the record of an entry that can never be applied** is now first, and it
-  builds on R23. A delete for a key the reader never received is permanently
-  inapplicable only when the reader knows the key is below the writer's start; with
-  the attested opening the reader can tell "the writer's log does not go back that
-  far" from "I have not received it yet", so the position can be recorded as
-  inapplicable instead of staying a hole that holds the run open.
-- **R26 — the retained record of an applied position** is the equivocation window: it
-  is in memory, a restart forgets every position, and the window is smaller than the
-  range the peer may send. The reader's own log holds the relayed entries, so the
-  record can be rebuilt from there — the way the watermark is — and kept for as long
-  as the peer may send those positions.
+The reader now tells the two apart. An entry that names a row the reader does not
+hold **and may not hold** — one the writer's run will never create, because the run
+begins above it — is **permanently inapplicable**: the position is consumed, it is
+recorded as inapplicable, it is not named as a hole, and the reader does not ask for
+it again. The refusal has a **cause of its own**, so a peer can tell it from a
+missing entry: a missing entry may arrive and is asked for again, and one that can
+never be applied is not.
+
+What the reader may not hold it knows from R23 — the opening is a cut the writer
+attested — and the point is written down, so a restart keeps it and the recovery
+reaches the same decision from the reader's own log. **TV-0978-26 and TV-0978-27
+are added**, and they are the two halves: the delete is consumed and the run is not
+held open, and the same delete without the attested opening is a hole that is asked
+for again.
+
+**What remains owed** is the requirements the ledger names: **R24 and R26** — and
+they are not two independent pieces of work.
+
+- **R26 — the retained record of an applied position** is now first. It is the
+  equivocation window: it is in memory, a restart forgets every position, and the
+  window is smaller than the range the peer may send. The reader's own log holds
+  the relayed entries, so the record can be rebuilt from there — the way the
+  watermark is — and kept for as long as the peer may send those positions. R27's
+  work showed the way: the reader's log is what a restart reads, and the point the
+  writer published is written down beside it.
 - **R24 — the binding of an epoch to the peer that established it** is the
   transport's half: the epoch arrives from the peer and the substrate's window is
   keyed by the epoch alone. The binding belongs in the contract and in the
   substrate's window, and it cannot be fixed in the substrate alone.
 
-**The order is therefore R27, then R26 and R24.**
+**The order is therefore R26, then R24.**
 
 **The substrate's first slice has landed (2026-11-29).** It closes four of RFC-0978's
 twenty-eight requirements: the apply now **reports** what it refused instead of
@@ -316,6 +333,13 @@ Missions that must be completed before this one:
       opening is **attested**, the reader reports that it holds the writer's state,
       and the keys below the opening are the writer's retired history, not the
       reader's holes. **R23's second half.**
+- [x] The writer published where its run starts, and the run carries a delete for a
+      row the reader never held: the delete can **never** be applied, the position is
+      consumed, the refusal has a cause of its own, and the run is not held open.
+      **R27's first half.**
+- [x] The reader joined the run at a key nothing attested, and the run carries the
+      same delete: the delete may still be applied, the position is a hole, it is
+      asked for again, and the watermark stays below it. **R27's second half.**
 - [x] Every vector that the substrate does not yet meet is **marked as blocked** with
       the requirement it is blocked on written in it.
 - [x] `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`

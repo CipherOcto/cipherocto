@@ -27,6 +27,7 @@
 //! | `SnapshotInstallUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `WriterStartUnsupported { reason }` | `E_SYNC_RATE_LIMIT` |
 //! | `EntryInapplicable { reason }` | `E_SYNC_WAL_APPEND_FAIL` |
+//! | `EntryUnverifiable { reason }` | `E_SYNC_WAL_APPEND_FAIL` |
 
 use crate::state::{SyncLifecycle, TransitionTrigger};
 use crate::types::Lsn;
@@ -35,7 +36,7 @@ use thiserror::Error;
 /// Internal error enum returned by [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter)
 /// methods.
 ///
-/// 18 variants. The cipherocto sync engine maps these to wire-level error codes
+/// 21 variants. The cipherocto sync engine maps these to wire-level error codes
 /// via [`From<SyncError> for WireError`].
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum SyncError {
@@ -310,6 +311,36 @@ pub enum SyncError {
         /// Why the entry can never be applied.
         reason: String,
     },
+
+    /// The entry sits at a position whose **identity** the reader no longer
+    /// holds.
+    ///
+    /// The reader keeps the identity of every position it applied for as
+    /// long as the writer may serve that position, and the identity is what
+    /// tells a **replay** from an **equivocation**. Below the reader's
+    /// retention floor the writer will not serve the position again, so the
+    /// reader released the identity — and an entry that arrives there cannot
+    /// be checked against anything.
+    ///
+    /// The reader refuses the entry rather than applying it: an entry it
+    /// cannot verify is an entry it cannot honestly hold.
+    ///
+    /// This cause is **distinguishable** from every other refusal: an entry
+    /// that is missing may arrive later and is asked for again, an entry that
+    /// can never be applied is not, and an entry that cannot be verified is
+    /// not one the reader will ever hold.
+    ///
+    /// Maps to `E_SYNC_WAL_APPEND_FAIL`, the code the other refusals map
+    /// to: **no new wire code was needed and no code value changed**. What
+    /// the wire carries is the cause in the reason, and the code says that
+    /// the entry was refused.
+    ///
+    /// See RFC-0978 §The requirements, R9 and R26.
+    #[error("the entry cannot be verified: {reason}")]
+    EntryUnverifiable {
+        /// Why the entry cannot be verified.
+        reason: String,
+    },
 }
 
 /// Wire-level error code (the codes defined in RFC-0862 §Error Handling).
@@ -436,6 +467,10 @@ impl From<SyncError> for WireError {
             // to the code the other refusals map to: no new wire code was
             // added, and the cause travels in the reason.
             SyncError::EntryInapplicable { .. } => WireError::WalAppendFail,
+            // An entry that cannot be verified is a refusal, and it maps to
+            // the code the other refusals map to: no new wire code was
+            // added, and the cause travels in the reason.
+            SyncError::EntryUnverifiable { .. } => WireError::WalAppendFail,
         }
     }
 }
@@ -612,6 +647,19 @@ mod tests {
         // code set is frozen — and the cause travels in the reason.
         let err = SyncError::EntryInapplicable {
             reason: "the delete names a row the reader does not hold and may not hold".to_string(),
+        };
+        assert_eq!(WireError::from(err), WireError::WalAppendFail);
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_verified_reaches_the_backend_code() {
+        // The cause is a cause of its own: an entry whose position the
+        // reader can no longer check is not an entry that is missing, and
+        // not one that can never be applied. The wire code is the one the
+        // other refusals use — no new code was added, and RFC-0862's code
+        // set is frozen — and the cause travels in the reason.
+        let err = SyncError::EntryUnverifiable {
+            reason: "the reader no longer holds the identity of that position".to_string(),
         };
         assert_eq!(WireError::from(err), WireError::WalAppendFail);
     }

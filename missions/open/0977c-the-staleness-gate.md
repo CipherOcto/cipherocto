@@ -89,12 +89,14 @@ behind node. `the_staleness_gate_survives_a_restart` proves the verdict outlives
 process. **TV-0977-10 is executed**, because its stated reason — "the registry has no
 watermark to compare" — stopped being true.
 
-**Nothing constructs the source in production**, and the reason is now **C4**, not the
-record's persistence (which landed). C4 was restated the same day it was found: it is
-not a substrate defect but a **per-node table on the replication path**, which the
-sync allowlist forbids and its lint cannot see. The gate fails **open** until C4 is
-fixed: a registry built without a freshness source answers `Authoritative`, exactly
-as before.
+**Nothing constructs the source in production**, and the reason is no longer C4 —
+which has **landed** on both sides. The remaining reason is that **no crate in the
+tree can compose a session and a registry**: `octo-network` owns the session and
+does not depend on `octo-ident-storage`, and `octo-ident-storage` has `octo-sync`
+only as a **dev-dependency**, so every `SyncSessionManager::new` site in the tree
+is a test. Creating the crate that owns both is a Layer C / RFC-level decision,
+not a mission-level one. The gate fails **open** until then: a registry built
+without a freshness source answers `Authoritative`, exactly as before.
 
 - `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
   `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and

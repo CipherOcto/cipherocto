@@ -155,7 +155,7 @@ review:
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.
-  **Tree limb landed (2026-12-04), fork limb outstanding.** RFC-0862 v1.19.0 adds
+  **Tree limb landed (2026-12-04).** RFC-0862 v1.19.0 adds
   `held_writer_is_contiguous(writer_epoch) -> Result<Option<bool>, SyncError>` to
   `DatabaseSyncAdapter`, with a **refusing default** (`ReaderStateUnavailable`) so
   the pinned fork still compiles and an adapter that cannot answer never lets a
@@ -166,9 +166,12 @@ review:
   two writers is only as good as the worse hold. `Unknown` outranks `Torn`: a torn
   hold is a bounded, known defect, while a node that cannot compare may be behind
   on anything. The trait now carries 20 methods, 16 of them required.
-  **Remaining:** the fork's engine accessor (`applied_keys.base(epoch)` and
-  `is_contiguous(epoch)` are already public), its `DatabaseSyncAdapter` impl, and
-  the tree's `cargo update -p stoolap` pin bump with a 31-vector re-run.
+  **Fork limb landed (2026-12-04).** The engine answers the question alone —
+  `None` for a writer the reader holds nothing of, `Some(false)` for a torn hold —
+  and the fork's adapter implements the trait method over it. The node's own
+  writer is answered the way `held_writer_state` answers it, because the node
+  holds its own writer's entries by writing them. The tree's `stoolap` pin moves
+  to the fork commit, and all **31** RFC-0978 compliance vectors pass against it.
 
 Missions that build on this one:
 
@@ -225,9 +228,9 @@ land, those criteria cannot be satisfied and no vector may claim them.
       behind does not answer it as authoritative. Tree-only; the fork does not
       implement `HolderRegistry`. **Landed** — the wallet's caller-policy test
       proves an unrevoked, unexpired record does not verify when the node is behind.
-- [ ] Nothing refuses: `Torn` degrades like `Stale`, and no verdict denies an
-      answer. The tree limb is landed and the verdict degrades; the `Torn` half
-      needs the **fork limb of C3** before a real substrate can report a torn hold.
+- [x] Nothing refuses: `Torn` degrades like `Stale`, and no verdict denies an
+      answer. **Landed on both sides** — the tree's verdict degrades, and the
+      fork's engine now reports a torn hold on its own.
 - [x] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
       authoritative.
 - [ ] The comparison is in the **substrate's** epoch space and reads nothing from

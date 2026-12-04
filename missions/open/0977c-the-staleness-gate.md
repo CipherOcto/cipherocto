@@ -35,8 +35,10 @@ peer that knows it is behind, and a peer that says so instead of answering.
 - **The session's tracker advances.** `LsnTracker` moves on the LSN ack, and the
   watermark it holds is per peer. RFC-0977's note that it "exists but is never
   advanced" was true when it was written and is not true now.
-- **The tracker is not persisted.** It lives in the session manager, in memory. A
-  restart loses it, and Rule S10 names the persistence explicitly.
+- **The advertised watermark is not kept.** The summary response carries it and the
+  chunk carries `to_lsn`, and both are decoded for the anti-entropy comparison — the
+  watermark is **logged**, not held — so there is nothing to compare the reader's hold
+  against, and a peer cannot say whether it is behind.
 - **The writer advertises its watermark.** The summary carries `lsn_watermark` and the
   WAL tail chunk carries `to_lsn`, and Rule S10 names those as the fields the peer
   takes it from. **But the peer does not keep it**: the summary response is decoded
@@ -75,9 +77,10 @@ Missions that build on this one:
 
 ### In Scope
 
-- **The per-peer watermark's persistence.** The tracked writer-LSN survives a restart.
-  Where it is written down is this mission's decision, and the RFC names the fields it
-  is taken from: the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark`.
+- **The advertised watermark's tracking and persistence.** The peer holds, per writer,
+  where the **writer** says it is — from the WAL tail chunk's `to_lsn` and the
+  summary's `lsn_watermark` — and keeps it across a restart. Where it is written down
+  is this mission's decision.
 - **The staleness gate.** A peer whose tracked writer-LSN is behind the writer's
   advertised watermark does not answer `lookup_active` as authoritative: it refuses, or
   it marks the answer stale. Which of the two is this mission's decision, and the
@@ -102,9 +105,9 @@ Missions that build on this one:
 
 ## Acceptance Criteria
 
-- [ ] The tracked writer-LSN **survives a restart**: a node that restarts still knows
-      which writer position it holds, and still knows the writer's advertised
-      watermark.
+- [ ] The writer's advertised watermark **survives a restart**: a node that restarts
+      still knows where the writer said it was, and can still compare it with the hold
+      it keeps of that writer.
 - [ ] The writer's **advertised** watermark is taken from the **protocol's own
       fields** — the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark` — and
       not from the adapter's local LSN counter, which counts this node's own writes

@@ -553,10 +553,12 @@ local LSN counter is not it.
 > LSN range, and that the session's LSN tracker exists but is never advanced. Both were
 > true when it was written; neither is true now. The reader's apply path tracks the
 > **writer's** keys and persists them across restarts (RFC-0978's R14 and R17), and
-> the session's tracker advances on the LSN ack. What is still unmet is the
-> **cipherocto-side** limb the requirement names: the per-peer tracker is in memory,
-> so a peer cannot say whether it is behind the writer's advertised watermark — which
-> is exactly what Rule F7 compares. Mission `0977c` carries that limb and the gate.
+> the session's tracker advances on the LSN ack. What is still unmet is the other half
+> of the comparison Rule F7 makes: the peer does not **hold** the writer's advertised
+> watermark. The summary response carries it and the chunk carries `to_lsn`, and both
+> are decoded for the anti-entropy comparison — the watermark is logged, not kept — so
+> there is nothing to compare the reader's hold against, and a peer cannot say whether
+> it is behind. Mission `0977c` carries that half and the gate.
 
 ### Data Structures
 

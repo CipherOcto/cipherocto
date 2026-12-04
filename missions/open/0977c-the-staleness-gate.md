@@ -30,8 +30,8 @@ peer that knows it is behind, and a peer that says so instead of answering.
 **The two decisions this mission left open are taken (2026-12-04)**, on the
 fault-tolerance analysis in
 [`docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md`](../../docs/investigations/2026-12-04-the-staleness-gate-fault-tolerance.md)
-and its adversarial review in
-[`docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`](../../docs/reviews/2026-12-04-staleness-gate-adversarial-review.md):
+and its adversarial review, which this repository keeps as a local artifact
+(`docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`, not committed):
 
 - **A stale answer is marked, and the advertisement can only ever degrade an
   answer — never deny one.** The fields that carry the advertisement are plaintext,

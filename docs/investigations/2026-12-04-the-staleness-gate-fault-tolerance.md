@@ -397,5 +397,13 @@ manipulation of an honest peer:
 
 ## 10. Adversarial review
 
-The review rounds, their lenses, findings and dispositions are recorded in
-[`docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`](../reviews/2026-12-04-staleness-gate-adversarial-review.md).
+The review rounds, their lenses, findings and dispositions are recorded in a
+review artifact, `docs/reviews/2026-12-04-staleness-gate-adversarial-review.md`.
+This repository does not commit review scratchpads, so that file is local to the
+machine that produced it; the findings that changed this analysis are folded into
+the sections above, and §8 names what they changed.
+
+**The review was not independent.** All six lens reviewers were to be separate
+agents; all six terminated on the platform's token limit before producing findings,
+so the rounds were run by this analysis's own author. A second independent pass is
+still owed, and the severities in the artifact are one reviewer's.

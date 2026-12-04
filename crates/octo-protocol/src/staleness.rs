@@ -183,4 +183,69 @@ mod tests {
         assert_eq!(Staleness::Unknown.to_string(), "unknown");
         assert_eq!(Staleness::NeverSeen.to_string(), "never-seen");
     }
+
+    /// The ranking is a **total order**, and `worst` is the whole of it. A
+    /// reordering of the match arms would silently change which verdict a
+    /// multi-writer answer carries, so every pair is pinned rather than the
+    /// handful the behavioural tests happen to reach.
+    ///
+    /// The order, best first: `NeverSeen` and `Authoritative` (a caller may
+    /// act), then `Stale`, then `Torn`, then `Unknown`.
+    #[test]
+    fn every_pair_of_the_ranking_is_pinned() {
+        // Rank, best first. `NeverSeen` sits below `Authoritative` so that a
+        // real verdict wins over the absence of a writer, which is what the
+        // implementation's first two arms say.
+        const ORDER: [Staleness; 5] = [
+            Staleness::NeverSeen,
+            Staleness::Authoritative,
+            Staleness::Stale,
+            Staleness::Torn,
+            Staleness::Unknown,
+        ];
+
+        // Expected: whichever of the two sits later in the ranking.
+        let expected = |a: Staleness, b: Staleness| {
+            let ia = ORDER.iter().position(|v| *v == a).unwrap();
+            let ib = ORDER.iter().position(|v| *v == b).unwrap();
+            ORDER[ia.max(ib)]
+        };
+
+        for a in ORDER {
+            for b in ORDER {
+                assert_eq!(
+                    a.worst(b),
+                    expected(a, b),
+                    "worst({a:?}, {b:?}) must be the worse of the two"
+                );
+                // Commutative, so the fold over writers is order-independent.
+                assert_eq!(a.worst(b), b.worst(a), "worst must be commutative");
+            }
+        }
+    }
+
+    /// The fold over writers relies on associativity: a verdict taken over
+    /// three writers must not depend on the order they were folded in.
+    #[test]
+    fn the_worst_of_three_does_not_depend_on_the_order() {
+        const VARIANTS: [Staleness; 5] = [
+            Staleness::NeverSeen,
+            Staleness::Authoritative,
+            Staleness::Stale,
+            Staleness::Torn,
+            Staleness::Unknown,
+        ];
+        for a in VARIANTS {
+            for b in VARIANTS {
+                for c in VARIANTS {
+                    let left = a.worst(b).worst(c);
+                    let right = a.worst(b.worst(c));
+                    assert_eq!(
+                        left, right,
+                        "worst must be associative over {a:?} {b:?} {c:?}"
+                    );
+                }
+            }
+        }
+    }
 }

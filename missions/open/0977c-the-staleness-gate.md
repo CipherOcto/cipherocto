@@ -68,12 +68,18 @@ part that is sound on its own:
   it cannot compare.
 
 **What this first cut does not do, stated plainly:** it does **not** satisfy Rule F7
-on its own. Without C3 there is no torn signal, and without C2 there is no
-advertisement to compare against. It lands the mechanism and the wiring; the rule is
-met when C2 and C3 land, and the criteria that depend on them stay marked blocked.
+on its own. C3 has since landed — contiguity is observable — but without C2 there is
+no advertisement to compare against. It lands the mechanism and the **seam**; the rule
+is met when C2 lands, and the criteria that depend on it stay marked blocked.
 
-**The narrowed first cut has landed (2026-12-04).** The mechanism and the wiring
-are in the tree; the comparison is not, and is not faked:
+**The narrowed first cut has landed (2026-12-04).** The mechanism and the seam are in
+the tree; the comparison is not, and is not faked. **Nothing constructs the freshness
+source in production and no non-mock adapter exists in the tree**, so a registry built
+today answers `Authoritative` exactly as it did before — the gate fails **open**. That
+is deliberate: the wallet's verify path treats every non-authoritative verdict as not
+active, and a replicating node answers `Unknown` even for an unbroken hold, so wiring
+the source before C2 would deny every capability verification on that node. The seam is
+in place; the wiring waits for the number space:
 
 - `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
   `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and
@@ -228,9 +234,11 @@ land, those criteria cannot be satisfied and no vector may claim them.
       behind does not answer it as authoritative. Tree-only; the fork does not
       implement `HolderRegistry`. **Landed** — the wallet's caller-policy test
       proves an unrevoked, unexpired record does not verify when the node is behind.
-- [x] Nothing refuses: `Torn` degrades like `Stale`, and no verdict denies an
-      answer. **Landed on both sides** — the tree's verdict degrades, and the
-      fork's engine now reports a torn hold on its own.
+- [x] The **registry** never refuses: `Torn` degrades like `Stale`, and no verdict
+      denies an answer. **Landed on both sides** — the tree's verdict degrades, and the
+      fork's engine now reports a torn hold on its own. A caller that requires
+      authority denies, and that is the caller's policy: the wallet reads through
+      `authoritative_record` and treats anything else as not active.
 - [x] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
       authoritative.
 - [ ] The comparison is in the **substrate's** epoch space and reads nothing from
@@ -259,7 +267,7 @@ land, those criteria cannot be satisfied and no vector may claim them.
 **Neither type is defined by RFC-0977.** The earlier version of this table claimed
 both as RFC types; they are not, and defining them is part of blocking dependency
 C1. The verdict type should live in `octo-protocol`, which both `octo-cap-macaroon`
-and `octo-sync` already depend on.
+and `octo-sync` depend on.
 
 ## Implementation Guide
 

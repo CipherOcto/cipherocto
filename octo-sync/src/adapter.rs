@@ -65,30 +65,31 @@ pub struct SnapshotSegment {
 /// | [`current_lsn`](Self::current_lsn) | both | Monotonic LSN counter |
 /// | [`apply_wal_entry`](Self::apply_wal_entry) | reader | Idempotent WAL apply |
 /// | [`apply_wal_entries`](Self::apply_wal_entries) | reader | Batch apply, all-or-nothing or bounded by the first failure |
+/// | [`apply_wal_entry_from`](Self::apply_wal_entry_from) | reader | Apply one entry, binding the peer that established its epoch (refusing default) |
+/// | [`apply_wal_entries_from`](Self::apply_wal_entries_from) | reader | The batch form of the peer-aware apply (refusing default) |
 /// | [`set_integrity_key`](Self::set_integrity_key) | both | The key the entries are authenticated with |
 /// | [`read_snapshot_segment`](Self::read_snapshot_segment) | reader | Merkle tree descent |
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
-/// | [`install_snapshot`](Self::install_snapshot) | reader | Install a snapshot set into a live reader |
+/// | [`install_snapshot`](Self::install_snapshot) | reader | Install a snapshot set into a live reader (refusing default) |
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
+/// | [`held_writer_is_contiguous`](Self::held_writer_is_contiguous) | reader | Whether that hold is unbroken (refusing default) |
 /// | [`held_writers`](Self::held_writers) | both | The writers this node holds |
-/// | [`reader_row`](Self::reader_row) | reader | The row the reader holds under a key |
-/// | [`note_writer_start`](Self::note_writer_start) | reader | The attested opening of a writer's run |
+/// | [`reader_row`](Self::reader_row) | reader | The row the reader holds under a key (refusing default) |
+/// | [`note_writer_start`](Self::note_writer_start) | reader | The attested opening of a writer's run (refusing default) |
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// 17 methods total: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor +
-/// 1 RFC-0978 batch apply + 1 RFC-0978 integrity key + 1 RFC-0978 held-writers
-/// claim + 1 RFC-0978 reader-state read + 1 RFC-0978 snapshot install +
-/// 1 RFC-0978 attested opening + 1 backpressure + 2 auxiliary. The default no-op `set_paused` allows
-/// databases that don't support writer-side pause to opt out; the cipherocto
-/// sync engine falls back to per-peer rate-limiting. The default refusing
-/// `reader_row` allows an adapter that cannot yet state what the reader holds
-/// to say so rather than answer it with an empty row, and the default
-/// refusing `install_snapshot` allows an adapter that cannot install a
-/// snapshot to say so rather than report an installation that did not
-/// happen. The other 13 are required.
+/// **20 methods total: 13 required, 7 with defaults.** The defaults are
+/// `set_paused` (a no-op, so a database without writer-side pause can opt out
+/// and the cipherocto sync engine falls back to per-peer rate-limiting), and six
+/// **refusals** — `apply_wal_entry_from`, `apply_wal_entries_from`,
+/// `install_snapshot`, `reader_row`, `note_writer_start` and
+/// `held_writer_is_contiguous` — each of which lets an adapter that cannot
+/// answer say so rather than let a caller read an unanswered question as a
+/// clean one. An added method with a refusing default never breaks an adapter
+/// that has not caught up.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
 

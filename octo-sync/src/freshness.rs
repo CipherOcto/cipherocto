@@ -14,8 +14,9 @@
 //!
 //! | This node holds                        | Verdict          | Why                                                                 |
 //! | --------------------------------------- | ---------------- | ------------------------------------------------------------------- |
-//! | no writer at all                        | `Authoritative`  | there is no writer it could be behind                                |
-//! | something of one or more writers        | `Unknown`        | it cannot tell whether it is behind — see below                      |
+//! | no writer at all                        | `NeverSeen`      | there is no writer it could be behind                                |
+//! | a hold of some writer that is **torn**  | `Torn`           | a cut below a hole plus a fragment above it — a bounded, known defect |
+//! | an unbroken hold of some writer         | `Unknown`        | it cannot tell whether it is behind — see below                      |
 //! | the substrate cannot answer             | `Unknown`        | a node that cannot state what it holds may not claim authority       |
 //!
 //! **`Unknown` is the honest answer for a replicating node today, and it is not
@@ -31,10 +32,25 @@
 //!   an opening, so a caught-up reader reports `holds_state == false` forever.
 //!   Reading it as a torn-state signal would refuse every ordinary node.
 //!
-//! So the first cut lands the **mechanism** — the verdict travels on the answer,
-//! and a caller cannot receive a record without it — and refuses to claim a
-//! comparison it cannot make. A caller that needs authority asks someone else
-//! until the two gaps are closed.
+//! So the first cut lands the **mechanism and the seam** — the verdict travels on
+//! the answer, and a caller cannot receive a record without it — and refuses to
+//! claim a comparison it cannot make.
+//!
+//! # Do not wire this before the advertisement lands
+//!
+//! **A replicating node answers `Unknown` for an unbroken hold, and `Unknown` is
+//! never authoritative.** The only production caller of `lookup_active` — the
+//! wallet's capability verification — reads through `authoritative_record()` and
+//! treats any non-authoritative verdict as `HolderNotActive`. Composed, wiring
+//! this source into a replicating registry today would deny **every** capability
+//! verification on that node: a total authorization outage, not a degradation.
+//!
+//! That is why nothing constructs this type in production yet. The gate fails
+//! **open** — a registry built without a freshness source answers `Authoritative`
+//! — and it must keep failing open until the writer's advertisement is in the
+//! writer's own number space, at which point a level node can be told from a
+//! behind one and only the behind ones are denied. Wiring it earlier would trade
+//! a fail-open default for a fail-closed outage on every ordinary node.
 
 use std::sync::Arc;
 
@@ -99,8 +115,13 @@ impl FreshnessSource for HeldStateFreshness {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::SnapshotSegment;
+    use crate::error::SyncError;
     use crate::test_util::MockAdapter;
-    use crate::types::WriterState;
+    use crate::types::{
+        BatchApplyFailure, BatchApplyOutcome, Lsn, MissionId, NodeId, SegmentIndex, ServedRange,
+        TableId, WalRange, WriterEpoch, WriterState,
+    };
 
     fn adapter() -> Arc<MockAdapter> {
         Arc::new(MockAdapter::new([0x11; 32], [0x22; 32]))
@@ -225,5 +246,144 @@ mod tests {
         // `Torn` alone would hide the fact that the comparison was never made.
         assert_eq!(source(&adapter).staleness(), Staleness::Unknown);
         assert!(!source(&adapter).staleness().is_authoritative());
+    }
+
+    /// An adapter that answers what it can and **refuses** the rest, without
+    /// overriding [`DatabaseSyncAdapter::held_writer_is_contiguous`].
+    ///
+    /// `MockAdapter` overrides that method and can never return `Err`, so
+    /// without this the trait's refusing default — and the two `Err` arms of
+    /// [`HeldStateFreshness::staleness`] — would be untested. The default is
+    /// the whole reason an adapter that has not caught up still compiles, so
+    /// "it refuses" has to be a test and not an inspection.
+    struct RefusingAdapter {
+        writers: Result<Vec<WriterState>, &'static str>,
+    }
+
+    impl RefusingAdapter {
+        fn unable_to_state_what_it_holds() -> Self {
+            Self {
+                writers: Err("this adapter cannot state what it holds"),
+            }
+        }
+    }
+
+    fn refusing(writers: Result<Vec<WriterState>, &'static str>) -> HeldStateFreshness {
+        HeldStateFreshness::new(Arc::new(RefusingAdapter { writers }))
+    }
+
+    impl DatabaseSyncAdapter for RefusingAdapter {
+        fn read_wal_range(
+            &self,
+            _writer_epoch: WriterEpoch,
+            _from_lsn: Lsn,
+            _to_lsn: Lsn,
+        ) -> Result<ServedRange, SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn read_wal_range_with_gaps(
+            &self,
+            _writer_epoch: WriterEpoch,
+            _from_lsn: Lsn,
+            _to_lsn: Lsn,
+        ) -> Result<WalRange, SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn current_lsn(&self) -> Result<Lsn, SyncError> {
+            Ok(0)
+        }
+
+        fn apply_wal_entry(&self, _entry: &[u8]) -> Result<(), SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn apply_wal_entries(
+            &self,
+            _entries: &[Vec<u8>],
+        ) -> Result<BatchApplyOutcome, BatchApplyFailure> {
+            Err(BatchApplyFailure {
+                applied: 0,
+                failed_at: 0,
+                error: SyncError::BackendNotReady("not this test".into()),
+            })
+        }
+
+        fn set_integrity_key(&self, _key: [u8; 32]) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn read_snapshot_segment(
+            &self,
+            _table_id: TableId,
+            _segment_index: SegmentIndex,
+        ) -> Result<Option<SnapshotSegment>, SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn write_snapshot_segment(
+            &self,
+            _table_id: TableId,
+            _segment_index: SegmentIndex,
+            _payload: &[u8],
+        ) -> Result<(), SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn regenerate_snapshot(&self, _table_id: TableId) -> Result<u32, SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn held_writer_state(
+            &self,
+            _writer_epoch: WriterEpoch,
+        ) -> Result<Option<WriterState>, SyncError> {
+            Err(SyncError::BackendNotReady("not this test".into()))
+        }
+
+        fn held_writers(&self) -> Result<Vec<WriterState>, SyncError> {
+            self.writers
+                .clone()
+                .map_err(|reason| SyncError::BackendNotReady(reason.to_string()))
+        }
+
+        fn mission_id(&self) -> Result<MissionId, SyncError> {
+            Ok([0x33; 32])
+        }
+
+        fn node_id(&self) -> Result<NodeId, SyncError> {
+            Ok([0x44; 32])
+        }
+    }
+
+    #[test]
+    fn an_adapter_that_refuses_contiguity_does_not_claim_a_clean_hold() {
+        // The trait's **default** body, reached because this adapter does not
+        // override the method: it refuses, and a refusal is never read as an
+        // unbroken hold.
+        let freshness = refusing(Ok(vec![WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: true,
+        }]));
+        assert_eq!(freshness.staleness(), Staleness::Unknown);
+        assert!(!freshness.staleness().is_authoritative());
+    }
+
+    #[test]
+    fn an_adapter_that_cannot_state_what_it_holds_may_not_claim_authority() {
+        let freshness = refusing(Err("this adapter cannot state what it holds"));
+        assert_eq!(freshness.staleness(), Staleness::Unknown);
+        assert!(!freshness.staleness().is_authoritative());
+    }
+
+    #[test]
+    fn the_refusing_adapter_still_compiles_against_the_trait() {
+        // The point of the refusing default: adding the method did not break an
+        // adapter that has not caught up. Asserted by construction — this test
+        // only exists if the impl above compiles without the method.
+        let adapter = RefusingAdapter::unable_to_state_what_it_holds();
+        let _: &dyn DatabaseSyncAdapter = &adapter;
     }
 }

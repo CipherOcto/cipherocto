@@ -72,6 +72,26 @@ on its own. Without C3 there is no torn signal, and without C2 there is no
 advertisement to compare against. It lands the mechanism and the wiring; the rule is
 met when C2 and C3 land, and the criteria that depend on them stay marked blocked.
 
+**The narrowed first cut has landed (2026-12-04).** The mechanism and the wiring
+are in the tree; the comparison is not, and is not faked:
+
+- `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
+  `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and
+  `NeverSeen` distinct because they require opposite behaviour, and a `worst`
+  that takes the worse of two verdicts for a node holding more than one writer.
+- `HolderRegistry::lookup_active` now returns a `LookupAnswer` — the record **and**
+  the verdict. The signature changed, which is a tree-only clean break: the pinned
+  fork does not implement `HolderRegistry`, so there is no pin bump.
+- `LookupAnswer::authoritative_record` is the safe read: it yields the record only
+  when this node may speak for the writer, and the wallet's verify path uses it, so
+  a stale answer resolves as not-active rather than as active.
+- `StoolapHolderRegistry` takes an injected source — `from_database_with_freshness`
+  or `with_freshness` — and a registry with no source answers `Authoritative`,
+  because it replicates nothing and has no writer to be behind.
+- `octo_sync::freshness::HeldStateFreshness` implements the source over the
+  adapter: a node holding no writer is `Authoritative`, and a node holding one is
+  `Unknown`, because it cannot tell whether it is behind.
+
 **What is already in the tree, and what is not.**
 
 - **The substrate-side limbs of Rule S10 have landed** (RFC-0978's R14 and R17): the
@@ -220,7 +240,18 @@ and `octo-sync` already depend on.
 ## Implementation Guide
 
 RFC-0977's §Algorithms is the specification. The mechanics of the binding are in the
-tree:
+tree, and the first cut added these:
+
+- `crates/octo-protocol/src/staleness.rs` — the verdict and the seam, shared by the
+  registry and the sync substrate without either depending on the other.
+- `crates/octo-cap-macaroon/src/holder_registry.rs` — `LookupAnswer` and the
+  changed `lookup_active`.
+- `crates/octo-ident-storage/src/holder_registry.rs` — the injected source, and the
+  verdict read **before** the record so it rides on every answer, including the ones
+  that carry none.
+- `octo-sync/src/freshness.rs` — the node's own statement of where it stands.
+
+The rest of the binding is in the tree:
 
 - `octo-sync/src/session.rs` — `SyncSessionManager` holds the per-peer `LsnTracker`,
   and the session is where the protocol's own fields arrive.

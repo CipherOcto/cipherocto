@@ -81,6 +81,7 @@ pub mod config;
 pub mod dgp_bridge;
 pub mod envelope;
 pub mod error;
+pub mod freshness;
 pub mod identity;
 pub mod keyring;
 pub mod lsn;

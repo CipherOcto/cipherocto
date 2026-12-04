@@ -330,6 +330,7 @@ mod tests {
         assert!(
             reg.lookup_active(&cap_root_hash, &clock)
                 .expect("active")
+                .record
                 .is_some(),
             "a freshly registered capability is active"
         );
@@ -341,6 +342,7 @@ mod tests {
         assert!(
             reg.lookup_active(&cap_root_hash, &clock)
                 .expect("active")
+                .record
                 .is_none(),
             "a revoked capability must not resolve as active"
         );

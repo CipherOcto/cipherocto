@@ -28,7 +28,7 @@ use quota_router_core::ingress::authenticator::{
 use quota_router_storage::HolderKind;
 use quota_router_storage::HolderRecord;
 use quota_router_storage::{Clock, FixedClock};
-use quota_router_storage::{HolderRegistry, RegistryError};
+use quota_router_storage::{HolderRegistry, LookupAnswer, RegistryError};
 
 // =========================================================================
 // Test fixtures
@@ -134,8 +134,8 @@ impl HolderRegistry for NoopHolderRegistry {
         &self,
         _pk: &[u8; 32],
         _clock: &dyn Clock,
-    ) -> Result<Option<HolderRecord>, RegistryError> {
-        Ok(None)
+    ) -> Result<LookupAnswer, RegistryError> {
+        Ok(LookupAnswer::authoritative(None))
     }
     fn insert(&self, _record: HolderRecord) -> Result<(), RegistryError> {
         Ok(())

@@ -2692,7 +2692,7 @@ mod holder_registry_accessor_tests {
     use crate::clock::{Clock, FixedClock};
     use crate::holder_kind::HolderKind;
     use crate::holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
-    use crate::holder_registry::{HolderRegistry, RegistryError};
+    use crate::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
     use crate::signer::{CapabilitySigner, CapabilitySignerError};
     use crate::token::CapabilityToken;
     use ed25519_dalek::{Signer as _, SigningKey};
@@ -2728,8 +2728,8 @@ mod holder_registry_accessor_tests {
             &self,
             h: &[u8; 32],
             _: &dyn Clock,
-        ) -> Result<Option<HolderRecord>, RegistryError> {
-            self.lookup(h)
+        ) -> Result<LookupAnswer, RegistryError> {
+            Ok(LookupAnswer::authoritative(self.lookup(h)?))
         }
         fn insert(&self, r: HolderRecord) -> Result<(), RegistryError> {
             self.0.lock().unwrap().push(r);
@@ -2853,7 +2853,8 @@ mod holder_registry_accessor_tests {
                 .holder_registry()
                 .unwrap()
                 .lookup_active(&cap_root_hash, &FixedClock::new(NOW_MS))
-                .unwrap(),
+                .unwrap()
+                .authoritative_record(),
             Some(HolderRecord::from_capability(
                 &CapabilityTokenLike {
                     cap_root_hash,

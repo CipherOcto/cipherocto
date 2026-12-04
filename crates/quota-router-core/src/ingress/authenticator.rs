@@ -366,7 +366,7 @@ mod tests {
     use octo_cap_macaroon::clock::{Clock, FixedClock};
     use octo_cap_macaroon::holder_kind::HolderKind;
     use octo_cap_macaroon::holder_record::HolderRecord;
-    use octo_cap_macaroon::holder_registry::{HolderRegistry, RegistryError};
+    use octo_cap_macaroon::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
     use octo_wallet::capability::dispatch::{
         BearerError, BearerVerification, CapError, CapabilityVerification, LinkageResult,
         ParseError,
@@ -445,8 +445,8 @@ mod tests {
             &self,
             _pk: &[u8; 32],
             _clock: &dyn Clock,
-        ) -> Result<Option<HolderRecord>, RegistryError> {
-            Ok(None)
+        ) -> Result<LookupAnswer, RegistryError> {
+            Ok(LookupAnswer::authoritative(None))
         }
         fn insert(&self, _record: HolderRecord) -> Result<(), RegistryError> {
             Ok(())

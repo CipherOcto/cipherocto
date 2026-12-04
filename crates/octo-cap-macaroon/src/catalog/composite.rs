@@ -130,7 +130,7 @@ mod tests {
     use crate::clock::Clock;
     use crate::holder_kind::HolderKind;
     use crate::holder_record::HolderRecord;
-    use crate::holder_registry::{HolderRegistry, RegistryError};
+    use crate::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
 
     /// Storage mock that returns a fixed `Macaroon` for one id.
     struct FixedStorage {
@@ -303,8 +303,8 @@ mod tests {
             &self,
             _: &[u8; 32],
             _: &dyn Clock,
-        ) -> Result<Option<HolderRecord>, RegistryError> {
-            Ok(None)
+        ) -> Result<LookupAnswer, RegistryError> {
+            Ok(LookupAnswer::authoritative(None))
         }
         fn insert(&self, _: HolderRecord) -> Result<(), RegistryError> {
             Ok(())

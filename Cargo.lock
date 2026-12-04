@@ -8267,6 +8267,7 @@ dependencies = [
  "hex",
  "lz4_flex 0.12.2",
  "octo-ident",
+ "octo-protocol",
  "octo-sync",
  "parking_lot 0.12.5",
  "proptest",

@@ -40,8 +40,11 @@
 //! (ask_id IS NOT NULL) are uniquely keyed by (ask_id, kind).
 
 use octo_cap_macaroon::revocation::{RevocationAttribution, RevocationEvent, RevocationEventId};
-use octo_cap_macaroon::{Clock, HolderKind, HolderRecord, HolderRegistry, RegistryError};
+use octo_cap_macaroon::{
+    Clock, HolderKind, HolderRecord, HolderRegistry, LookupAnswer, RegistryError,
+};
 use octo_protocol::revocation::RevocationRecord;
+use octo_protocol::staleness::{FreshnessSource, Staleness};
 
 use crate::migrations::apply_pending;
 
@@ -136,6 +139,14 @@ fn execute_insert_tx(
 /// Stoolap-backed registry implementation.
 pub struct StoolapHolderRegistry {
     db: octo_storage_core::Database,
+    /// Where the answer's freshness verdict comes from.
+    ///
+    /// `None` means this registry does not replicate: there is no writer it
+    /// could be behind, so it answers [`Staleness::Authoritative`]. A registry
+    /// whose rows arrive over the row channel is given a source, and the source
+    /// is what tells the caller whether this node may speak for the writer
+    /// (RFC-0977's Rule F7, mission `0977c`).
+    freshness: Option<std::sync::Arc<dyn FreshnessSource>>,
 }
 
 impl std::fmt::Debug for StoolapHolderRegistry {
@@ -151,7 +162,10 @@ impl StoolapHolderRegistry {
         let db = octo_storage_core::Database::open_in_memory()
             .map_err(|e| RegistryError::Storage(format!("open_in_memory: {e}")))?;
         apply_pending(&db).map_err(|e| RegistryError::Storage(format!("apply_pending: {e}")))?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            freshness: None,
+        })
     }
 
     /// Open the registry's **own file**, with the registry's schema applied.
@@ -163,12 +177,56 @@ impl StoolapHolderRegistry {
         let db = octo_storage_core::Database::open(path)
             .map_err(|e| RegistryError::Storage(format!("open: {e}")))?;
         apply_pending(&db).map_err(|e| RegistryError::Storage(format!("apply_pending: {e}")))?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            freshness: None,
+        })
     }
 
     /// Wrap an existing `octo_storage_core::Database` (does NOT call `apply_pending`).
     pub fn from_database(db: octo_storage_core::Database) -> Self {
-        Self { db }
+        Self {
+            db,
+            freshness: None,
+        }
+    }
+
+    /// Wrap an existing database **and** say where the answer's freshness comes
+    /// from.
+    ///
+    /// This is the constructor a replicating registry uses. The source is
+    /// consulted on every answer, and the verdict travels with the answer, so a
+    /// caller cannot receive a record without also receiving the statement about
+    /// how much of the writer's log this node has applied.
+    pub fn from_database_with_freshness(
+        db: octo_storage_core::Database,
+        freshness: std::sync::Arc<dyn FreshnessSource>,
+    ) -> Self {
+        Self {
+            db,
+            freshness: Some(freshness),
+        }
+    }
+
+    /// Attach a freshness source to this registry.
+    ///
+    /// A registry built by `open_in_memory`, `open_file` or `from_database`
+    /// answers [`Staleness::Authoritative`]: it was given no way to know whether
+    /// it is behind a writer, and a claim it cannot support is not one it should
+    /// make. A registry whose rows arrive over the row channel is given a source
+    /// here, or built with `from_database_with_freshness`.
+    #[must_use]
+    pub fn with_freshness(mut self, freshness: std::sync::Arc<dyn FreshnessSource>) -> Self {
+        self.freshness = Some(freshness);
+        self
+    }
+
+    /// The verdict this registry will attach to its answers right now.
+    #[must_use]
+    pub fn staleness(&self) -> Staleness {
+        self.freshness
+            .as_ref()
+            .map_or(Staleness::Authoritative, |source| source.staleness())
     }
 
     /// The writer's **authority check** — a precondition of the write
@@ -331,21 +389,27 @@ impl HolderRegistry for StoolapHolderRegistry {
         &self,
         cap_root_hash: &[u8; 32],
         clock: &dyn Clock,
-    ) -> Result<Option<HolderRecord>, RegistryError> {
+    ) -> Result<LookupAnswer, RegistryError> {
+        // The verdict is read **first**, and it rides on every answer this
+        // method returns — including the answers that carry no record. A caller
+        // that is told "no record" must also be told whether this node could
+        // have known of a record it has not applied yet.
+        let staleness = self.staleness();
+
         // The revocation is answered from the **event row**, not from the
         // holder record: the record carries no revocation state, so a
         // capability is revoked iff a revocation event row exists for it
         // (RFC-0977 §Algorithms).
         if self.is_revoked(cap_root_hash)? {
-            return Ok(None);
+            return Ok(LookupAnswer::with(None, staleness));
         }
         match self.lookup(cap_root_hash)? {
-            None => Ok(None),
+            None => Ok(LookupAnswer::with(None, staleness)),
             Some(r) => {
                 if r.is_active_at(clock.unix_millis()) {
-                    Ok(Some(r))
+                    Ok(LookupAnswer::with(Some(r), staleness))
                 } else {
-                    Ok(None)
+                    Ok(LookupAnswer::with(None, staleness))
                 }
             }
         }
@@ -621,7 +685,7 @@ mod tests {
             .lookup_active(&rec.cap_root_hash, &FixedClock::new(1_700_000_000_600))
             .unwrap();
         assert!(
-            active.is_none(),
+            active.record.is_none(),
             "TV4: lookup_active on revoked must return None"
         );
     }
@@ -817,7 +881,7 @@ mod tests {
         let clock = FixedClock::new(u64::MAX);
         let active = r.lookup_active(&rec.cap_root_hash, &clock).unwrap();
         assert!(
-            active.is_some(),
+            active.record.is_some(),
             "TV14: ttl=0 + not revoked = perpetual active"
         );
 
@@ -826,7 +890,82 @@ mod tests {
         r.revoke(&signed_revocation(rec.cap_root_hash, 0x77))
             .unwrap();
         let active = r.lookup_active(&rec.cap_root_hash, &clock).unwrap();
-        assert!(active.is_none(), "TV14: revoked record must not be active");
+        assert!(
+            active.record.is_none(),
+            "TV14: revoked record must not be active"
+        );
+    }
+
+    // ---- Mission 0977c: the verdict rides on the answer ----
+
+    /// A source that always gives the same verdict.
+    struct FixedFreshness(Staleness);
+
+    impl FreshnessSource for FixedFreshness {
+        fn staleness(&self) -> Staleness {
+            self.0
+        }
+    }
+
+    #[test]
+    fn a_registry_with_no_source_answers_authoritatively() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x51, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        let answer = r
+            .lookup_active(&rec.cap_root_hash, &FixedClock::new(1_700_000_000_600))
+            .unwrap();
+        assert_eq!(answer.staleness, Staleness::Authoritative);
+        assert!(answer.is_authoritative());
+    }
+
+    #[test]
+    fn an_answer_carries_the_verdict_the_source_gives() {
+        let r = reg().with_freshness(std::sync::Arc::new(FixedFreshness(Staleness::Stale)));
+        // ttl = 0 with a clock at the end of time is a perpetual record, so the
+        // only thing under test here is the verdict.
+        let rec = holder_with_canonical_did(0x52, 0);
+        r.insert(rec.clone()).unwrap();
+        let answer = r
+            .lookup_active(&rec.cap_root_hash, &FixedClock::new(u64::MAX))
+            .unwrap();
+        // The record is there, and the node says it is behind. Both halves
+        // travel together: a caller cannot see one without the other.
+        assert!(answer.record.is_some());
+        assert_eq!(answer.staleness, Staleness::Stale);
+        assert!(!answer.is_authoritative());
+        assert!(
+            answer.authoritative_record().is_none(),
+            "a caller that needs authority must not act on a stale answer"
+        );
+    }
+
+    #[test]
+    fn the_verdict_rides_on_an_answer_that_carries_no_record() {
+        // A caller told "no record" must also be told whether this node could
+        // have known of a record it has not applied yet. That is the whole
+        // point of the gate: absence is not evidence of absence.
+        let r = reg().with_freshness(std::sync::Arc::new(FixedFreshness(Staleness::Unknown)));
+        let answer = r
+            .lookup_active(&[0x53; 32], &FixedClock::new(1_700_000_000_600))
+            .unwrap();
+        assert!(answer.record.is_none());
+        assert_eq!(answer.staleness, Staleness::Unknown);
+        assert!(!answer.is_authoritative());
+    }
+
+    #[test]
+    fn the_verdict_rides_on_a_revoked_answer_too() {
+        let r = reg().with_freshness(std::sync::Arc::new(FixedFreshness(Staleness::Stale)));
+        let rec = holder_with_canonical_did(0x54, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        r.revoke(&signed_revocation(rec.cap_root_hash, 0x54))
+            .unwrap();
+        let answer = r
+            .lookup_active(&rec.cap_root_hash, &FixedClock::new(1_700_000_000_600))
+            .unwrap();
+        assert!(answer.record.is_none(), "a revoked record is not active");
+        assert_eq!(answer.staleness, Staleness::Stale);
     }
 
     // ---- Mission 0969-b1: TV9-I1/I2/I3 atomic insert_dual tests ----

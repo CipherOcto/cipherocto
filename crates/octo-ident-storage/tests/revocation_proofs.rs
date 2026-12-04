@@ -320,6 +320,7 @@ fn tv_0977_1_the_peer_refuses_a_revoked_capability() {
         peer.registry
             .lookup_active(&cap, &FixedClock::new(NOW_MILLIS))
             .expect("the peer answers")
+            .record
             .is_none(),
         "the peer refuses a revoked capability"
     );
@@ -474,6 +475,7 @@ fn tv_0977_3_a_holder_row_applied_after_the_event_row_does_not_clear_it() {
         peer.registry
             .lookup_active(&cap, &FixedClock::new(NOW_MILLIS))
             .expect("the peer answers")
+            .record
             .is_none(),
         "the peer still refuses the capability"
     );
@@ -564,6 +566,7 @@ fn tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_a
         peer.registry
             .lookup_active(&cap, &FixedClock::new(NOW_MILLIS))
             .expect("the peer answers")
+            .record
             .is_none(),
         "the peer refuses the capability"
     );
@@ -811,6 +814,7 @@ fn tv_0977_11_the_timestamp_orders_nothing() {
         peer.registry
             .lookup_active(&cap, &FixedClock::new(NOW_MILLIS))
             .expect("the peer answers")
+            .record
             .is_none(),
         "the timestamp does not make the revocation expire"
     );

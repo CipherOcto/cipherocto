@@ -159,7 +159,7 @@ mod tests {
     use octo_cap_macaroon::caveat::Caveat;
     use octo_cap_macaroon::holder_kind::HolderKind;
     use octo_cap_macaroon::holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
-    use octo_cap_macaroon::holder_registry::RegistryError;
+    use octo_cap_macaroon::holder_registry::{LookupAnswer, RegistryError};
     use octo_cap_macaroon::CapabilityToken;
     use octo_wallet::capability::wire::{compute_cap_root_hash_from_wire, serialize_wire};
     use octo_wallet::IdentityKey;
@@ -227,12 +227,12 @@ mod tests {
             &self,
             cap_root_hash: &[u8; 32],
             _clock: &dyn Clock,
-        ) -> Result<Option<HolderRecord>, RegistryError> {
+        ) -> Result<LookupAnswer, RegistryError> {
             let rec = self.lookup(cap_root_hash)?;
             if self.revoked.lock().unwrap().contains_key(cap_root_hash) {
-                return Ok(None);
+                return Ok(LookupAnswer::authoritative(None));
             }
-            Ok(rec)
+            Ok(LookupAnswer::authoritative(rec))
         }
 
         fn insert(&self, record: HolderRecord) -> Result<(), RegistryError> {

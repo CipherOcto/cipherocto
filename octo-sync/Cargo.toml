@@ -48,6 +48,12 @@ borsh = { version = "=1.6.0", features = ["derive"] }
 # (Layer B). One-way; no cycle.
 octo-ident = { path = "../crates/octo-ident", features = ["borsh"] }
 
+# octo-protocol (Layer A). The freshness verdict a replicating node attaches to a
+# registry answer lives there, because both this crate and octo-cap-macaroon
+# depend on it: the registry stays ignorant of sync, and this crate stays free of
+# an identity-crate dependency. Mission `0977c`; RFC-0977's Rule F7.
+octo-protocol = { path = "../crates/octo-protocol" }
+
 [dev-dependencies]
 # Property-based testing (RFC-0862 §Test Vectors)
 proptest = "1.4"

@@ -51,6 +51,7 @@ pub mod payload_kind;
 pub mod recipient;
 pub mod revocation;
 pub mod signing;
+pub mod staleness;
 pub mod time;
 
 pub use authorization::{Authorization, BlsSignature, CapabilityToken, ProofBundle};
@@ -74,6 +75,7 @@ pub use signing::{
     compute_envelope_id, response_nonce, signature_preimage, DOMAIN_ENVELOPE_ID,
     DOMAIN_RESPONSE_NONCE, DOMAIN_SIGNATURE,
 };
+pub use staleness::{FreshnessSource, Staleness};
 pub use time::{Clock, SystemClock};
 
 /// Re-export of `octo_ident::WireDid` for downstream crate convenience.

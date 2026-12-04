@@ -187,10 +187,14 @@ pub fn verify_with_resolve(
         .lookup(&cap_root_hash)?
         .ok_or(VerifyError::HolderNotFound)?;
 
-    // Verify active (covers revoked / expired).
+    // Verify active (covers revoked / expired) **and** that this node may speak
+    // for the writer. A record this node is not entitled to vouch for is not a
+    // record a caller may act on: the answer carries the verdict, and only an
+    // authoritative answer resolves (RFC-0977's Rule F7, mission `0977c`).
     if ctx
         .registry
         .lookup_active(&cap_root_hash, ctx.clock.as_ref())?
+        .authoritative_record()
         .is_none()
     {
         return Err(VerifyError::HolderNotActive);

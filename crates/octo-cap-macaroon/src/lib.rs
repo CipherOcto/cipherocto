@@ -140,7 +140,7 @@ pub use holder_persist::{
     PersistError, PersistedRegistry, REGISTRY_FILENAME,
 };
 pub use holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
-pub use holder_registry::{HolderRegistry, RegistryError};
+pub use holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
 pub use macaroon::{
     check_wrapped_chain, check_wrapped_depth, compute_capability_id, CapabilityCatalog,
     CapabilityGossip, CatalogGossipError, Macaroon, MacaroonError, MAX_WRAPPED_DEPTH,

@@ -40,6 +40,7 @@ use crate::holder_kind::HolderKind;
 use crate::holder_record::HolderRecord;
 use crate::revocation::{RevocationAttribution, RevocationEventId};
 use octo_protocol::revocation::RevocationRecord;
+use octo_protocol::staleness::Staleness;
 
 /// Registry errors.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -69,6 +70,65 @@ pub enum RegistryError {
     AuthorityNotEstablished(String),
 }
 
+/// An answer from [`HolderRegistry::lookup_active`]: the record, **and how much
+/// of the writer's log this node has applied**.
+///
+/// The two travel together because an answer without the second half is a claim
+/// this node cannot support. A node that has fallen behind the writer can hold a
+/// capability the writer has since revoked, and RFC-0977's Rule F7 says such a
+/// node MUST NOT answer as authoritative — it refuses, or it marks the answer
+/// stale. This type is the mark: the verdict rides on the answer, so no caller
+/// can receive a record without also receiving the statement about how it was
+/// reached.
+///
+/// A caller that needs authority acts only when
+/// [`LookupAnswer::is_authoritative`] holds. A caller that merely needs the
+/// record can still see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupAnswer {
+    /// The holder record, if one exists and is neither revoked nor expired.
+    pub record: Option<HolderRecord>,
+    /// How much of the writer's log this node has applied.
+    pub staleness: Staleness,
+}
+
+impl LookupAnswer {
+    /// An answer this node can stand behind.
+    #[must_use]
+    pub const fn authoritative(record: Option<HolderRecord>) -> Self {
+        Self {
+            record,
+            staleness: Staleness::Authoritative,
+        }
+    }
+
+    /// An answer carrying a verdict.
+    #[must_use]
+    pub const fn with(record: Option<HolderRecord>, staleness: Staleness) -> Self {
+        Self { record, staleness }
+    }
+
+    /// Whether a caller that needs authority may act on this answer.
+    #[must_use]
+    pub const fn is_authoritative(&self) -> bool {
+        self.staleness.is_authoritative()
+    }
+
+    /// The record, **only** if this node may speak for the writer.
+    ///
+    /// This is the safe read: it returns `None` both when there is no record and
+    /// when the answer is not authoritative, so a caller that uses it cannot
+    /// serve a capability this node is not entitled to vouch for.
+    #[must_use]
+    pub fn authoritative_record(self) -> Option<HolderRecord> {
+        if self.is_authoritative() {
+            self.record
+        } else {
+            None
+        }
+    }
+}
+
 /// Per RFC-0957-A1 §Algorithms. Authoritative trait.
 pub trait HolderRegistry: Send + Sync {
     /// Look up a record by `cap_root_hash` PK.
@@ -81,17 +141,27 @@ pub trait HolderRegistry: Send + Sync {
         kind: HolderKind,
     ) -> Result<Option<HolderRecord>, RegistryError>;
 
-    /// Look up a record and verify it is currently ACTIVE (not revoked, not expired).
-    /// Returns `Ok(None)` if the record is missing OR revoked OR expired.
+    /// Look up a record, verify it is currently ACTIVE (not revoked, not
+    /// expired), **and say how much of the writer's log this node has applied**.
+    ///
+    /// `record` is `None` if the record is missing OR revoked OR expired.
     ///
     /// **The revocation is answered from the event row**, not from the
     /// holder record: the record carries no revocation state, so an
     /// implementation answers this from `is_revoked`.
+    ///
+    /// **The verdict is part of the answer** (RFC-0977's Rule F7, mission
+    /// `0977c`). An implementation that replicates nothing answers
+    /// [`Staleness::Authoritative`] — there is no writer it could be behind — and
+    /// an implementation that replicates asks a
+    /// [`FreshnessSource`](octo_protocol::staleness::FreshnessSource) for the
+    /// verdict. The verdict never denies an answer; it tells the caller whether
+    /// this node may speak for the writer.
     fn lookup_active(
         &self,
         cap_root_hash: &[u8; 32],
         clock: &dyn Clock,
-    ) -> Result<Option<HolderRecord>, RegistryError>;
+    ) -> Result<LookupAnswer, RegistryError>;
 
     /// Insert a new record. Fails with `RegistryError::AlreadyExists` on PK collision.
     fn insert(&self, record: HolderRecord) -> Result<(), RegistryError>;

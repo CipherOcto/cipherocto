@@ -74,7 +74,7 @@ pub use marketplace::{MarketplaceIndex, ACTIVE_ASK_CAP};
 pub use migrations::{apply_pending, list_migrations, MigrationError, BUILTIN_MIGRATIONS};
 pub use octo_cap_macaroon::{
     BearerCapsule, CapabilityClass, CapabilityTokenLike, Clock, FixedClock, HolderKind,
-    HolderRecord, HolderRegistry, RegistryError, SystemClock,
+    HolderRecord, HolderRegistry, LookupAnswer, RegistryError, SystemClock,
 };
 pub use settlement_event_repo::{
     PersistedSettlementEvent, SettlementEventInsert, SettlementEventRepository,

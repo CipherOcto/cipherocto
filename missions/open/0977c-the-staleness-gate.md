@@ -105,10 +105,10 @@ Missions that build on this one:
 - [ ] The tracked writer-LSN **survives a restart**: a node that restarts still knows
       which writer position it holds, and still knows the writer's advertised
       watermark.
-- [ ] The tracked writer-LSN is taken from the **protocol's own fields** — the WAL
-      tail chunk's `to_lsn` and the summary's `lsn_watermark` — and not from the
-      adapter's local LSN counter, which counts this node's own writes and is not the
-      writer's.
+- [ ] The writer's **advertised** watermark is taken from the **protocol's own
+      fields** — the WAL tail chunk's `to_lsn` and the summary's `lsn_watermark` — and
+      not from the adapter's local LSN counter, which counts this node's own writes
+      and is neither number.
 - [ ] A peer whose tracked writer-LSN is behind the writer's advertised watermark
       **does not answer `lookup_active` as authoritative**: it refuses, or it marks the
       answer stale.

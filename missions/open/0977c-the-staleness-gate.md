@@ -142,6 +142,10 @@ Missions that must be completed before this one:
 review:
 
 - **C1 — an RFC-0977 amendment.** RFC-0977 says the actors are stateless per node
+  **Landed (2026-12-04) as RFC-0977 v0.13.** §Data Structures defines the verdict and
+  the answer, §Lifecycle Requirements names the gate's per-epoch advertisement
+  record, and Rule F7 carries the note that the comparison is not yet possible and
+  why.
   and that it "adds no state and no transition"; the gate adds a durable store and
   a verdict. RFC-0977 also defines neither `Staleness` nor `LookupAnswer`.
 - **C2 — the advertisement must be in the writer's number space.** The writer must

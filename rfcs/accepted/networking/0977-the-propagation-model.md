@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.12) — 2026-12-04.**
+**Accepted (v0.13) — 2026-12-04.**
 
 **v0.12 records that the substrate meets S1–S8**, which is the condition Rule S9
 names, and it names the work that is left: Rule S10's cipherocto-side limb and Rule
@@ -29,6 +29,15 @@ F7's staleness gate, carried by mission `0977c`. The proof is in the tree — RF
 is at v1.1.1 with all twenty-eight requirements landed, and mission `0978` — archived
 as completed — executes its thirty-one vectors over a text-keyed table and a real
 adapter, none blocked.
+
+**v0.13 amends the model for the staleness gate**, on two findings that two
+independent reviews converged on. First, the rule could not be met on the path it
+names: `lookup_active` had no channel to carry a mark, so a behind peer returned an
+unmarked record that no caller could tell from an authoritative one — and an additive
+method that no caller calls is not compliance. The answer now carries a **verdict**
+(§Data Structures). Second, a gate adds state the model said did not exist, so
+§Lifecycle Requirements now says what it adds. The gate's first cut is landed by
+mission `0977c`; the comparison it needs is **not**, and §The registry's facts says why.
 
 **Promoted on the maintainer's instruction.** Three rounds of adversarial review ran,
 and the reports are in `docs/reviews/`:
@@ -466,6 +475,33 @@ the writer's advertised watermark **MUST NOT** answer `lookup_active` as authori
 It either refuses or marks the answer stale. A peer restored from a snapshot older than
 the revocation would otherwise serve a revoked capability as active.
 
+> **The verdict travels on the answer (v0.13).** Rule F7 names `lookup_active`, and
+> the signature that answered it had no channel for a mark: a behind peer returned an
+> unmarked record, indistinguishable from an authoritative one. The answer now carries
+> the verdict (§Data Structures). That is a clean break under BLUEPRINT §Compatibility,
+> and it is tree-only, because the pinned fork does not implement `HolderRegistry` — so
+> there is no pin bump. A caller that needs authority acts only on an authoritative
+> answer, and the wallet's verify path reads through `LookupAnswer::authoritative_record`
+> and treats anything else as not active.
+>
+> **The comparison is not yet possible, and the first cut says so.** Two things are
+> unmet, and both are outside the gate. The advertisement is **not in the writer's
+> number space**: the summary's `lsn_watermark` is filled from this node's own
+> file-LSN counter, a relay's chunk `to_lsn` is that relay's own cut, and a node
+> holding nothing of an epoch answers `to_lsn = from_lsn` — the requester's own number —
+> with `is_last: true`. Comparing against those can make a behind node look **level**,
+> which is worse than not comparing. And **contiguity is not observable**:
+> `held_writer_state` answers `is_contiguous && opening_is_attested`, and nothing in
+> the tree ever calls `note_writer_start`, so a caught-up contiguous reader reports
+> `holds_state == false` forever and reading it as a torn signal would degrade every
+> ordinary node.
+>
+> So a replicating node answers `Unknown`, which is never authoritative, and a node
+> that replicates nothing answers `NeverSeen`. Nothing refuses: no forge-proof refusal
+> trigger exists in the tree, and a trigger that fires on ordinary readers is worse
+> than none. The first cut lands the mechanism and the wiring; the rule is met when
+> the number space and contiguity are fixed.
+
 ### Substrate Requirements
 
 The substrate's apply semantics are the binding constraint on this design. RFC-0862
@@ -614,6 +650,53 @@ an envelope payload, so RFC-0871's payload-kind allocation does not apply to it.
 a consequence of the one-channel model, and it is why the review's finding about a
 missing `PayloadKindId` is resolved by removal rather than by an allocation.
 
+#### The answer's verdict (v0.13)
+
+`lookup_active` answers with a record **and** a statement about how much of the
+writer's log this node has applied. The two travel together, because an answer without
+the second half is a claim this node cannot support: a node that has fallen behind can
+hold a capability the writer has since revoked.
+
+```rust
+// crates/octo-protocol/src/staleness.rs
+pub enum Staleness {
+    Authoritative,
+    Stale,
+    Torn,
+    Unknown,
+    NeverSeen,
+}
+
+// crates/octo-cap-macaroon/src/holder_registry.rs
+pub struct LookupAnswer {
+    pub record: Option<HolderRecord>,
+    pub staleness: Staleness,
+}
+```
+
+| Verdict         | Means                                                                         | A caller that needs authority |
+| --------------- | ----------------------------------------------------------------------------- | ----------------------------- |
+| `Authoritative` | this node can speak for the writer at the position it holds                   | may act                       |
+| `Stale`         | this node is behind: it holds less than the writer published                  | must ask someone else         |
+| `Torn`          | this node's hold is not a state — a cut below a hole plus a fragment above it | must ask someone else         |
+| `Unknown`       | this node cannot tell: it has seen the writer advertise and cannot compare    | must ask someone else         |
+| `NeverSeen`     | this node replicates no writer it could be behind                             | may act                       |
+
+`Unknown` and `NeverSeen` are **distinct** because they require opposite behaviour: a
+node that has never seen a writer's advertisement is not behind anything, and a node
+that saw one and lost the means to compare is exactly the case Rule F7 exists for.
+Collapsing them promotes a behind node back to authoritative.
+
+The verdict type lives in `octo-protocol` because the verdict is a statement about
+**replication** while the registry is an identity crate. Both `octo-cap-macaroon` and
+`octo-sync` depend on that crate, so neither has to depend on the other, and a Layer-B
+identity crate does not grow a sync-protocol vocabulary of its own.
+
+A registry consults a `FreshnessSource` for the verdict. A registry with no source
+answers `Authoritative`: it replicates nothing, so there is no writer it could be
+behind. The source is consulted **per answer** and is a pure function of what the node
+holds — there is no state machine and no transition to get stuck in.
+
 ### Algorithms
 
 **The writer's revoke** (on the writer node):
@@ -664,6 +747,17 @@ revoked(cap_root_hash) = exists a row in revocation_events
 The actors are stateless per node. The stateful actor is the **peer's sync session**,
 and its state machine is RFC-0862's (`SyncLifecycle`, seven states). This RFC adds no
 state and no transition to it.
+
+**The gate's state (v0.13).** The paragraph above says this RFC adds no state and no
+transition to the session's state machine, and that remains true of the session. The
+staleness gate adds one thing the model did not have: a **per-epoch advertisement
+record**, holding the advertised value, the peer that delivered it, and a retired-epoch
+floor. It is not session state and it is not a transition — it is what a node remembers
+about what it was told, and it is written down so that a restart cannot promote a node
+that was behind. A single retired-epoch floor bounds it, so a peer cannot grow it by
+naming epochs, and an epoch that has been retired stays retired. Mission `0977c`
+carries it; the first cut does not yet write it, because no advertisement is admissible
+yet (§The registry's facts).
 
 **Rule L1 (a revocation has no lifecycle).** A revocation is present or absent, and it
 never leaves. There is no "un-revoked" state, no expiry, and no transition out of
@@ -1366,6 +1460,7 @@ to.
 | 0.10 | 2026-11-30 | **Amendment 4's second claim is corrected, and the substrate's own model is what showed it.** The amendment said the accessor reports "whether it holds that writer's **state** at that cut". The substrate's model is the other way round: the watermark is the last **contiguous** writer LSN applied, so a hole always sits **above** the cut — the cut is what the reader holds, and the hole is what it has not got. A reader that applied an entry past the hole holds a **torn** state: the cut below the hole, plus a fragment above it, and not the writer's state. The wording now says "the writer's **state** or only a **cut** of it", and the reason is stated rather than left implicit. The meaning of the flag did not change — it still says "not merely a cut" — but an implementation that took the earlier sentence literally would have built the check the wrong way round. RFC-0862 carries the same correction in v1.8.1 and RFC-0978 in v0.18. |
 | 0.11 | 2026-12-02 | **Amendment 5: the attribution is separate from the revocation.** The peer verifies a revocation event row **when it reads it** — the record is rebuilt from the row, the row's key is checked against the record's content address, and the signature and the DID binding are checked — and a row that fails the check keeps the capability revoked while the attribution is withheld (Rule F5). The registry's `revocation_event` therefore answers with an **attribution** rather than with a record. Both of the registry's tables are declared `APPEND ONLY`, so the substrate refuses a replicated `DELETE`, `TRUNCATE` and `DROP` on them (Rule S8, RFC-0978's Rule R12). The registry's rows do **not** carry the substrate's `authority` column, and the amendment says why: a row refused by the substrate's gate never reaches the registry, so the capability would not be revoked at the peer at all. The tier table names the registry's tracker table, `registry_schema_version`, alongside the two registry tables. |
 | 0.12 | 2026-12-04 | **The substrate now meets S1–S8, and the remaining work is named.** Rule S9's blocking condition was that the substrate meet S1–S8, and it now does: the requirement is stated in this repository as RFC-0978, and every one of its twenty-eight requirements is landed — proved in the tree by mission `0978`, whose thirty-one vectors are executed over a text-keyed table and a real adapter, none blocked. The fork's **own** RFC process has still not adopted the requirement as a fork-side document, and this programme cannot make that filing: the Stoolap-side documents live here and the fork receives code. So the condition S9 names is met on the side this repository owns, and the formality that remains is stated rather than assumed away. **Rule S10's state is corrected**: its note said the requirement was unmet and that the session's LSN tracker "exists but is never advanced", which is no longer true — the tracker advances on the LSN ack, and the substrate-side limbs of the requirement landed with R14 and R17 (the reader's watermark over the writer's keys, persisted across restarts). What is still unmet is the **cipherocto-side** limb: the per-peer tracker is in memory, and a peer therefore cannot say whether it is behind the writer's advertised watermark — which is what Rule F7 compares. That limb, and the staleness gate itself, are carried by mission `0977c`. §Implementation Phases records Phase 1's substrate condition as met and names the mission for Phase 4's remaining two items. **Rule S10's sentence is also told apart**: it names two numbers, and Rule F7 compares them — the peer's **tracked** hold of the writer, and the writer's **advertised** watermark, both in the writer's number space. The advertised one comes from the protocol's own fields; the tracked one is the reader's hold of the writer, which R14 and R17 landed and persist. |
+| 0.13 | 2026-12-04 | **Amendment 6: the answer carries a verdict, and the gate's state is named.** Two independent reviews of the gate's design converged on three findings, and this amendment is what the model owes them. **Rule F7 could not be met on the path it names**: `lookup_active` returned an unmarked record, so a behind peer answered indistinguishably from an authoritative one, and an additive method that no caller calls is not compliance. `lookup_active` now returns a `LookupAnswer` — the record **and** a `Staleness` verdict — defined in §Data Structures, with `Unknown` and `NeverSeen` distinct because they require opposite behaviour. The change is a clean break under BLUEPRINT §Compatibility and is tree-only, because the pinned fork does not implement `HolderRegistry`; the wallet's verify path reads through `authoritative_record` and treats anything else as not active. **The gate adds state the model said did not exist**, so §Lifecycle Requirements now names it: a per-epoch advertisement record holding the value, the delivering peer and a retired-epoch floor. **The comparison is stated as not yet possible**, and the first cut says so rather than faking it: the advertisement is not in the writer's number space — the summary's watermark is this node's own file-LSN counter, a relay's `to_lsn` is the relay's own cut, and an empty holder echoes the requester's own number — and contiguity is not observable, because `held_writer_state` answers `is_contiguous && opening_is_attested` while nothing in the tree ever attests an opening. Until both are fixed a replicating node answers `Unknown` and a node that replicates nothing answers `NeverSeen`; nothing refuses, because no forge-proof refusal trigger exists and a trigger that fires on ordinary readers is worse than none. |
 
 ## Related RFCs
 

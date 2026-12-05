@@ -41,6 +41,7 @@ pub mod hlc;
 pub mod ids;
 pub mod raft_like;
 pub mod records;
+pub mod seat;
 pub mod state;
 pub mod wal;
 pub mod wal_storage;
@@ -64,6 +65,7 @@ pub use records::{
     ActualDrained, BootstrapError, DidWriteCoordinatorError, DrainCoordinatorError, NonceRecord,
     PeerIdentity, WriterElectionError,
 };
+pub use seat::lease_binding;
 pub use state::{
     ReplayState, WriterContext, WriterElection, WriterElectionForceRelinquish, WriterIdentity,
 };

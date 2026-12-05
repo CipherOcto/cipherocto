@@ -8266,6 +8266,7 @@ dependencies = [
  "futures",
  "hex",
  "lz4_flex 0.12.2",
+ "octo-coordinator-types",
  "octo-ident",
  "octo-protocol",
  "octo-sync",

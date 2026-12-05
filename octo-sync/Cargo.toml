@@ -54,6 +54,15 @@ octo-ident = { path = "../crates/octo-ident", features = ["borsh"] }
 # an identity-crate dependency. Mission `0977c`; RFC-0977's Rule F7.
 octo-protocol = { path = "../crates/octo-protocol" }
 
+# octo-coordinator-types (Layer B). The canonical identity of a coordinator seat
+# — `ScopeId` — and the binding that names who holds it from which epoch —
+# `SeatBinding` — live there, per the canonicality decision in mission
+# `two-election-substrates-both-claim-the-shard-seat`. This crate's lease
+# mechanism elects *into* that seat, so `substrate::seat` adapts a
+# `WriterIdentity` to a `SeatBinding`. One-way: the core must never depend on
+# octo-sync, which is a leaf workspace that exists to break a cycle.
+octo-coordinator-types = { path = "../crates/octo-coordinator-types" }
+
 [dev-dependencies]
 # Property-based testing (RFC-0862 §Test Vectors)
 proptest = "1.4"

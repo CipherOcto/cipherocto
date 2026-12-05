@@ -1,0 +1,161 @@
+---
+name: elect-dao-compares-a-ballot-count-against-a-stake-total
+description: "elect_dao's absolute-majority test compares a ballot count against half the total stake. The weighted vector it builds holds per-candidate ballot counts from count_ballots, not stake, despite a comment calling it a stake-weighted tally; the threshold is computed in stake units; and the two are compared directly. The branch is reachable — it needs one candidate's ballot count to reach total_stake/2+1, which three candidates at the 1000 stake threshold reach at 1501 ballots — and when it fires it elects the ballot-count leader, which need not be the top-stake candidate, contradicting the RFC's stated outcome. The inputs cannot express the intended rule at all: StakeEntry is keyed by candidate, so there is no per-voter stake to weight a ballot with. No canonical vector pins the branch."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-05T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0855
+    - RFC-0855p-b
+---
+
+# Mission `elect-dao-compares-a-ballot-count-against-a-stake-total` v1.0
+
+## Status
+
+Open. Found while preparing to build a reputation-weighted election on the
+coordinator substrate, on the question of what an existing weighted election
+actually weights.
+
+## The finding
+
+`elect_dao` in `crates/octo-coordinator-types/src/election.rs` decides an
+absolute-majority win by comparing two quantities in different units.
+
+```rust
+let total_stake: u64 = stakes.iter().map(|s| s.stake).sum();   // stake units
+let tally = count_ballots(eligible_ballots);
+// Stake-weighted tally: sum of stake per candidate.
+let mut weighted: Vec<(CoordinatorId, u64)> = stakes
+    .iter()
+    .map(|s| {
+        let weight = tally
+            .by_candidate
+            .iter()
+            .find(|(id, _)| *id == s.coordinator)
+            .map(|(_, c)| *c)          // <- a ballot count
+            .unwrap_or(0);
+        (s.coordinator, weight)
+    })
+    .collect();
+let absolute_majority = total_stake / 2 + 1;                    // stake units
+if *stake_weight >= absolute_majority { /* majority winner */ }
+```
+
+The comment says "sum of stake per candidate". The expression computes the
+candidate's **ballot count**. `count_ballots` increments by one per ballot, so
+`weighted` is a vector of vote counts, and `absolute_majority` is half the total
+stake. The comparison `ballot_count >= total_stake / 2 + 1` is a comparison of
+unlike units, and `votes_received` on the majority path records a ballot count
+under a stake-majority claim.
+
+The sort immediately above the test has the same problem: its comment says
+"Sort by (stake, lex) for determinism" and it sorts by `b.1.cmp(&a.1)` — the
+ballot count. Stake never participates in the ordering, so `.first()` is the
+candidate with the most ballots, not the candidate with the most stake. Two
+`StakeEntry` rows for one coordinator would also produce two rows in `weighted`.
+
+### The branch is reachable, and it changes the winner
+
+The first reading of this defect is that the branch is dead because stake
+amounts dwarf ballot counts. That is wrong. Nothing in `elect_dao` enforces
+`DAO_STAKE_THRESHOLD`; the caller supplies `stakes` verbatim. With three
+candidates at the 1000 threshold, `total_stake / 2 + 1` is 1501 — so an election
+with 1501 or more ballots reaches the branch. That is a large mission, not an
+impossible one.
+
+When it fires, the winner is the ballot-count leader among candidates that hold
+stake. That need not be the top-stake candidate. So on a large enough election
+the branch overrides the RFC's stated outcome with a different candidate, and
+records a ballot count as a stake majority.
+
+### The inputs cannot express the rule the RFC describes
+
+RFC-0855p-b gives a vote the authority scope "`vote` (one vote per election per
+participant, weighted by stake or by domain depending on governance model)". A
+stake-weighted ballot needs the **voter's** stake. `StakeEntry` is keyed by
+candidate:
+
+```rust
+pub struct StakeEntry {
+    pub coordinator: CoordinatorId,   // the candidate
+    pub stake: u64,
+}
+```
+
+There is no per-voter stake anywhere in `elect_coordinator`'s inputs, so a
+stake-weighted vote tally is not computable from them at any threshold. This is
+the deeper defect: the unit mismatch is not a typo in one comparison, it is what
+happens when a rule that needs per-voter weights is implemented against
+per-candidate weights.
+
+### The spec does not say what the branch should do
+
+RFC-0855p-b's governance table states the DAO rule as: "Top-stake candidate wins
+if no candidate receives `>50%`. Otherwise top-stake wins." Both branches name
+top-stake, so read literally the rule reduces to "top-stake wins" and the
+majority branch should never change the winner — which is exactly what the code
+does wrong when it fires.
+
+The code's own doc comment on `GovernanceModel::Dao` says the opposite:
+"Top-stake wins if no candidate >50%; else majority wins." So the accepted RFC
+and the implementation's doc comment describe different elections, and the
+implementation's behaviour matches neither.
+
+## What the vectors do and do not pin
+
+None of the canonical vectors reaches the majority branch, so all of them pass
+without exercising it:
+
+| Vector                                  | Stakes         | Majority threshold | Max ballot count | Branch |
+| --------------------------------------- | -------------- | ------------------ | ---------------- | ------ |
+| `tv_el_1_dao_top_stake_if_no_majority`  | 5000/3000/2000 | 5001               | 1                | no     |
+| `tv_el_4_lex_tie_break_identical_stake` | 1000/1000      | 1001               | 1                | no     |
+| RFC-0855p-b TV-2                        | 5000/3000/2000 | 5001               | 3                | no     |
+
+Each asserts a top-stake winner, which the fallback path produces. So the
+vectors pass for a reason that has nothing to do with the majority rule, and
+removing or correcting the branch changes none of them. That also means there is
+no vector anywhere in the tree that would catch a regression in the branch — it
+is unpinned in both directions.
+
+## Scope
+
+1. Decide what the DAO rule is. The candidates are: (a) top-stake always wins,
+   which is what the RFC table says literally and which makes the majority
+   branch removable; (b) a ballot supermajority overrides stake, which is what
+   the code's doc comment says and which needs the table amended; (c) a genuine
+   stake-weighted vote, which needs per-voter stake as a new input. This is an
+   RFC-0855p-b decision and it must be made before any code changes.
+2. If (a) or (b): remove or correct the branch, and fix the two comments that
+   misdescribe `weighted` and its sort.
+3. If (c): add per-voter stake to the election inputs, and re-derive the
+   threshold in the same units as the tally.
+4. Add a vector that reaches the majority path and asserts the winner under the
+   decided rule. A rule with no vector that exercises it is not implemented, it
+   is hoped for.
+5. Reconcile the RFC table, the `GovernanceModel::Dao` doc comment, and the
+   code, so all three describe one election.
+
+## Acceptance criteria
+
+- The DAO rule in RFC-0855p-b, the `GovernanceModel::Dao` doc comment, and
+  `elect_dao` describe the same election.
+- No comparison in `elect_dao` mixes stake units with ballot counts.
+- A canonical vector reaches the majority path and asserts its winner.
+- `votes_received` and `votes_total` are in the same unit on every DAO return
+  path, and a test states which unit that is.
+- Every comment in `elect_dao` that describes what a value is, is true.
+
+## Why this is filed rather than attempted
+
+Item 1 is a specification decision with three defensible answers, one of which
+changes the election's inputs and therefore its wire shape. The tree's standing
+rule is that a vector asserting a blocked path when it is met is as false as one
+that passes for the wrong reason, and all three existing DAO vectors currently
+pass without touching the branch at issue. Choosing (a) would delete a branch
+that the implementation's own doc comment says is intended; choosing (b) would
+amend an accepted RFC. Neither belongs in a commit made while building something
+else.

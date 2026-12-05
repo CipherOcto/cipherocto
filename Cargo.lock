@@ -1864,6 +1864,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cipherocto-hkdf-blake3"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "cipherocto-zkp-canonical"
 version = "0.1.0"
 dependencies = [
@@ -7983,6 +7991,7 @@ dependencies = [
  "bitflags 2.13.0",
  "blake3",
  "chacha20poly1305",
+ "cipherocto-hkdf-blake3",
  "ed25519-dalek",
  "futures",
  "hex",
@@ -8260,6 +8269,7 @@ dependencies = [
  "blake3",
  "borsh",
  "chacha20poly1305",
+ "cipherocto-hkdf-blake3",
  "crc32fast",
  "dashmap 5.5.3",
  "ed25519-dalek",

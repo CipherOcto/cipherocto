@@ -2,10 +2,21 @@
 //!
 //! Derives the `transport_key` (for `SyncSummary.hmac`) and the `execution_key`
 //! (for ChaCha20-Poly1305 AEAD) from the `mission_root_key` via
-//! `HKDF-BLAKE3(mission_root_key, "sync:v1", mission_id)`.
+//! `HKDF-BLAKE3(salt="sync:v1", ikm=mission_root_key, info=mission_id)`.
 //!
-//! The new HKDF context `"sync:v1"` is to be documented in RFC-0853 §6
-//! (Mission Cryptography).
+//! # The derivation is the RFC-0853 §1.1 primitive
+//!
+//! It used to be a hand-rolled two-stage BLAKE3 chain that claimed to be the
+//! same construction and was not: its extract step was unkeyed, the salt and
+//! ikm roles were swapped, and the salt was concatenated rather than padded to
+//! 32 bytes. Every derived key differed from the normative one, and
+//! `transport_key` is what `SyncSessionManager` installs as the adapter's
+//! entry-integrity key — so a peer implementing the RFC could not verify
+//! anything this node served. Mission
+//! `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`.
+//!
+//! It now calls `cipherocto_hkdf_blake3`, the primitive's one implementation,
+//! which lives in Layer A precisely so that this crate can reach it.
 //!
 //! This module defines both the `KeyRing` trait (the interface the cipherocto
 //! sync engine consumes via `Arc<dyn KeyRing>`) and the concrete
@@ -87,27 +98,15 @@ impl MissionKeyRing {
     ///
     /// # Implementation
     ///
-    /// We use a two-stage BLAKE3 chain: first hash (salt, mission_id) to
-    /// produce a PRK (32 bytes), then use that PRK as a BLAKE3 key to hash
-    /// (mission_root_key, counter) for 32 bytes per counter to fill the 64-byte
-    /// OKM. This matches the cipherocto convention.
+    /// One call into the RFC-0853 §1.1 primitive. A 64-byte request cannot
+    /// exceed the construction's 255-block limit, so the refusal is unreachable
+    /// here and is stated as a panic rather than a silently wrong key: a key
+    /// ring that returned a partially-derived pair would authenticate entries
+    /// with a key the peer does not hold.
     pub fn derive(mission_root_key: &[u8; 32], mission_id: [u8; 32]) -> Self {
-        // Extract: PRK = BLAKE3(salt="sync:v1", ikm=mission_id, 0x00)
-        // (The 0x00 byte is the HKDF "info" prefix; in our simple
-        // implementation we omit it for clarity.)
-        let mut prk_hasher = Hasher::new();
-        prk_hasher.update(b"sync:v1");
-        prk_hasher.update(&mission_id);
-        let prk = *prk_hasher.finalize().as_bytes();
-
-        // Expand: OKM = BLAKE3-keyed(PRK, mission_root_key || 0x01) || BLAKE3-keyed(PRK, mission_root_key || 0x02)
         let mut okm = [0u8; 64];
-        for (i, chunk) in okm.chunks_mut(32).enumerate() {
-            let mut hasher = Hasher::new_keyed(&prk);
-            hasher.update(mission_root_key);
-            hasher.update(&[i as u8 + 1]);
-            chunk.copy_from_slice(hasher.finalize().as_bytes());
-        }
+        cipherocto_hkdf_blake3::hkdf_blake3(b"sync:v1", mission_root_key, &mission_id, &mut okm)
+            .expect("a 64-byte request is within the construction's 255-block limit");
 
         // Split the 64-byte OKM into transport_key (first 32) and execution_key (last 32).
         // copy_from_slice is infallible (source slice is exactly the destination size).
@@ -232,6 +231,37 @@ mod tests {
     fn transport_and_execution_keys_differ() {
         let k = MissionKeyRing::derive(&sample_root_key(), sample_mission_id());
         assert_ne!(k.transport_key, k.execution_key);
+    }
+
+    /// The byte-exact vector.
+    ///
+    /// The expected values were computed by an **independent** implementation —
+    /// the `blake3` Python package — over
+    /// `HKDF-BLAKE3(salt="sync:v1", ikm=0x42×32, info=0x11×32, 64 bytes)`, so
+    /// this pins the RFC-0853 §1.1 construction rather than pinning this
+    /// implementation against itself.
+    ///
+    /// Every other test in this module asserts determinism or difference, and
+    /// all of them passed while the derivation was a hand-rolled chain that
+    /// disagreed with the spec on every byte. A derivation whose only evidence
+    /// is a determinism test is not pinned at all.
+    #[test]
+    fn the_keys_are_the_rfc_0853_derivation() {
+        let k = MissionKeyRing::derive(&[0x42u8; 32], [0x11u8; 32]);
+        assert_eq!(
+            hex(&k.transport_key),
+            "e44831c527e5f8668bc2fa53a46922cc299d7ee483ca6868f35a2b35da442fd0",
+            "transport_key"
+        );
+        assert_eq!(
+            hex(&k.execution_key),
+            "7f19c968856e7427b7b03dbfb416abd276ef391d1a545432560e9a7101ecff8d",
+            "execution_key"
+        );
+    }
+
+    fn hex(bytes: &[u8; 32]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     #[test]

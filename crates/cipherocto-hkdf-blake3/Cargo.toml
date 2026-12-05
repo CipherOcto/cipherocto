@@ -1,0 +1,19 @@
+[package]
+name = "cipherocto-hkdf-blake3"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "The RFC-0853 §1.1 HKDF-BLAKE3 primitive: BLAKE3 extract-and-expand, in its one home"
+
+[lib]
+name = "cipherocto_hkdf_blake3"
+path = "src/lib.rs"
+
+[dependencies]
+# The primitive this construction is built from. RFC-0853 §1 makes BLAKE3-256
+# the substrate's single hash, and this crate is the only place the tree turns
+# it into a key derivation.
+blake3.workspace = true
+# The one error this function can return, so a caller can name it.
+thiserror.workspace = true

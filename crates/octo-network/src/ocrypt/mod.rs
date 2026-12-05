@@ -37,59 +37,31 @@ pub use suite::{CryptoSuiteId, DEFAULT_SUITE};
 
 /// HKDF-BLAKE3 key derivation (RFC-0853 §1.1, RFC-0858 §4.1).
 ///
-/// **This is BLAKE3's extract-and-expand construction, not RFC 5869's HKDF.**
-/// The extract step is BLAKE3's **keyed** mode and the expand step is
-/// BLAKE3's keyed XOF; neither is an HMAC. RFC-0853 was amended to v1.2.0
-/// precisely so that this construction is the normative one, and RFC-0858
-/// §4.1 forbids substituting RFC 5869's HKDF for it: the substitution
-/// changes every derived value and every published test vector.
+/// # This is a re-export, not an implementation
 ///
-/// ```text
-/// salt_key = salt padded with 0x00 to 32 bytes (truncated to 32 if longer)
-/// prk      = BLAKE3-keyed(salt_key, ikm)                  -- 32 bytes
-/// T(1)     = BLAKE3-keyed(prk, info || 0x01)              -- XOF stream
-/// T(2)     = BLAKE3-keyed(prk, info || 0x02)              -- XOF stream
-/// output   = first `length` bytes of T(1) || T(2) || ...  -- truncated
-/// ```
+/// The construction lives in `cipherocto-hkdf-blake3`, its Layer A home. It
+/// used to be implemented here, which put it **above** `octo-ident` and
+/// `octo-sync` — neither of which can depend on this crate — and `octo-sync`
+/// wrote its own derivation in consequence. See mission
+/// `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`.
 ///
-/// The output length is **fallible**: the construction can produce at most
-/// 255 blocks of 32 bytes, and a request beyond that returns an error rather
-/// than panicking. A Class A derivation MUST NOT abort the process.
+/// The signature is unchanged so that every caller in this crate keeps
+/// compiling; the error is mapped into this crate's [`CryptoError`].
+///
+/// # Errors
+/// [`CryptoError::KeyDerivationFailure`] when the requested output exceeds what
+/// the construction can produce — at most 255 blocks of 32 bytes. A Class A
+/// derivation MUST NOT abort the process, so an over-long request is an error
+/// rather than a panic.
 pub fn hkdf_blake3(
     salt: &[u8],
     ikm: &[u8],
     info: &[u8],
     output: &mut [u8],
 ) -> Result<(), CryptoError> {
-    // Extract: PRK = BLAKE3::keyed(salt, ikm)
-    let mut salt_key = [0u8; 32];
-    let len = salt.len().min(32);
-    salt_key[..len].copy_from_slice(&salt[..len]);
-    let mut extractor = blake3::Hasher::new_keyed(&salt_key);
-    extractor.update(ikm);
-    let prk = *extractor.finalize().as_bytes();
-
-    // Expand: use BLAKE3 XOF for arbitrary-length output
-    // T(counter) = BLAKE3::keyed(PRK, info || counter)
-    // Max output: 255 * 32 = 8160 bytes (u8 counter limit)
-    if output.len() > 255 * 32 {
-        return Err(CryptoError::KeyDerivationFailure {
+    cipherocto_hkdf_blake3::hkdf_blake3(salt, ikm, info, output).map_err(|_| {
+        CryptoError::KeyDerivationFailure {
             stage: "hkdf_blake3_output_length",
-        });
-    }
-    let mut offset = 0;
-    let mut counter = 1u8;
-    while offset < output.len() {
-        let mut expander = blake3::Hasher::new_keyed(&prk);
-        expander.update(info);
-        expander.update(&[counter]);
-        let mut xof_reader = expander.finalize_xof();
-        let chunk_len = (output.len() - offset).min(32);
-        let mut chunk = [0u8; 32];
-        xof_reader.fill(&mut chunk[..chunk_len]);
-        output[offset..offset + chunk_len].copy_from_slice(&chunk[..chunk_len]);
-        offset += chunk_len;
-        counter = counter.wrapping_add(1);
-    }
-    Ok(())
+        }
+    })
 }

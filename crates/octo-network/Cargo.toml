@@ -30,6 +30,13 @@ bitflags = { workspace = true }
 # `ocrypt:onion:v2:*` family's extract-and-expand construction, the layered
 # route root, the hop leaf and the route commitment are all BLAKE3.
 blake3 = "1.5"
+# The RFC-0853 §1.1 HKDF-BLAKE3 primitive, in its Layer A home. `ocrypt`'s
+# `hkdf_blake3` is a re-export of it: the construction used to be implemented
+# here, which put it above `octo-ident` and `octo-sync` — neither of which can
+# depend on this crate — and `octo-sync` wrote its own divergent derivation in
+# consequence. One implementation, reachable by every caller. Mission
+# `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`.
+cipherocto-hkdf-blake3 = { path = "../cipherocto-hkdf-blake3" }
 # Ed25519: the substrate's signature algorithm, serving RFC-0009's identity
 # substrate and RFC-0850's envelope signing. It is the relay's *identity*
 # key, never the ORR's hop agreement.

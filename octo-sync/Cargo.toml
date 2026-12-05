@@ -48,6 +48,14 @@ borsh = { version = "=1.6.0", features = ["derive"] }
 # (Layer B). One-way; no cycle.
 octo-ident = { path = "../crates/octo-ident", features = ["borsh"] }
 
+# The RFC-0853 §1.1 HKDF-BLAKE3 primitive, in its Layer A home. This crate is
+# the reason that home exists: as a leaf workspace it cannot depend on
+# octo-network, where the construction used to live, and the hand-rolled
+# substitute it carried in `keyring.rs` derived every key differently from the
+# normative construction. Mission
+# `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`.
+cipherocto-hkdf-blake3 = { path = "../crates/cipherocto-hkdf-blake3" }
+
 # octo-protocol (Layer A). The freshness verdict a replicating node attaches to a
 # registry answer lives there, because both this crate and octo-cap-macaroon
 # depend on it: the registry stays ignorant of sync, and this crate stays free of

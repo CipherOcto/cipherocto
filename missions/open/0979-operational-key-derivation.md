@@ -77,6 +77,34 @@ signs with `signer_did != from_did` by design, so the dispatcher refuses it
 until something proves the operational key belongs to the identity — which is
 RFC-0853's signed rotation chain, not a string comparison.
 
+## What R2 actually needs
+
+R2 was previously recorded as blocked on rollout order — every envelope in the
+tree is root-signed, so refusing a root signer breaks all current traffic. That
+framing was incomplete. The measured blocker is a missing mechanism.
+
+| Question                                                                              | What the tree has                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is there a protocol type saying "identity X authorizes operational key K at epoch E"? | No. Nothing in `octo-protocol` or `octo-ident` carries it.                                                                                                                               |
+| Is there a root-key rotation record?                                                  | Yes, and only locally: `octo-wallet`'s `IdentityRotationEvent` in the wallet index, for **root** rotation.                                                                               |
+| Does the dispatcher have a source of such records?                                    | No. It holds a cache, a clock, a config and one signer algorithm — no registry, no resolver, no DID document.                                                                            |
+| Is the shape specified?                                                               | Yes: RFC-0853 specifies signed successor linkage, a revocation carrying the compromised key and its successor, and retroactive validity for signatures made before the revocation epoch. |
+
+So R2 is not one commit and not a flag. It needs a type that carries the
+linkage, a decision about where that type travels, and a source for it at the
+verifying node. The dispatcher currently refuses an operational key outright,
+which is the correct behaviour while no linkage exists: the alternative is
+accepting any key as any identity.
+
+**The decision this needs** is where the linkage travels: carried in the
+envelope alongside the authorization, or resolved from a DID document through a
+registry the dispatcher is given. The first makes an envelope self-contained
+and large; the second makes the verifying node depend on a resolver, which is
+the same shape as the composition-root gap in mission
+`the-staleness-gate-has-no-composition-root`. Neither is derivable from the
+tree, and neither should be guessed, because the choice determines what a
+verifier can check offline.
+
 ## Scope
 
 1. Implement the `ocrypt:identity:v1:operational` derivation in the identity

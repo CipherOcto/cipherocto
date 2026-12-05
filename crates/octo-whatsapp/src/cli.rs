@@ -554,7 +554,7 @@ pub struct MessagesCmd {
 
 #[derive(Debug, Subcommand)]
 pub enum MessagesAction {
-    /// List recent messages, optionally filtered by peer.
+    /// NOT IMPLEMENTED — no persisted message index; the daemon refuses.
     List {
         #[arg(long)]
         peer: Option<String>,
@@ -637,7 +637,7 @@ pub struct ChatsCmd {
 
 #[derive(Debug, Subcommand)]
 pub enum ChatsAction {
-    /// List known chats, optionally filtered by kind and limited.
+    /// NOT IMPLEMENTED — no chat index; the daemon refuses.
     List {
         #[arg(long)]
         kind: Option<String>,
@@ -686,9 +686,9 @@ pub enum EnvelopeAction {
     },
     /// Decode a DOT/1 envelope from stdin (prints payload).
     Decode,
-    /// Send a DOT/1 envelope file as a message.
+    /// NOT IMPLEMENTED — no transport; nothing is queued or sent.
     Send { peer: String, file: PathBuf },
-    /// Send a DOT/1 envelope via the native transport.
+    /// NOT IMPLEMENTED — no upload transport; nothing is queued or sent.
     SendNative { peer: String, file: PathBuf },
 }
 
@@ -701,7 +701,7 @@ pub struct MediaCmd {
 
 #[derive(Debug, Subcommand)]
 pub enum MediaAction {
-    /// Return metadata for a media-ref token.
+    /// NOT IMPLEMENTED — no media metadata cache; the daemon refuses.
     Info { media_ref_token: String },
 }
 
@@ -990,7 +990,8 @@ pub enum IdentityAction {
 
 #[derive(Debug, Subcommand)]
 pub enum ActionsAction {
-    /// Escalate to a target (e.g. oncall) with a free-text reason.
+    /// NOT IMPLEMENTED — validate an escalation target and reason and
+    /// refuse; the daemon refuses `actions.escalate` and mints no token.
     Escalate {
         /// Escalation target identifier (e.g. `oncall`, `sre`).
         target: String,
@@ -1865,7 +1866,9 @@ pub fn dispatch_audit(cli: &Cli, cmd: &AuditCmd) -> anyhow::Result<()> {
 }
 
 /// Wire `actions *` subcommands. Phase 5 Part E exposes the Phase 4
-/// `actions.escalate` RPC (currently a stub that returns a token).
+/// `actions.escalate` RPC. The daemon validates `target` and `reason`
+/// and then refuses with `Unimplemented`; no escalation token is minted
+/// because no escalation transport is wired.
 pub fn dispatch_actions(cli: &Cli, cmd: &ActionsCmd) -> anyhow::Result<()> {
     let client = RpcClient::new(resolve_socket_path(cli));
     let (method, params) = match &cmd.action {

@@ -24,9 +24,19 @@
 //! choose *which* candidate holds the seat; it may not invent a holder that
 //! never declared itself. That is the line between a test convenience and a
 //! backdoor, and it is enforced here rather than trusted.
+//!
+//! # Role-agnostic
+//!
+//! This module takes a [`ScopeId`], not a mission id, and its error type
+//! carries no variant from the mission-scoped `CoordinatorError`. It does not
+//! route through `elect_coordinator` at all: a unilateral designation does not
+//! count ballots, so there is no election substrate to refuse it. An earlier
+//! revision carried a `Substrate(CoordinatorError)` variant for that
+//! hypothetical; it was never constructed, and it was the only thing coupling
+//! this module to the mission-specific election.
 
 use crate::candidacy::{CandidateSet, ScopeId};
-use crate::state::{CoordinatorError, CoordinatorId, ElectionTally};
+use crate::state::{CoordinatorId, ElectionTally};
 
 /// The governance-model discriminant a root-authority tally carries.
 ///
@@ -45,9 +55,6 @@ pub enum RootAuthorityError {
     /// chooses among candidates; it does not create one.
     #[error("the designator is not a bound candidate for this scope")]
     NotACandidate,
-    /// The underlying election substrate refused.
-    #[error("election substrate refused: {0}")]
-    Substrate(#[from] CoordinatorError),
 }
 
 /// The token a unilateral designation requires.

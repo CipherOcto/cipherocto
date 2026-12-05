@@ -2,8 +2,8 @@
 //! mission 0871c-reputation-anchor-node).
 //!
 //! Phase 3 MVP exposes only `REPUTATION_ANCHOR_QUERY` — a typed hand-off
-//! point that validates a canonical DID and returns a stub
-//! `(anchor_score, attestation_count)` response. All handlers route through
+//! point that validates a canonical DID and then refuses, because no
+//! reputation registry is wired behind it. All handlers route through
 //! `EnvelopeDispatcher` for envelope_id dedup + expiry + signature
 //! verification (no handler shortcuts, no per-handler HMAC bypass).
 //!

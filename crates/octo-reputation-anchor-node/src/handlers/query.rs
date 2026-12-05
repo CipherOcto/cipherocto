@@ -2,9 +2,10 @@
 //! mission 0871c-reputation-anchor-node).
 //!
 //! Receives: `<query_did: String>` — a canonical DID to look up.
-//! Returns: `<anchor_score: u64, attestation_count: u32>` — a stub
-//! response; real lookup lands in mission 0968a-reputation-anchoring
-//! (RFC-0968 `ReputationRegistry` + RFC-0955-R1 anchoring substrate).
+//! Refuses every well-formed DID: this node holds no reputation registry,
+//! so it has no score to report. Real lookup lands in mission
+//! 0968a-reputation-anchoring (RFC-0968 `ReputationRegistry` + RFC-0955-R1
+//! anchoring substrate).
 //!
 //! Phase 3 MVP: only validates the canonical DID shape via
 //! `octo_ident::CanonicalCodec::parse()`. The actual reputation registry
@@ -44,21 +45,21 @@ impl QueryAnchorRequest {
 ///
 /// Wire form: borsh (`anchor_score`, `attestation_count`).
 ///
-/// Phase 3 MVP stub: both fields are zero. The real values are sourced
-/// from the RFC-0968 `ReputationRegistry` + RFC-0955-R1 anchoring
-/// substrate in mission 0968a-reputation-anchoring follow-on.
+/// Not constructed today: the handler refuses every well-formed DID, so no
+/// response is ever produced. The shape is kept as the wire contract the
+/// follow-on mission 0968a-reputation-anchoring will fill from the
+/// RFC-0968 `ReputationRegistry` + RFC-0955-R1 anchoring substrate.
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
 pub struct QueryAnchorResponse {
-    /// Aggregated anchor score (Phase 3 MVP: zero).
+    /// Aggregated anchor score.
     pub anchor_score: u64,
-    /// Number of attestations on file (Phase 3 MVP: zero).
+    /// Number of attestations on file.
     pub attestation_count: u32,
 }
 
 /// `REPUTATION_ANCHOR_QUERY` handler.
 ///
-/// Phase 3 MVP: only validates the canonical DID shape; returns a stub
-/// `QueryAnchorResponse` with `anchor_score = 0` + `attestation_count = 0`.
+/// Validates the canonical DID shape, then refuses every well-formed DID.
 /// The handler is a unit struct for the MVP; the follow-on mission
 /// 0968a-reputation-anchoring introduces a registry backend trait that
 /// `QueryAnchorHandler` will route through to surface real reputation

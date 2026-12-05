@@ -12,7 +12,8 @@
 //! `REPUTATION_ANCHOR_QUERY` (UUID
 //! `0x0009:0004:0000:0000:0000:0000:0000:0001`). The handler validates a
 //! canonical DID via `octo_ident::CanonicalCodec::parse(s, false)` and
-//! returns a stub `(anchor_score = 0, attestation_count = 0)` response.
+//! then refuses: this node holds no RFC-0968 `ReputationRegistry`, so it
+//! cannot report a score. A zero would be a claim about the subject.
 //!
 //! The full RFC-0968 / RFC-0955-R1 reputation surface
 //! (`REPUTATION_QUERY`, `REPUTATION_UPDATE`, `REPUTATION_ANCHOR`)

@@ -1,9 +1,10 @@
 //! Integration smoke for `chats.list`.
 //!
-//! The hermetic daemon is spawned without an adapter bound, so the handler
-//! returns `-32012 NotConnected`. The test asserts the method is wired
-//! (i.e. NOT `-32601 Method not found`) and that the wire response is
-//! a JSON-RPC envelope with either a result or a structured error.
+//! There is no chat index, so the handler refuses with `-32060 Unimplemented`
+//! rather than returning an empty array a caller could not tell from an
+//! account with no chats. The test asserts the method is wired (i.e. NOT
+//! `-32601 Method not found`) and that the wire response is a JSON-RPC
+//! envelope.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -84,7 +85,7 @@ async fn chats_list_is_registered_in_registry() {
         );
     }
     // Either a successful result with a `chats` array, or a structured
-    // NotConnected error. Both are acceptable outcomes in Phase 2.
+    // refusal. Both are acceptable; the method must stay registered.
     if resp.get("result").is_some() {
         assert!(resp["result"]["chats"].is_array());
     }

@@ -1166,10 +1166,9 @@ async fn best_effort_envelope(
 //
 // Most handlers take `peer: String` (not `jid`) and accept the
 // `<digits>@g.us` group JID that Chain B's `groups.create` yields.
-// `send.text` is a hermetic stub that returns `queued_for_phase2`
-// without dispatching — it will not carry a real `message_id`. The
-// chain therefore extracts `message_id` defensively and gates the
-// reaction/delete/edit follow-ups on its presence.
+// `send.text` dispatches for real through the bound adapter; the chain
+// extracts `message_id` defensively and gates the reaction/delete/edit
+// follow-ups on its presence.
 #[tokio::test]
 async fn it_chain_d_sends() {
     init_tracing_once();
@@ -1201,9 +1200,10 @@ async fn it_chain_d_sends() {
     }
 
     // 1) send.text — foundational. Spec says panic on Err. `send.text`
-    // is a hermetic stub that does NOT actually dispatch and returns
-    // `status: queued_for_phase2` without a `message_id`. We accept
-    // the result and defensively extract `message_id` (may be absent).
+    // dispatches for real through the bound adapter and returns the
+    // adapter's `message_id`; the defensive extraction below covers the
+    // case where the live session cannot mint one. We accept the result
+    // and extract `message_id` (may be absent).
     let text_res = rpc_call(
         &fix.socket,
         "send.text",
@@ -1217,9 +1217,7 @@ async fn it_chain_d_sends() {
         .map(|s| s.to_string())
         .unwrap_or_default();
     if text_id.is_empty() {
-        tracing::warn!(
-            "live: send.text returned no message_id (stub path); reaction/delete/edit gated on id"
-        );
+        tracing::warn!("live: send.text returned no message_id; reaction/delete/edit gated on id");
     }
 
     // 2) inter-call throttle
@@ -2351,10 +2349,9 @@ static MCP_ID: AtomicU32 = AtomicU32::new(1);
 //      path. Its synchronous reload must hydrate the new buffer
 //      with at least one event from the file.
 //
-// We do NOT use send.text here: the daemon's send.text is
-// "queued_for_phase2" (async) and the matching recv event may not
-// appear in the buffer within 30s. The chain proves the persistence
-// pipe is wired and reloadable, which is the Phase 3 Part D
+// We do NOT use send.text here: it dispatches for real, so the matching
+// recv event may not appear in the buffer within 30s. The chain proves the
+// persistence pipe is wired and reloadable, which is the Phase 3 Part D
 // contract.
 //
 // Self-only — no `OCTO_WHATSAPP_TEST_MEMBER` needed.

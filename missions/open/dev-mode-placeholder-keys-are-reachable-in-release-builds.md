@@ -15,9 +15,18 @@ metadata:
 
 ## Status
 
-Open. Found while sweeping for unwired paths that still return success; the
-capability mint guard is the one place where a refusal is documented as
-stronger than it is.
+**Wording corrected; release posture still open.** Every comment and test
+message that claimed a guarantee the code does not provide now states what the
+gate actually does.
+
+What remains open is the deployment decision (scope items 2 and 3). A
+structural refusal of the zero root secret at verification was measured and
+rejected for now: the dev path exists so a developer can mint locally, and
+`verify_signature` takes the root secret as a parameter, so refusing the
+placeholder there would break the dev workflow it was built for rather than
+close a production hole. The measured exposure is unchanged — a zero-root token
+verifies only against a verifier that itself supplies the zero secret, and no
+production call site does.
 
 ## The finding
 
@@ -121,7 +130,25 @@ doc explains the OR semantics and why a future refactor must not widen them.
 The tree is not drifting; it is making one consistent choice. The question is
 whether that choice is right for a release binary.
 
-## Scope
+## What was done
+
+Four places overclaimed the guarantee; all four now state the real one —
+"refused unless the operator explicitly passes the dev flag":
+
+- `commands/capability.rs` — the guard comment ("Production builds cannot
+  reach the placeholder signing path") and the `cfg(test)` branch comment
+  ("unreachable from release builds").
+- `tests/identity_cfg_guard.rs` — the module doc ("release builds must refuse
+  both") and the assertion message ("release builds must refuse hardcoded
+  seed/root paths"). The assertion itself is unchanged and still correct: it
+  pins that a `#[cfg(not(test))]` block precedes the hardcoded call, which is
+  what keeps the path from being reachable with no flag at all.
+- `tests/e2e_l3_multinode.rs` — "production builds cannot reach this path",
+  in a comment that two lines later describes a release binary reaching it via
+  `--mode dev`.
+
+Scope item 4 is satisfied for the wording: the test no longer describes a
+guarantee it does not assert.
 
 1. Correct the guard comment and the `identity_cfg_guard.rs` doc comment to
    state what the gate actually does: a release build refuses unless the

@@ -4,8 +4,10 @@
 //! hardcoded successor seed (`octo_wallet::IdentityKey::from_seed([1u8; 32])`)
 //! in `commands/identity.rs` AND the hardcoded root_secret
 //! (`octo_cap_macaroon::mint(&[0u8; 32], ...)`) in
-//! `commands/capability.rs` to dev/test builds; release builds must
-//! refuse both via `is_dev_mode(cli)`.
+//! `commands/capability.rs` to dev/test builds. What the gate actually
+//! guarantees is narrower than "release builds refuse": a release binary
+//! refuses every mode EXCEPT the operator-supplied dev flag, and `--dev` /
+//! `--mode dev` are global clap arguments compiled into every build.
 //!
 //! **Why an integration test (not a unit test inside `commands/identity.rs`):**
 //!
@@ -52,7 +54,8 @@ fn assert_cfg_gate_before_seed(source: &str, seed_call: &str, file_label: &str) 
     assert!(
         cfg_pos.is_some(),
         "{file_label}: missing #[cfg(not(test))] structural gate \
-         (CORR-16/SEC-04) — release builds must refuse hardcoded seed/root paths"
+         (CORR-16/SEC-04) — without it the hardcoded seed/root path is \
+         reachable with no dev flag at all"
     );
     assert!(
         seed_pos.is_some(),

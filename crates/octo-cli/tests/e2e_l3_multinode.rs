@@ -1299,8 +1299,9 @@ fn l3_unlock_then_capability_list_returns_zero() {
 /// in the wallet's `index.json`). The mint handler's `SEC-03` root-secret
 /// guard is gated to `--mode dev` (the well-known `[0u8; 32]`
 /// placeholder is the only one the substrate offers before the
-/// root-secret derivation amendment lands; production builds cannot
-/// reach this path). On a release binary the guard is enforced; the
+/// root-secret derivation amendment lands; the guard refuses every
+/// other mode, and a release binary reaches the placeholder only
+/// because this test passes the dev flag). On a release binary the guard is enforced; the
 /// test build is cfg(test) bypassed. The L3 harness runs the release
 /// binary, so the test must explicitly pass `--mode dev --allow-write`
 /// plus `--confirm-acknowledge` (the second-step gate the pastejacking

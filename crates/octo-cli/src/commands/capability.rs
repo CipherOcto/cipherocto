@@ -421,9 +421,13 @@ pub fn mint(
     // 64) rather than masking it as `NoActiveIdentity` (exit 2).
     //
     // R20 Lens-4 F2: the guard admits ONLY dev mode (--mode dev /
-    // --dev) or test builds. Production builds cannot reach the
-    // placeholder signing path. The dev branch below reuses the same
-    // placeholder root_secret as the test branch — both are dev/test
+    // --dev) or test builds; anything else is refused. Note what that does
+    // and does not mean: a release build still REACHES the placeholder
+    // signing path when the operator passes the dev flag, because
+    // `--dev` is a global clap argument compiled into every build. The
+    // guarantee is "refused unless the operator explicitly opts in", not
+    // "unreachable in a release binary". The dev branch below reuses the
+    // same placeholder root_secret as the test branch — both are dev/test
     // surfaces, both forge signatures on the well-known `[0u8; 32]`
     // seed. The dev semantics live in one helper
     // ([`super::identity::is_dev_mode`]) so a future amendment that
@@ -456,8 +460,10 @@ pub fn mint(
             })?;
             // Test surface only: synthetic root_secret kept so the
             // `fixture_token` helper can mint a synthetic parent for
-            // attenuation checks. The hardening guard above makes this
-            // unreachable from release builds.
+            // attenuation checks. A release build reaches the equivalent
+            // placeholder in the dev branch below when the operator passes
+            // `--dev` / `--mode dev`; this cfg(test) block is the one path
+            // that no flag is needed for.
             let root_secret = [0u8; 32];
             let token: CapabilityToken =
                 octo_cap_macaroon::mint(&root_secret, &key, holder_did, &caveats)

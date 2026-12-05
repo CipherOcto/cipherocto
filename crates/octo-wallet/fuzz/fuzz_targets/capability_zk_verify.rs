@@ -22,15 +22,20 @@
 //! empty-corpus nightly run gradually expands coverage across the
 //! schedule window.
 //!
-//! **Run:**
+//! **Run** (from the fuzz crate's own directory — it is excluded from the
+//! workspace, and `cargo fuzz run` takes NO `-p`):
 //! ```bash
-//! cargo fuzz run capability_zk_verify -p octo-wallet-fuzz
+//! cd crates/octo-wallet/fuzz
+//! cargo fuzz run capability_zk_verify
 //! # 24h nightly:
-//! cargo fuzz run capability_zk_verify -p octo-wallet-fuzz -- -max_total_time=86400
+//! cargo fuzz run capability_zk_verify -- -max_total_time=86400
 //! ```
 //! Round 5 review F-31 corrected the prior `-p octo-wallet` package
 //! reference — the fuzz crate is `octo-wallet-fuzz`, not `octo-wallet`
-//! (no `[[bin]]` fuzz targets live under the wallet crate itself).
+//! (no `[[bin]]` fuzz targets live under the wallet crate itself). The `-p`
+//! flag itself was wrong for a different reason: `cargo fuzz` is not a cargo
+//! passthrough and rejects it, so the nightly job failed at its first step
+//! and the fuzzer had never run in CI.
 //!
 //! **CI integration:** `.github/workflows/zk-capability-circuit.yml::fuzz-nightly`
 //! runs `cargo fuzz run` for 90-minute budget per run; the corpus

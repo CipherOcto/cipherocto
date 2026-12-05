@@ -14,9 +14,25 @@ metadata:
 
 ## Status
 
-Open. Found while checking why the `ZK Capability Circuit CI` workflow has a
-failed run: the failure is not in the circuit, it is in the fuzz job's command
-line.
+**Fixed.** The nightly job no longer passes `-p`, and all four copies of the
+command now match. The correct form was verified against cargo-fuzz's own
+source rather than guessed.
+
+The tree contained two candidate directories and neither had ever run: the
+developer guide said `cd crates/octo-wallet`, the root `Cargo.toml` exclude
+comment said `cd crates/octo-wallet/fuzz`. cargo-fuzz 0.13.2's `find_package()`
+resolves this: it walks up from the current directory and **skips any manifest
+marked `package.metadata.cargo-fuzz`**, returning the first real cargo project.
+`crates/octo-wallet/fuzz/Cargo.toml` carries that marker, so running from inside
+the fuzz directory resolves the wallet crate. The job now uses
+`working-directory: crates/octo-wallet/fuzz`.
+
+What remains unverified is that the fuzzer actually runs: cargo-fuzz is not
+installed in this tree, and the fuzz crate needs nightly plus a sanitized
+build. The next scheduled run is the check. If it fails for a different reason,
+that is a new finding, not a return of this one.
+
+The findings below are kept as the record.
 
 ## The finding
 
@@ -75,14 +91,17 @@ a `[[bin]]` target `capability_zk_verify` at
 correction (Round 5 F-31) from `-p octo-wallet` to `-p octo-wallet-fuzz` — the
 package name was fixed, the flag form was not checked against cargo-fuzz.
 
-### 2. The correct form is not verified here
+### 2. The correct form is verified from cargo-fuzz's source
 
-`cargo fuzz` is not installed in this tree (`cargo` reports "no such command:
-`fuzz`"), so the replacement invocation has not been executed. The likely
-forms are running from `crates/octo-wallet/fuzz` directly, or a cargo-fuzz
-option that selects the fuzz directory. Whichever is chosen must be run once
-before the workflow is changed, because the current failure is exactly the
-consequence of writing an invocation nobody executed.
+`cargo fuzz` is not installed in this tree, so the replacement was not executed
+locally. It was checked against cargo-fuzz 0.13.2's `src/project.rs`:
+`find_package()` walks up from the current directory and skips any manifest
+whose `package.metadata.cargo-fuzz` is `true`, returning the first real cargo
+project — so `cd crates/octo-wallet/fuzz` resolves the wallet crate, and the
+`fuzz/Cargo.toml` in this tree carries exactly that marker.
+
+The docs also confirm `cargo fuzz run <target>` has no `-p` option at all;
+package selection is the directory, not a flag.
 
 ### 3. The failure is visible in the run list, not hidden
 
@@ -90,14 +109,16 @@ The failing run is `ZK Capability Circuit CI` on a commit from before this
 session's work. It is the only failed run in the tree that is not explained by
 a code defect or by the socket-readiness flake.
 
-## Scope
+## What was done
 
-1. Determine the invocation cargo-fuzz accepts for this target and verify it
-   runs.
-2. Correct the workflow, the fuzz target's module doc, and any other copy of
-   the command.
-3. Confirm the corpus-upload and crash-report steps actually execute, and that
-   the corpus accumulates across runs.
+1. `zk-capability-circuit.yml` drops `-p` and runs with
+   `working-directory: crates/octo-wallet/fuzz`.
+2. The fuzz target's module doc, the root `Cargo.toml` exclude comment (already
+   correct) and `docs/07-developers/zk-capability-circuit-guide.md` all state
+   the same command. The guide's item 4 claimed `-p octo-wallet-fuzz` was the
+   correct invocation and cited a commit as a "workaround fix"; that claim is
+   removed.
+3. Verification is the next scheduled run — see §Status.
 
 ## Acceptance criteria
 

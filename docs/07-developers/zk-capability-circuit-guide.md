@@ -295,7 +295,7 @@ the assertion is "no panic across all variants".
 
 ```bash
 cargo install cargo-fuzz      # one-time
-cd crates/octo-wallet
+cd crates/octo-wallet/fuzz
 cargo fuzz run capability_zk_verify
 # stop at any time; corpus persists to fuzz/corpus/capability_zk_verify/
 ```
@@ -399,12 +399,13 @@ across runs to reach 24h effective coverage. Schedule: 02:00 UTC daily.
    the right one per call site.
 4. **`cargo fuzz` invocation:** the `cargo fuzz` binary is not
    pre-installed in CI; the `fuzz-nightly` job runs
-   `cargo install cargo-fuzz` before `cargo fuzz run`. Note: the
-   fuzz package is `octo-wallet-fuzz`, so the correct invocation
-   is `cargo fuzz run capability_zk_verify -p octo-wallet-fuzz`
-   (NOT `-p octo-wallet`, which would fail with "package not a
-   fuzz package"). See commit `46e29fa2` workaround fix in
-   `.github/workflows/zk-capability-circuit.yml`.
+   `cargo install cargo-fuzz` before `cargo fuzz run`. **`cargo fuzz run`
+   takes no `-p`** — it is not a cargo passthrough, so the flag is rejected
+   with `error: unexpected argument '-p' found`. The earlier
+   `-p octo-wallet-fuzz` "workaround" (commit `46e29fa2`) was never valid and
+   made the nightly job fail at its first step, so the fuzzer never ran. Run
+   from the fuzz crate's own directory; cargo-fuzz walks up past any manifest
+   marked `package.metadata.cargo-fuzz` to find the real project.
 5. **Workspace duplicate warning:** the cipherocto workspace prints
    `warning: skipping duplicate package octo-determin` on every build.
    This is a benign duplicate `Cargo.toml` location (workspace root +

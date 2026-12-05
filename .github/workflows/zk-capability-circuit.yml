@@ -233,8 +233,16 @@ jobs:
         # 24h total budget is split across runs in CI; cargo-fuzz resumes
         # from the saved corpus. 90-minute wall cap keeps the job inside
         # the free tier; PR reviewers see corpus growth + last coverage.
+        #
+        # `cargo fuzz run` takes NO `-p`: it is not a cargo passthrough, so the
+        # flag is rejected outright ("unexpected argument '-p' found") and the
+        # job died at this step without ever fuzzing. The fuzz crate is a
+        # standalone project excluded from the workspace, so it is run from
+        # its own directory — the invocation the root `Cargo.toml` exclude
+        # comment already documents.
+        working-directory: crates/octo-wallet/fuzz
         run: |
-          cargo fuzz run capability_zk_verify -p octo-wallet-fuzz \
+          cargo fuzz run capability_zk_verify \
               -- -max_total_time=5400 -max_len=4096
       - name: Upload corpus artifact
         uses: actions/upload-artifact@v4

@@ -51,6 +51,21 @@ pub mod state;
 /// tie-break + `ELECTION_TIMEOUT` closed-epoch rule.
 pub mod election;
 
+/// Candidacy — a node binds itself as a candidate for a scope.
+///
+/// The front door an election needs and the substrate did not have:
+/// `elect_coordinator` takes ballots and stakes as caller-supplied slices, so
+/// the set of nodes that *may* win was whatever the caller happened to pass.
+pub mod candidacy;
+
+/// Root authority — a test-environment selection that designates unilaterally
+/// among bound candidates.
+///
+/// Deliberately **not** a `GovernanceModel` variant: a unilateral designation
+/// reachable by discriminant is a production election that silently stopped
+/// being an election.
+pub mod root;
+
 /// Mission Coordinator liveness substrate (RFC-0855p-b §Implementation
 /// Phase 3): `CoordinatorHeartbeat` envelope + `LivenessTracker` +
 /// `evaluate_liveness` (Active → Suspect / Suspect → Active /

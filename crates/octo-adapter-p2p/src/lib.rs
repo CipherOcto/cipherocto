@@ -257,19 +257,24 @@ impl PlatformAdapter for NativeP2PAdapter {
         let wire_bytes = envelope.to_wire_bytes();
         let topic = Self::domain_to_topic(domain);
 
-        // Publish via gossipsub
-        // For now, return a stub — full swarm integration requires
-        // passing the swarm handle through the adapter
+        // The swarm handle is not threaded through the adapter API yet, so
+        // there is no gossipsub publish to make.
         tracing::info!(
-            "NativeP2P send to topic {}: {} bytes",
+            "NativeP2P send to topic {}: {} bytes (not published)",
             topic,
             wire_bytes.len()
         );
 
-        Ok(DeliveryReceipt {
-            platform_message_id: hex_encode(&envelope.envelope_id),
-            delivered_at: envelope.logical_timestamp,
-        })
+        // No receipt. Nothing was published, and returning
+        // `Ok(DeliveryReceipt { .. })` told the caller the frame reached the
+        // mesh. Callers record a receipt as delivery for settlement and
+        // audit, so a message that never left the process was recorded as
+        // delivered. Same rule the bluetooth and webrtc adapters follow.
+        Err(transport_err(
+            "p2p adapter is a stub: the envelope was not published because the swarm \
+             handle is not wired into the adapter. No delivery receipt is issued \
+             because no delivery occurred.",
+        ))
     }
 
     async fn receive_messages(
@@ -388,6 +393,29 @@ mod tests {
     #[test]
     fn test_hex_encode() {
         assert_eq!(hex_encode(&[0x0a, 0xff, 0x42]), "0aff42");
+    }
+
+    /// Regression: `send_message` logged the topic and returned
+    /// `Ok(DeliveryReceipt { .. })` without publishing anything. Callers
+    /// record a receipt as delivery, so a frame that never reached the
+    /// mesh was recorded as delivered.
+    #[tokio::test]
+    async fn send_message_issues_no_receipt_when_nothing_was_published() {
+        let adapter = NativeP2PAdapter::new(NativeP2PConfig {
+            listen_addr: "/ip4/127.0.0.1/tcp/0".into(),
+            bootstrap_peers: vec![],
+        });
+        let domain = adapter.domain_id("test");
+        let env = DeterministicEnvelope::default();
+
+        let err = adapter
+            .send_message(&domain, &env, b"hello")
+            .await
+            .expect_err("a stub must not report a delivery receipt");
+        assert!(
+            err.to_string().contains("not published"),
+            "the error must say the envelope was not published, got: {err}"
+        );
     }
 
     #[test]

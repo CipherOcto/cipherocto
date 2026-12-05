@@ -750,31 +750,31 @@ disagreed with each other and with RFC-0863's "**23** platform adapters".)
 the nineteen **Tests** figures were the values of **2026-05-30** and had drifted; the header's
 own totals were refreshed in RFC-0858's round 20 while these tables beside them were not.)
 
-| Crate                    | Platform  | Lines  | Tests | Status      |
-| ------------------------ | --------- | ------ | ----- | ----------- |
-| `octo-adapter-telegram`  | Telegram  | 4,096  | 110   | Implemented |
-| `octo-adapter-discord`   | Discord   | 734    | 13    | Implemented |
-| `octo-adapter-matrix`    | Matrix    | 833    | 20    | Implemented |
-| `octo-adapter-whatsapp`  | WhatsApp  | 20,609 | 214   | Implemented |
-| `octo-adapter-bluesky`   | Bluesky   | 533    | 11    | Implemented |
-| `octo-adapter-twitter`   | Twitter   | 465    | 10    | Implemented |
-| `octo-adapter-reddit`    | Reddit    | 522    | 10    | Implemented |
-| `octo-adapter-wechat`    | WeChat    | 450    | 8     | Implemented |
-| `octo-adapter-dingtalk`  | DingTalk  | 426    | 11    | Implemented |
-| `octo-adapter-lark`      | Lark      | 459    | 9     | Implemented |
-| `octo-adapter-qq`        | QQ        | 444    | 9     | Implemented |
-| `octo-adapter-nostr`     | Nostr     | 788    | 18    | Implemented |
-| `octo-adapter-signal`    | Signal    | 452    | 8     | Implemented |
-| `octo-adapter-irc`       | IRC       | 3,377  | 57    | Implemented |
-| `octo-adapter-slack`     | Slack     | 455    | 13    | Implemented |
-| `octo-adapter-webhook`   | Webhook   | 659    | 18    | Implemented |
-| `octo-adapter-bluetooth` | Bluetooth | 581    | 15    | Implemented |
-| `octo-adapter-lora`      | LoRa      | 543    | 16    | Implemented |
-| `octo-adapter-webrtc`    | WebRTC    | 349    | 7     | Implemented |
-| `octo-adapter-p2p`       | NativeP2P | 527    | 15    | Implemented |
-| `octo-adapter-quic`      | QUIC      | 1,495  | 36    | Implemented |
-| `octo-adapter-tcp`       | TCP       | 441    | 12    | Implemented |
-| `octo-adapter-udp`       | UDP       | 296    | 5     | Implemented |
+| Crate                    | Platform  | Lines  | Tests | Status         |
+| ------------------------ | --------- | ------ | ----- | -------------- |
+| `octo-adapter-telegram`  | Telegram  | 4,096  | 110   | Implemented    |
+| `octo-adapter-discord`   | Discord   | 734    | 13    | Implemented    |
+| `octo-adapter-matrix`    | Matrix    | 833    | 20    | Implemented    |
+| `octo-adapter-whatsapp`  | WhatsApp  | 20,609 | 214   | Implemented    |
+| `octo-adapter-bluesky`   | Bluesky   | 533    | 11    | Implemented    |
+| `octo-adapter-twitter`   | Twitter   | 465    | 10    | Implemented    |
+| `octo-adapter-reddit`    | Reddit    | 522    | 10    | Implemented    |
+| `octo-adapter-wechat`    | WeChat    | 450    | 8     | Implemented    |
+| `octo-adapter-dingtalk`  | DingTalk  | 426    | 11    | Implemented    |
+| `octo-adapter-lark`      | Lark      | 459    | 9     | Implemented    |
+| `octo-adapter-qq`        | QQ        | 444    | 9     | Implemented    |
+| `octo-adapter-nostr`     | Nostr     | 788    | 18    | Implemented    |
+| `octo-adapter-signal`    | Signal    | 452    | 8     | Implemented    |
+| `octo-adapter-irc`       | IRC       | 3,377  | 57    | Implemented    |
+| `octo-adapter-slack`     | Slack     | 455    | 13    | Implemented    |
+| `octo-adapter-webhook`   | Webhook   | 659    | 18    | Implemented    |
+| `octo-adapter-bluetooth` | Bluetooth | 581    | 15    | Stub — refuses |
+| `octo-adapter-lora`      | LoRa      | 543    | 16    | Implemented    |
+| `octo-adapter-webrtc`    | WebRTC    | 349    | 7     | Stub — refuses |
+| `octo-adapter-p2p`       | NativeP2P | 527    | 15    | Stub — refuses |
+| `octo-adapter-quic`      | QUIC      | 1,495  | 36    | Implemented    |
+| `octo-adapter-tcp`       | TCP       | 441    | 12    | Implemented    |
+| `octo-adapter-udp`       | UDP       | 296    | 5     | Implemented    |
 
 ### 16.2 Media Capability vs Implementation
 

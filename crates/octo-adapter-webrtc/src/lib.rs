@@ -26,7 +26,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use octo_network::dot::adapters::{
-    backoff::RetryConfig, CapabilityReport, DeliveryReceipt, PlatformAdapter, RawPlatformMessage,
+    CapabilityReport, DeliveryReceipt, PlatformAdapter, RawPlatformMessage,
 };
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
@@ -120,18 +120,12 @@ impl PlatformAdapter for WebRTCAdapter {
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         let wire_bytes = envelope.to_wire_bytes();
 
-        // Stub: buffer message for signaling server delivery
+        // Queue the frame for a future transmit path. No data channel is
+        // wired, so nothing leaves this process.
         let encoded = Self::encode_envelope(&wire_bytes);
         let mut metadata = std::collections::BTreeMap::new();
         metadata.insert("peer_id".into(), self.config.peer_id.clone());
         metadata.insert("signaling_url".into(), self.config.signaling_url.clone());
-
-        let _peer_id = self
-            .config
-            .ice_servers
-            .first()
-            .map(|s| s.as_str())
-            .unwrap_or("default");
 
         let msg = RawPlatformMessage {
             platform_id: format!("rtc-{}", epoch_millis()),
@@ -141,23 +135,31 @@ impl PlatformAdapter for WebRTCAdapter {
 
         let mut pending = self.pending.lock().await;
         pending.push(msg);
+        drop(pending);
 
-        let retry = RetryConfig::default();
-        let _ = retry; // Stub: no actual retries needed
-
-        Ok(DeliveryReceipt {
-            platform_message_id: format!("rtc-{}", epoch_millis()),
-            delivered_at: epoch_millis(),
-        })
+        // No receipt. This adapter has no data channel, so nothing was
+        // transmitted. Returning `Ok(DeliveryReceipt { .. })` told the caller
+        // a message was delivered, and callers record that fact for settlement
+        // and audit. A queued frame is not a delivery. The envelope stays in
+        // `pending` for a future transmit path, and the caller learns the truth
+        // by handling this error. Same rule the bluetooth adapter follows.
+        Err(transport_err(
+            "webrtc adapter is a stub: the envelope was queued, not transmitted. \
+             No delivery receipt is issued because no delivery occurred.",
+        ))
     }
 
     async fn receive_messages(
         &self,
         _domain: &BroadcastDomainId,
     ) -> Result<Vec<RawPlatformMessage>, PlatformAdapterError> {
-        // Stub: return buffered messages (in production, would come from data channel)
-        let mut pending = self.pending.lock().await;
-        Ok(std::mem::take(&mut *pending))
+        // Refuse rather than drain `pending`. That queue holds frames this
+        // adapter wanted to send, and handing them back here reported them
+        // as traffic received from a peer. There is no data channel to
+        // receive from, so there is nothing to report.
+        Err(transport_err(
+            "webrtc adapter is a stub: no data channel is wired, so nothing was received.",
+        ))
     }
 
     fn canonicalize(
@@ -345,5 +347,55 @@ mod tests {
         assert!(!c.supports_fragmentation);
         assert!(c.supports_encryption);
         assert_eq!(c.rate_limit_per_second, 1000);
+    }
+
+    // ── a stub must not report delivery or receipt ──
+
+    fn test_adapter() -> WebRTCAdapter {
+        WebRTCAdapter::new(WebRTCConfig {
+            signaling_url: "https://signal.example.com".into(),
+            ice_servers: vec![],
+            peer_id: "peer-1".into(),
+        })
+    }
+
+    /// Regression: `send_message` queued the envelope in `pending` and
+    /// returned `Ok(DeliveryReceipt { .. })`. Callers record that as
+    /// delivery and the receipt feeds settlement and audit, so a frame that
+    /// never left the process was recorded as delivered.
+    #[tokio::test]
+    async fn send_message_issues_no_receipt_when_nothing_was_transmitted() {
+        let adapter = test_adapter();
+        let domain = adapter.domain_id("test");
+        let env = DeterministicEnvelope::default();
+
+        let err = adapter
+            .send_message(&domain, &env, b"hello")
+            .await
+            .expect_err("a stub must not report a delivery receipt");
+        assert!(
+            err.to_string().contains("not transmitted"),
+            "the error must say the frame was queued, not transmitted, got: {err}"
+        );
+    }
+
+    /// Regression: `receive_messages` drained the outbound `pending` queue
+    /// and returned it, so this adapter's own unsent frames were reported
+    /// as traffic received from a peer.
+    #[tokio::test]
+    async fn receive_messages_refuses_instead_of_returning_its_own_outbound_queue() {
+        let adapter = test_adapter();
+        let domain = adapter.domain_id("test");
+        let env = DeterministicEnvelope::default();
+        let _ = adapter.send_message(&domain, &env, b"hello").await;
+
+        let err = adapter
+            .receive_messages(&domain)
+            .await
+            .expect_err("an adapter with no data channel must not report received traffic");
+        assert!(
+            err.to_string().contains("nothing was received"),
+            "the error must say nothing was received, got: {err}"
+        );
     }
 }

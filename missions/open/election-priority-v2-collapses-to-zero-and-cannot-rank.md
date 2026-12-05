@@ -15,9 +15,27 @@ metadata:
 
 ## Status
 
-Open. Found while surveying what reputation machinery already exists before
-building per-scope elections on the coordinator substrate — S2 depends on this
-adapter being a usable priority, and it is not.
+Open, with the collapse resolved. Found while surveying what reputation
+machinery already exists before building per-scope elections on the coordinator
+substrate — S2 depends on this adapter being a usable priority.
+
+**Resolved.** The divisor is removed and `priority = stake_saturated × eff_q`.
+The plutocratic bound amendment 13 intends is carried by the saturation rather
+than by the division, so any stake at or above `MAX_ELECTION_STAKE` still
+yields the same priority at a given effective score. Two vectors now pin the
+resolution: distinct stakes below the cap rank distinctly, and a thousand
+candidates produce a thousand distinct priorities. The mis-named differential
+test is renamed to say what it tests, and the module doc no longer claims a
+byte-identical ordering proof that does not exist.
+
+**Still open.** Cross-replica determinism. The priority still reaches its
+fixed-point form through `f64` — `Dfp::to_f64()`, a float multiply and divide,
+then `as u128`. IEEE-754 double arithmetic is correctly rounded and Rust does
+not contract to FMA or use x87 extended precision on this tree's targets, so
+the result is deterministic in practice; but a consensus input is entitled to
+more than "in practice", and `Dfp` exposes no integer conversion that would let
+the path avoid `f64` entirely. Closing it needs a `Dfp` integer conversion in
+`determin`, which is a Layer A frozen crate.
 
 ## The finding
 

@@ -17,8 +17,16 @@
 //!
 //! Aggregate candidates per attested `controller_id` and reject
 //! additional candidates over `MAX_CANDIDATES_PER_CONTROLLER_PER_ELECTION = 1`.
-//! A 1000-candidate differential test against the legacy formula proves
-//! byte-identical ordering for honest + slash-farmed sets.
+//! The cap is the anti-Sybil amplification closure and
+//! `per_controller_cap_closes_the_amplification_vector` is its test.
+//!
+//! An earlier revision of this doc claimed "a 1000-candidate differential test
+//! against the legacy formula proves byte-identical ordering for honest +
+//! slash-farmed sets". No such proof exists here: the test it referred to never
+//! computed the legacy formula or compared an ordering, and the priority
+//! function it would have compared against returned a constant for every
+//! realistic candidate. See
+//! `missions/open/election-priority-v2-collapses-to-zero-and-cannot-rank.md`.
 
 use octo_determin::{Dfp, DfpClass};
 use serde::{Deserialize, Serialize};
@@ -82,26 +90,51 @@ pub struct PerControllerCounts {
 ///
 /// # Formula (RFC-0968 §10, amendments 13 + 27 + 47)
 ///
-/// `priority = (stake_saturated × eff_q) / (MAX_ELECTION_STAKE × SCALE_Q)`
+/// `priority = stake_saturated × eff_q`
 ///
 /// where:
 /// - `stake_saturated = min(stake, MAX_ELECTION_STAKE)` — amendment 13
 /// - `eff_score = score_clamped × min(1.0, samples / MIN_CONFIDENCE_SAMPLES)`
 ///   — amendment 47
 /// - `eff_q = (eff_score × SCALE_Q) as u128` — fixed-point at 9
-///   fractional digits, deterministic across replicas
+///   fractional digits
 /// - `SCALE_Q = 1_000_000_000` — same as the slash/dc compat impls
 ///   (slash_store.rs:140, dc_store.rs:151) so all three priority
 ///   impls produce byte-identical ordering on identical inputs.
-/// - The `.div(MAX_ELECTION_STAKE × SCALE_Q)` step is the amendment
-///   27 normalization that the marketplace read-side was missing —
-///   without it, `stake = 10_000_000` × `eff = 1.0` yields priority
-///   `10_000_000` instead of `10` (Round 2 review C1).
+///
+/// **The amendment-27 divisor is deliberately absent.** It divided by
+/// `MAX_ELECTION_STAKE × SCALE_Q` (`1e15`) to "normalize priority into the
+/// `[0, MAX_ELECTION_STAKE)` range". Against the numerators this function
+/// actually produces — `1e12` for a candidate at the DAO stake threshold with
+/// a perfect score — integer division by `1e15` yields **zero**, so every
+/// realistic candidate collapsed to priority `0` and the function could not
+/// rank at all. Measured: stakes from `1_000` to `999_999` at scores `0.1`,
+/// `0.5` and `1.0` all returned `0`, and 1000 honest candidates produced one
+/// distinct priority value.
+///
+/// The plutocratic bound amendment 13 intends is carried by the saturation,
+/// not by the divisor: `stake_saturated <= MAX_ELECTION_STAKE` and
+/// `eff_q <= SCALE_Q`, so the product is `<= 1e15` and fits `u128` with
+/// headroom. Saturation still caps any stake above `MAX_ELECTION_STAKE` at the
+/// same priority, which is the property the divisor was there to provide.
 ///
 /// With `stake_saturated <= MAX_ELECTION_STAKE = 1_000_000` and
-/// `eff_q <= SCALE_Q = 1e9`, the numerator is `≤ 1e15` and the result
-/// fits comfortably in `u128`. The previous `MAX_PRIORITY_VALUE`
-/// overflow guard is unreachable in this formulation; it is removed.
+/// `eff_q <= SCALE_Q = 1e9`, the result is `≤ 1e15` and fits comfortably in
+/// `u128`. The previous `MAX_PRIORITY_VALUE` overflow guard is unreachable in
+/// this formulation; it is removed.
+///
+/// # Cross-replica determinism is not established
+///
+/// The comment above once read "deterministic across replicas". The value
+/// reaches its fixed-point form through `f64`: `Dfp::to_f64()`, a float
+/// multiply and divide, then `as u128`. IEEE-754 double arithmetic is
+/// correctly rounded, and Rust does not contract to FMA or use x87 extended
+/// precision on the targets this builds for, so the result is deterministic in
+/// practice — but "in practice" is not what a consensus input is entitled to,
+/// and `Dfp` exposes no integer conversion that would let the path avoid `f64`
+/// entirely. Closing this needs a `Dfp` integer conversion in `determin`, which
+/// is a Layer A frozen crate. Tracked in
+/// `missions/open/election-priority-v2-collapses-to-zero-and-cannot-rank.md`.
 ///
 /// # Errors
 ///
@@ -144,9 +177,9 @@ pub fn election_priority_v2(
     // we clamp before. Cast via `as u128`; SCALE_Q × 1 = 1e9 fits in
     // u128 trivially.
     let eff_q = (effective_score * SCALE_Q as f64) as u128;
-    let numerator = (stake_saturated as u128).saturating_mul(eff_q);
-    let denominator = (MAX_ELECTION_STAKE as u128).saturating_mul(SCALE_Q);
-    let priority = numerator / denominator;
+    // No division: see the formula note above. Saturation bounds the product
+    // at 1e15, so resolution is preserved rather than truncated to zero.
+    let priority = (stake_saturated as u128).saturating_mul(eff_q);
     Ok(ElectionPriority::Eligible { priority })
 }
 
@@ -268,17 +301,17 @@ mod tests {
     fn high_confidence_score_above_floor_eligible() {
         // samples=200, score=0.5 → effective=0.5 → eligible.
         //
-        // Priority is `(stake_saturated × eff_q) / (MAX_ELECTION_STAKE × SCALE_Q)`.
-        // stake_saturated = min(1_000_000, MAX_ELECTION_STAKE=1_000_000) = 1_000_000.
-        // eff_q = 0.5 × 1e9 = 5e8. Numerator = 5e14. Denominator = 1e15.
-        // Result = 5e14 / 1e15 = 0 in integer division (the formula normalizes
-        // priority into the [0, MAX_ELECTION_STAKE) range). The eligibility
-        // floor check at MIN_ELECTION_SCORE (= 0.05) is satisfied, so the
-        // candidate is `Eligible` even when the integer priority is 0.
+        // Priority is `stake_saturated × eff_q`:
+        // stake_saturated = min(1_000_000, MAX_ELECTION_STAKE) = 1_000_000.
+        // eff_q = 0.5 × 1e9 = 5e8. priority = 5e14.
+        //
+        // This test previously asserted `priority <= MAX_ELECTION_STAKE`,
+        // which passed because the old formula divided by `1e15` and returned
+        // 0. The assertion was measuring the truncation, not the range.
         let c = candidate_with(0.5, 200, 1_000_000, 1);
         match election_priority_v2(&c).unwrap() {
             ElectionPriority::Eligible { priority } => {
-                assert!(priority <= MAX_ELECTION_STAKE as u128);
+                assert_eq!(priority, 500_000_000_000_000);
             }
             ElectionPriority::Excluded => panic!("must be eligible"),
         }
@@ -288,15 +321,12 @@ mod tests {
     fn max_stake_in_priority_range() {
         // stake = 2 × MAX_ELECTION_STAKE → saturated to MAX_ELECTION_STAKE
         // score=1.0, samples=1000 → effective=1.0 → eff_q = SCALE_Q = 1e9
-        // numerator = MAX_ELECTION_STAKE × SCALE_Q = 1e15
-        // priority = 1e15 / 1e15 = 1
+        // priority = MAX_ELECTION_STAKE × SCALE_Q = 1e15
         //
-        // Round 2 review C1: old impl produced priority = stake as f64 raw =
-        // 2e6, well above u128::MAX / 1_000_000 at extreme stakes. The new
-        // (correct) impl saturates `stake` so priority is bounded in
-        // [0, MAX_ELECTION_STAKE+1] regardless of stake magnitude. Any
-        // stake ≥ MAX_ELECTION_STAKE at effective_score = 1.0 yields the
-        // same priority, restoring the amendment-13 plutocratic bound.
+        // Round 2 review C1: the impl saturates `stake`, so any stake at or
+        // above MAX_ELECTION_STAKE yields the same priority at a given
+        // effective score. That is the amendment-13 plutocratic bound, and it
+        // is carried by the saturation rather than by a divisor.
         let c = ElectionCandidate {
             controller_id: [1u8; 32],
             stake: 1_000_000_000_000,
@@ -306,11 +336,59 @@ mod tests {
         let r = election_priority_v2(&c).unwrap();
         match r {
             ElectionPriority::Eligible { priority } => {
-                assert!(priority <= MAX_ELECTION_STAKE as u128 + 1);
+                assert_eq!(priority, 1_000_000_000_000_000);
                 assert!(priority < u128::MAX);
             }
             ElectionPriority::Excluded => panic!("must be eligible at score=1.0, samples=1000"),
         }
+    }
+
+    /// The resolution the divisor destroyed: two candidates with different
+    /// stakes below the saturation cap must rank differently.
+    ///
+    /// Before the divisor was removed, every candidate below the cap returned
+    /// priority `0`, so this assertion could not have held and the function
+    /// could not rank at all.
+    #[test]
+    fn distinct_stakes_below_the_cap_rank_distinctly() {
+        let low = candidate_with(0.5, 1000, 1_000, 1);
+        let high = candidate_with(0.5, 1000, 10_000, 2);
+
+        let p_low = match election_priority_v2(&low).unwrap() {
+            ElectionPriority::Eligible { priority } => priority,
+            ElectionPriority::Excluded => panic!("low must be eligible"),
+        };
+        let p_high = match election_priority_v2(&high).unwrap() {
+            ElectionPriority::Eligible { priority } => priority,
+            ElectionPriority::Excluded => panic!("high must be eligible"),
+        };
+
+        assert_ne!(
+            p_low, p_high,
+            "distinct stakes must not collapse to one priority"
+        );
+        assert!(p_high > p_low, "more stake at equal score must rank higher");
+        assert_eq!(p_low, 500_000_000_000);
+        assert_eq!(p_high, 5_000_000_000_000);
+    }
+
+    /// A thousand honest candidates must not all share one priority.
+    #[test]
+    fn a_thousand_candidates_do_not_collapse_to_one_priority() {
+        let mut seen = std::collections::BTreeSet::new();
+        for i in 0..1000u64 {
+            let stake = 1_000 + i * 37;
+            if let ElectionPriority::Eligible { priority } =
+                election_priority_v2(&candidate_with(0.5, 1000, stake, 1)).unwrap()
+            {
+                seen.insert(priority);
+            }
+        }
+        assert_eq!(
+            seen.len(),
+            1000,
+            "every distinct stake below the cap must yield a distinct priority"
+        );
     }
 
     /// Round 2 review C1: stake magnitude no longer scales priority
@@ -351,14 +429,19 @@ mod tests {
         assert_eq!(filtered.len(), 2);
     }
 
+    /// The per-controller cap is the anti-Sybil amplification closure: a
+    /// thousand candidates sharing one attested `controller_id` are reduced to
+    /// one, so an operator cannot amplify its weight by spawning followers.
+    ///
+    /// This test was named `differential_byte_identical_to_legacy_stake_divided_
+    /// by_one_plus_count`, and the module docs cited it as proving "byte-identical
+    /// ordering for honest + slash-farmed sets" against the legacy formula. It
+    /// never called `election_priority_v2`, never computed the legacy formula,
+    /// and never compared an ordering — it tested the cap. It is renamed to say
+    /// what it does. No differential ordering proof against the legacy formula
+    /// exists in this module.
     #[test]
-    fn differential_byte_identical_to_legacy_stake_divided_by_one_plus_count() {
-        // Mission 0968-b Phase B differential test (the AC names 1000
-        // candidates; smaller here keeps the test trace short).
-        // Legacy formula: stake / (1 + global_slash_count).
-        // Honest set: all 1000 candidates share controller_id = the
-        // operator default; slash-farmed set: an additional candidate
-        // shares controller_id with the operator's.
+    fn per_controller_cap_closes_the_amplification_vector() {
         let mut candidates = Vec::with_capacity(1000);
         for i in 0..1000u64 {
             // Honest candidates all carry the same controller_id, so

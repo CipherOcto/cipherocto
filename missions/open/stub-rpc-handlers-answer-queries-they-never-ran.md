@@ -14,9 +14,19 @@ metadata:
 
 ## Status
 
-Open. Found while fixing `status.get`, which published three metrics it had
-never measured. The same shape exists one layer out: handlers that answer a
-query without running one.
+**Decided and implemented.** The six handlers now refuse with `Unimplemented`
+(-32060) rather than answering a query they never ran, and the MCP tool
+descriptors plus the two skill documents say so.
+
+The decision the tree did not contain was whether an unimplemented method
+should stay advertised to agents. It is resolved as: **stay advertised, and
+disclose**. Removing the tools would change an MCP surface other work may be
+building against, while an agent that is told the method refuses cannot
+mistake the refusal for an empty result. The disclosure is in three places —
+the tool description, `wa-mcp.md`, and the `wa-monitor.md` workflow that
+previously instructed agents to call `chats.list` first.
+
+The findings below are kept as the record of what was measured.
 
 ## The finding
 
@@ -153,6 +163,30 @@ shape and fill it in later"; they are the exceptions to a convention the rest
 of the tree already follows. That makes item 1 below an alignment with
 existing practice rather than a new policy — which leaves the advertisement
 question as the only genuinely open one.
+
+## What was done
+
+All six refuse; the fifth handler named in the table above
+(`envelope.send-native`) was added on inspection — it carried the same
+`queued_for_phase2` claim as `envelope.send`.
+
+- `envelope.send` / `envelope.send-native` — keep their pre-flight validation
+  (params, peer shape, `DOT/` double-encode guard, size ceiling) and the mode
+  selection, then refuse. The computed facts (`mode`, `wire_bytes`,
+  `encoded_len`) travel in the refusal's `data`, so the documented RFC-0850
+  §8.6 selection logic stays exercised and visible.
+- `chats.list` / `messages.list` / `media.info` — refuse after params
+  deserialization. `chats.list` no longer requires a bound adapter, because an
+  unbound adapter is no longer the reason it cannot answer.
+- `actions.escalate` — keeps the `target` / `reason` validation and refuses
+  without minting a token.
+- MCP tool descriptions, `wa-mcp.md`, and `wa-monitor.md` name the refusal.
+  The `wa-monitor.md` chat-inventory workflow now builds the set from distinct
+  `event.peer` values via `events.list` instead of calling `chats.list`.
+- Handler unit tests and `it_media_info.rs` were updated to pin the refusal.
+  The advertisement tests are unchanged: the tools are still listed.
+
+No new wire code was introduced.
 
 ## Scope
 

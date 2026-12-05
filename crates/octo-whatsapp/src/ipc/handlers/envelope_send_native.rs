@@ -104,12 +104,20 @@ impl RpcHandler for EnvelopeSendNative {
             });
         }
 
-        Ok(json!({
-            "status": "queued_for_phase2",
-            "peer": p.peer,
-            "wire_bytes": wire.len(),
-            "mode": "native",
-        }))
+        // The upload + DOT/2 reference path is NOT wired. Reporting
+        // `"status": "queued_for_phase2"` claimed the payload was accepted and
+        // pending. Refuse with `Unimplemented`; the pre-flight guards above are
+        // real and stay.
+        Err(RpcError {
+            code: RpcErrorCode::Unimplemented.as_i32(),
+            message: "envelope.send-native has no transport: the media upload path is not wired"
+                .to_string(),
+            data: Some(json!({
+                "peer": p.peer,
+                "wire_bytes": wire.len(),
+                "mode": "native",
+            })),
+        })
     }
 }
 
@@ -224,12 +232,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn success_path_reports_native_mode() {
+    async fn success_path_refuses_and_reports_native_mode() {
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("raw.bin");
         let wire = vec![0xCC; 1024];
         std::fs::write(&f, &wire).unwrap();
-        let r = EnvelopeSendNative
+        let err = EnvelopeSendNative
             .call(
                 handle(),
                 serde_json::json!({
@@ -238,10 +246,12 @@ mod tests {
                 }),
             )
             .await
-            .unwrap();
-        assert_eq!(r["status"], "queued_for_phase2");
-        assert_eq!(r["mode"], "native");
-        assert_eq!(r["wire_bytes"], wire.len());
-        assert_eq!(r["peer"], "1234567890@s.whatsapp.net");
+            .unwrap_err();
+        // The upload path is not wired; it must not report a queued status.
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        let data = err.data.expect("refusal carries the computed facts");
+        assert_eq!(data["mode"], "native");
+        assert_eq!(data["wire_bytes"], wire.len());
+        assert_eq!(data["peer"], "1234567890@s.whatsapp.net");
     }
 }

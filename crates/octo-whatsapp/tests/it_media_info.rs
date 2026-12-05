@@ -1,9 +1,9 @@
 //! Integration smoke for `media.info`.
 //!
-//! `media.info` is a Phase 2 stub that returns `{info: null}` — there is
-//! no media metadata cache in Phase 2. The handler is wired and returns
-//! a successful result without consulting the adapter, so we expect a
-//! 200-shape JSON-RPC response (NOT -32012).
+//! `media.info` has no backing metadata cache, so it refuses with
+//! `Unimplemented` (-32060) rather than resolving every token to `null`,
+//! which was indistinguishable from "this token has no metadata". The handler
+//! is still registered: the response must NOT be `-32601`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -75,11 +75,18 @@ async fn media_info_returns_null_in_phase2() {
 
     let resp: serde_json::Value = serde_json::from_str(resp_json.trim()).unwrap();
     assert_eq!(resp["id"], 1);
-    // media.info is a stub that does NOT consult the adapter, so we
-    // expect a successful result with `info: null`.
-    let result = resp
-        .get("result")
-        .unwrap_or_else(|| panic!("media.info should return a result, got {resp}"));
-    assert!(result["info"].is_null(), "info must be null in Phase 2");
-    assert_eq!(result["phase"], "phase2");
+    // Registered, but refusing: no metadata cache exists.
+    let err = resp
+        .get("error")
+        .unwrap_or_else(|| panic!("media.info must refuse, not return a result: {resp}"));
+    assert_ne!(
+        err["code"].as_i64().unwrap_or(0),
+        -32601,
+        "media.info must stay registered, got {err}"
+    );
+    assert_eq!(
+        err["code"].as_i64().unwrap_or(0),
+        -32060,
+        "media.info must refuse with Unimplemented, got {err}"
+    );
 }

@@ -21,7 +21,7 @@ up (Claude Code, Cursor, Continue.dev, Windsurf, Aider via the bash shim in
 2. Every tool returns a JSON object. Successful results land in the response
    payload; errors come back as a JSON-RPC error envelope with `code` +
    `message`. Treat `404 item-not-found`, `409 conflict`, and `429
-   rate-limited` as recoverable — peer-dependent and timing-dependent.
+rate-limited` as recoverable — peer-dependent and timing-dependent.
 3. **WA rate-limit floor**: 2 seconds between any pair of WA calls. The
    daemon enforces this on outbound IQ/send traffic; floods of MCP
    `send.*` calls in one turn will start rejecting past the floor. If a call
@@ -45,33 +45,33 @@ up (Claude Code, Cursor, Continue.dev, Windsurf, Aider via the bash shim in
 
 ## Table of contents
 
-| § | Category | Count | Tool prefix(es) |
-|---|---|---:|---|
-| 1 | Lifecycle | 5 | `version`, `status`, `health`, `reconnect.now`, `shutdown` |
-| 2 | Send (media + control) | 11 | `send.*` |
-| 3 | Messages | 6 | `messages.*` |
-| 4 | Chats | 8 | `chats.*` |
-| 5 | Groups (basic) | 4 | `groups.{create,list,info,leave}` |
-| 6 | Groups coordinator | 14 | `groups.{destroy,…}` |
-| 7 | Groups completion | 6 | `groups.{set_announce,…}` |
-| 8 | Groups gap list (7.H) | 5 | `groups.{get_invite_link,…}` |
-| 9 | Media | 1 | `media.info` |
-| 10 | Envelope (DOT/1) | 4 | `envelope.*` |
-| 11 | Capabilities + domain | 2 | `capabilities`, `domain.compute-hash` |
-| 12 | Events (loss recovery) | 4 | `events.{list,show,replay,tail}` |
-| 13 | Agent discovery | 3 | `clients.list`, `daemon.methods.list/help` |
-| 14 | Security tokens | 3 | `security.*` |
-| 15 | Rules CRUD + dry-run | 12 | `rules.{list,get,create,…}` |
-| 16 | Triggers CRUD + run | 6 | `triggers.{list,get,…}` |
-| 17 | Audit hash chain | 2 | `audit.{tail,verify}` |
-| 18 | Actions | 1 | `actions.escalate` |
-| 19 | Accounts (multi-bot) | 3 | `daemon.accounts.{list,use,info}` |
-| 20 | Dynamic SQL | 3 | `sql.*` (Phase 9, `query` feature) |
-| 21 | Contacts + identity | 11 | `contacts.*`, `contact.{block,unblock}`, `identity.*` |
-| 22 | Query layer | 3 | `daemon.search`, `messages.context`, `events.find` |
-| 23 | Communities (Tier 7.G) | 9 | `community.{create,…}` |
-| 24 | Newsletter (Channels, 7.E+) | 14 | `newsletter.{create,join,list_subscribed,…}` |
-| **Total** | | **140** | |
+| §         | Category                    |   Count | Tool prefix(es)                                            |
+| --------- | --------------------------- | ------: | ---------------------------------------------------------- |
+| 1         | Lifecycle                   |       5 | `version`, `status`, `health`, `reconnect.now`, `shutdown` |
+| 2         | Send (media + control)      |      11 | `send.*`                                                   |
+| 3         | Messages                    |       6 | `messages.*`                                               |
+| 4         | Chats                       |       8 | `chats.*`                                                  |
+| 5         | Groups (basic)              |       4 | `groups.{create,list,info,leave}`                          |
+| 6         | Groups coordinator          |      14 | `groups.{destroy,…}`                                       |
+| 7         | Groups completion           |       6 | `groups.{set_announce,…}`                                  |
+| 8         | Groups gap list (7.H)       |       5 | `groups.{get_invite_link,…}`                               |
+| 9         | Media                       |       1 | `media.info`                                               |
+| 10        | Envelope (DOT/1)            |       4 | `envelope.*`                                               |
+| 11        | Capabilities + domain       |       2 | `capabilities`, `domain.compute-hash`                      |
+| 12        | Events (loss recovery)      |       4 | `events.{list,show,replay,tail}`                           |
+| 13        | Agent discovery             |       3 | `clients.list`, `daemon.methods.list/help`                 |
+| 14        | Security tokens             |       3 | `security.*`                                               |
+| 15        | Rules CRUD + dry-run        |      12 | `rules.{list,get,create,…}`                                |
+| 16        | Triggers CRUD + run         |       6 | `triggers.{list,get,…}`                                    |
+| 17        | Audit hash chain            |       2 | `audit.{tail,verify}`                                      |
+| 18        | Actions                     |       1 | `actions.escalate`                                         |
+| 19        | Accounts (multi-bot)        |       3 | `daemon.accounts.{list,use,info}`                          |
+| 20        | Dynamic SQL                 |       3 | `sql.*` (Phase 9, `query` feature)                         |
+| 21        | Contacts + identity         |      11 | `contacts.*`, `contact.{block,unblock}`, `identity.*`      |
+| 22        | Query layer                 |       3 | `daemon.search`, `messages.context`, `events.find`         |
+| 23        | Communities (Tier 7.G)      |       9 | `community.{create,…}`                                     |
+| 24        | Newsletter (Channels, 7.E+) |      14 | `newsletter.{create,join,list_subscribed,…}`               |
+| **Total** |                             | **140** |                                                            |
 
 ---
 
@@ -99,12 +99,12 @@ Daemon runtime status — boot state, bot state, session health.
 - **Returns**:
   ```json
   {
-    "boot_state": "Connected",   // Booting | Connected | Degraded | ShuttingDown
-    "bot_state":  "Connected",   // Connected | NeedsQr | Disconnected
-    "session_health": "ok",      // ok | degraded | broken
+    "boot_state": "Connected", // Booting | Connected | Degraded | ShuttingDown
+    "bot_state": "Connected", // Connected | NeedsQr | Disconnected
+    "session_health": "ok", // ok | degraded | broken
     "uptime_secs": 12345,
     "linked_phone": "+15551234567",
-    "active_lid":   "1234567890@lid"
+    "active_lid": "1234567890@lid"
   }
   ```
 
@@ -154,7 +154,7 @@ Send a text message to a peer.
 - **Returns**: `{message_id, status: "queued", peer, ts_unix_ms}`
 - **Example**:
   ```json
-  {"peer": "+15551234567", "text": "hello"}
+  { "peer": "+15551234567", "text": "hello" }
   ```
 
 ### `send.image`
@@ -234,11 +234,9 @@ Delete (revoke) a previously sent message.
 
 ### `messages.list`
 
-List recent messages, optionally filtered by peer.
-
-- **Optional**: `peer`, `since: integer` (epoch ms), `limit: integer`
-- **Returns**: `{messages: [{id, peer, from_me, text, ts_unix_ms, kind}, ...]}`
-- **Note**: `kind` = `text|image|video|audio|voice|sticker|document|contact|location|poll|revoked`.
+**NOT IMPLEMENTED — refuses with `-32060`.** There is no persisted message
+index. An empty list would be indistinguishable from "this peer has no
+messages", so the method refuses. Use `messages.search` or `events.list`.
 
 ### `messages.get`
 
@@ -280,9 +278,10 @@ Download a media reference to a local path.
 
 ### `chats.list`
 
-List known chats (optionally filtered by kind/limit).
-
-- **Optional**: `kind: string` (`dm|group|status|broadcast`), `limit`
+**NOT IMPLEMENTED — refuses with `-32060`.** There is no chat index. An empty
+array with `count: 0` would be indistinguishable from an account that has no
+chats, so the method refuses. Build the chat set from distinct `event.peer`
+values via `events.list`.
 
 ### `chats.info`
 
@@ -338,7 +337,7 @@ Create a new group.
 
 - **Required**: `subject: string`, `members: array<string>` (E164 or LID,
   must include self)
-- **Returns**: `{group_jid, subject, members: [...]}` 
+- **Returns**: `{group_jid, subject, members: [...]}`
 
 ### `groups.list`
 
@@ -551,10 +550,9 @@ Remove the group icon.
 
 ### `media.info`
 
-Return metadata for a media-ref token.
-
-- **Required**: `media_ref_token: string`
-- **Returns**: `{mime_type, size, sha256, url}`
+**NOT IMPLEMENTED — refuses with `-32060`.** There is no media metadata cache.
+Resolving every token to `null` would be indistinguishable from "this token has
+no metadata".
 
 ---
 
@@ -578,13 +576,16 @@ Decode a DOT/1 envelope from stdin (prints payload).
 
 ### `envelope.send`
 
-Send a DOT/1 envelope file as a message.
+**NOT IMPLEMENTED — refuses with `-32060`.** Input is validated and the mode
+is selected, then the handler refuses: no transport is wired, so nothing is
+queued and nothing is sent.
 
 - **Required**: `peer`, `file`
 
 ### `envelope.send-native`
 
-Send a DOT/1 envelope via the native transport.
+**NOT IMPLEMENTED — refuses with `-32060`.** Same reason: the media upload
+path is not wired.
 
 - **Required**: `peer`, `file`
 
@@ -890,9 +891,8 @@ matches the previous row's `this_hash`.
 
 ### `actions.escalate`
 
-Dispatch an escalation to a target (e.g. oncall) with a reason.
-
-- **Required**: `target: string`, `reason: string`
+**NOT IMPLEMENTED — refuses with `-32060`.** No escalation transport is wired,
+so no token is issued.
 
 ---
 
@@ -910,8 +910,8 @@ List all linked WhatsApp accounts.
   ```json
   {
     "accounts": [
-      {"id": "personal", "phone": "+15551234567", "active": true},
-      {"id": "work",     "phone": "+15557654321", "active": false}
+      { "id": "personal", "phone": "+15551234567", "active": true },
+      { "id": "work", "phone": "+15557654321", "active": false }
     ]
   }
   ```
@@ -951,8 +951,11 @@ rejected at the daemon before the SQL reaches stoolap.
 - **Returns**: `{sql, first_keyword, rows_affected}`
 - **Example**:
   ```json
-  {"sql": "CREATE TABLE demo (k INTEGER PRIMARY KEY, v TEXT)",
-   "first_keyword": "CREATE", "rows_affected": 0}
+  {
+    "sql": "CREATE TABLE demo (k INTEGER PRIMARY KEY, v TEXT)",
+    "first_keyword": "CREATE",
+    "rows_affected": 0
+  }
   ```
 
 ### `sql.query`
@@ -966,11 +969,19 @@ Run a read-only `SELECT` / `WITH` / `SHOW` / `EXPLAIN` / `DESCRIBE` /
 - **Returns**: `{sql, first_keyword, columns, rows, count, limit, truncated}`
 - **Example**:
   ```json
-  {"sql": "SELECT k, v FROM demo ORDER BY k",
-   "first_keyword": "SELECT",
-   "columns": ["k", "v"],
-   "rows": [[1, "hello"], [2, "world"], [3, "foo"]],
-   "count": 3, "limit": 10000, "truncated": false}
+  {
+    "sql": "SELECT k, v FROM demo ORDER BY k",
+    "first_keyword": "SELECT",
+    "columns": ["k", "v"],
+    "rows": [
+      [1, "hello"],
+      [2, "world"],
+      [3, "foo"]
+    ],
+    "count": 3,
+    "limit": 10000,
+    "truncated": false
+  }
   ```
 
 ### `sql.tables`
@@ -1019,7 +1030,7 @@ warm; falls back to a server `GetUserInfo` IQ otherwise.
 
 - **Required**: `phones: [string]` (1–100 entries)
 - **Returns**: `{contacts: [{phone, jid, status, profile_picture_url,
-  verified_name, business: bool}, ...], queried_count, found_count}`
+verified_name, business: bool}, ...], queried_count, found_count}`
 
 ### `contacts.get_business_profile`
 
@@ -1028,7 +1039,7 @@ Business-only fields (`description`, `category`, `email`,
 
 - **Required**: `jid: string`
 - **Returns**: `{jid, description, category, email?, website?, hours?,
-  address?}`
+address?}`
 
 ### `contacts.get_profile_picture`
 
@@ -1069,7 +1080,7 @@ to map known phone numbers to their current LID handles.
 - **Required**: `phones: [string]` (1–100 phone JIDs or E.164 numbers,
   e.g. `"5521995544743"` or `"5521995544743@s.whatsapp.net"`)
 - **Returns**: `{mappings: [{phone, lid}], not_resolved: [string],
-  requested_count, resolved_count}`
+requested_count, resolved_count}`
 - **Direction**: PN → LID only. For the inverse direction see
   `contacts.get_lid_pn_mappings` below.
 - **Safety**: invalid JIDs are filtered with a warn-log rather
@@ -1086,7 +1097,7 @@ each LID it can resolve.
 - **Required**: `lids: [string]` (1–100 LID user parts or full `@lid`
   JIDs, e.g. `"108074580897808"` or `"108074580897808@lid"`)
 - **Returns**: `{mappings: [{lid, phone_number}], not_resolved: [string],
-  requested_count, resolved_count}`
+requested_count, resolved_count}`
 - **Direction**: LID → PN. This is the direction that
   `contacts.get_pn_lid_mappings` cannot serve — it issues a different
   IQ (context=interactive, `<lid/><business/>` query subprotocols)
@@ -1112,7 +1123,7 @@ phone-number column in its group-member panel).
 
 - **Required**: `group_jid: string` (e.g. `"120363411021224818@g.us"`)
 - **Returns**: `{mappings: [{lid, phone_number}], not_resolved:
-  [string], resolved_count, requested_count, group_jid}`
+[string], resolved_count, requested_count, group_jid}`
 - **Direction**: LID → PN, full-group coverage. **Orthogonal** to
   `contacts.get_lid_pn_mappings` (usync-based, business-only). Use
   this whenever a single group covers the majority of unresolved LIDs
@@ -1167,7 +1178,7 @@ embeddings). Filters: `peer`, `kind`, `since_ts_unix_ms`,
 - **Optional**: `peer`, `kind`, `since_ts_unix_ms`,
   `until_ts_unix_ms`, `limit`
 - **Returns**: `{hits: [{event_id, peer, sender, ts_unix_ms, kind,
-  text, score}], query, count, limit}`
+text, score}], query, count, limit}`
 
 ### `messages.context`
 
@@ -1178,7 +1189,7 @@ return fewer; isolated events return just the anchor.
 - **Required**: `event_id: integer`
 - **Optional**: `window` (default 5, max 50)
 - **Returns**: `{event_id, before: [...], anchor: {...}, after: [...],
-  total: integer}`
+total: integer}`
 
 ### `events.find`
 
@@ -1189,7 +1200,7 @@ that don't surface in FTS.
 - **Optional**: `kind` (`Message|Receipt|Presence|Unknown`),
   `peer`, `since_ts_unix_ms`, `until_ts_unix_ms`, `limit`
 - **Returns**: `{events: [{event_id, kind, variant, peer, sender,
-  chat_jid, ts_unix_ms, payload}], count, limit}`
+chat_jid, ts_unix_ms, payload}], count, limit}`
 
 ---
 
@@ -1233,7 +1244,7 @@ administered by the bot.
 - **Required**: `community_jid: string`,
   `subgroup_jids: [string]`
 - **Returns**: `{community_jid, linked: [string], failed: [
-  {jid, reason}]}`
+{jid, reason}]}`
 
 ### `community.unlink_subgroups`
 
@@ -1245,7 +1256,7 @@ visibility into via the parent link.
   `subgroup_jids: [string]`
 - **Optional**: `remove_orphan_members: bool` (default `false`)
 - **Returns**: `{community_jid, unlinked: [string], failed: [
-  {jid, reason}]}`
+{jid, reason}]}`
 
 ### `community.get_subgroups`
 
@@ -1253,7 +1264,7 @@ List every subgroup currently linked under a community.
 
 - **Required**: `community_jid: string`
 - **Returns**: `{community_jid, subgroups: [{jid, name?,
-  subject?, participant_count?}]}`
+subject?, participant_count?}]}`
 
 ### `community.get_subgroup_participant_counts`
 
@@ -1262,7 +1273,7 @@ Return a per-subgroup participant count map. Useful as a quick
 
 - **Required**: `community_jid: string`
 - **Returns**: `{community_jid, counts: {subgroup_jid:
-  integer}}`
+integer}}`
 
 ### `community.query_linked_group`
 
@@ -1272,7 +1283,7 @@ through the link).
 
 - **Required**: `community_jid: string`, `subgroup_jid: string`
 - **Returns**: `{subgroup_jid, subject?, participant_count?,
-  linked_at_unix_ms?}`
+linked_at_unix_ms?}`
 
 ### `community.join_subgroup`
 
@@ -1291,7 +1302,7 @@ aggregation. Large responses — paginate on the server side via
 
 - **Required**: `community_jid: string`
 - **Returns**: `{community_jid, participants: {subgroup_jid:
-  [string]}}`
+[string]}}`
 
 ---
 
@@ -1325,7 +1336,7 @@ Fetch metadata for one channel by JID.
 
 - **Input**: `{jid: string}` (e.g. `123@newsletter`)
 - **Returns**: `{info: {jid, name, description?, picture_url?,
-  subscriber_count?, verification_state?, created_at?}}`
+subscriber_count?, verification_state?, created_at?}}`
 - **Wire**: w:muc IQ group metadata query
 
 ### `newsletter.create`
@@ -1423,9 +1434,9 @@ active (default 300s / 5min). Re-call to refresh.
 Fetch recent messages of a channel (history backfill).
 
 - **Input**: `{jid: string, count?: integer (default 20), before?:
-  integer (server-id cursor)}`
+integer (server-id cursor)}`
 - **Returns**: `{jid, messages: [{message_id, server_id, sender_jid,
-  ts_unix_ms, text, has_media}], count: N, has_more: boolean}`
+ts_unix_ms, text, has_media}], count: N, has_more: boolean}`
 - **Wire**: w:muc IQ messages-list with cursor pagination
 - **Note**: `sender_jid` is currently empty string — wacore's
   `NewsletterMessage` struct lacks the field; populated as `""`
@@ -1451,17 +1462,17 @@ enumerate.
 
 ## Where the source of truth lives
 
-| File | What it controls |
-|---|---|
-| `crates/octo-whatsapp/src/mcp_server.rs` | the catalog + names + descriptions (`EXPECTED_TOOL_COUNT` = 145 with `query` feature, 139 without) |
-| `crates/octo-whatsapp/src/cli.rs` | CLI subcommand dispatch (kebab-case) |
-| `crates/octo-whatsapp/src/ipc/handlers/*.rs` | daemon-side IPC handlers |
-| `crates/octo-whatsapp/src/lib.rs` | module re-exports |
-| `crates/octo-adapter-whatsapp/src/inherent.rs` | WA-crate inherent wrappers |
-| `docs/plans/2026-07-10-octo-whatsapp-skills-mcp-distribution.md` | the distribution plan |
-| `crates/octo-whatsapp/assets/skills/*.md` | this skill + playbooks |
-| `crates/octo-whatsapp/assets/mcp-configs/*.json` | cross-env MCP server config |
-| `scripts/install.sh` | one-shot installer |
+| File                                                             | What it controls                                                                                   |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `crates/octo-whatsapp/src/mcp_server.rs`                         | the catalog + names + descriptions (`EXPECTED_TOOL_COUNT` = 145 with `query` feature, 139 without) |
+| `crates/octo-whatsapp/src/cli.rs`                                | CLI subcommand dispatch (kebab-case)                                                               |
+| `crates/octo-whatsapp/src/ipc/handlers/*.rs`                     | daemon-side IPC handlers                                                                           |
+| `crates/octo-whatsapp/src/lib.rs`                                | module re-exports                                                                                  |
+| `crates/octo-adapter-whatsapp/src/inherent.rs`                   | WA-crate inherent wrappers                                                                         |
+| `docs/plans/2026-07-10-octo-whatsapp-skills-mcp-distribution.md` | the distribution plan                                                                              |
+| `crates/octo-whatsapp/assets/skills/*.md`                        | this skill + playbooks                                                                             |
+| `crates/octo-whatsapp/assets/mcp-configs/*.json`                 | cross-env MCP server config                                                                        |
+| `scripts/install.sh`                                             | one-shot installer                                                                                 |
 
 If a tool name here and in `mcp_server.rs::EXPECTED_TOOL_COUNT` disagree,
 `mcp_server.rs` wins. The CLI/MCP parity-closure test
@@ -1494,8 +1505,8 @@ on first read; subsequent reads return `status: "consumed"`.
 
 - **Input**: `{event_id: integer}`
 - **Returns**: `{status: "delivered"|"consumed", event_id,
-  consumed_at_unix_ms, size_bytes, media_b64 (only on first read),
-  mime, caption}`
+consumed_at_unix_ms, size_bytes, media_b64 (only on first read),
+mime, caption}`
 - **Wire**: existing `media.download` machinery, gated by
   `messages.consumed_at_unix_ms IS NULL` + `messages.view_once = 1`.
 - **Use case**: receive view-once image from a peer, fetch it once
@@ -1513,12 +1524,12 @@ column carries the wire-format discriminant (`view_once` | `hosted`
 | `bot` | `unknown`).
 
 - **Input**: `{kind?: "view_once"|"hosted"|"bot"|"unknown", peer?:
-  string, since_ts_unix_ms?: integer, until_ts_unix_ms?: integer,
-  limit?: integer (default 100, hard cap 500)}`
+string, since_ts_unix_ms?: integer, until_ts_unix_ms?: integer,
+limit?: integer (default 100, hard cap 500)}`
 - **Returns**: `{rows: [{id, ts_unix_ms, kind, peer, sender,
-  is_unavailable}], count, limit}`
+is_unavailable}], count, limit}`
 - **Wire**: `SELECT ... FROM unavailable_messages ORDER BY ts_unix_ms
-  DESC LIMIT N` with kind/peer/window filters.
+DESC LIMIT N` with kind/peer/window filters.
 - **Use case**: audit how often companion fanouts drop content
   (a privacy / observability question); group by `kind`.
 
@@ -1528,13 +1539,12 @@ Lists messages with an active disappearing-message timer (i.e.
 `ephemeral_expires_at_seconds IS NOT NULL`).
 
 - **Input**: `{peer?: string, kind?: string, limit?: integer
-  (default 100, hard cap 500)}`
+(default 100, hard cap 500)}`
 - **Returns**: `{rows: [{event_id, peer, sender, ts_unix_ms, kind,
-  ephemeral_expires_at_seconds}], count, limit}`
+ephemeral_expires_at_seconds}], count, limit}`
 - **Wire**: `SELECT ... FROM messages WHERE
-  ephemeral_expires_at_seconds IS NOT NULL ORDER BY ts_unix_ms DESC
-  LIMIT N` with peer/kind filters.
+ephemeral_expires_at_seconds IS NOT NULL ORDER BY ts_unix_ms DESC
+LIMIT N` with peer/kind filters.
 - **Use case**: surface messages that will disappear in the next hour
   / day; pair with the `daemon.search` query layer to find
   expiring-soon text inside a peer.
-

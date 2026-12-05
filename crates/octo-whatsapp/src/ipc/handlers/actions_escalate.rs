@@ -1,13 +1,11 @@
-//! `actions.escalate` RPC handler. Phase 4.
+//! `actions.escalate` RPC handler.
 //!
-//! Phase 4 stub: returns a synthetic `escalation_token` UUID and a
-//! `dispatched` flag. Real implementation lands in Phase 5 once
-//! `actions.escalate` has its own transport (PagerDuty / Slack /
-//! custom). The handler exists today so the RPC surface is
-//! complete and `daemon.methods.list` advertises the method.
+//! No escalation transport is wired, so the handler refuses with
+//! `Unimplemented`. It used to mint a synthetic `escalation_token` UUID for an
+//! escalation it never dispatched — an identifier an operator would quote,
+//! correlate and follow up on, pointing at nothing.
 
 use serde_json::Value;
-use uuid::Uuid;
 
 use super::super::protocol::RpcError;
 use super::super::server::RpcHandler;
@@ -22,22 +20,20 @@ impl RpcHandler for ActionsEscalate {
         "actions.escalate"
     }
     async fn call(&self, _h: DaemonHandle, p: Value) -> Result<Value, RpcError> {
-        let target = p
+        let _target = p
             .get("target")
             .and_then(|v| v.as_str())
             .ok_or_else(|| RpcError::invalid_params("missing target".to_string()))?;
-        let reason = p
+        let _reason = p
             .get("reason")
             .and_then(|v| v.as_str())
             .ok_or_else(|| RpcError::invalid_params("missing reason".to_string()))?;
-        let token = Uuid::new_v4().to_string();
-        Ok(serde_json::json!({
-            "escalation_token": token,
-            "target": target,
-            "reason": reason,
-            "dispatched": false,
-            "phase": "phase4_stub",
-        }))
+        // No escalation transport exists. Minting a fresh UUID and returning it
+        // as `escalation_token` handed the caller a handle to nothing — an
+        // identifier an operator quotes, correlates and follows up on. Refuse.
+        Err(RpcError::not_supported(
+            "actions.escalate has no transport: no escalation target is wired",
+        ))
     }
 }
 
@@ -52,18 +48,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn returns_token_for_valid_args() {
+    async fn refuses_rather_than_minting_a_token() {
+        // The handler used to mint a fresh UUID and hand it back as
+        // `escalation_token` — a handle to an escalation that never happened.
         let h = handle();
-        let r = ActionsEscalate
+        let err = ActionsEscalate
             .call(
                 h,
                 serde_json::json!({"target": "oncall", "reason": "alert"}),
             )
             .await
-            .unwrap();
-        assert_eq!(r["target"], "oncall");
-        assert_eq!(r["reason"], "alert");
-        assert!(r["escalation_token"].as_str().unwrap().len() >= 32);
+            .unwrap_err();
+        assert_eq!(err.code, -32060);
+        assert!(err.message.contains("no transport"));
     }
 
     #[tokio::test]

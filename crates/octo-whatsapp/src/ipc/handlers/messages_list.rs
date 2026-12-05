@@ -1,9 +1,9 @@
-//! `messages.list` — Phase 2 stub. Returns empty list because Phase 3 owns
-//! the event-router persistence layer. Wire shape mirrors the Phase 1 stub
-//! so callers built against the Phase 1 contract keep working.
+//! `messages.list` — no persisted message index exists, so the handler
+//! refuses with `Unimplemented` rather than returning an empty list that a
+//! caller cannot tell from a peer with no messages.
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::protocol::{RpcError, RpcErrorCode};
 use super::super::server::RpcHandler;
@@ -30,19 +30,16 @@ impl RpcHandler for MessagesList {
     }
 
     async fn call(&self, _h: DaemonHandle, params: Value) -> Result<Value, RpcError> {
-        let p: Params = serde_json::from_value(params).map_err(|e| RpcError {
+        let _p: Params = serde_json::from_value(params).map_err(|e| RpcError {
             code: RpcErrorCode::InvalidParams.as_i32(),
             message: format!("invalid params: {e}"),
             data: None,
         })?;
-        // TODO(phase3): replace with adapter-backed query once the event router
-        // owns a persisted message index. Until then we return an empty Vec
-        // so callers can already consume the wire shape.
-        Ok(json!({
-            "messages": [],
-            "limit": p.limit.unwrap_or(50),
-            "phase": "phase2",
-        }))
+        // No persisted message index exists. An empty array was
+        // indistinguishable from "this peer has no messages".
+        Err(RpcError::not_supported(
+            "messages.list has no backing index: the persisted message store is not wired",
+        ))
     }
 }
 
@@ -52,15 +49,14 @@ mod tests {
     use crate::daemon::Daemon;
 
     #[tokio::test]
-    async fn messages_list_returns_empty_in_phase2() {
+    async fn messages_list_refuses_rather_than_reporting_no_messages() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let h = Daemon::new_for_tests(tmp.path()).1;
-        let v = MessagesList
+        let err = MessagesList
             .call(h, serde_json::json!({"limit": 10}))
             .await
-            .unwrap();
-        assert!(v["messages"].as_array().unwrap().is_empty());
-        assert_eq!(v["limit"], 10);
-        assert_eq!(v["phase"], "phase2");
+            .unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        assert!(err.message.contains("not wired"));
     }
 }

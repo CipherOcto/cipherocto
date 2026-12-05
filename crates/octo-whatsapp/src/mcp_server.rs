@@ -257,7 +257,7 @@ pub fn tool_descriptors() -> Vec<Value> {
     // ─── Messages (6) ─────────────────────────────────────────────────
     v.push(td(
         "messages.list",
-        "List recent messages, optionally filtered by peer.",
+        "NOT IMPLEMENTED — no persisted message index; refuses with -32060. Do not use to test whether a peer has messages.",
         schema_props_optional(&[
             ("peer", "string"),
             ("since", "integer"),
@@ -328,7 +328,7 @@ pub fn tool_descriptors() -> Vec<Value> {
     // ─── Chats (8) ────────────────────────────────────────────────────
     v.push(td(
         "chats.list",
-        "List known chats (optionally filtered by kind/limit).",
+        "NOT IMPLEMENTED — no chat index; refuses with -32060. Do not use to test whether the account has chats.",
         schema_props_optional(&[("kind", "string"), ("limit", "integer")]),
     ));
     v.push(td(
@@ -587,7 +587,7 @@ pub fn tool_descriptors() -> Vec<Value> {
     // ─── Media (1) ────────────────────────────────────────────────────
     v.push(td(
         "media.info",
-        "Return metadata for a media-ref token.",
+        "NOT IMPLEMENTED — no media metadata cache; refuses with -32060. A null result would mean 'no metadata', so the method refuses instead.",
         schema_props_required(&[("media_ref_token", "string")], &["media_ref_token"]),
     ));
     // ─── Envelope (4) ─────────────────────────────────────────────────
@@ -603,12 +603,12 @@ pub fn tool_descriptors() -> Vec<Value> {
     ));
     v.push(td(
         "envelope.send",
-        "Send a DOT/1 envelope file as a message.",
+        "NOT IMPLEMENTED — no transport; refuses with -32060. Nothing is queued or sent.",
         schema_props_required(&[("peer", "string"), ("file", "string")], &["peer", "file"]),
     ));
     v.push(td(
         "envelope.send-native",
-        "Send a DOT/1 envelope via the native transport.",
+        "NOT IMPLEMENTED — no upload transport; refuses with -32060. Nothing is queued or sent.",
         schema_props_required(&[("peer", "string"), ("file", "string")], &["peer", "file"]),
     ));
     // ─── Capabilities + domain (2) ────────────────────────────────────
@@ -862,7 +862,7 @@ pub fn tool_descriptors() -> Vec<Value> {
     // ─── Actions (1) — Phase 5 Part E (Phase 4 RPC) ────────────────────
     v.push(td(
         "actions.escalate",
-        "Dispatch an escalation to a target (e.g. oncall) with a reason.",
+        "NOT IMPLEMENTED — no escalation transport; refuses with -32060. No token is issued.",
         schema_props_required(
             &[("target", "string"), ("reason", "string")],
             &["target", "reason"],

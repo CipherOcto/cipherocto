@@ -1,25 +1,18 @@
 //! `envelope.send` — send a DOT envelope to a peer, with
 //! deterministic Text vs Native mode selection per RFC-0850 §8.6.
 //!
-//! **Phase 2 stub:** validates the input, encodes the file, and
-//! reports the mode the runtime would have picked. The actual
-//! `client.send_message(...)` call (and the upload path for Native
-//! mode) is wired in a later phase that owns the live adapter
-//! integration; this handler exists today so the CLI / MCP surface
-//! is stable and tests can round-trip through the dispatcher
-//! without a live WhatsApp session.
+//! **No transport is wired.** The handler validates its input, encodes the
+//! file, selects the mode, and then **refuses** with `Unimplemented`. It used
+//! to answer `{"status": "queued_for_phase2"}`, which told a caller the
+//! envelope was accepted and pending when nothing was queued and no later
+//! event would deliver it.
 //!
-//! Mode selection (RFC-0850 §8.6):
+//! Mode selection (RFC-0850 §8.6) still runs and is reported in the refusal's
+//! `data`:
 //!   - Encoded `DOT/1/{base64}` length <= `max_text_bytes` (65536):
 //!     `"text"` — single inline message.
 //!   - Encoded length > `max_text_bytes`:
 //!     `"native"` — `upload_media` + DOT/2 reference.
-//!
-//! Phase 2 always reports `"text"` because the static
-//! `max_text_bytes` ceiling is 65536 and a typical envelope
-//! round-trips well below that. The selection logic IS implemented
-//! here (so the wire bytes are reported correctly) but the actual
-//! transport is stubbed at `"queued_for_phase2"`.
 
 use std::path::PathBuf;
 
@@ -87,13 +80,26 @@ impl RpcHandler for EnvelopeSend {
             "native"
         };
 
-        Ok(json!({
-            "status": "queued_for_phase2",
-            "peer": p.peer,
-            "encoded_len": encoded_len,
-            "wire_bytes": wire.len(),
-            "mode": mode,
-        }))
+        // The transport is NOT wired. Reporting `"status": "queued_for_phase2"`
+        // told the caller the envelope was accepted and pending delivery when
+        // nothing was read into a queue, nothing was scheduled, and no later
+        // event will ever deliver it. Refuse instead: `Unimplemented` is the
+        // code the tree already uses for a path that does not exist.
+        //
+        // The pre-flight validation above and the mode selection stay: they are
+        // real checks, and the mode is reported in `data` so a caller can see
+        // which path the payload would have taken once the transport lands.
+        Err(RpcError {
+            code: RpcErrorCode::Unimplemented.as_i32(),
+            message: "envelope.send has no transport: the adapter send path is not wired"
+                .to_string(),
+            data: Some(json!({
+                "peer": p.peer,
+                "encoded_len": encoded_len,
+                "wire_bytes": wire.len(),
+                "mode": mode,
+            })),
+        })
     }
 }
 
@@ -153,13 +159,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn text_mode_path_reports_queued_for_phase2() {
+    async fn text_mode_path_refuses_and_reports_the_mode() {
         // Small file → encoded_len <= MAX_TEXT_BYTES → mode = "text".
+        // The handler refuses: the transport is not wired. What it must NOT do
+        // is report a queued status for an envelope that was never queued.
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("wire.bin");
         let wire = vec![0xAA; 32]; // tiny payload
         std::fs::write(&f, &wire).unwrap();
-        let r = EnvelopeSend
+        let err = EnvelopeSend
             .call(
                 handle(),
                 serde_json::json!({
@@ -168,24 +176,25 @@ mod tests {
                 }),
             )
             .await
-            .unwrap();
-        assert_eq!(r["status"], "queued_for_phase2");
-        assert_eq!(r["peer"], "+15551234567");
-        assert_eq!(r["mode"], "text");
-        assert_eq!(r["wire_bytes"], wire.len());
+            .unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        let data = err.data.expect("refusal carries the computed facts");
+        assert_eq!(data["peer"], "+15551234567");
+        assert_eq!(data["mode"], "text");
+        assert_eq!(data["wire_bytes"], wire.len());
         // encoded_len > 0 because the DOT/1/ prefix adds bytes.
-        assert!(r["encoded_len"].as_u64().unwrap() > 0);
+        assert!(data["encoded_len"].as_u64().unwrap() > 0);
     }
 
     #[tokio::test]
-    async fn native_mode_path_reports_queued_for_phase2() {
+    async fn native_mode_path_refuses_and_reports_the_mode() {
         // File larger than MAX_TEXT_BYTES once base64-encoded → mode = "native".
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("wire.bin");
         // Use raw bytes that base64-encode to > 65_536 chars.
         let wire = vec![0xBB; 50_000];
         std::fs::write(&f, &wire).unwrap();
-        let r = EnvelopeSend
+        let err = EnvelopeSend
             .call(
                 handle(),
                 serde_json::json!({
@@ -194,8 +203,10 @@ mod tests {
                 }),
             )
             .await
-            .unwrap();
-        assert_eq!(r["mode"], "native");
-        assert_eq!(r["wire_bytes"], wire.len());
+            .unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        let data = err.data.expect("refusal carries the computed facts");
+        assert_eq!(data["mode"], "native");
+        assert_eq!(data["wire_bytes"], wire.len());
     }
 }

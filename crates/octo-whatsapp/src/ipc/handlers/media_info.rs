@@ -1,12 +1,11 @@
 //! `media.info` — look up metadata for a stored media artifact by its
 //! opaque `media_ref_token`.
 //!
-//! Phase 2 stub: returns `None` because no media metadata cache is wired
-//! yet. Phase 3 owns media metadata persistence and will resolve tokens
-//! against the StoolapStore-backed media table.
+//! No media metadata cache is wired, so the handler refuses with
+//! `Unimplemented` rather than resolving every token to `null`.
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::protocol::{RpcError, RpcErrorCode};
 use super::super::server::RpcHandler;
@@ -28,20 +27,16 @@ impl RpcHandler for MediaInfo {
     }
 
     async fn call(&self, _h: DaemonHandle, params: Value) -> Result<Value, RpcError> {
-        let p: Params = serde_json::from_value(params).map_err(|e| RpcError {
+        let _p: Params = serde_json::from_value(params).map_err(|e| RpcError {
             code: RpcErrorCode::InvalidParams.as_i32(),
             message: format!("invalid params: {e}"),
             data: None,
         })?;
-        // TODO(phase3): wire to StoolapStore media table; until then we
-        // resolve `media_ref_token` to null. This handler does NOT
-        // consult the adapter (it's a stub for the metadata cache), so
-        // no NotConnected guard is required.
-        Ok(json!({
-            "info": Value::Null,
-            "media_ref_token": p.media_ref_token,
-            "phase": "phase2",
-        }))
+        // No media metadata cache exists. Resolving every token to `null` was
+        // indistinguishable from "this token has no metadata".
+        Err(RpcError::not_supported(
+            "media.info has no backing cache: media metadata persistence is not wired",
+        ))
     }
 }
 
@@ -51,14 +46,14 @@ mod tests {
     use crate::daemon::Daemon;
 
     #[tokio::test]
-    async fn media_info_returns_null_in_phase2() {
+    async fn media_info_refuses_rather_than_resolving_to_null() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let h = Daemon::new_for_tests(tmp.path()).1;
-        let v = MediaInfo
+        let err = MediaInfo
             .call(h, serde_json::json!({"media_ref_token": "abc"}))
             .await
-            .unwrap();
-        assert!(v["info"].is_null());
-        assert_eq!(v["phase"], "phase2");
+            .unwrap_err();
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        assert!(err.message.contains("not wired"));
     }
 }

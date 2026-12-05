@@ -1,11 +1,11 @@
 //! `chats.list` — list chats, optionally filtered by kind.
 //!
-//! Phase 2 stub: no StoolapStore query path wired yet (Phase 3 owns the
-//! event router persistence). Returns an empty array so callers can
-//! consume the wire shape.
+//! No chat index is wired, so the handler refuses with `Unimplemented` rather
+//! than returning an empty array that a caller cannot tell from an account
+//! with no chats.
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::super::protocol::{RpcError, RpcErrorCode};
 use super::super::server::RpcHandler;
@@ -29,26 +29,18 @@ impl RpcHandler for ChatsList {
         "chats.list"
     }
 
-    async fn call(&self, h: DaemonHandle, params: Value) -> Result<Value, RpcError> {
-        let p: Params = serde_json::from_value(params).map_err(|e| RpcError {
+    async fn call(&self, _h: DaemonHandle, params: Value) -> Result<Value, RpcError> {
+        let _p: Params = serde_json::from_value(params).map_err(|e| RpcError {
             code: RpcErrorCode::InvalidParams.as_i32(),
             message: format!("invalid params: {e}"),
             data: None,
         })?;
-        let _adapter = h.adapter().ok_or(RpcError {
-            code: RpcErrorCode::NotConnected.as_i32(),
-            message: "no adapter bound to daemon".into(),
-            data: None,
-        })?;
-        // Phase 2 stub: no StoolapStore query path wired yet (Phase 3 owns
-        // event router persistence). Return empty array.
-        let limit = p.limit.unwrap_or(100).min(1000);
-        let _ = p.kind;
-        Ok(json!({
-            "chats": [],
-            "count": 0,
-            "limit": limit,
-        }))
+        // No chat index exists. Returning `{"chats": [], "count": 0}` was
+        // byte-identical to the answer for an account that genuinely has no
+        // chats, so a caller could not tell "no chats" from "never queried".
+        Err(RpcError::not_supported(
+            "chats.list has no backing index: the persisted chat store is not wired",
+        ))
     }
 }
 
@@ -58,13 +50,15 @@ mod tests {
     use crate::daemon::Daemon;
 
     #[tokio::test]
-    async fn chats_list_returns_not_connected_in_phase2() {
+    async fn chats_list_refuses_rather_than_reporting_no_chats() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let h = Daemon::new_for_tests(tmp.path()).1;
         let err = ChatsList
             .call(h, serde_json::json!({"kind": "dm"}))
             .await
             .unwrap_err();
-        assert_eq!(err.code, RpcErrorCode::NotConnected.as_i32());
+        // An empty array was indistinguishable from an account with no chats.
+        assert_eq!(err.code, RpcErrorCode::Unimplemented.as_i32());
+        assert!(err.message.contains("not wired"));
     }
 }

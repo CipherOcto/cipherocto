@@ -14,6 +14,7 @@ Goal: answer "what is happening" / "what happened" questions by querying the dae
 ## When to use this playbook
 
 Trigger on any of:
+
 - "watch for messages from <peer>"
 - "list recent chats" / "list unread chats"
 - "search for messages containing <text>"
@@ -34,23 +35,23 @@ If the user wants to **send** anything, use `wa-send` instead. If they want to *
 
 ## Tools at a glance
 
-| Tool | Purpose |
-|---|---|
-| `events.list` | List events with filters |
-| `events.wait_for` | Block until predicate matches an event |
-| `events.subscribe` | Long-lived stream subscription |
-| `events.unsubscribe` | Stop a subscription |
-| `messages.list` | List messages in a chat |
-| `messages.get` | Fetch a single message by id |
-| `messages.search` | Full-text search across all chats |
-| `chats.list` | List all chats (sorted by recent activity) |
-| `chats.info` | Metadata for one chat |
-| `agent.discover` | List other agents on the network (Phase 3) |
-| `agent.whoami` | Identity of the current account |
-| `agent.peers` | Active peer connections |
-| `capabilities.list` | What the daemon supports |
-| `domain.compute-hash` | Hash arbitrary bytes |
-| `envelope.open` | Decrypt a sealed envelope |
+| Tool                  | Purpose                                                  |
+| --------------------- | -------------------------------------------------------- |
+| `events.list`         | List events with filters                                 |
+| `events.wait_for`     | Block until predicate matches an event                   |
+| `events.subscribe`    | Long-lived stream subscription                           |
+| `events.unsubscribe`  | Stop a subscription                                      |
+| `messages.list`       | NOT IMPLEMENTED — refuses with -32060 (no message index) |
+| `messages.get`        | Fetch a single message by id                             |
+| `messages.search`     | Full-text search across all chats                        |
+| `chats.list`          | NOT IMPLEMENTED — refuses with -32060 (no chat index)    |
+| `chats.info`          | Metadata for one chat                                    |
+| `agent.discover`      | List other agents on the network (Phase 3)               |
+| `agent.whoami`        | Identity of the current account                          |
+| `agent.peers`         | Active peer connections                                  |
+| `capabilities.list`   | What the daemon supports                                 |
+| `domain.compute-hash` | Hash arbitrary bytes                                     |
+| `envelope.open`       | Decrypt a sealed envelope                                |
 
 For full schemas and examples, see `wa-mcp` §3 (Messages), §4 (Chats), §9 (Events), §10 (Agent discovery), §7 (Capabilities), §6 (Envelope).
 
@@ -80,11 +81,14 @@ Predicates are JSON-serialized; see `wa-mcp` §9 for the exact schema.
 
 ### C. "What chats do I have?" — chat inventory
 
+`chats.list` is **not implemented** and refuses with -32060; there is no chat
+index to enumerate. Build the inventory from the event stream instead:
+
 ```
-1. mcp__octo-whatsapp__chats.list { limit: 100 }
-2. For each chat, optionally:
+1. mcp__octo-whatsapp__events.list { limit: 200, since_ts: now-7d }
+2. Collect the distinct event.peer values client-side — that is the chat set.
+3. For each chat, optionally:
    mcp__octo-whatsapp__chats.info { chat_jid }
-3. To find unread only, filter client-side on chat.unread_count > 0.
 ```
 
 ### D. "Show me messages in <chat>" — chat history
@@ -127,13 +131,13 @@ Subscriptions are daemon-side: a daemon restart loses them, but events are still
 
 ## Common failure modes
 
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| `events.list` returns 0 events | Daemon not running OR filters too narrow | status.get → check `connected`; drop filters |
-| `events.wait_for` times out | Predicate never matched | Re-evaluate predicate; broaden scope; increase timeout |
-| `messages.search` empty for known text | Text was in a quoted/forwarded message with no indexed body | messages.list the chat directly |
-| `chats.list` huge (>10k) | Long-running account, no DB prune | Apply `since_ts` filter; consider archive workflow |
-| Presence stale by hours | Peer backgrounded their app | Subscribe again; presence is best-effort |
+| Symptom                                           | Likely cause                                                | Fix                                                                      |
+| ------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `events.list` returns 0 events                    | Daemon not running OR filters too narrow                    | status.get → check `connected`; drop filters                             |
+| `events.wait_for` times out                       | Predicate never matched                                     | Re-evaluate predicate; broaden scope; increase timeout                   |
+| `messages.search` empty for known text            | Text was in a quoted/forwarded message with no indexed body | Widen the search filters; `messages.list` is not implemented and refuses |
+| `chats.list` / `messages.list` refuse with -32060 | No chat or message index is wired                           | Use `events.list` / `events.wait_for` / `messages.search` instead        |
+| Presence stale by hours                           | Peer backgrounded their app                                 | Subscribe again; presence is best-effort                                 |
 
 ## Tool reference (subset)
 

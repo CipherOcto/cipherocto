@@ -1,0 +1,78 @@
+---
+name: 0979-operational-key-derivation
+description: "A root key that outlives its derived operational keys needs a labelled derivation, and the tree has none. RFC-0858 carries the labelled-derivation family but is the wrong home: its family is onion-routing purposes, its wire is frozen after ninety-eight review rounds, and its exhaustiveness obligation is scoped to its own derivations. RFC-0979 specifies the derivation at its own home. This mission carries the implementation and the byte-exact test vector."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-05T00:00:00.000Z
+  v: "1.1"
+  depends_on:
+    - RFC-0979
+    - RFC-0853
+    - RFC-0010
+    - mission:0010-verification-relationships-and-key-rotation
+---
+
+# Mission `0979-operational-key-derivation` v1.1
+
+## Status
+
+Open. This mission was filed as an RFC-0858 amendment and **restated** when the
+survey showed RFC-0858 to be the wrong home. The derivation now has its own
+draft, RFC-0979, and this mission carries the code and the vectors.
+
+## Why the home changed
+
+The first version of this mission proposed adding a row to RFC-0858 §4.1's
+family table. Four measured properties argued against it.
+
+| Criterion            | Finding                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                            |
+| Wire freeze          | RFC-0858's wire is frozen at `0x0105`, and every revision from v1.4.4 onward is a rule change on that version byte, after ninety-eight adversarial review rounds. |
+| Exhaustiveness scope | RFC-0858's obligation, as corrected in its v1.12.0, covers every derivation **that carries a label** using a label from **its** table. It is per-RFC, not global. |
+| Primitive reuse      | RFC-0853 §1.1 is the normative primitive and is already shared, so a new RFC cites it rather than restating it — no parallel construction.                        |
+
+The third row is what makes the new home safe rather than a loophole: an
+identity derivation with its own label does not violate RFC-0858's obligation,
+because that obligation governs RFC-0858's own derivations. A row smuggled into
+the onion table under an `ocrypt:onion:v2:*` label would satisfy the letter of
+the obligation while putting a non-onion purpose inside an onion family.
+
+## Scope
+
+1. Implement the `ocrypt:identity:v1:operational` derivation in the identity
+   substrate, using the RFC-0853 §1.1 primitive byte for byte. One
+   implementation, no second.
+2. Add the byte-exact test vectors RFC-0979 requires: the derived key for a
+   fixed root key, epoch and purpose; a different epoch deriving a different
+   key; a different purpose deriving a different key.
+3. Enforce the root-key prohibition where envelopes are signed. RFC-0979 makes
+   it a requirement rather than a recommendation, so a root key presented as an
+   envelope signer must be refused rather than accepted.
+4. Record retired epochs as a set rather than a floor, so a verifier can decide
+   whether a signature was valid when it was made. The staleness-gate work
+   already reached the same conclusion for writer epochs, and the two should
+   not diverge.
+5. Keep the DID stable. Deriving, rotating and retiring an operational key must
+   not move the canonical hash, and a test must pin that.
+
+## Acceptance criteria
+
+- The derivation exists once, in the identity substrate, and matches RFC-0979's
+  table.
+- The three test vectors pass, and mutating the label, the epoch binding or the
+  purpose binding turns at least one of them red.
+- A root key presented as an envelope signer is refused.
+- Retired epochs are retained as a set, and a signature made under a retired
+  epoch is still evaluable.
+- The DID does not move across a derivation, a rotation or a retirement, and a
+  test pins that.
+
+## Why this is filed rather than attempted
+
+The derivation is specified; the code is not blocked on a decision any more.
+What remains is implementation plus the vectors, and the vectors matter more
+than they look: a derivation with no byte-exact vector is one that a second
+implementation can disagree with silently, which is the failure RFC-0858's own
+history records for its first revision.

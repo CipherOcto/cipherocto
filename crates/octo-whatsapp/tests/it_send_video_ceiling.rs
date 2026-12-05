@@ -2,12 +2,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
 
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 use octo_whatsapp::limits::MediaKind;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -42,12 +43,7 @@ async fn send_video_one_byte_over_ceiling_is_rejected() {
     let daemon_task = tokio::spawn(async move { daemon.run().await });
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    common::expect_socket(&sock).await;
 
     let media_file = tmp.path().join("over.mp4");
     let bytes = vec![0u8; MediaKind::Video.max_bytes() + 1];

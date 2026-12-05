@@ -2,12 +2,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 use octo_whatsapp::mcp_server::EXPECTED_TOOL_COUNT;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -41,13 +42,7 @@ async fn mcp_initialize_returns_protocol_version_2025_06_18() {
     let cancel = daemon.cancel_token();
     let daemon_task = tokio::spawn(async move { daemon.run().await });
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(sock.exists(), "socket file was never created");
+    common::expect_socket(&sock).await;
 
     // Spawn the MCP server binary; pipe in/out.
     let mut child = Command::new(env!("CARGO_BIN_EXE_octo-whatsapp"))
@@ -129,13 +124,7 @@ async fn mcp_tools_list_advertises_full_surface() {
     let cancel = daemon.cancel_token();
     let daemon_task = tokio::spawn(async move { daemon.run().await });
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(sock.exists(), "socket file was never created");
+    common::expect_socket(&sock).await;
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_octo-whatsapp"))
         .arg("mcp")

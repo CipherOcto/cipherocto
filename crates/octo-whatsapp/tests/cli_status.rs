@@ -6,13 +6,13 @@
 //! `assert_cmd`. Asserts the JSON-formatted stdout reports the daemon's
 //! phase / bot_state fields.
 
-use std::time::Duration;
-
 use assert_cmd::Command;
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_status_reads_daemon() {
@@ -46,17 +46,7 @@ async fn cli_status_reads_daemon() {
     let daemon_task = tokio::spawn(async move { daemon.run().await });
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(
-        sock.exists(),
-        "daemon socket did not appear at {} within timeout",
-        sock.display()
-    );
+    common::expect_socket(&sock).await;
 
     let sock_str = sock.to_str().unwrap().to_string();
     let assert_output = tokio::task::spawn_blocking(move || {

@@ -9,12 +9,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
 
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 
 async fn drive_daemon(input: String) -> serde_json::Value {
     let tmp = tempfile::tempdir().unwrap();
@@ -47,12 +48,7 @@ async fn drive_daemon(input: String) -> serde_json::Value {
     let daemon_task = tokio::spawn(async move { daemon.run().await });
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    common::expect_socket(&sock).await;
 
     let resp_json = tokio::task::spawn_blocking({
         let sock = sock.clone();

@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream as TokioUnixStream;
 use tokio_util::sync::CancellationToken;
+
+mod common;
 
 fn make_test_name() -> String {
     let nanos = std::time::SystemTime::now()
@@ -34,19 +35,8 @@ fn delete_socket_quietly(p: &PathBuf) {
     let _ = std::fs::remove_file(p);
 }
 
-async fn dial(socket_path: &std::path::Path) -> TokioUnixStream {
-    // Tiny retry loop in case the listener isn't quite ready.
-    for _ in 0..50 {
-        match TokioUnixStream::connect(socket_path).await {
-            Ok(s) => return s,
-            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
-        }
-    }
-    panic!("timed out dialing {socket_path:?}");
-}
-
 async fn round_trip(socket_path: &std::path::Path, method: &str, params: Value) -> Value {
-    let mut s = dial(socket_path).await;
+    let mut s = common::dial(socket_path).await;
     let (read_half, mut write_half) = s.split();
     let req = serde_json::json!({
         "id": 1,
@@ -89,13 +79,8 @@ async fn boot_daemon(name: &str) -> (PathBuf, CancellationToken, tokio::task::Jo
         let daemon = octo_whatsapp::daemon::Daemon::new(cfg);
         let _ = daemon.run().await;
     });
-    // Give the daemon a moment to bind.
-    for _ in 0..50 {
-        if sock_clone.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    // Wait for the daemon to bind.
+    common::expect_socket(&sock_clone).await;
     (sock, tokio_cancel, handle)
 }
 

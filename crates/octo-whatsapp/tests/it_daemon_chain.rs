@@ -62,6 +62,8 @@ use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+mod common;
+
 fn init_tracing_once() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
@@ -356,13 +358,7 @@ fn init_fixture() -> LiveFixture {
                 let daemon_task = tokio::spawn(daemon.run());
 
                 let sock = cfg_for_init.socket_path();
-                for _ in 0..50 {
-                    if sock.exists() {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                assert!(sock.exists(), "socket {sock:?} was never created");
+                common::expect_socket(&sock).await;
 
                 (adapter, sock, cancel, daemon_task)
             });
@@ -533,13 +529,7 @@ async fn bad_fixture() -> BadLiveFixture {
     let daemon_task = Arc::new(tokio::spawn(daemon.run()));
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(sock.exists(), "socket {sock:?} was never created");
+    common::expect_socket(&sock).await;
 
     // Sanity: boot succeeded → daemon is reachable.
     let rpc = Mutex::new(Some(RpcStream::new(sock.clone()).await));
@@ -2562,16 +2552,7 @@ fn boot_daemon_in_tmp(tmp: &TempDir, socket_name: &str) -> BootHandle {
                 let daemon_task = tokio::spawn(daemon.run());
 
                 let sock = cfg_for_init.socket_path();
-                for _ in 0..50 {
-                    if sock.exists() {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                assert!(
-                    sock.exists(),
-                    "it_chain_l2 [{sn}]: socket {sock:?} never created"
-                );
+                common::expect_socket(&sock).await;
 
                 (adapter, sock, cancel, daemon_task)
             });

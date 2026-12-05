@@ -3,13 +3,13 @@
 //! adapter, so it should return a DOT/1 envelope successfully when given
 //! valid bytes.
 
-use std::time::Duration;
-
 use assert_cmd::Command;
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_envelope_encode_emits_dot1_envelope() {
@@ -43,17 +43,7 @@ async fn cli_envelope_encode_emits_dot1_envelope() {
     let daemon_task = tokio::spawn(async move { daemon.run().await });
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(
-        sock.exists(),
-        "daemon socket did not appear at {} within timeout",
-        sock.display()
-    );
+    common::expect_socket(&sock).await;
 
     let payload = tmp.path().join("payload.bin");
     std::fs::write(&payload, b"hello-dot-envelope").unwrap();

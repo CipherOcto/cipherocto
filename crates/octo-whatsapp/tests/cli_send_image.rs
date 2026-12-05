@@ -3,13 +3,13 @@
 //! surface `-32012 NotConnected` and the CLI should propagate it as a
 //! non-zero exit with that marker in stderr/stdout.
 
-use std::time::Duration;
-
 use assert_cmd::Command;
 use octo_whatsapp::config::{
     EventsConfig, MediaBufferConfig, RulesConfig, SecurityConfig, WhatsAppRuntimeConfig,
 };
 use octo_whatsapp::daemon::Daemon;
+
+mod common;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_send_image_without_adapter_reports_not_connected() {
@@ -45,17 +45,7 @@ async fn cli_send_image_without_adapter_reports_not_connected() {
     let daemon_task = tokio::spawn(async move { daemon.run().await });
 
     let sock = cfg.socket_path();
-    for _ in 0..50 {
-        if sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(
-        sock.exists(),
-        "daemon socket did not appear at {} within timeout",
-        sock.display()
-    );
+    common::expect_socket(&sock).await;
 
     // Create a small temp image file (just bytes; we never reach the
     // transport layer because the adapter isn't bound).

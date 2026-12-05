@@ -185,7 +185,9 @@ async fn probe_within(
             // The work had not started: it was waiting in the pool's queue.
             // The queue is not the dependency's answer, so the work is
             // waited out — with a bound of its own, so a stuck pool is
-            // reported rather than waited on forever.
+            // reported rather than waited on forever. The bound's expiry is
+            // reported as a pool failure, which is what it is: the two
+            // timeouts mean different things and must not share a message.
             match tokio::time::timeout(Duration::from_secs(5), probe).await {
                 Ok(Ok(Ok(()))) => CheckResult {
                     status: HealthStatus::Ok,
@@ -201,7 +203,14 @@ async fn probe_within(
                 },
                 Err(_) => CheckResult {
                     status: HealthStatus::Unhealthy,
-                    message: Some(format!("{label} probe timeout ({}ms)", budget.as_millis())),
+                    // Deliberately NOT the budget message above. The work never
+                    // started, so the dependency was never asked and cannot be
+                    // slow. Reporting "probe timeout (200ms)" here would send an
+                    // operator to the dependency for a delay that belongs to the
+                    // blocking pool.
+                    message: Some(format!(
+                        "{label} probe never started: the blocking pool did not run it within 5s"
+                    )),
                 },
             }
         }

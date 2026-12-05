@@ -16,6 +16,9 @@ metadata:
 
 ## Status
 
+**Decided.** `octo-coordinator-types` is canonical for seat identity and the
+binding; the tally and the lease stay separate mechanisms. See §The decision.
+
 Open. This is what the "coordinator persistence owner" blocker turned out to
 be. It is not a missing crate, and building one would have made it worse.
 
@@ -95,26 +98,78 @@ RFC-0855p-c reuses it. The intended shape is one shared core with
 specializations above it. Today there is a shared core **and** a parallel
 sealed substrate.
 
-## What must be decided
+## The decision
 
-1. **Which substrate is canonical for the shard writer seat.** Not "which one
-   is better" — which one the tree builds on, so the other becomes a
-   specialization or is retired.
-2. **Whether `ScopeKind::SHARD` stays in the role-agnostic core.** If
-   RFC-0862's substrate stands alone, the core claiming `SHARD` is the
-   duplication. If the core is canonical, RFC-0862's `ShardKey`-keyed election
-   is a specialization that should be expressed over `ScopeId`, and its seal
-   should be revisited — a seal that prevents the substrate from being
-   implemented on top of the shared core is a seal against the layering the
-   tree intends.
-3. **Whether the WAL traits are the persistence contract for election state.**
-   They already exist, they are already the shard seat's persistence, and
-   `InMemoryWal` is the only implementation. If they are, the missing work is an
-   adapter over the replicated store, not a new owner crate.
-4. **What a consumer does when the two disagree**, until one is retired. The
-   honest interim answer is that the gate must not consume a binding from
-   either until this is decided — which means the gate keeps failing **open**,
-   as it does today.
+**Decided 2026-12-05, on the criteria below.** `octo-coordinator-types` is
+canonical for **seat identity and for the binding**. The two **mechanisms stay
+separate** — a tally and a lease are different things, and merging them would
+be a parallel abstraction of a different kind.
+
+### The criteria applied
+
+1. **The tree's own layering rule.** `octo-coordinator-types` is the shared
+   canonical reference; specialized elections build on top at their own layer.
+   That makes it canonical for what is _shared_ — the seat and the binding —
+   and leaves the mechanism to the specialization.
+2. **No parallel abstractions.** Two types describing one seat is the defect.
+   Two mechanisms electing into one seat is not, provided they agree on what
+   they are electing into.
+3. **Stable Abstractions Principle.** The seat and the binding are the stable
+   things; a tally and a lease are both volatile business logic. The stable
+   thing belongs in the shared core.
+
+### Why the mechanisms do not merge
+
+`WriterIdentity` is a **lease**: `writer_node_id`, `mission_id`, `term`,
+`elected_at_hlc`, `shard_key`, where "a later acquire on the same `shard_key`
+MUST return a strictly higher `(term, elected_at_hlc)`", with heartbeat, TTL,
+expiry and a governance force-relinquish.
+
+`ElectionTally` is a **one-shot tally**: ballots and weights in, a winner out,
+at an epoch.
+
+A mission coordinator is elected per term. A shard writer holds a lease and
+renews it. Forcing one onto the other would either give a lease a ballot count
+it has no use for, or give a tally a TTL it has no use for.
+
+### What follows
+
+1. `ScopeId` is the canonical seat identity. `ShardKey` is an expression of
+   it, not a rival.
+2. **One binding type**, produced by both mechanisms: which node holds which
+   seat, from when. This is what the staleness gate consumes, and today
+   neither mechanism produces a shape the other can read.
+3. The mechanisms stay in their own layers. RFC-0862's lease stays in
+   `octo-sync`; the tally stays in `octo-coordinator-types`.
+
+### The measured blast radius
+
+The cost that made this look expensive does not exist. The Stoolap fork
+declares `octo-sync` as a git dependency and imports exactly four modules —
+`octo_sync::adapter`, `octo_sync::error`, `octo_sync::identity` and
+`octo_sync::types`. It **never imports `octo_sync::substrate`**. The
+writer-election, bootstrap, drain and cluster surfaces are tree-local, so
+changing them does not reach the fork.
+
+### The seal
+
+The seal on `WriterElection` prevents a second implementation of that trait.
+It does not prevent a second election for that seat, and it should not be
+widened to prevent one — the answer is that both mechanisms elect into one
+binding, not that one of them is forbidden.
+
+## What must still be built
+
+1. **The binding type**, in `octo-coordinator-types`. It must carry the seat,
+   the holder, and the ordering the gate needs — which is RFC-0862's
+   monotonic `(term, elected_at_hlc)` discipline, not just an epoch. This is
+   the keystone: the gate has no production freshness source until it exists.
+2. **A conversion from `ShardKey` to `ScopeId`**, so RFC-0862's seat is the
+   core's seat.
+3. **An adapter from the lease to the binding**, so a lease acquisition
+   produces a binding the gate can read.
+4. **A WAL implementation that is not `InMemoryWal`**, once the binding exists
+   and something consumes it.
 
 ## Acceptance criteria
 

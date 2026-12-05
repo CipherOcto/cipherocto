@@ -10,14 +10,20 @@
 //! `ProposalState` + `DecisionType` types live in `octo-governance-core`
 //! (Layer A frozen). This module re-exports them via `pub use`.
 //!
-//! **Discriminant change:** the canonical substrate uses `repr(u16)`
-//! discriminants `0..=6` (Centralized=0, Dao=1, Federated=2,
-//! AiAssisted=3, Autonomous=4; ProposalState `0..=5`;
-//! `EmergencyAuthority` `None=0, GovernanceCouncil=1, DesignatedRecovery=2`;
-//! `DecisionType` `0..=6`). The legacy local enums used
-//! `0x0001..=0x0007`. The substrate values are the new canonical per
-//! RFC-0855 §11; this is a wire-format-visible change for any system
-//! that persisted discriminants.
+//! **Discriminants:** the canonical substrate uses `repr(u16)` discriminants
+//! `0x0001..=0x0007` per RFC-0855 §11.1/§11.2 and RFC-0013 §Specification:
+//! `Centralized=0x0001, Dao=0x0002, Federated=0x0003, AiAssisted=0x0004,
+//! Autonomous=0x0005`; `ProposalState` `Created=0x0001 .. Expired=0x0006`;
+//! `EmergencyAuthority` `Coordinator=0x0001, Quorum=0x0002, None=0x0003`;
+//! `DecisionType` `Admission=0x0001 .. ParticipantExpulsion=0x0007`.
+//!
+//! An earlier revision of this module asserted the opposite — that the
+//! substrate's canonical values were `0..=6` and that "the substrate values
+//! are the new canonical per RFC-0855 §11". They were not: the RFCs specify
+//! one-based, and the substrate was zero-based. That is corrected here, along
+//! with `octo-coordinator-types`, which independently transposed `Dao` and
+//! `Federated`. See
+//! `missions/open/governance-model-enums-diverge-from-rfc-0855.md`.
 //!
 //! **Field shape change:** `GovernancePolicy` now uses
 //! `(issuer, model, emergency_authority, quorum_bps, approval_bps)`
@@ -190,15 +196,14 @@ fn borsh_compat_bytes(p: &GovernanceProposal) -> Vec<u8> {
 /// Adapter: default DAO policy at the substrate canonical shape.
 ///
 /// `2/3` quorum (6667 bps) + `>50%` approval (5001 bps) +
-/// `DesignatedRecovery` emergency authority (legacy `Coordinator`
-/// variant renamed in the substrate per RFC-0013 §Emergency Authority).
+/// `Coordinator` emergency authority (RFC-0855 §11.2).
 /// Caller MUST supply a non-empty `issuer` DID.
 #[must_use]
 pub fn default_dao_policy(issuer: &str) -> GovernancePolicy {
     GovernancePolicy {
         issuer: issuer.to_string(),
         model: GovernanceModel::Dao,
-        emergency_authority: EmergencyAuthority::DesignatedRecovery,
+        emergency_authority: EmergencyAuthority::Coordinator,
         quorum_bps: 6_667,
         approval_bps: 5_001,
     }
@@ -235,7 +240,7 @@ pub fn from_legacy_policy_args(
     quorum_numerator: u16,
     quorum_denominator: u16,
     _proposal_deadline_epochs: u64, // substrate does not carry deadline_epochs
-    emergency_authority: LegacyEmergency,
+    emergency_authority: EmergencyAuthority,
 ) -> GovernancePolicy {
     let quorum_bps = if quorum_denominator == 0 {
         0
@@ -249,35 +254,9 @@ pub fn from_legacy_policy_args(
     GovernancePolicy {
         issuer: issuer.to_string(),
         model,
-        emergency_authority: emergency_authority.into(),
+        emergency_authority,
         quorum_bps,
         approval_bps,
-    }
-}
-
-/// Legacy `EmergencyAuthority` enum (Coordinator / Quorum / None)
-/// preserved as a domain-side adapter so legacy callers can migrate
-/// without breaking. Maps to substrate `EmergencyAuthority` via
-/// `From<LegacyEmergency> for EmergencyAuthority`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[repr(u16)]
-pub enum LegacyEmergency {
-    /// Single coordinator has emergency authority → substrate
-    /// `DesignatedRecovery`.
-    Coordinator = 0x0001,
-    /// Quorum (governance vote) → substrate `GovernanceCouncil`.
-    Quorum = 0x0002,
-    /// No emergency authority → substrate `None`.
-    None = 0x0003,
-}
-
-impl From<LegacyEmergency> for EmergencyAuthority {
-    fn from(legacy: LegacyEmergency) -> Self {
-        match legacy {
-            LegacyEmergency::Coordinator => EmergencyAuthority::DesignatedRecovery,
-            LegacyEmergency::Quorum => EmergencyAuthority::GovernanceCouncil,
-            LegacyEmergency::None => EmergencyAuthority::None,
-        }
     }
 }
 
@@ -293,23 +272,26 @@ mod tests {
 
     #[test]
     fn discriminants_byte_identical_to_substrate() {
-        // Substrate canonical (RFC-0013 + RFC-0855 §11.1):
-        assert_eq!(GovernanceModel::Centralized as u16, 0);
-        assert_eq!(GovernanceModel::Dao as u16, 1);
-        assert_eq!(GovernanceModel::Federated as u16, 2);
-        assert_eq!(GovernanceModel::AiAssisted as u16, 3);
-        assert_eq!(GovernanceModel::Autonomous as u16, 4);
-        assert_eq!(EmergencyAuthority::None as u16, 0);
-        assert_eq!(EmergencyAuthority::GovernanceCouncil as u16, 1);
-        assert_eq!(EmergencyAuthority::DesignatedRecovery as u16, 2);
-        assert_eq!(ProposalState::Created as u16, 0);
-        assert_eq!(ProposalState::Voting as u16, 1);
-        assert_eq!(ProposalState::Approved as u16, 2);
-        assert_eq!(ProposalState::Rejected as u16, 3);
-        assert_eq!(ProposalState::Executed as u16, 4);
-        assert_eq!(ProposalState::Expired as u16, 5);
-        assert_eq!(DecisionType::Admission as u16, 0);
-        assert_eq!(DecisionType::ParticipantExpulsion as u16, 6);
+        // RFC-0855 §11.1/§11.2 + RFC-0013 §Specification. These are wire
+        // values: an earlier revision of the substrate was zero-based across
+        // all four enums while the RFCs specify one-based, and
+        // `octo-coordinator-types` independently transposed Dao/Federated.
+        assert_eq!(GovernanceModel::Centralized as u16, 0x0001);
+        assert_eq!(GovernanceModel::Dao as u16, 0x0002);
+        assert_eq!(GovernanceModel::Federated as u16, 0x0003);
+        assert_eq!(GovernanceModel::AiAssisted as u16, 0x0004);
+        assert_eq!(GovernanceModel::Autonomous as u16, 0x0005);
+        assert_eq!(EmergencyAuthority::Coordinator as u16, 0x0001);
+        assert_eq!(EmergencyAuthority::Quorum as u16, 0x0002);
+        assert_eq!(EmergencyAuthority::None as u16, 0x0003);
+        assert_eq!(ProposalState::Created as u16, 0x0001);
+        assert_eq!(ProposalState::Voting as u16, 0x0002);
+        assert_eq!(ProposalState::Approved as u16, 0x0003);
+        assert_eq!(ProposalState::Rejected as u16, 0x0004);
+        assert_eq!(ProposalState::Executed as u16, 0x0005);
+        assert_eq!(ProposalState::Expired as u16, 0x0006);
+        assert_eq!(DecisionType::Admission as u16, 0x0001);
+        assert_eq!(DecisionType::ParticipantExpulsion as u16, 0x0007);
     }
 
     // -- Default DAO policy adapter --
@@ -320,7 +302,7 @@ mod tests {
         assert_eq!(p.model, GovernanceModel::Dao);
         assert_eq!(
             p.emergency_authority,
-            EmergencyAuthority::DesignatedRecovery
+            EmergencyAuthority::Coordinator
         );
         assert_eq!(p.quorum_bps, 6_667);
         assert_eq!(p.approval_bps, 5_001);
@@ -359,20 +341,16 @@ mod tests {
 
     // -- Legacy emergency adapter --
 
+    /// The parallel `LegacyEmergency` type and its lossy `From` impl are gone:
+    /// `EmergencyAuthority` now carries RFC-0855 §11.2's own variant set, so
+    /// there is nothing to translate and the old mapping — which renamed
+    /// `Coordinator` to `DesignatedRecovery` and `Quorum` to
+    /// `GovernanceCouncil`, two different authority grants — no longer exists.
     #[test]
-    fn legacy_emergency_maps_to_substrate() {
-        assert_eq!(
-            EmergencyAuthority::from(LegacyEmergency::Coordinator),
-            EmergencyAuthority::DesignatedRecovery
-        );
-        assert_eq!(
-            EmergencyAuthority::from(LegacyEmergency::Quorum),
-            EmergencyAuthority::GovernanceCouncil
-        );
-        assert_eq!(
-            EmergencyAuthority::from(LegacyEmergency::None),
-            EmergencyAuthority::None
-        );
+    fn emergency_authority_carries_the_rfc_variants() {
+        assert_eq!(EmergencyAuthority::Coordinator as u16, 0x0001);
+        assert_eq!(EmergencyAuthority::Quorum as u16, 0x0002);
+        assert_eq!(EmergencyAuthority::None as u16, 0x0003);
     }
 
     #[test]
@@ -384,7 +362,7 @@ mod tests {
             2,
             3,
             10,
-            LegacyEmergency::Coordinator,
+            EmergencyAuthority::Coordinator,
         );
         assert_eq!(p.quorum_bps, 6_666);
     }

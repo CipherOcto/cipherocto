@@ -305,13 +305,15 @@ fn test_governance_resolve_not_voting() {
 
 #[test]
 fn test_decision_type_variants() {
-    assert_eq!(DecisionType::Admission as u16, 0x0000);
-    assert_eq!(DecisionType::RoleAssignment as u16, 0x0001);
-    assert_eq!(DecisionType::TopologyChange as u16, 0x0002);
-    assert_eq!(DecisionType::MissionTermination as u16, 0x0003);
-    assert_eq!(DecisionType::PolicyModification as u16, 0x0004);
-    assert_eq!(DecisionType::EmergencyRekey as u16, 0x0005);
-    assert_eq!(DecisionType::ParticipantExpulsion as u16, 0x0006);
+    // RFC-0013 §Specification, one-based: Admission=0x0001 ..
+    // ParticipantExpulsion=0x0007. An earlier revision asserted 0x0000..=0x0006.
+    assert_eq!(DecisionType::Admission as u16, 0x0001);
+    assert_eq!(DecisionType::RoleAssignment as u16, 0x0002);
+    assert_eq!(DecisionType::TopologyChange as u16, 0x0003);
+    assert_eq!(DecisionType::MissionTermination as u16, 0x0004);
+    assert_eq!(DecisionType::PolicyModification as u16, 0x0005);
+    assert_eq!(DecisionType::EmergencyRekey as u16, 0x0006);
+    assert_eq!(DecisionType::ParticipantExpulsion as u16, 0x0007);
 }
 
 // ── Mission Discovery ──

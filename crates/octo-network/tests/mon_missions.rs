@@ -4,7 +4,7 @@
 //! role validation → governance → route table → lifecycle state machine.
 
 use octo_network::mon::governance::{
-    default_dao_policy, from_legacy_policy_args, is_quorum_met, GovernanceModel, LegacyEmergency,
+    default_dao_policy, from_legacy_policy_args, is_quorum_met, EmergencyAuthority, GovernanceModel,
 };
 use octo_network::mon::lifecycle::{is_valid_transition, tolerance_threshold, MissionState};
 use octo_network::mon::membership::{
@@ -181,7 +181,7 @@ fn test_governance_policy_validation() {
         2,
         3,
         10,
-        LegacyEmergency::Coordinator,
+        EmergencyAuthority::Coordinator,
     );
     assert_eq!(ok.quorum_bps, 6_666);
 
@@ -192,7 +192,7 @@ fn test_governance_policy_validation() {
         2,
         0,
         10,
-        LegacyEmergency::Coordinator,
+        EmergencyAuthority::Coordinator,
     );
     assert_eq!(zero_denom.quorum_bps, 0);
 
@@ -204,7 +204,7 @@ fn test_governance_policy_validation() {
         3,
         2,
         10,
-        LegacyEmergency::Coordinator,
+        EmergencyAuthority::Coordinator,
     );
     assert!(swapped.quorum_bps > 10_000_u32.saturating_sub(1));
 }
@@ -229,11 +229,11 @@ fn test_governance_quorum() {
 
 #[test]
 fn test_governance_model_enum() {
-    // Substrate canonical `repr(u16)` discriminants (RFC-0013 +
-    // RFC-0855 §11.1): Centralized=0, Dao=1, ... Autonomous=4.
-    assert_eq!(GovernanceModel::Centralized as u16, 0);
-    assert_eq!(GovernanceModel::Dao as u16, 1);
-    assert_eq!(GovernanceModel::Autonomous as u16, 4);
+    // RFC-0855 §11.1 + RFC-0013 §Specification, one-based.
+    assert_eq!(GovernanceModel::Centralized as u16, 0x0001);
+    assert_eq!(GovernanceModel::Dao as u16, 0x0002);
+    assert_eq!(GovernanceModel::Federated as u16, 0x0003);
+    assert_eq!(GovernanceModel::Autonomous as u16, 0x0005);
     // No variant for 5+ — substrate `#[non_exhaustive]` covers
     // extension slots, but the 5-variant core is closed.
     assert!(matches!(

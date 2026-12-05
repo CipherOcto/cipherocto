@@ -627,10 +627,65 @@ The research doc proposed `#[non_exhaustive]` only on `ProposalState`. Adding it
 
 ## Version History
 
-| Version | Date       | Changes       |
-| ------- | ---------- | ------------- |
-| 1.0     | 2026-09-10 | Initial draft |
-| 1.1     | 2026-09-10 | Accepted      | DRY CLOSED; promoted Draft → Accepted. |
+| Version | Date       | Changes                                                                                                                                    |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0     | 2026-09-10 | Initial draft                                                                                                                              |
+| 1.1     | 2026-09-10 | Accepted. DRY CLOSED; promoted Draft → Accepted.                                                                                           |
+| 1.2     | 2026-12-05 | R1 — the substrate's discriminants are restored to the values this RFC and RFC-0855 §11 already specify. See §R1 Discriminant Restoration. |
+
+## R1 Discriminant Restoration
+
+**Added in v1.2.** This section records a correction, not a new design.
+
+The implementation diverged from the discriminants this RFC specifies, and from
+RFC-0855 §11, across **all four** enums the substrate owns. The divergence was
+one systematic off-by-one plus one transposition:
+
+| Enum                 | This RFC / RFC-0855                                  | What the implementation had                             |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------------- |
+| `GovernanceModel`    | `Centralized=0x0001` …                               | `0` … (zero-based)                                      |
+| `EmergencyAuthority` | `Coordinator=0x0001`, `Quorum=0x0002`, `None=0x0003` | `None=0`, `GovernanceCouncil=1`, `DesignatedRecovery=2` |
+| `ProposalState`      | `Created=0x0001` … `Expired=0x0006`                  | `0` … `5`                                               |
+| `DecisionType`       | `Admission=0x0001` … `ParticipantExpulsion=0x0007`   | `0` … `6`                                               |
+
+`octo-coordinator-types` independently defined its own `GovernanceModel` with
+`Dao=0x0003` and `Federated=0x0002` — transposed against RFC-0855 §11.1, which
+assigns `Dao=0x0002` and `Federated=0x0003`.
+
+`EmergencyAuthority` was not a renumbering. Its variant set differed: the RFC's
+`Coordinator` and `Quorum` were absent, and the two names that replaced them
+describe **different authority grants** — a coordinator holding unilateral
+emergency authority is not a designated recovery key, and a reduced-quorum
+emergency is not a council override. `octo-network`'s `LegacyEmergency` carried
+the RFC triple and translated it through that lossy mapping.
+
+The domain module's own documentation asserted the opposite of the RFC — that
+the substrate's canonical values were `0..=6` and that "the substrate values
+are the new canonical per RFC-0855 §11". They were not.
+
+**R1-1.** The four enums carry the discriminants specified in this RFC's
+§Specification and in RFC-0855 §11.1/§11.2, one-based. G5 is satisfied as
+written rather than by reinterpreting it.
+
+**R1-2.** `EmergencyAuthority` carries RFC-0855 §11.2's own variant set:
+`Coordinator`, `Quorum`, `None`. The parallel `LegacyEmergency` type and its
+`From` impl are removed; there is one type and no translation.
+
+**R1-3.** `octo-coordinator-types` adopts the same `GovernanceModel`
+discriminants, so an `ElectionTally` and a mission descriptor encode the same
+model as the same integer.
+
+**R1-4.** Every test that pinned a discriminant asserts the RFC and names the
+section it is pinning, so a future divergence is visible at the assertion
+rather than at the value.
+
+`GovernancePolicy`'s basis-point shape is **not** part of this correction. The
+implementation's `(issuer, model, emergency_authority, quorum_bps,
+approval_bps)` replaces the `(model, quorum_numerator, quorum_denominator,
+proposal_deadline_epochs, emergency_authority)` this RFC specifies, and
+`octo-network` documents the adapter. That is a deliberate, documented
+divergence in field shape rather than a misread discriminant, and it remains
+open as a separate question.
 
 ## Related RFCs
 

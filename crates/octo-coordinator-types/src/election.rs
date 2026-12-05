@@ -98,9 +98,9 @@ pub enum GovernanceModel {
     #[default]
     Centralized = 0x0001,
     /// One coordinator per domain; `f+1` of `2f+1` Byzantine FT consensus.
-    Federated = 0x0002,
+    Federated = 0x0003,
     /// Top-stake wins if no candidate >50%; else majority wins.
-    Dao = 0x0003,
+    Dao = 0x0002,
     /// AI proposes; humans ratify 2/3 within `proposal_deadline_epochs`
     /// (DEFERRED per RFC §Implementation Phase 2).
     AiAssisted = 0x0004,
@@ -684,8 +684,8 @@ mod tests {
     #[test]
     fn t_election_governance_model_discriminant_pinning() {
         assert_eq!(GovernanceModel::Centralized.discriminant(), 0x0001);
-        assert_eq!(GovernanceModel::Federated.discriminant(), 0x0002);
-        assert_eq!(GovernanceModel::Dao.discriminant(), 0x0003);
+        assert_eq!(GovernanceModel::Dao.discriminant(), 0x0002);
+        assert_eq!(GovernanceModel::Federated.discriminant(), 0x0003);
         assert_eq!(GovernanceModel::AiAssisted.discriminant(), 0x0004);
         assert_eq!(GovernanceModel::Autonomous.discriminant(), 0x0005);
     }

@@ -59,7 +59,7 @@ use octo_network::mon::bootstrap::{
 };
 use octo_network::mon::governance::{
     default_dao_policy, from_legacy_policy_args, is_approval_met, is_quorum_met, GovernanceModel,
-    LegacyEmergency, ProposalState, VotingTally,
+    EmergencyAuthority, ProposalState, VotingTally,
 };
 use octo_network::mon::rebind::{PrepareVote, RebindCoordinator};
 use octo_network::reputation::{
@@ -776,7 +776,7 @@ async fn scenario9_governance_federated_and_dao() {
         2,
         3,
         100,
-        LegacyEmergency::Coordinator,
+        EmergencyAuthority::Coordinator,
     );
 
     // 5 of 10 voters cast (4 for, 1 against). Total weight voted = 5,
@@ -812,7 +812,7 @@ async fn scenario9_governance_federated_and_dao() {
         2,
         3,
         100,
-        LegacyEmergency::Coordinator,
+        EmergencyAuthority::Coordinator,
     );
     let mut tally3 = VotingTally::default();
     tally3.cast_vote([0x21; 32], 100, true);

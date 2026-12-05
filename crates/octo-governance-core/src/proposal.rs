@@ -47,17 +47,17 @@ pub struct GovernanceProposal {
 #[repr(u16)]
 pub enum ProposalState {
     /// Proposal created, voting not yet opened.
-    Created = 0,
+    Created = 0x0001,
     /// Voting window open, votes being collected.
-    Voting = 1,
+    Voting = 0x0002,
     /// Voting closed, approval threshold met.
-    Approved = 2,
+    Approved = 0x0003,
     /// Voting closed, rejection threshold met OR quorum failed.
-    Rejected = 3,
+    Rejected = 0x0004,
     /// Decision applied (terminal state).
-    Executed = 4,
+    Executed = 0x0005,
     /// Voting window expired OR execution window expired (terminal state).
-    Expired = 5,
+    Expired = 0x0006,
 }
 
 /// Decision type being proposed. `#[non_exhaustive]` per CLAUDE.md
@@ -74,19 +74,19 @@ pub enum ProposalState {
 #[repr(u16)]
 pub enum DecisionType {
     /// New participant admission (RFC-0855 §11.4).
-    Admission = 0,
+    Admission = 0x0001,
     /// Role assignment to participant.
-    RoleAssignment = 1,
+    RoleAssignment = 0x0002,
     /// Network topology change (node add/remove).
-    TopologyChange = 2,
+    TopologyChange = 0x0003,
     /// Mission termination (force-stop active mission).
-    MissionTermination = 3,
+    MissionTermination = 0x0004,
     /// Policy modification (change governance parameters).
-    PolicyModification = 4,
+    PolicyModification = 0x0005,
     /// Emergency key rotation (override normal flow).
-    EmergencyRekey = 5,
+    EmergencyRekey = 0x0006,
     /// Participant expulsion (revoke participant membership).
-    ParticipantExpulsion = 6,
+    ParticipantExpulsion = 0x0007,
 }
 
 impl ProposalState {

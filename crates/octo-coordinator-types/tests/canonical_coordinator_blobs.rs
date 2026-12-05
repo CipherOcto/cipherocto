@@ -84,7 +84,7 @@ fn tv_2_election_win_dao_pinned() {
         election_id: [0u8; 32],
         election_epoch: 100,
         closed_epoch: 100,
-        governance_model: 0x0003, // DAO
+        governance_model: 0x0002, // DAO (RFC-0855 §11.1)
         ballots: vec![ballot_a, ballot_b],
         winner: [0xAAu8; 32],
         votes_received: 2,

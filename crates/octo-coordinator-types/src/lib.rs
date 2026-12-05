@@ -74,6 +74,14 @@ pub mod root;
 /// per-candidate `StakeEntry`. Its tallies report weight, never ballot counts.
 pub mod weighted;
 
+/// Seat binding — which node holds which seat, from which epoch.
+///
+/// The type both election mechanisms elect *into*: a tally produces one
+/// through [`binding::SeatBinding::from_tally`], and RFC-0862's lease will
+/// produce one through an adapter. It is what the staleness gate consumes, and
+/// neither mechanism previously produced a shape the other could read.
+pub mod binding;
+
 /// Mission Coordinator liveness substrate (RFC-0855p-b §Implementation
 /// Phase 3): `CoordinatorHeartbeat` envelope + `LivenessTracker` +
 /// `evaluate_liveness` (Active → Suspect / Suspect → Active /

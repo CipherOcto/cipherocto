@@ -53,6 +53,27 @@ pub enum ProtocolError {
     #[error("authorization failed: {0}")]
     AuthorizationFailed(String),
 
+    /// The envelope's asserted sender does not name the key that signed it.
+    ///
+    /// RFC-0976 Rule G5 makes `from_did` an asserted echo: the receiver derives
+    /// the identity from the signer's key and MUST refuse a value that does not
+    /// name that key, the refusal being **by key** — the canonical and the
+    /// signature form are two spellings of one key and both are accepted for
+    /// it. RFC-0976 Rule G6 adds that the comparison is never string equality.
+    ///
+    /// This is a distinct class from [`ProtocolError::AuthorizationFailed`]: the
+    /// signature is good, the claim about who sent it is not. Before this
+    /// variant existed the dispatcher verified the signature under the key in
+    /// `signer_did` and never compared that key with `from_did`, so any key
+    /// could sign an envelope claiming any sender.
+    #[error("envelope from_did {from_did} does not name the signing key {signer_did}")]
+    SenderSignerMismatch {
+        /// The sender the envelope claims.
+        from_did: String,
+        /// The key that actually signed the authorization.
+        signer_did: String,
+    },
+
     /// Unknown authorization discriminator in `Authorization::Raw`. Per
     /// RFC-0871 §Compatibility (forward-compat via Raw, fail-closed if no
     /// handler registered).

@@ -372,6 +372,37 @@ impl ReferenceDispatcher {
                         &preimage,
                         sig,
                     )?;
+                    // RFC-0976 Rule G5/G6: `from_did` is an asserted echo and
+                    // must name the key that signed. The comparison is by key,
+                    // so both spellings of that key are accepted — the
+                    // signature form (the payload is the key) and the canonical
+                    // form (the payload is a hash of it). It is not string
+                    // equality, which would refuse a canonical sender naming a
+                    // signature-form signer.
+                    //
+                    // This check used to be absent. Every signing site in the
+                    // tree sets `signer_did` to `from_did`, so the convention
+                    // held by construction and RFC-0872 records it as "a
+                    // de-facto convention, enforced nowhere". Nothing stopped
+                    // any key from signing an envelope claiming any sender.
+                    //
+                    // **RFC-0979's operational keys must pass through here.** A
+                    // node that derives an operational key and signs with it
+                    // has `signer_did != from_did` by design, and this check
+                    // refuses that — correctly, because nothing yet proves the
+                    // operational key belongs to the identity. Landing R2 means
+                    // replacing this comparison with a linkage check over
+                    // RFC-0853's signed rotation chain, not deleting it.
+                    let signer_key = crate::authorization::signer_public_key(signer_did)?;
+                    let names_signer = envelope.from_did.as_str() == signer_did.as_str()
+                        || envelope.from_did
+                            == octo_ident::did_forms::canonical_did_from_key(&signer_key);
+                    if !names_signer {
+                        return Err(ProtocolError::SenderSignerMismatch {
+                            from_did: envelope.from_did.as_str().to_owned(),
+                            signer_did: signer_did.as_str().to_owned(),
+                        });
+                    }
                 }
                 Authorization::Capability(_token) => {
                     // RFC-0957 attenuation + caveat verification lives in
@@ -840,6 +871,99 @@ mod tests {
             sig,
         }];
         env
+    }
+
+    #[test]
+    fn an_envelope_signed_by_a_key_the_sender_does_not_name_is_refused() {
+        // Two unrelated keys. The envelope claims to come from A and is signed
+        // by B. Before the RFC-0976 Rule G5/G6 check this verified: the
+        // signature is good under B, and nothing compared B with `from_did`.
+        let seed_of = |base: u8| {
+            let mut k = [0u8; 32];
+            for (i, byte) in k.iter_mut().enumerate() {
+                *byte = base.wrapping_add(i as u8);
+            }
+            k
+        };
+        let sender_sk = SigningKey::from_bytes(&seed_of(7));
+        let signer_sk = SigningKey::from_bytes(&seed_of(99));
+        let sender_did = octo_ident::WireDid::new(format!(
+            "did:octo:z{}",
+            bs58_encode(&sender_sk.verifying_key().to_bytes())
+        ));
+        let signer_did = octo_ident::WireDid::new(format!(
+            "did:octo:z{}",
+            bs58_encode(&signer_sk.verifying_key().to_bytes())
+        ));
+
+        let payload = vec![0x01, 0x02, 0x03];
+        let mut env = NodeEnvelope::build(
+            sender_did.clone(),
+            RecipientRef::Direct([0x01; 32]),
+            IDENTITY_RESOLVE,
+            payload.clone(),
+            vec![],
+            [0xff; 32],
+            1_735_689_600_000,
+            crate::envelope::VERSION_TAG_V2,
+        )
+        .unwrap();
+        let preimage = signature_preimage(&env.envelope_id, env.from_did.as_str(), &payload);
+        env.authorization = vec![Authorization::Signature {
+            signer_did: signer_did.clone(),
+            sig: Ed25519SignatureBytes::from_signature(&signer_sk.sign(preimage.as_ref())),
+        }];
+
+        let dispatcher = test_dispatcher(1_735_689_500_000);
+        let err = dispatcher.verify_all(&env).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SenderSignerMismatch { ref from_did, signer_did: ref s }
+                    if *from_did == sender_did.as_str() && *s == signer_did.as_str()
+            ),
+            "expected a sender/signer mismatch, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_canonical_from_did_naming_the_signing_key_is_accepted() {
+        // RFC-0976 Rule G6: the comparison is by key, never by string. A
+        // canonical `from_did` and a signature-form `signer_did` are two
+        // spellings of one key, so string equality would refuse this and the
+        // key comparison accepts it.
+        let mut seed = [0u8; 32];
+        for (i, byte) in seed.iter_mut().enumerate() {
+            *byte = 21u8.wrapping_add(i as u8);
+        }
+        let sk = SigningKey::from_bytes(&seed);
+        let pk = sk.verifying_key().to_bytes();
+        let canonical = octo_ident::did_forms::canonical_did_from_key(&pk);
+        let signature_form = octo_ident::WireDid::new(format!("did:octo:z{}", bs58_encode(&pk)));
+        assert_ne!(canonical.as_str(), signature_form.as_str());
+
+        let payload = vec![0x01, 0x02, 0x03];
+        let mut env = NodeEnvelope::build(
+            canonical,
+            RecipientRef::Direct([0x01; 32]),
+            IDENTITY_RESOLVE,
+            payload.clone(),
+            vec![],
+            [0xfe; 32],
+            1_735_689_600_000,
+            crate::envelope::VERSION_TAG_V2,
+        )
+        .unwrap();
+        let preimage = signature_preimage(&env.envelope_id, env.from_did.as_str(), &payload);
+        env.authorization = vec![Authorization::Signature {
+            signer_did: signature_form,
+            sig: Ed25519SignatureBytes::from_signature(&sk.sign(preimage.as_ref())),
+        }];
+
+        let dispatcher = test_dispatcher(1_735_689_500_000);
+        dispatcher
+            .verify_all(&env)
+            .expect("a canonical sender naming the signing key is admitted");
     }
 
     #[test]

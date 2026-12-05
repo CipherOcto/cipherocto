@@ -52,6 +52,31 @@ because that obligation governs RFC-0858's own derivations. A row smuggled into
 the onion table under an `ocrypt:onion:v2:*` label would satisfy the letter of
 the obligation while putting a non-onion purpose inside an onion family.
 
+## The sender-binding gap this exposed
+
+RFC-0976 Rule G5 makes `from_did` an asserted echo: the receiver derives the
+identity from the signer's key and MUST refuse a value that does not name that
+key, the refusal being **by key** — the canonical and signature forms are two
+spellings of one key and both are accepted for it. Rule G6 adds that the
+comparison is never string equality. Neither was implemented anywhere.
+
+The dispatcher verified each `Authorization::Signature` under the key embedded
+in `signer_did` and never compared that key with `from_did`. The signature
+preimage covers `from_did`, so a signature was bound to the claimed sender — but
+only in the sense that the signer chose to sign that string. Any key could sign
+an envelope claiming any sender, and the receiver would accept it.
+
+The gap was invisible because every signing site in the tree sets
+`signer_did: from_did.clone()`, and RFC-0872 records the resulting invariant as
+"a de-facto convention, enforced nowhere". It is now enforced at check 10, with
+`ProtocolError::SenderSignerMismatch` for the case where the signature is good
+and the claim about who sent it is not.
+
+That check is also the gate RFC-0979 has to pass through. An operational key
+signs with `signer_did != from_did` by design, so the dispatcher refuses it
+until something proves the operational key belongs to the identity — which is
+RFC-0853's signed rotation chain, not a string comparison.
+
 ## Scope
 
 1. Implement the `ocrypt:identity:v1:operational` derivation in the identity
@@ -62,7 +87,13 @@ the obligation while putting a non-onion purpose inside an onion family.
    key; a different purpose deriving a different key.
 3. Enforce the root-key prohibition where envelopes are signed. RFC-0979 makes
    it a requirement rather than a recommendation, so a root key presented as an
-   envelope signer must be refused rather than accepted.
+   envelope signer must be refused rather than accepted. **Measured:** the
+   dispatcher now refuses an envelope whose `from_did` does not name the signing
+   key (RFC-0976 Rule G5/G6, previously unimplemented — see below), and that
+   check is what an operational key must pass through. R2 itself is not yet
+   enforceable: refusing a root-signed envelope is a fleet-wide break, and a
+   derived operational key is refused too until a linkage check proves it
+   belongs to the identity.
 4. Record retired epochs as a set rather than a floor, so a verifier can decide
    whether a signature was valid when it was made. The staleness-gate work
    already reached the same conclusion for writer epochs, and the two should

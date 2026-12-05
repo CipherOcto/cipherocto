@@ -209,7 +209,7 @@ fn rotating_retires_the_old_epoch_and_leaves_the_did_still() {
     let rotated_document = DidDocument {
         public_key: root_pk,
         verification_methods: vec![
-            operational_method(1, Some(1_735_689_000_000)),
+            operational_method(1, Some(1_735_689_000)),
             operational_method(2, None),
         ],
         ..DidDocument::default()

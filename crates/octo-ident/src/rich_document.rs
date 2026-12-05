@@ -247,6 +247,14 @@ pub struct VerificationMethod {
     /// Per-key revocation. Without this the identity-level revocation
     /// cascade has nothing to act on, because the registry revokes
     /// identities and nothing else.
+    ///
+    /// **The unit is not defined.** Nothing in the tree writes this field
+    /// outside tests, and the tests use values that read as unix seconds,
+    /// while the RFC-0977 revocation record in `octo-protocol` names its own
+    /// field `revoked_at_millis_unix`. A caller that compares this value
+    /// against a time must not assume either unit: the comparison is
+    /// unspecified until an RFC defines one, and the field's only supported
+    /// use today is `is_revoked()` — whether a key is revoked, not when.
     pub revoked_at: Option<u64>,
     /// Custody posture for this key.
     pub custody: CustodyPosture,

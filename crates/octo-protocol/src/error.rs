@@ -19,12 +19,22 @@ pub enum SignerBinding {
     RootKey,
     /// The key is a verification method of the identity that has been revoked.
     ///
-    /// Refused even though RFC-0853 gives retroactive validity to signatures
-    /// made **before** the revocation epoch: an envelope carries no signed-at
-    /// time, so a receiver cannot tell a signature made before the revocation
-    /// from one made after it, and accepting both would let a revoked key sign
-    /// fresh envelopes. Retroactive validity needs a signed-at field, which is
-    /// a wire decision this crate does not make.
+    /// Refused, and deliberately so, even though RFC-0853 §12 keeps signatures
+    /// made before the revocation epoch valid "to avoid chain reorganization".
+    /// The reason is not that the envelope lacks a signing time — it is that
+    /// **the party who would assert that time is the key that was revoked**. A
+    /// self-asserted `signed_at` would let a revoked key mint signatures that
+    /// claim to predate its own revocation, which is the attack revocation
+    /// exists to stop. Nothing else in the envelope bounds the signing time
+    /// either: the expiry, the nonce and the envelope id are all chosen by the
+    /// sender.
+    ///
+    /// So "made before the revocation" is knowable only to a verifier that
+    /// observed the signature before the revocation, and this crate refuses a
+    /// first-time arrival under a revoked key. Retroactive validity needs an
+    /// independent witness of when a signature existed — a notary, or a
+    /// receiver-side first-seen record that outlives the envelope — not a field
+    /// the signer fills in.
     RevokedMethod,
     /// The key is not a verification method of this identity at all.
     Unbound,

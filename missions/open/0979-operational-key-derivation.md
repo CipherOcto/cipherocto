@@ -134,15 +134,41 @@ canonical DID is the same string before and after. That is the whole RFC-0979
 story in one place, and it is the reference for what a node adopting RFC-0979
 has to do.
 
-### What this leaves open
+### Decided: no `signed_at` field
 
-**Retroactive validity for revoked keys.** RFC-0853 gives retroactive validity
-to signatures made _before_ the revocation epoch. An envelope carries no
-signed-at time, so a receiver cannot tell a signature made before the
-revocation from one made after it, and the check refuses both. Accepting both
-would let a revoked key sign fresh envelopes, which is the worse failure. Giving
-retroactive validity its real meaning needs a signed-at field on the envelope —
-a wire change, and a decision this crate does not make.
+RFC-0853 §12 keeps signatures made before the revocation epoch valid, "to avoid
+chain reorganization". The obvious way to honour that at the envelope boundary
+is a `signed_at` field, and the question was put to a decision. The decision is
+**no**, and the reason is not the wire cost.
+
+**The party who would assert the signing time is the key that was revoked.** A
+self-asserted timestamp lets a revoked key mint signatures that claim to predate
+its own revocation, which is exactly the attack revocation exists to stop.
+Nothing else in the envelope bounds the signing time either: the expiry, the
+nonce and the envelope id are all chosen by the sender, and the TTL ceiling is
+checked against the receiver's clock rather than anything the sender claims.
+
+So "made before the revocation" is knowable only to a verifier that observed the
+signature before the revocation. For a first-time arrival under a revoked key,
+the honest answer is that the receiver cannot know, and it refuses.
+
+What would actually deliver RFC-0853's intent is an **independent witness** of
+when a signature existed: a notary, or a receiver-side first-seen record that
+outlives the envelope. The dispatcher already has a seen-set, and it refuses
+replays, so the sound subset of retroactive validity has no consumer today.
+
+The cost the decision avoids is real but secondary: the field would have touched
+89 envelope construction sites, changed the wire, and required RFC-0871 and
+RFC-0875 amendments — to buy a weaker security property.
+
+**A unit ambiguity this exposed.** `VerificationMethod.revoked_at` has no
+defined unit. Nothing writes it outside tests, the tests use values that read as
+unix seconds, and the RFC-0977 revocation record in `octo-protocol` names its
+own field `revoked_at_millis_unix`. Any future comparison against a time must not
+assume either; the field's doc now says so, and its supported use remains
+`is_revoked()`.
+
+### What this leaves open
 
 **Who wires the registry.** No node passes one yet, so R2 is enforceable but not
 enforced. That is the same shape as the composition-root gap in mission

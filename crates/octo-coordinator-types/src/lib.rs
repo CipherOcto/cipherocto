@@ -66,6 +66,14 @@ pub mod candidacy;
 /// being an election.
 pub mod root;
 
+/// Reputation-weighted election — a vote among bound candidates, weighted by
+/// each **voter's** reputation.
+///
+/// A separate entry point rather than a `GovernanceModel` branch, because a
+/// weighted vote needs a per-voter weight and `elect_coordinator` takes a
+/// per-candidate `StakeEntry`. Its tallies report weight, never ballot counts.
+pub mod weighted;
+
 /// Mission Coordinator liveness substrate (RFC-0855p-b §Implementation
 /// Phase 3): `CoordinatorHeartbeat` envelope + `LivenessTracker` +
 /// `evaluate_liveness` (Active → Suspect / Suspect → Active /

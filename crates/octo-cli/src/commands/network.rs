@@ -3127,10 +3127,22 @@ fn redact_gateway_id(id: &[u8; 32]) -> String {
 }
 
 fn is_valid_did_codec(s: &str) -> bool {
-    // Substrate-faithful coarse check: canonical DID wire form
-    // is `did:octo:<scope>:<id>` per RFC-0010. The substrate
-    // performs full codec resolution; this CLI gate rejects
-    // obvious garbage only.
+    // Coarse shape gate, not a codec check: the canonical DID wire form is
+    // `did:octo:z<base58btc>` per RFC-0010 — a multibase payload behind a
+    // single `z` marker, with **no scope segment**. The previous comment said
+    // `did:octo:<scope>:<id>`, which contradicts the accepted codec and is what
+    // made `did:octo:router:abc` and `did:octo:a` look valid here.
+    //
+    // This gate still rejects obvious garbage only, and that is deliberate: the
+    // substrate performs full codec resolution. What it must not do is state a
+    // model of the DID form that the codec does not have, because the next
+    // reader takes the comment as the specification.
+    //
+    // Tightening the acceptance set to exactly the canonical form belongs with
+    // the scoped-namespace decision in mission
+    // `did-octo-method-specification-and-scoped-namespace`: a scoped form is a
+    // second namespace whose fate is undecided, and this boundary should not
+    // decide it independently.
     let Some(rest) = s.strip_prefix("did:") else {
         return false;
     };
@@ -4527,6 +4539,14 @@ mod tests {
 
     #[test]
     fn is_valid_did_codec_rejects_garbage() {
+        // This gate is coarse by design — the substrate resolves the codec — so
+        // the two accepts below are **not** endorsements of those strings as
+        // identity forms. `did:octo:a` is not a canonical DID and neither is
+        // `did:octo:router:abc`; the gate passes them because it checks for two
+        // colons and nothing more. Pinning that is the point: the test records
+        // what the gate actually does, and the function's comment records that
+        // the canonical form has no scope segment, so the acceptance set is not
+        // read as a statement about the DID form.
         assert!(!is_valid_did_codec(""));
         assert!(!is_valid_did_codec("not-a-did"));
         assert!(!is_valid_did_codec("did:"));

@@ -63,11 +63,24 @@ is the right shape: one boundary decides, and callers do not each invent a rule.
 | `crates/octo-cli/src/commands/network.rs` | a coarse validator accepts any `did:` string with two or more colons |
 
 The third is a **contradiction with the accepted codec**, not just a loose
-check. Its comment states that the canonical DID wire form is
+check. Its comment stated that the canonical DID wire form is
 `did:octo:<scope>:<id>` — but the canonical form is a multibase payload behind a
 single `z` marker, with no scope segment. The validator consequently accepts
-`did:octo:router:abc` and `did:octo:a` as valid DIDs. Its own comment says it
-rejects obvious garbage only, so the intent is honest; the stated model is wrong.
+`did:octo:router:abc` and `did:octo:a` as valid DIDs. Its own comment said it
+rejects obvious garbage only, so the intent was honest; the stated model was
+wrong.
+
+**The false model is corrected; the acceptance set is not.** The comment now
+states the canonical form the codec actually defines and says plainly that
+`did:octo:router:abc` and `did:octo:a` are not identity forms the gate vouches
+for — the gate counts colons and nothing more, which is what "rejects obvious
+garbage only" means. The test that pins those two accepts now says they are
+recorded behaviour rather than endorsements.
+
+Tightening the acceptance set to exactly the canonical form is **not** done
+here, and deliberately: a scoped form is a second namespace whose fate is this
+mission's scope item 2, and a CLI gate should not decide that question
+independently. That is the remaining part of scope item 3.
 
 ## Blast radius, measured
 
@@ -144,7 +157,9 @@ or be replaced by an explicitly non-DID subject type.
 2. Decide the fate of the scoped namespace: promote each scope to a proper
    method, move the scoped forms out of DID syntax, or keep them and specify
    precisely what a scoped form is. This mission should choose one and say why.
-3. Fix the CLI validator's stated model and its acceptance set.
+3. Fix the CLI validator's stated model and its acceptance set. The stated model
+   is corrected; the acceptance set is still owed, because tightening it to the
+   canonical form only is the same decision as scope item 2.
 4. Converge DID storage on the `BLOB(32)`-plus-CHECK discipline for any column
    that is a key or an index, and record which `TEXT` columns are deliberately
    opaque and why. Per §Blast radius, the CHECK is documentation: converging

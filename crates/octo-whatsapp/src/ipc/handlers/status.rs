@@ -60,14 +60,32 @@ impl RpcHandler for StatusGet {
             .load(std::sync::atomic::Ordering::Relaxed);
         let ready = connected && session_valid;
         // Spec compliance F19: include all fields from the design's
-        // status table. `last_event_ts` is unix-ms; the design's
-        // RFC 3339 wall-clock formatting is not enabled here
-        // because it would require a `chrono` dependency for a
-        // single field; the unix-ms variant is the precise one.
+        // status table. Every metric below is either **measured** or
+        // `null` — never a constant standing in for a measurement.
+        //
+        // `last_event_ts_unix_ms` is the wall-clock instant of the most
+        // recent event in the buffer, read from the event itself. It was
+        // previously `events.largest_id()` — a monotonic sequence id
+        // assigned on push, starting at 1 — published under a field name
+        // that asserts unix milliseconds, so an operator read "42" as an
+        // instant in 1970. The sequence id is still reported, under a
+        // name that says what it is: `last_event_id`.
         let events = handle.events_buffer();
-        let last_event_unix_ms = events.largest_id(); // 0 if buffer empty
+        let last_event_id = events.largest_id(); // 0 if buffer empty
+        let last_event_ts_unix_ms = events.latest_event_ts_unix_ms(); // None if empty
         let uptime_secs = (now_unix_ms() - handle.started_at_unix_ms()).max(0) / 1000;
         let bot_state = handle.bot_state();
+        // Inbound drops are the adapter's own counter. `null` means no
+        // adapter is bound, or the adapter does not count drops — it does
+        // NOT mean zero. This field was a hardcoded `0`, which reported
+        // "nothing was dropped" for a daemon that had no idea.
+        let dropped_inbound: Option<u64> =
+            handle.adapter().and_then(|a| a.dropped_inbound_messages());
+        // Persister backlog, read from the actor's upstream channel.
+        // `null` when persistence is disabled — again, not zero.
+        let stoolap_persist_queue_depth: Option<u64> = handle
+            .events_persister_handle()
+            .map(|p| p.queue_depth() as u64);
         // `bot_state_hint` carries the operator-facing message when
         // the daemon has detected a state the operator must act on.
         // Populated for `AwaitingUserAction` (phone-side second-
@@ -114,14 +132,15 @@ impl RpcHandler for StatusGet {
             "ready": ready,
             "bot_state": bot_state_label(bot_state),
             "bot_state_hint": bot_state_hint,
-            "dropped_inbound": 0u64,
-            "last_event_ts_unix_ms": last_event_unix_ms as i64,
+            "dropped_inbound": dropped_inbound,
+            "last_event_ts_unix_ms": last_event_ts_unix_ms,
+            "last_event_id": last_event_id,
             "uptime_secs": uptime_secs,
             "daemon_version": env!("CARGO_PKG_VERSION"),
             "api_version": daemon_api_version(),
             "rules_generations_resident": handle.rules().generations_resident(),
             "sink_lagged_total": sink_lagged_total,
-            "stoolap_persist_queue_depth": 0u64,
+            "stoolap_persist_queue_depth": stoolap_persist_queue_depth,
             "query_replay": query_replay,
         }))
     }
@@ -216,5 +235,81 @@ mod tests {
         assert!(v["daemon_version"].is_string());
         assert_eq!(v["api_version"], "1.0.0+phase5");
         assert!(v["uptime_secs"].is_i64());
+    }
+
+    /// An empty buffer must report **no** last-event instant, not an
+    /// instant of 0 (which reads as 1970) and not a sequence id.
+    #[tokio::test]
+    async fn status_get_reports_no_event_time_when_buffer_is_empty() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let h = Daemon::new_for_tests(tmp.path()).1;
+        let v = StatusGet.call(h, Value::Null).await.unwrap();
+        assert!(
+            v["last_event_ts_unix_ms"].is_null(),
+            "empty buffer must report null, not a fabricated instant: {}",
+            v["last_event_ts_unix_ms"]
+        );
+        assert_eq!(v["last_event_id"], 0);
+    }
+
+    /// `last_event_ts_unix_ms` must be the event's own wall-clock
+    /// timestamp. Regression: it used to publish `largest_id()` — a
+    /// monotonic sequence id — under a field name asserting unix ms.
+    #[tokio::test]
+    async fn status_get_reports_event_timestamp_not_sequence_id() {
+        use crate::events::{InboundEvent, MessageKind};
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let h = Daemon::new_for_tests(tmp.path()).1;
+        const EVENT_TS_MS: i64 = 1_735_689_600_000;
+        let id = h.events_buffer().push(InboundEvent::Message {
+            id: "wamid.test".into(),
+            peer: "123@s.whatsapp.net".into(),
+            sender: "123@s.whatsapp.net".into(),
+            ts_unix_ms: EVENT_TS_MS,
+            ts_mono_ns: 0,
+            kind: MessageKind::Text,
+            text: "hi".into(),
+            media_token: None,
+            reply_to: None,
+            mentions: Vec::new(),
+            mentions_truncated: false,
+            from_me: false,
+            is_group: false,
+            view_once: false,
+            ephemeral_expires_at_seconds: None,
+        });
+        let v = StatusGet.call(h, Value::Null).await.unwrap();
+        assert_eq!(v["last_event_ts_unix_ms"], EVENT_TS_MS);
+        assert_eq!(v["last_event_id"], id);
+        assert_ne!(
+            v["last_event_ts_unix_ms"].as_i64(),
+            Some(id as i64),
+            "the timestamp field must never carry the sequence id"
+        );
+    }
+
+    /// Unmeasured metrics are `null`, never `0`. A hardcoded `0` reports
+    /// "nothing was dropped" / "the persister is idle" for a daemon that
+    /// is not measuring either.
+    #[tokio::test]
+    async fn status_get_reports_null_for_unmeasured_metrics() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let h = Daemon::new_for_tests(tmp.path()).1;
+        let v = StatusGet.call(h, Value::Null).await.unwrap();
+        assert!(
+            v["dropped_inbound"].is_null(),
+            "no adapter bound => drops are not measured, not zero: {}",
+            v["dropped_inbound"]
+        );
+        // The test daemon enables the events persister, so the queue
+        // depth IS measured here: an idle actor legitimately reports 0.
+        // What matters is that the value comes from the channel rather
+        // than from a constant, which is what the previous `0u64` was.
+        assert!(
+            v["stoolap_persist_queue_depth"].is_u64(),
+            "persistence enabled => a measured depth, not null: {}",
+            v["stoolap_persist_queue_depth"]
+        );
+        assert_eq!(v["stoolap_persist_queue_depth"], 0);
     }
 }

@@ -151,6 +151,19 @@ impl EventsBuffer {
         g.back().map(|(id, _)| *id).unwrap_or(0)
     }
 
+    /// Wall-clock timestamp (unix milliseconds) of the most recent event
+    /// still in the buffer, or `None` when the buffer is empty.
+    ///
+    /// This is what `status.get` reports as `last_event_ts_unix_ms`.
+    /// `largest_id()` is a **sequence id** — monotonic, assigned on push,
+    /// starting at 1 — and must never be reported as a timestamp: it reads
+    /// as an instant in 1970 and tells an operator nothing about when the
+    /// last event arrived.
+    pub fn latest_event_ts_unix_ms(&self) -> Option<i64> {
+        let g = self.inner.lock();
+        g.back().map(|(_, ev)| ev.ts_unix_ms())
+    }
+
     pub fn len(&self) -> usize {
         self.inner.lock().len()
     }

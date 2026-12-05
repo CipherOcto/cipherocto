@@ -1210,6 +1210,22 @@ pub trait OctoWhatsAppAdapter: Send + Sync {
         None
     }
 
+    /// Number of inbound envelopes the adapter has **dropped** because a
+    /// delivery channel was full or closed.
+    ///
+    /// Default: `None` — meaning *not measured*, NOT zero. `status.get`
+    /// reports `dropped_inbound` from this accessor, so an adapter that
+    /// does not count drops must not be reported as having dropped
+    /// nothing: a hardcoded `0` reads to an operator as "no messages were
+    /// lost" when the truth is "nothing is counting".
+    ///
+    /// `WhatsAppWebAdapter` overrides to forward to its monotonic counter
+    /// (`dropped_inbound_messages()`), which is incremented on every
+    /// `try_send` failure across both inbound delivery channels.
+    fn dropped_inbound_messages(&self) -> Option<u64> {
+        None
+    }
+
     /// Returns the bot's own canonical JID (with device suffix when
     /// the linked session is paired as a companion device), or `None`
     /// if the adapter hasn't reached `Connected` yet.
@@ -2292,6 +2308,13 @@ impl OctoWhatsAppAdapter for octo_adapter_whatsapp::WhatsAppWebAdapter {
     /// keep the default `None` so `status.synced` stays `false`.
     fn synced_notify(&self) -> Option<Arc<tokio::sync::Notify>> {
         octo_adapter_whatsapp::WhatsAppWebAdapter::synced_notify(self)
+    }
+
+    /// Forward the WA adapter's real drop counter. `status.get` reports
+    /// this value; the previous hardcoded `0` claimed no drops while
+    /// the counter it exists to expose was never read.
+    fn dropped_inbound_messages(&self) -> Option<u64> {
+        Some(octo_adapter_whatsapp::WhatsAppWebAdapter::dropped_inbound_messages(self))
     }
 
     /// Override the default `self_jid_full()` to read the bot's

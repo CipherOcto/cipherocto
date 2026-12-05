@@ -622,6 +622,18 @@ impl PersisterIngress {
         self.dropped.get()
     }
 
+    /// Number of events currently queued in the persister's upstream
+    /// mpsc, waiting for the actor to drain them.
+    ///
+    /// Read from the channel itself (`max_capacity - capacity`), so it
+    /// is a measurement rather than a constant. `status.get` reports this
+    /// as `stoolap_persist_queue_depth`; it previously reported a
+    /// hardcoded `0`, which told an operator the persister was idle
+    /// while it could be backlogged.
+    pub fn queue_depth(&self) -> usize {
+        self.tx.max_capacity().saturating_sub(self.tx.capacity())
+    }
+
     pub fn last_load_stats(&self) -> Option<LoadStats> {
         self.last_load_stats.lock().clone()
     }

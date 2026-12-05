@@ -122,8 +122,11 @@ impl RevocationStore for StoolapRevocationStore {
             return Ok(());
         }
 
-        // Insert the revocation row with the current unix-ms
-        // timestamp as the audit column.
+        // Insert the revocation row with the current unix-seconds
+        // timestamp as the audit column. The column is named
+        // `revoked_at_unix` and `current_unix_secs` returns seconds; an
+        // earlier comment here claimed unix-ms, which would have made
+        // every future TTL read off by a factor of 1000.
         let revoked_at_unix = current_unix_secs();
         let insert_params = vec![
             session_blob(&session_id),

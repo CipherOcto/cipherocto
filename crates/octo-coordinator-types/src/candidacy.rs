@@ -83,6 +83,36 @@ impl ScopeId {
     pub const fn new(kind: ScopeKind, subject: [u8; 32]) -> Self {
         Self { kind, subject }
     }
+
+    /// The election identifier for this scope at an epoch.
+    ///
+    /// # Why this exists rather than `compute_election_id`
+    ///
+    /// [`crate::election::compute_election_id`] hashes the subject alone, because
+    /// RFC-0855p-b's election is mission-scoped and a mission id identifies its
+    /// own scope. A role-agnostic seat has no such luxury: a mission scope and a
+    /// shard scope may legitimately carry the same 32-byte subject, and hashing
+    /// the subject alone gives them the **same** election id. Two seats would
+    /// then share an identifier, and a tally persisted under it could not be
+    /// attributed to the seat it was elected for.
+    ///
+    /// So the kind is covered here, and it is covered in the same position as
+    /// [`CandidateRecord::signing_preimage`] covers it — the two derivations
+    /// agree on whether a scope kind is part of what identifies a scope.
+    ///
+    /// The preimage is domain-separated from `compute_election_id`, so a
+    /// mission-scoped id produced by this function cannot collide with one
+    /// produced by the RFC-0855p-b path for the same subject and epoch.
+    #[must_use]
+    pub fn election_id(&self, election_epoch: u64, nonce: u8) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"cipherocto/scoped-election-id/v1");
+        hasher.update(&self.kind.0.to_be_bytes());
+        hasher.update(&self.subject);
+        hasher.update(&election_epoch.to_be_bytes());
+        hasher.update(&[nonce]);
+        *hasher.finalize().as_bytes()
+    }
 }
 
 /// Why a candidacy was refused.

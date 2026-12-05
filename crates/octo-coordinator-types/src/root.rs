@@ -26,7 +26,6 @@
 //! backdoor, and it is enforced here rather than trusted.
 
 use crate::candidacy::{CandidateSet, ScopeId};
-use crate::election::compute_election_id;
 use crate::state::{CoordinatorError, CoordinatorId, ElectionTally};
 
 /// The governance-model discriminant a root-authority tally carries.
@@ -101,7 +100,7 @@ pub fn designate_unilaterally(
     }
 
     Ok(ElectionTally {
-        election_id: compute_election_id(&scope.subject, election_epoch, 0x00),
+        election_id: scope.election_id(election_epoch, 0x00),
         election_epoch,
         // A unilateral designation closes when it is made: there is no quorum
         // to wait for and no timeout to reach.

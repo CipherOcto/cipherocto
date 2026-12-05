@@ -360,6 +360,44 @@ fn an_empty_candidate_set_or_ballot_set_is_refused() {
     );
 }
 
+/// Two scopes over the same subject must not share an election id.
+///
+/// The candidacy signing preimage covers the scope kind; a derivation that
+/// covers only the subject would let a mission seat and a shard seat over the
+/// same 32 bytes produce one id, and a tally persisted under it could not be
+/// attributed to the seat it was elected for.
+#[test]
+fn two_scopes_over_one_subject_do_not_share_an_election_id() {
+    use octo_coordinator_types::election::compute_election_id;
+
+    let subject = [0x11; 32];
+    let mission = ScopeId::new(ScopeKind::MISSION, subject);
+    let shard = ScopeId::new(ScopeKind::SHARD, subject);
+
+    assert_ne!(mission.election_id(100, 0x00), shard.election_id(100, 0x00));
+
+    // And the scoped derivation is domain-separated from the RFC-0855p-b one,
+    // so the mission path cannot collide with it either.
+    assert_ne!(
+        mission.election_id(100, 0x00),
+        compute_election_id(&subject, 100, 0x00)
+    );
+
+    // Distinctness is not an accident of this pair: every canonical kind
+    // differs over one subject.
+    let kinds = [ScopeKind::MISSION, ScopeKind::DOMAIN, ScopeKind::SHARD];
+    for a in kinds {
+        for b in kinds {
+            let left = ScopeId::new(a, subject);
+            let right = ScopeId::new(b, subject);
+            assert_eq!(
+                a == b,
+                left.election_id(100, 0x00) == right.election_id(100, 0x00)
+            );
+        }
+    }
+}
+
 /// A weighted tally's discriminant is in the extension namespace, outside the
 /// canonical `0x0001..=0x0005` model range, so it cannot be mistaken for one.
 ///

@@ -41,7 +41,7 @@ use std::collections::BTreeMap;
 use borsh::{BorshDeserialize, BorshSerialize};
 
 use crate::candidacy::{CandidateSet, ScopeId};
-use crate::election::{compute_election_id, tie_break};
+use crate::election::tie_break;
 use crate::state::{CoordinatorId, ElectionBallot, ElectionTally};
 
 /// The governance-model discriminant a reputation-weighted tally carries.
@@ -290,11 +290,10 @@ pub fn elect_weighted(
     }
 
     Ok(ElectionTally {
-        // Same convention as the rest of the substrate: the id identifies
-        // (scope subject, epoch), not the mechanism. The discriminant below is
-        // what distinguishes a weighted tally from a root designation or a
-        // canonical-model tally at the same scope and epoch.
-        election_id: compute_election_id(&scope.subject, election_epoch, 0x00),
+        // Scope-aware: the kind is part of what identifies the seat, so a
+        // mission scope and a shard scope over the same subject cannot share an
+        // id. See `ScopeId::election_id`.
+        election_id: scope.election_id(election_epoch, 0x00),
         election_epoch,
         // Closes when the tally is taken: quorum is evaluated here, so there
         // is no timeout window to reach.

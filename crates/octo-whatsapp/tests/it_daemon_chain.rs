@@ -2579,10 +2579,15 @@ async fn wait_for_marker_in_events(socket: &Path, marker: &str, budget_secs: u64
         };
         let arr = v["events"].as_array().cloned().unwrap_or_default();
         let found = arr.iter().any(|ev| {
-            let raw = ev.get("raw").and_then(|r| r.as_str()).unwrap_or("");
+            // An `Unknown` event carries its payload in `wacore_event`;
+            // typed events carry `text` / `sender`.
+            let wacore = ev
+                .get("wacore_event")
+                .and_then(|r| r.as_str())
+                .unwrap_or("");
             let text = ev.get("text").and_then(|r| r.as_str()).unwrap_or("");
             let sender = ev.get("sender").and_then(|r| r.as_str()).unwrap_or("");
-            raw.contains(marker) || text.contains(marker) || sender.contains(marker)
+            wacore.contains(marker) || text.contains(marker) || sender.contains(marker)
         });
         if found {
             return true;
@@ -2637,14 +2642,14 @@ async fn it_chain_l2_full_restart() {
                 ts_unix_ms: 1_700_000_000_000 + i,
                 ts_mono_ns: i * 1000,
                 event: octo_whatsapp::events::InboundEvent::Unknown {
-                    raw: if i == 2 {
+                    wacore_event: serde_json::Value::String(if i == 2 {
                         marker.clone()
                     } else {
                         format!("l2-prelude-{i}")
-                    },
+                    }),
+                    variant_label: "Unknown".into(),
                     ts_unix_ms: (1_700_000_000 + i) as i64,
                     ts_mono_ns: i * 1000,
-                    untrusted: false,
                 },
             };
             serde_json::to_writer(&mut f, &pe).expect("encode");

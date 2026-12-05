@@ -80,11 +80,12 @@ impl RpcHandler for MessagesListEphemeral {
                 data: None,
             })?;
             items.push(json!({
-                "event_id": row.get::<i64>(0).unwrap_or(0),
-                "peer": row.get::<String>(1).unwrap_or_default(),
-                "sender": row.get::<String>(2).unwrap_or_default(),
-                "ts_unix_ms": row.get::<i64>(3).unwrap_or(0),
-                "kind": row.get::<String>(4).unwrap_or_default(),
+                "event_id": required(row.get::<i64>(0), "event_id")?,
+                "peer": required(row.get::<String>(1), "peer")?,
+                "sender": required(row.get::<String>(2), "sender")?,
+                "ts_unix_ms": required(row.get::<i64>(3), "ts_unix_ms")?,
+                "kind": required(row.get::<String>(4), "kind")?,
+                // Nullable by design: NULL means no disappearing timer.
                 "ephemeral_expires_at_seconds": row.get::<i64>(5).ok(),
             }));
         }
@@ -94,6 +95,24 @@ impl RpcHandler for MessagesListEphemeral {
             "limit": limit,
         }))
     }
+}
+
+/// Read a column the schema declares `NOT NULL`.
+///
+/// `messages` declares `event_id`, `peer`, `sender`, `ts_unix_ms` and
+/// `kind` as `NOT NULL`, so a read failure means the row does not match the
+/// schema. Substituting a default handed the caller an event with a
+/// fabricated id or a 1970 timestamp, indistinguishable from a real row.
+/// `ephemeral_expires_at_seconds` is nullable by design and stays `.ok()`.
+fn required<T, E: std::fmt::Display>(
+    read: std::result::Result<T, E>,
+    column: &str,
+) -> Result<T, RpcError> {
+    read.map_err(|e| RpcError {
+        code: RpcErrorCode::Internal.as_i32(),
+        message: format!("messages.list_ephemeral: column `{column}` unreadable: {e}"),
+        data: None,
+    })
 }
 
 #[cfg(all(test, feature = "query"))]

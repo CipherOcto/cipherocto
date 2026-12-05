@@ -99,13 +99,13 @@ impl RpcHandler for MessagesListUnavailable {
                 data: None,
             })?;
             items.push(json!({
-                "id": row.get::<i64>(0).unwrap_or(0),
-                "ts_unix_ms": row.get::<i64>(1).unwrap_or(0),
-                "ts_mono_ns": row.get::<i64>(2).unwrap_or(0),
-                "kind": row.get::<String>(3).unwrap_or_default(),
-                "peer": row.get::<String>(4).unwrap_or_default(),
-                "sender": row.get::<String>(5).unwrap_or_default(),
-                "is_unavailable": row.get::<i64>(6).map(|v| v == 1).unwrap_or(false),
+                "id": required(row.get::<i64>(0), "id")?,
+                "ts_unix_ms": required(row.get::<i64>(1), "ts_unix_ms")?,
+                "ts_mono_ns": required(row.get::<i64>(2), "ts_mono_ns")?,
+                "kind": required(row.get::<String>(3), "kind")?,
+                "peer": required(row.get::<String>(4), "peer")?,
+                "sender": required(row.get::<String>(5), "sender")?,
+                "is_unavailable": required(row.get::<i64>(6), "is_unavailable")? == 1,
             }));
         }
         Ok(json!({
@@ -114,6 +114,24 @@ impl RpcHandler for MessagesListUnavailable {
             "limit": limit,
         }))
     }
+}
+
+/// Read a column the schema declares `NOT NULL`.
+///
+/// `unavailable_messages` declares every column this handler selects as
+/// `NOT NULL`, so a read failure means the row does not match the schema.
+/// Substituting a default handed the caller an event with a fabricated id,
+/// a 1970 timestamp, or — for `is_unavailable` — an unavailable message
+/// reported as available. Report it instead.
+fn required<T, E: std::fmt::Display>(
+    read: std::result::Result<T, E>,
+    column: &str,
+) -> Result<T, RpcError> {
+    read.map_err(|e| RpcError {
+        code: RpcErrorCode::Internal.as_i32(),
+        message: format!("messages.list_unavailable: column `{column}` unreadable: {e}"),
+        data: None,
+    })
 }
 
 #[cfg(all(test, feature = "query"))]

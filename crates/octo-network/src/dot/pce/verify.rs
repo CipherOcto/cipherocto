@@ -94,16 +94,19 @@ pub fn verify_canonical_boundary(pce: &ProofCarryingEnvelope) -> bool {
 /// * `public_inputs` - Raw public input bytes
 ///
 /// # Returns
-/// `Ok(true)` if the proof is valid, `Ok(false)` if invalid, `Err` on system errors.
+/// `Err(PceError::NoVerifierWired)` for every proof system this tree can name:
+/// no verifier is wired behind this bridge, so it cannot say whether a proof is
+/// valid. An unknown system id is [`PceError::UnsupportedSystem`] and an empty
+/// blob or empty public inputs are [`PceError::MalformedProof`], both of which
+/// hold regardless of what verifier eventually lands here.
 pub fn verify_via_dps(
     proof_system_id: u16,
     proof_blob: &[u8],
     public_inputs: &[u8],
 ) -> Result<bool, PceError> {
     // Map to DPS ProofSystemId
-    let dps_system = crate::dps::ProofSystemId::from_u16(proof_system_id)
-        .ok_or(PceError::UnsupportedSystem(proof_system_id))?
-        .as_u16();
+    crate::dps::ProofSystemId::from_u16(proof_system_id)
+        .ok_or(PceError::UnsupportedSystem(proof_system_id))?;
 
     // Validate inputs
     if proof_blob.is_empty() {
@@ -114,16 +117,18 @@ pub fn verify_via_dps(
         return Err(PceError::MalformedProof("empty public_inputs".into()));
     }
 
-    // DPS integration point: delegate to the DPS verification pipeline.
-    // The DPS ProofSystemId discriminant is passed through for backend selection.
-    // Currently returns Ok(true) as a structural stub; actual backend dispatch
-    // will call crate::dps::DeterministicProofSystem::verify() once backends
-    // are registered in the VerifierRegistry.
-    let _ = dps_system; // suppress unused warning until DPS backend is wired
-    let _ = proof_blob;
-    let _ = public_inputs;
-
-    Ok(true)
+    // DPS integration point. The bridge cannot produce a verdict: the DPS
+    // backends behind it are structural fixtures whose `verify` refuses with
+    // `DpsError::NoVerifierWired`, and only two of the eight system ids this
+    // function accepts have a backend at all. This used to return `Ok(true)`
+    // for every non-empty blob, so a caller asking "is this proof valid?" got
+    // "yes" for arbitrary bytes — including for proof systems that have no
+    // implementation anywhere in the tree.
+    //
+    // The two checks above stay because they are refusals rather than
+    // verdicts: an unknown system id and an empty blob are unsupported
+    // regardless of what verifier eventually lands behind this bridge.
+    Err(PceError::NoVerifierWired(proof_system_id))
 }
 
 #[cfg(test)]
@@ -280,13 +285,16 @@ mod tests {
     }
 
     #[test]
-    fn test_verify_via_dps_stwo() {
+    fn test_verify_via_dps_stwo_refuses() {
         let result = verify_via_dps(ProofSystemId::STWO as u16, &[1, 2, 3], &[4, 5, 6]);
-        assert!(result.unwrap());
+        assert!(matches!(
+            result,
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+        ));
     }
 
     #[test]
-    fn test_verify_via_dps_all_systems() {
+    fn test_verify_via_dps_refuses_every_system() {
         let ids = [
             ProofSystemId::STWO,
             ProofSystemId::RiscZero,
@@ -299,7 +307,13 @@ mod tests {
         ];
         for id in &ids {
             let result = verify_via_dps(*id as u16, &[1, 2, 3], &[4, 5, 6]);
-            assert!(result.unwrap(), "failed for system id {:#x}", *id as u16);
+            // Six of these eight have no implementation anywhere in the tree,
+            // and this used to return `Ok(true)` for all of them.
+            assert!(
+                matches!(result, Err(PceError::NoVerifierWired(refused)) if refused == *id as u16),
+                "failed for system id {:#x}",
+                *id as u16
+            );
         }
     }
 

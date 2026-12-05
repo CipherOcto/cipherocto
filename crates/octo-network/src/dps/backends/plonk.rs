@@ -1,5 +1,26 @@
 //! PLONK Backend Implementation (RFC-0854 §3)
 //!
+//! # This backend is a structural fixture, not a proof system
+//!
+//! `prove` does not invoke a PLONK prover: it hashes its inputs and returns a
+//! 128-byte blob with 32 bytes of hash and 96 bytes of zero. That blob is not a
+//! PLONK proof and must never be attached to anything a peer will check.
+//!
+//! `verify` therefore refuses, returning [`DpsError::NoVerifierWired`]. It used
+//! to return `Ok(true)` for any proof of at least 32 bytes carrying the PLONK
+//! system id, which made it a forgeable assertion: a caller asking "is this
+//! proof valid?" got "yes" for an arbitrary blob. No production caller reaches
+//! this backend today, but `dot/pce/verify.rs` records an intent to wire it in,
+//! and the first caller would have inherited that answer.
+//!
+//! What is deliberately kept is the shape: the backend, its entry in
+//! `BackendRegistry`, and the `DeterministicProofSystem` impl are the
+//! extension point a real PLONK verifier plugs into. Replacing the body of
+//! `verify` is the intended landing, and removing the module is the other
+//! option — see mission `dps-backends-verify-nothing`.
+//!
+//! ---
+//!
 //! PLONK proof system with:
 //! - Universal trusted setup (one ceremony for all circuits)
 //! - PLONKish customizable gate constraints
@@ -97,20 +118,23 @@ impl DeterministicProofSystem for PlonkBackend {
 
     fn verify(
         _vk: &Self::VerificationKey,
-        public_inputs: &Self::PublicInputs,
-        proof: &Self::Proof,
+        _public_inputs: &Self::PublicInputs,
+        _proof: &Self::Proof,
     ) -> Result<bool, DpsError> {
-        if proof.proof_bytes.is_empty() {
-            return Ok(false);
-        }
-        if public_inputs.values.is_empty() {
-            return Ok(false);
-        }
-
-        // PLONK verification (simplified):
-        // In production, this would invoke the PLONK verifier.
-        // Verification is Class A — deterministic.
-        Ok(proof.system_id == ProofSystemId::PLONK as u16 && proof.proof_bytes.len() >= 32)
+        // No PLONK verifier is wired into this backend, so this call cannot
+        // produce a verdict about a proof. It refuses rather than returning
+        // `Ok(true)` for a blob it did not check, which is what this function
+        // used to do: it accepted any proof of at least 32 bytes carrying the
+        // right system id, so a caller got a forgeable "valid" answer.
+        //
+        // The input-shape checks that used to live here are gone with it. With
+        // no verifier behind them they were not evidence of anything — an
+        // empty proof and a well-formed one were both unverifiable, and saying
+        // "false" for the first asserted something about the proof that this
+        // backend has no way to know.
+        Err(DpsError::NoVerifierWired {
+            system_id: ProofSystemId::PLONK as u16,
+        })
     }
 
     fn proof_commitment(proof: &Self::Proof) -> [u8; 32] {
@@ -174,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn test_plonk_prove_verify() {
+    fn test_plonk_prove_then_verify_refuses() {
         let assignment = b"circuit assignment";
         let commitment = compute_assignment_commitment(assignment);
         let witness = PlonkWitness {
@@ -188,7 +212,14 @@ mod tests {
             circuit_commitment: [0u8; 32],
             vk_bytes: vec![],
         };
-        assert!(PlonkBackend::verify(&vk, &public_inputs, &proof).unwrap());
+        // The round trip that used to return `Ok(true)`. A fixture prover and
+        // a fixture verifier agreeing with each other is not evidence.
+        assert_eq!(
+            PlonkBackend::verify(&vk, &public_inputs, &proof),
+            Err(DpsError::NoVerifierWired {
+                system_id: ProofSystemId::PLONK as u16
+            })
+        );
     }
 
     #[test]
@@ -222,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn test_plonk_verify_empty_proof() {
+    fn test_plonk_verify_empty_proof_refuses() {
         let proof = PlonkProof {
             proof_bytes: vec![],
             system_id: ProofSystemId::PLONK as u16,
@@ -232,7 +263,13 @@ mod tests {
             vk_bytes: vec![],
         };
         let public_inputs = make_public_inputs(b"inputs");
-        assert!(!PlonkBackend::verify(&vk, &public_inputs, &proof).unwrap());
+        // Not `Ok(false)`: an empty proof is unverifiable here, not disproven.
+        assert_eq!(
+            PlonkBackend::verify(&vk, &public_inputs, &proof),
+            Err(DpsError::NoVerifierWired {
+                system_id: ProofSystemId::PLONK as u16
+            })
+        );
     }
 
     #[test]
@@ -261,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn test_plonk_verify_wrong_system() {
+    fn test_plonk_verify_wrong_system_refuses() {
         let proof = PlonkProof {
             proof_bytes: vec![1, 2, 3],
             system_id: ProofSystemId::STWO as u16, // wrong system
@@ -271,7 +308,14 @@ mod tests {
             vk_bytes: vec![],
         };
         let public_inputs = make_public_inputs(b"inputs");
-        assert!(!PlonkBackend::verify(&vk, &public_inputs, &proof).unwrap());
+        // The refusal names the backend being asked, not the id on the proof:
+        // the backend cannot check anything, whatever the proof claims to be.
+        assert_eq!(
+            PlonkBackend::verify(&vk, &public_inputs, &proof),
+            Err(DpsError::NoVerifierWired {
+                system_id: ProofSystemId::PLONK as u16
+            })
+        );
     }
 
     #[test]

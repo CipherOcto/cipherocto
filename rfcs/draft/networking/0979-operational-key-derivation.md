@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.2.0
+version: 0.3.0
 created: 2026-12-05
 updated: 2026-12-05
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-05), v0.2.0.
+Draft (2026-12-05), v0.3.0.
 
 ## Authors
 
@@ -162,10 +162,26 @@ extension-over-enumeration discipline the tree applies elsewhere: the set is
 small and allocated, and a new purpose is a specification change rather than a
 local decision.
 
-**R5 — one derivation, one implementation.** The derivation MUST have exactly
-one implementation in the tree, in the identity substrate, and a byte-exact
-test vector MUST pin the derived key so that a second implementation cannot
-silently disagree.
+**R5 — one derivation, one implementation, and the primitive has its own
+home.** The RFC-0853 §1.1 primitive MUST have exactly one implementation in the
+tree, in the Layer A crate that hosts it, and this RFC's derivation MUST have
+exactly one implementation, in the identity substrate. The two are separate
+homes and neither is the other: the primitive is shared by every labelled
+derivation in the tree, and a derivation that reaches it through a crate above
+itself cannot exist, because the dependency arrow points the other way. A
+byte-exact test vector MUST pin the derived key so that a second implementation
+cannot silently disagree.
+
+A function that **delegates** to the primitive's implementation, keeping its own
+signature for its existing callers, is not a second implementation. What R5
+forbids is a second copy of the construction — a second extract step, a second
+expand step, or a second salt rule — because two copies disagree silently, and
+the tree has already paid for that once: `octo-sync` wrote its own derivation
+rather than reach one that sat above it, and the two produced different keys
+for the same inputs.
+
+An implementation of this RFC MUST NOT carry its own copy of the construction
+in the same crate as the derivation.
 
 **R6 — non-recoverability is stated, not assumed.** The root private key MUST
 NOT be recoverable from an operational key, from a set of operational keys, or
@@ -223,7 +239,8 @@ revision and what the tree's `octo-sync` key ring did for its mission keys.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's. |
-| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                  |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.0   | 2026-12-05 | **R5 names both homes.** v0.2.0 required "exactly one implementation in the tree, in the identity substrate", which read as one home for both the primitive and the derivation. The RFC-0853 §1.1 primitive is shared by every labelled derivation and therefore cannot live in the identity substrate, which sits above it; it is in the Layer A crate that hosts it, and `octo-ident` reaches it. R5 now names the two homes separately, states that a delegating function keeping its signature is not a second implementation, and forbids a second copy of the construction. |
+| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's.                                                                             |
+| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                                                                                              |

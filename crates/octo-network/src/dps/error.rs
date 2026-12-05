@@ -46,6 +46,14 @@ pub enum DpsError {
     ConsensusBoundaryViolation { reason: &'static str },
     /// No backend registered for this proof system
     UnsupportedBackend { system_id: u16 },
+    /// A backend is registered for this proof system but cannot verify proofs
+    ///
+    /// This is deliberately distinct from [`DpsError::VerificationFailed`] and
+    /// from `Ok(false)`. Both of those are verdicts **about a proof**; this is
+    /// a statement about the **verifier**. A caller that cannot tell the three
+    /// apart will treat an unverifiable proof as a valid one, or as a forged
+    /// one, and both readings are wrong.
+    NoVerifierWired { system_id: u16 },
 }
 
 impl std::fmt::Display for DpsError {
@@ -117,6 +125,13 @@ impl std::fmt::Display for DpsError {
             }
             Self::UnsupportedBackend { system_id } => {
                 write!(f, "No backend registered for system {:#06x}", system_id)
+            }
+            Self::NoVerifierWired { system_id } => {
+                write!(
+                    f,
+                    "No verifier wired for system {:#06x}: this backend cannot check a proof",
+                    system_id
+                )
             }
         }
     }
@@ -256,5 +271,13 @@ mod tests {
     fn test_error_is_send_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<DpsError>();
+    }
+
+    #[test]
+    fn test_no_verifier_wired_is_not_a_verdict() {
+        let e = DpsError::NoVerifierWired { system_id: 0x0001 };
+        let rendered = e.to_string();
+        assert!(rendered.contains("0x0001"));
+        assert!(rendered.contains("cannot check a proof"));
     }
 }

@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-/// PCE Error Enum — 6 variants
+/// PCE Error Enum — 7 variants
 #[derive(Error, Debug)]
 pub enum PceError {
     #[error("Proof signature verification failed: {0}")]
@@ -25,6 +25,15 @@ pub enum PceError {
 
     #[error("Proof blob exceeds maximum size: {actual} bytes (limit: {limit})")]
     ProofBlobTooLarge { actual: usize, limit: usize },
+
+    /// The proof system is known but no verifier is wired for it
+    ///
+    /// Distinct from [`PceError::InvalidSignature`] and from `Ok(false)`: both
+    /// of those are verdicts about a proof, this is a statement about the
+    /// verifier. A caller that cannot tell them apart will read an unverifiable
+    /// proof as a valid one.
+    #[error("No verifier wired for proof system {0:#06x}: this proof cannot be checked")]
+    NoVerifierWired(u16),
 }
 
 #[cfg(test)]

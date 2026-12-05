@@ -425,3 +425,49 @@ fn the_discriminant_is_outside_the_canonical_model_range() {
         );
     }
 }
+
+/// A tally records the seat it was elected for.
+///
+/// Without this the scope is recoverable only by re-deriving `election_id`,
+/// which is a hash and not invertible, so a tally that left its registry row
+/// could not be attributed to the seat it was elected for.
+#[test]
+fn a_tally_records_the_scope_it_was_elected_for() {
+    use octo_coordinator_types::candidacy::ScopeKind;
+    use octo_coordinator_types::election::mission_scope;
+
+    let shard = scope();
+    let set = set_with(&[0xAA, 0xBB]);
+    let ballots = vec![ballot(0x01, 0xAA), ballot(0x02, 0xBB)];
+    let weights = vec![
+        ReputationWeight::new(id(0x01), 60),
+        ReputationWeight::new(id(0x02), 40),
+    ];
+
+    let tally = elect_weighted(&shard, 100, &ballots, &weights, 5_000, &set).expect("elects");
+    assert_eq!(
+        tally.scope, shard,
+        "a role-agnostic tally carries the scope it was given"
+    );
+    assert_eq!(tally.scope.kind, ScopeKind::SHARD);
+
+    // The mission path maps its mission id to a scope losslessly.
+    let mission = mission_scope(&[0x11; 32]);
+    assert_eq!(mission.kind, ScopeKind::MISSION);
+    assert_eq!(mission.subject, [0x11; 32]);
+
+    // Two scopes over one subject are distinguishable on the tally itself,
+    // not only through the election id.
+    let mission_tally = elect_weighted(&mission, 100, &ballots, &weights, 5_000, &{
+        let mut s = CandidateSet::new();
+        for b in [0xAAu8, 0xBB] {
+            s.bind(CandidateRecord::new(id(b), mission, 100, [b; 32], [b; 64]))
+                .expect("binds");
+        }
+        s
+    })
+    .expect("elects");
+
+    assert_ne!(tally.scope, mission_tally.scope);
+    assert_ne!(tally.election_id, mission_tally.election_id);
+}

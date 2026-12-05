@@ -294,6 +294,7 @@ pub fn elect_weighted(
         // mission scope and a shard scope over the same subject cannot share an
         // id. See `ScopeId::election_id`.
         election_id: scope.election_id(election_epoch, 0x00),
+        scope: *scope,
         election_epoch,
         // Closes when the tally is taken: quorum is evaluated here, so there
         // is no timeout window to reach.

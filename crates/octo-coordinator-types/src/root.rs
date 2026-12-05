@@ -108,6 +108,7 @@ pub fn designate_unilaterally(
 
     Ok(ElectionTally {
         election_id: scope.election_id(election_epoch, 0x00),
+        scope: *scope,
         election_epoch,
         // A unilateral designation closes when it is made: there is no quorum
         // to wait for and no timeout to reach.

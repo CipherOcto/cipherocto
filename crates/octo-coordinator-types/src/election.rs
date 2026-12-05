@@ -279,6 +279,7 @@ fn elect_centralized(
         let election_id = compute_election_id(&mission_id, election_epoch, 0x00);
         return Ok(ElectionTally {
             election_id,
+            scope: mission_scope(&mission_id),
             election_epoch,
             closed_epoch: election_epoch,
             governance_model: GovernanceModel::Centralized.discriminant(),
@@ -316,6 +317,7 @@ fn elect_centralized(
     let election_id = compute_election_id(&mission_id, election_epoch, 0x00);
     Ok(ElectionTally {
         election_id,
+        scope: mission_scope(&mission_id),
         election_epoch,
         closed_epoch: election_epoch,
         governance_model: GovernanceModel::Centralized.discriminant(),
@@ -366,6 +368,7 @@ fn elect_federated(
     let election_id = compute_election_id(&mission_id, election_epoch, 0x00);
     Ok(ElectionTally {
         election_id,
+        scope: mission_scope(&mission_id),
         election_epoch,
         closed_epoch: election_epoch,
         governance_model: GovernanceModel::Federated.discriminant(),
@@ -415,6 +418,7 @@ fn elect_dao(
         if *stake_weight >= absolute_majority {
             return Ok(ElectionTally {
                 election_id,
+                scope: mission_scope(&mission_id),
                 election_epoch,
                 closed_epoch: election_epoch,
                 governance_model: GovernanceModel::Dao.discriminant(),
@@ -442,6 +446,7 @@ fn elect_dao(
     let winner = tie_break(&top_stake_winners);
     Ok(ElectionTally {
         election_id,
+        scope: mission_scope(&mission_id),
         election_epoch,
         closed_epoch: election_epoch,
         governance_model: GovernanceModel::Dao.discriminant(),
@@ -505,6 +510,16 @@ pub fn tie_break(candidates: &[CoordinatorId]) -> CoordinatorId {
             acc
         }
     })
+}
+
+/// The scope a mission election's tally records.
+///
+/// A mission id identifies its own scope, so this mapping is lossless: the
+/// mission path has always known which seat it was electing for, and the
+/// `scope` field records it rather than changing it.
+#[must_use]
+pub const fn mission_scope(mission_id: &[u8; 32]) -> crate::candidacy::ScopeId {
+    crate::candidacy::ScopeId::new(crate::candidacy::ScopeKind::MISSION, *mission_id)
 }
 
 /// BLAKE3-derived election identifier (canonical wire).

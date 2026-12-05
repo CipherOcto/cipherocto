@@ -82,6 +82,7 @@ fn tv_2_election_win_dao_pinned() {
     };
     let tally = ElectionTally {
         election_id: [0u8; 32],
+        scope: octo_coordinator_types::election::mission_scope(&[0xAA; 32]),
         election_epoch: 100,
         closed_epoch: 100,
         governance_model: 0x0002, // DAO (RFC-0855 §11.1)

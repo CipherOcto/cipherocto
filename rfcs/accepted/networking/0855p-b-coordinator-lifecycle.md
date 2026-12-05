@@ -911,9 +911,46 @@ Slashing is integrated as a state (`Demoting`) rather than a one-shot event beca
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.3     | 2026-12-05 | R-Scope: `ElectionTally` gains a `scope: ScopeId` field, so a tally records the seat it was elected for. See §R-Scope.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 1.2     | 2026-06-17 | R16 R1 fix: §B "Slash Offense Codes" table extended with codes 0x000C-0x0012 (0x000C-0x000D reserved [NOT slash reasons; sub-DC delegation], 0x000E-0x0011 from 0850p-family sister RFCs, 0x0012 `CrossPlatformWitnessCollusion` from 0855p-c §9b); description text updated with the new canonical mapping; narrative updated to say "0x0013-0xFFFF reserved" instead of "0x000C-0xFFFF reserved".                                                                                                                                                  |
 | 1.1     | 2026-06-16 | Patch: added §"Genesis State Machine" subsection (3-state machine `GenesisDesignated → GenesisSelfAttest → GenesisActive`) to fix v1.0's "stateless creator" gap. Mission Creator role entry updated to reference new state machine. Test Vector TV-6 added. Future Work F1 updated to point to RFC-0855p-c (DomainCoordinator). Deferred vs Unspecified Rule compliance (R10-batch): §Future Work F2-F5 each now have inline spec subsections + tracked mission paths in `missions/open/0855p-b-f{2,3,4,5}-*.md`. F1 already points to RFC-0855p-c. |
 | 1.0     | 2026-06-15 | Initial draft — fills RFC-0855 §16.3 → §11 forward-reference gap; defines `CoordinatorLifecycle`, `CoordinatorRecord`, per-governance-model election, handover, slashing, liveness check                                                                                                                                                                                                                                                                                                                                                             |
+
+## R-Scope: `ElectionTally` records its scope
+
+**Added in v1.3.** This is a wire-shape addition to `ElectionTally`, and it is
+deliberate.
+
+The `ElectionTally` field list is `election_id`, `election_epoch`,
+`closed_epoch`, `governance_model`, `ballots`, `winner`, `votes_received` and
+`votes_total`. There is no scope, and for a mission election none is needed: a
+`mission_id` identifies its own scope, so `election_id` — derived from it —
+already does.
+
+A role-agnostic seat is different. A mission scope and a shard scope may carry
+the same 32-byte subject, so a derivation over the subject alone gives them the
+same `election_id`; the substrate now covers the scope kind in that derivation.
+But a hash is not invertible, so a consumer holding a tally cannot recover
+which seat it was elected for. It can only re-derive an id and compare.
+
+That is enough while the tally sits in the row that stored it. It is not enough
+once a tally can be replicated independently of that row, which is what
+per-scope election persistence requires.
+
+**R-Scope-1.** `ElectionTally` carries `scope: ScopeId`, positioned after
+`election_id`. The Borsh wire shape changes; the tree is pre-production and
+there is no deployment to be compatible with.
+
+**R-Scope-2.** The mission path constructs
+`ScopeId::new(ScopeKind::MISSION, mission_id)`. This is lossless — a mission id
+identifies its own scope — so the field records what the mission path already
+knew rather than changing what it elects.
+
+**R-Scope-3.** The role-agnostic paths (`designate_unilaterally`,
+`elect_weighted`) carry the scope they were given.
+
+**R-Scope-4.** A tally is self-describing: the seat it was elected for is
+readable from the tally, not only inferable from a hash.
 
 ## Related RFCs
 

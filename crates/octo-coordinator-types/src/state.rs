@@ -178,10 +178,28 @@ pub type CoordinatorId = [u8; 32];
 /// Derives `BorshSerialize + BorshDeserialize` only (no serde) because the
 /// ballot signature (`ElectionBallot.signature`) is `[u8; 64]` which exceeds
 /// serde's const-generic array limit. Wire format is Borsh.
+///
+/// # `scope` is not in RFC-0855p-b §Data Structures-206
+///
+/// The RFC's field list has no scope: a mission election's `mission_id`
+/// identifies its own scope, so the original shape did not need one. A
+/// role-agnostic seat does need it — a mission scope and a shard scope may
+/// carry the same 32-byte subject — and a tally that records which seat it was
+/// elected for is self-describing, whereas one that does not can only be
+/// attributed by re-deriving `election_id`, which is a hash and not invertible.
+///
+/// The field is added rather than left to the registry because a tally can be
+/// replicated independently of the row that stores it. See RFC-0855p-b §R-Scope.
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct ElectionTally {
     /// Election identifier (BLAKE3 of mission_id || epoch || nonce).
     pub election_id: [u8; 32],
+    /// The seat this tally was elected for.
+    ///
+    /// The mission path constructs `ScopeId::new(ScopeKind::MISSION, mission_id)`,
+    /// which is lossless: a mission id identifies its own scope. The
+    /// role-agnostic paths carry the scope they were given.
+    pub scope: crate::candidacy::ScopeId,
     /// Epoch the election opened.
     pub election_epoch: u64,
     /// Epoch the election closed (quorum reached or timeout).

@@ -650,12 +650,12 @@ pub fn tool_descriptors() -> Vec<Value> {
     ));
     v.push(td(
         "events.unknown_stats",
-        "Per-variant aggregate of InboundEvent::Unknown emissions (count, first/last_seen_ms, sample). Operators inspect this to prioritise new typed handlers when wacore adds a variant.",
+        "Per-variant aggregate of InboundEvent::Unknown emissions (count, first/last_seen_ms, sample). Operators inspect this to prioritise new typed handlers when wacore adds a variant. `stats` and `count` are null when events persistence is disabled — that is not the same as an empty aggregate.",
         schema_empty(),
     ));
     v.push(td(
         "events.unknown_stats.history",
-        "Per-day historical snapshots of unknown_stats (last `days` days, default 30, max 90). Powered by the daily-rotation sidecar files.",
+        "Per-day historical snapshots of unknown_stats (last `days` days, default 30, max 90). Powered by the daily-rotation sidecar files. `buckets` and `count` are null when events persistence is disabled.",
         schema_props_optional(&[("days", "integer")]),
     ));
     // ─── Agent discovery (3) — Phase 3 ────────────────────────────────

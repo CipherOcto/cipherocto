@@ -1,9 +1,8 @@
 //! `events.list` / `events.show` / `events.replay` / `events.tail`
 //!
 //! Phase 3: the in-memory `EventsBuffer` is the source of truth for
-//! `list`/`show`/`replay`. `tail` returns the same shape but with
-//! `lagged=0` (the broadcast bus is consumed by the event router; MCP
-//! subscribers use a separate per-sink mpsc — see `events_router.rs`).
+//! `list`/`show`/`replay`. `tail` returns the same shape plus the event
+//! router's `lagged` total (`null` when no router is wired).
 //!
 //! Read endpoints (list/show/replay) never block; they take the
 //! buffer's `parking_lot::Mutex` only for the duration of a single
@@ -93,14 +92,18 @@ impl RpcHandler for EventsTail {
     }
     async fn call(&self, h: DaemonHandle, params: Value) -> Result<Value, RpcError> {
         // Phase 3 Part A: `tail` returns the most-recent buffer snapshot
-        // (same data as `list` with `lagged=0`). The streaming + Lagged
-        // counter surface arrives in Part B (events_router + per-sink
-        // mpsc). For now, this gives consumers a non-blocking probe.
+        // (same data as `list`). It is a non-blocking probe, not a stream.
+        //
+        // `lagged` is the event router's own dropped-event total. This
+        // field used to be a hardcoded `0`, which told a consumer that
+        // nothing had been dropped on a daemon with no router to ask.
+        // `null` means no router is wired — not that zero events lagged.
         let limit = parse_limit(&params)?;
         let events = h.events_buffer().list_recent(limit);
+        let lagged: Option<u64> = h.events_router().map(|r| r.total_lagged());
         Ok(serde_json::json!({
             "events": events,
-            "lagged": 0_u64,
+            "lagged": lagged,
             "limit": limit,
             "buffer_len": h.events_buffer().len(),
         }))
@@ -132,6 +135,10 @@ impl RpcHandler for EventsListKinds {
 /// `InboundEvent::Unknown` emissions (sorted by count desc). Source:
 /// the persister's in-memory map (mirrored to
 /// `<events.ndjson>.unknown_stats.ndjson` on every emission).
+///
+/// With persistence disabled there is no map to read, so `stats` and
+/// `count` are `null`. An empty array would assert that no unknown
+/// variant was ever seen, which is a claim this daemon cannot make.
 #[derive(Debug)]
 pub struct EventsUnknownStats;
 
@@ -141,10 +148,13 @@ impl RpcHandler for EventsUnknownStats {
         "events.unknown_stats"
     }
     async fn call(&self, h: DaemonHandle, _params: Value) -> Result<Value, RpcError> {
-        let stats = h
-            .events_persister_handle()
-            .map(|p| p.unknown_stats_snapshot())
-            .unwrap_or_default();
+        let Some(persister) = h.events_persister_handle() else {
+            return Ok(serde_json::json!({
+                "stats": Value::Null,
+                "count": Value::Null,
+            }));
+        };
+        let stats = persister.unknown_stats_snapshot();
         Ok(serde_json::json!({
             "stats": stats,
             "count": stats.len(),
@@ -171,16 +181,20 @@ impl RpcHandler for EventsUnknownStatsHistory {
             .map(|n| n as usize)
             .unwrap_or(30)
             .clamp(1, 90);
-        let Some(ingress) = h.events_persister_handle() else {
-            return Ok(serde_json::json!({ "buckets": [], "count": 0 }));
-        };
-        let base_dir = ingress.cancellation_token();
-        let _ = base_dir; // path comes from the persister's own world
-                          // The persister exposes the canonical events.ndjson path
-                          // through its UnknownStats sidecar — `unknown_stats_path`
-                          // derives it from the events.ndjson path. The handle keeps
-                          // the events path private; for now the RPC reads via the
-                          // process-global data dir layout.
+        if h.events_persister_handle().is_none() {
+            // Persistence disabled: there are no snapshot files to read.
+            // `null` rather than an empty bucket list, which would claim
+            // that no unknown variant was ever recorded.
+            return Ok(serde_json::json!({
+                "buckets": Value::Null,
+                "count": Value::Null,
+                "days_requested": days,
+            }));
+        }
+        // The persister exposes the canonical events.ndjson path through its
+        // UnknownStats sidecar — `unknown_stats_path` derives it from the
+        // events.ndjson path. The handle keeps the events path private, so
+        // the RPC reads via the process-global data dir layout.
         let data_dir = h.data_dir();
         let events_ndjson = crate::events_persister::default_persistence_path(&data_dir);
         let history = crate::events_persister::load_unknown_stats_history(&events_ndjson, days)
@@ -251,6 +265,13 @@ mod tests {
     fn handle() -> DaemonHandle {
         let tmp = tempfile::tempdir().expect("tempdir");
         Daemon::new_for_tests(tmp.path()).1
+    }
+
+    /// Handle with `events.persistence_enabled = false`, so the persister
+    /// branches in the handlers take their unwired arm.
+    fn handle_without_persistence() -> DaemonHandle {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        Daemon::new_for_tests_without_persistence(tmp.path()).1
     }
 
     #[tokio::test]
@@ -348,12 +369,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn events_tail_returns_recent_with_lagged_zero() {
+    async fn events_tail_reports_lagged_as_null_when_no_router_is_wired() {
+        // The test handle wires no event router, so there is no counter to
+        // read. `0` would be a claim that nothing lagged; `null` says the
+        // daemon does not know.
         let h = handle();
         h.events_buffer()
             .push(InboundEvent::synthetic_unknown("test", "t1"));
         let v = EventsTail.call(h.clone(), Value::Null).await.unwrap();
-        assert_eq!(v["lagged"], 0);
+        assert!(
+            v["lagged"].is_null(),
+            "an unwired router must not report zero, got {}",
+            v["lagged"]
+        );
         assert_eq!(v["events"].as_array().unwrap().len(), 1);
     }
 
@@ -382,10 +410,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn events_unknown_stats_empty_when_no_unknowns() {
+    async fn events_unknown_stats_is_empty_when_the_persister_measured_nothing() {
+        // Persistence is on, so the aggregate is a real measurement: no
+        // unknown variant has been emitted, and an empty array says exactly
+        // that.
         let h = handle();
         let v = EventsUnknownStats.call(h, Value::Null).await.unwrap();
         assert_eq!(v["count"], 0);
         assert!(v["stats"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn events_unknown_stats_is_null_when_persistence_is_disabled() {
+        // With no persister there is no aggregate to read. An empty array
+        // would assert that no unknown variant was ever emitted, which is
+        // a claim this daemon cannot make.
+        let h = handle_without_persistence();
+        let v = EventsUnknownStats.call(h, Value::Null).await.unwrap();
+        assert!(
+            v["stats"].is_null(),
+            "an unwired persister must not report an empty aggregate, got {}",
+            v["stats"]
+        );
+        assert!(v["count"].is_null(), "count must be null with stats");
+    }
+
+    #[tokio::test]
+    async fn events_unknown_stats_history_is_null_when_persistence_is_disabled() {
+        let h = handle_without_persistence();
+        let v = EventsUnknownStatsHistory
+            .call(h, json!({ "days": 7 }))
+            .await
+            .unwrap();
+        assert!(
+            v["buckets"].is_null(),
+            "no persister means no snapshot files to report, got {}",
+            v["buckets"]
+        );
+        assert!(v["count"].is_null(), "count must be null with buckets");
+        assert_eq!(v["days_requested"], 7);
     }
 }

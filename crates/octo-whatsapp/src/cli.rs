@@ -2216,6 +2216,13 @@ pub fn dispatch_events(cli: &Cli, cmd: &EventsCmd) -> anyhow::Result<()> {
 }
 
 fn print_unknown_stats_table(result: &serde_json::Value, limit: usize) {
+    // `stats: null` is the daemon reporting that persistence is disabled
+    // and no aggregate exists — distinct from an empty array, which is a
+    // measured "no unknown events".
+    if result.get("stats").is_some_and(serde_json::Value::is_null) {
+        eprintln!("events.unknown_stats: not measured (events persistence is disabled)");
+        return;
+    }
     let stats = result.get("stats").and_then(|v| v.as_array());
     let Some(stats) = stats else {
         eprintln!("events.unknown_stats: missing `stats` array");

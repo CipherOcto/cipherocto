@@ -1008,13 +1008,29 @@ impl Daemon {
     /// that need an adapter call `handle.bind_adapter(...)` after
     /// construction.
     pub fn new_for_tests(tmpdir: &std::path::Path) -> (Self, DaemonHandle) {
+        Self::new_for_tests_with_config(tmpdir, Self::hermetic_test_config(tmpdir))
+    }
+
+    /// Hermetic test daemon with events persistence disabled, so
+    /// `events_persister_handle()` is `None`. The handlers that read the
+    /// persister must report "not measured" in that configuration rather
+    /// than an empty result, and that branch is unreachable from
+    /// `new_for_tests` because `EventsConfig::default()` enables it.
+    pub fn new_for_tests_without_persistence(tmpdir: &std::path::Path) -> (Self, DaemonHandle) {
+        let mut cfg = Self::hermetic_test_config(tmpdir);
+        cfg.events.persistence_enabled = false;
+        Self::new_for_tests_with_config(tmpdir, cfg)
+    }
+
+    /// Every path in the hermetic test config is rooted under `tmpdir`.
+    fn hermetic_test_config(tmpdir: &std::path::Path) -> WhatsAppRuntimeConfig {
         use crate::config::*;
         let data_dir = tmpdir.join("data");
         let _ = std::fs::create_dir_all(&data_dir);
         let socket_dir = tmpdir.join("sock");
         let _ = std::fs::create_dir_all(&socket_dir);
 
-        let cfg = WhatsAppRuntimeConfig {
+        WhatsAppRuntimeConfig {
             name: "test".into(),
             data_dir,
             log_dir: tmpdir.join("logs"),
@@ -1039,8 +1055,13 @@ impl Daemon {
             sender_allowlist: std::collections::BTreeMap::new(),
             query: crate::config::QueryConfig::default(),
             media: crate::config::MediaConfig::default(),
-        };
+        }
+    }
 
+    fn new_for_tests_with_config(
+        tmpdir: &std::path::Path,
+        cfg: WhatsAppRuntimeConfig,
+    ) -> (Self, DaemonHandle) {
         // Open the store at tmpdir/data/index.json — NOT via open_default().
         // `MultiAccountStore::open` only materializes the file on the
         // first mutation; tests assert the path exists immediately

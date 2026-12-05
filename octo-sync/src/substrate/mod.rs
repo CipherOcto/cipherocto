@@ -44,6 +44,7 @@ pub mod records;
 pub mod seat;
 pub mod state;
 pub mod wal;
+pub mod wal_file;
 pub mod wal_storage;
 pub mod wal_traits;
 

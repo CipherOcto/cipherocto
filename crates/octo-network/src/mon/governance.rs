@@ -300,10 +300,7 @@ mod tests {
     fn default_dao_policy_shape() {
         let p = default_dao_policy(&sample_did(1));
         assert_eq!(p.model, GovernanceModel::Dao);
-        assert_eq!(
-            p.emergency_authority,
-            EmergencyAuthority::Coordinator
-        );
+        assert_eq!(p.emergency_authority, EmergencyAuthority::Coordinator);
         assert_eq!(p.quorum_bps, 6_667);
         assert_eq!(p.approval_bps, 5_001);
     }

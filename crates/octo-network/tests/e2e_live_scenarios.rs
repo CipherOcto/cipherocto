@@ -58,8 +58,8 @@ use octo_network::mon::bootstrap::{
     SeedListEnvelope, SlashedSeedBlacklist, EPOCH_GOVERNANCE_TAKEOVER,
 };
 use octo_network::mon::governance::{
-    default_dao_policy, from_legacy_policy_args, is_approval_met, is_quorum_met, GovernanceModel,
-    EmergencyAuthority, ProposalState, VotingTally,
+    default_dao_policy, from_legacy_policy_args, is_approval_met, is_quorum_met,
+    EmergencyAuthority, GovernanceModel, ProposalState, VotingTally,
 };
 use octo_network::mon::rebind::{PrepareVote, RebindCoordinator};
 use octo_network::reputation::{

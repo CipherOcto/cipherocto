@@ -27,6 +27,14 @@ Open (2026-12-04) — Rule S10's cipherocto-side limb and Rule F7's staleness ga
 the remaining work in RFC-0977's Phase 4, and they are the two halves of one thing: a
 peer that knows it is behind, and a peer that says so instead of answering.
 
+**Where it stands (2026-12-05).** Every acceptance criterion below has landed and
+none is blocked on the substrate. C1, C2, C3 and C4 are closed; the advertisement
+record is persisted and expires; the two compared numbers are distinct types.
+What is left is **outside** this mission and filed as two missions of its own:
+the composition root that would make a production node consult the gate at all,
+and the summary MAC that binds the mission rather than the sender. The paragraphs
+that follow are the record of how the design got here and read as history.
+
 **The two decisions are taken, and then revised (2026-12-04).** The analysis is at
 v2 after **two independent reviewers returned FAIL on its first version**. The
 analysis and both review artifacts are local scratchpads under `docs/reviews/`,
@@ -195,10 +203,16 @@ review:
   below it answers `Stale`. A relay's chunk and an empty-hold echo record nothing
   and therefore cannot promote a behind node. **The gate now discriminates**, which
   is what the first cut could not do.
-  **Still owed:** the record is **in memory**, so a restarted node has no
-  advertisement and answers `Unknown`; persisting it needs a data path `octo-sync`
-  does not have. And the freshness source is still not constructed in production —
-  see the wiring note below.
+  **The record is persisted (2026-12-05).** The earlier note here said the record
+  was in memory and that persisting it needed a data path `octo-sync` did not have.
+  Neither is true any more: `SyncConfig::with_advertisement_path` is the data path,
+  `AdvertisementStore::open` reads the record back, the write is atomic, and a file
+  that does not decode is **refused** rather than read as empty. A restarted node
+  keeps its verdict, which `the_staleness_gate_survives_a_restart` proves over a
+  real adapter and a real registry file.
+  **Still owed:** an advertisement does not **expire**, so a watermark recorded
+  once is trusted for as long as the node runs; and the freshness source is still
+  not constructed in production — see the wiring note below.
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.
@@ -335,9 +349,17 @@ land, those criteria cannot be satisfied and no vector may claim them.
       record that does not decode is **refused** rather than read as empty, because
       starting with no memory of a record this node wrote would turn a corrupt file
       into a fail-open gate.
-- [ ] An advertisement is recorded **only when it is admissible** — in the named
-      writer's number space, from the recorded owner, and not from the summary
-      until `build_summary` carries the writer's own watermark. **Blocked on C2.**
+- [x] An advertisement is recorded **only when it is admissible** — in the named
+      writer's number space, from the recorded owner, and only when the chunk
+      claims the writer's own tip. **Landed** with C2, in `octo_sync::advertisement`:
+      a relay's chunk, an empty-hold echo, an epoch of zero, a second peer
+      claiming one writer and a retired epoch are each refused with their own
+      cause, and a record that cannot be written down is **rolled back** rather
+      than held in memory. **The summary is still struck from the gate's
+      sources, and the reason is no longer the number space** — `build_summary`
+      now carries the node's own writer's watermark — **it is C4**: nothing
+      verifies a received summary and its MAC binds the mission rather than the
+      sender, so a summary is a hint from any mission member.
 - [x] `lookup_active`'s return type **carries the verdict**, and a peer that is
       behind does not answer it as authoritative. Tree-only; the fork does not
       implement `HolderRegistry`. **Landed** — the wallet's caller-policy test
@@ -349,21 +371,95 @@ land, those criteria cannot be satisfied and no vector may claim them.
       `authoritative_record` and treats anything else as not active.
 - [x] `NeverSeen` and `Unknown` are **distinct** verdicts, and `Unknown` is never
       authoritative.
-- [ ] The comparison is in the **substrate's** epoch space and reads nothing from
-      the election's term.
-- [ ] A peer that is level with the writer's advertised watermark answers as
-      authoritative, and the verdict says so.
-- [ ] The two numbers are in the **writer's** number space on both sides, as
+- [x] The comparison is in the **substrate's** epoch space and reads nothing from
+      the election's term. **Landed** — `HeldStateFreshness` compares a hold of
+      epoch E only against an advertisement of epoch E, and
+      `an_advertisement_for_one_writer_says_nothing_about_another` proves a
+      second writer's advertisement cannot speak for a first writer's hold. The
+      two gate modules name no election type at all: neither `freshness.rs` nor
+      `advertisement.rs` reads a term, a lease or a raft role, so the verdict
+      cannot drift with an election it was never meant to depend on.
+- [x] A peer that is level with the writer's advertised watermark answers as
+      authoritative, and the verdict says so. **Landed**, and proved twice: over
+      the source (`a_hold_level_with_the_writers_tip_is_authoritative`, and a
+      hold **above** the advertisement as well as level with it), and end to end
+      over a real adapter and a real registry file
+      (`a_node_level_with_the_writers_own_tip_answers_authoritatively`, whose
+      safe read yields the record).
+- [x] The two numbers are in the **writer's** number space on both sides, as
       distinct types, so they cannot be confused with the node's own LSN.
-      **Blocked on C2.**
-- [ ] An advertisement that **expires** degrades to `Unknown` and never restores
+      **Landed (2026-12-05).** `octo_sync::types::WriterLsn` is the position in
+      one writer's own number space, and it has **no `From<Lsn>`**: a conversion
+      into it is a claim about where the number came from, so it is named —
+      `from_held_position` for what the substrate says this node holds, and
+      `from_writers_own_watermark` for a tip the writer itself advertised. An
+      advertisement is recorded only as a `WriterLsn` and the comparison is made
+      only between two of them, so the gate cannot compare a hold against the
+      node's file LSN by accident — which is the mistake that reads a behind
+      node as level.
+      **The trait boundary still speaks `Lsn`, and that is deliberate.**
+      `WriterState::held_lsn` and `OwnWriter::writer_lsn` keep their type because
+      the pinned fork implements `DatabaseSyncAdapter`, and changing a field's
+      type in the trait would break its compile. The distinctness is enforced
+      where the gate lives, and the two named conversions are the only places
+      the claim is made.
+- [x] An advertisement that **expires** degrades to `Unknown` and never restores
       `NeverSeen`; only an observed **epoch rotation** retires an epoch, and a
-      retired epoch stays retired.
+      retired epoch stays retired. **Landed (2026-12-05).** A record carries the
+      instant it was made and `get_live` will not hand back one older than the
+      caller's maximum age; an expired record is **not deleted**, because a
+      record that vanished would read as a writer this node never heard from.
+      The store keeps a **heard** set beside the records — persisted, and
+      untouched by expiry and by retirement — so `Unknown` can never decay into
+      `NeverSeen`. Retirement stays explicit: a writer epoch is a random number,
+      so there is no ordering to infer a rotation from, and retiring an epoch
+      that was never heard does not invent a hearing. The clock is **injected**
+      (`AdvertisementExpiry`), because an expiry that cannot be tested is an
+      expiry nobody can trust; `for_session` takes the session's configured
+      maximum age, so the gate cannot be composed with the right record and the
+      wrong expiry.
 - [x] When more than one epoch contributes rows, the verdict is the **worst** over
       them. **Landed** in `HeldStateFreshness`, with `Unknown` outranking `Torn`
       because ignorance may hide anything while a torn hold is a bounded defect.
-- [ ] A vector that the substrate or a blocking dependency does not yet meet is
+- [x] A vector that the substrate or a blocking dependency does not yet meet is
       **marked blocked** with the requirement it is blocked on written in it.
+      **Landed** — `tv_0977_9_the_snapshot_catch_up_is_blocked_on_rule_s7` asserts
+      the blocked state and carries the reason **inside the test**, so the reason
+      cannot drift away from the claim; it names RFC-0977's Rule S7 and RFC-0978's
+      R13. The snapshot-restore half of TV-0977-10 names the same requirement,
+      and the marking half is executed rather than called blocked, because a
+      vector that says _blocked_ when it is met is as false as one that passes
+      for the wrong reason. **No vector claims the summary path**: the summary is
+      struck from the gate's sources, and a source that is not used needs no
+      blocked vector — it needs the reason it is not used, which is C4 below.
+
+## What is still open
+
+Every acceptance criterion has landed, and none is blocked on the substrate.
+What remains is outside this mission:
+
+- **The composition root.** Nothing in the tree builds a session and a registry
+  together, so no production node constructs a freshness source and the gate
+  fails **open**. That is a Layer C / RFC-level decision and is filed as its own
+  mission — `nothing-composes-a-sync-session-and-a-holder-registry` — rather
+  than smuggled into this one.
+- **The summary, which the gate does not use.** Receive-path verification does
+  not exist and the summary's MAC binds the mission rather than the sender, so
+  the summary stays struck from the gate's sources. Filed as
+  `a-received-summary-is-a-hint-from-any-mission-member`.
+
+**C5 is resolved, and by construction rather than by migration.** The registry's
+rows carry no writer epoch and `lookup_active` takes none, so the answer path
+cannot say which epoch an answer depends on. The alternative the review offered
+was to define the verdict over `held_writers()` as the worst case, and that is
+what the gate does: the verdict is the **worst** over every writer this node
+holds, so an answer that depends on rows from two writers is only as good as the
+worse hold. Adding an epoch column to the registry's rows would buy a narrower
+verdict — a node behind one writer but level with another would answer for the
+rows of the second — at the cost of a migration on a replicated table and a
+second source of truth for the epoch. That is not worth it while the registry
+has one writer (RFC-0977's Future Work F3), so C5 is closed and the worst-verdict
+rule stands as the invariant.
 
 ## Type Coverage
 
@@ -421,12 +517,25 @@ was independent** — two reviewers, on implementability and on internal consist
 and **both returned FAIL**. Their convergent findings are why the analysis is at v2
 and why this mission now has blocking dependencies it did not have.
 
-**One owed question is answered.** There are no fail-open callers of `lookup_active`
-today: the wallet path propagates the error and denies, the issuer-node call sites
-are tests, and quota-router's two implementors are `#[cfg(test)]` stubs. The
-invariant should be stated rather than the current fact, because it stops being true
-the moment a caller lands.
+**One owed question is answered, and the audit was re-run (2026-12-05).** There
+are no fail-open callers of `lookup_active` today. Every call site in the tree:
 
-**Still owed.** Receive-path verification of a summary does not exist, and the
-summary MAC binds the mission rather than the sender; until both are fixed the
-summary is a hint from any mission member and is struck from the gate's sources.
+- the wallet's capability verification is the **only** production caller, and it
+  reads through `authoritative_record()`, so a non-authoritative verdict resolves
+  as not-active rather than as active;
+- the issuer-node's call sites are inside `#[cfg(test)] mod tests`;
+- quota-router's two `HolderRegistry` implementors — `TestRegistry` and
+  `NoopHolderRegistry` — are both inside `#[cfg(test)] mod tests`.
+
+**The invariant, not the fact.** A caller of `lookup_active` that needs authority
+MUST read through `authoritative_record()`. A caller that reaches for
+`LookupAnswer::record` directly is answering from a node that may be behind, and
+the fact that no such caller exists today stops being true the moment one lands.
+
+**Still owed, and it is not this mission's to close.** Receive-path verification
+of a summary does not exist, and the summary MAC binds the mission rather than
+the sender; until both are fixed the summary is a hint from any mission member
+and is struck from the gate's sources. That is key-derivation and wire work owned
+by RFC-0853's mission key hierarchy and RFC-0862's envelope, and it is filed as
+its own mission rather than carried here — the gate is correct without the
+summary, and a source it does not use cannot make it wrong.

@@ -76,6 +76,19 @@ pub struct SyncConfig {
     ///
     /// See mission `0977c` and RFC-0977's Rule F7.
     pub advertisement_path: Option<std::path::PathBuf>,
+    /// How long a recorded advertisement may be trusted, in milliseconds.
+    ///
+    /// `None` means an advertisement never expires, which is the behaviour
+    /// before expiry existed. A value here is honoured by
+    /// [`crate::freshness::for_session`], so the gate cannot be composed with
+    /// the right record and the wrong expiry.
+    ///
+    /// An expired advertisement answers `Unknown` and never restores
+    /// "never seen": the node heard from the writer and can no longer compare,
+    /// which is the case the gate exists for.
+    ///
+    /// See mission `0977c`.
+    pub advertisement_max_age_ms: Option<u64>,
 }
 
 impl Default for SyncConfig {
@@ -92,6 +105,7 @@ impl Default for SyncConfig {
             rate_limit_per_sec: 100,
             rate_limit_burst: 500,
             advertisement_path: None,
+            advertisement_max_age_ms: None,
         }
     }
 }
@@ -123,6 +137,12 @@ impl SyncConfig {
     /// survives a restart.
     pub fn with_advertisement_path(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.advertisement_path = Some(path.into());
+        self
+    }
+
+    /// Stop trusting an advertisement older than `max_age_ms` milliseconds.
+    pub fn with_advertisement_max_age_ms(mut self, max_age_ms: u64) -> Self {
+        self.advertisement_max_age_ms = Some(max_age_ms);
         self
     }
 }

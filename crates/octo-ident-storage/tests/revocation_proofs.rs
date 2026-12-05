@@ -37,7 +37,7 @@ use octo_sync::adapter::DatabaseSyncAdapter;
 use octo_sync::advertisement::AdvertisementStore;
 use octo_sync::freshness::HeldStateFreshness;
 use octo_sync::identity::SyncPeerId;
-use octo_sync::types::{WriterEpoch, WriterState};
+use octo_sync::types::{WriterEpoch, WriterLsn, WriterState};
 
 /// The clock the proofs read the holder records at.
 ///
@@ -417,7 +417,14 @@ fn a_node_behind_the_writers_own_tip_answers_stale() {
     let gate = Gate::new(21);
     let store = AdvertisementStore::new();
     store
-        .record(gate.epoch, gate.held.held_lsn + 1, gate.owner, false, true)
+        .record(
+            gate.epoch,
+            WriterLsn::from_writers_own_watermark(gate.held.held_lsn + 1),
+            gate.owner,
+            false,
+            true,
+            0,
+        )
         .expect("the writer's own tip is admissible");
 
     let answer = gate.answer(Arc::new(store));
@@ -438,7 +445,14 @@ fn a_node_level_with_the_writers_own_tip_answers_authoritatively() {
     let gate = Gate::new(21);
     let store = AdvertisementStore::new();
     store
-        .record(gate.epoch, gate.held.held_lsn, gate.owner, false, true)
+        .record(
+            gate.epoch,
+            WriterLsn::from_writers_own_watermark(gate.held.held_lsn),
+            gate.owner,
+            false,
+            true,
+            0,
+        )
         .expect("the writer's own tip is admissible");
 
     let answer = gate.answer(Arc::new(store));
@@ -467,10 +481,11 @@ fn a_relays_cut_cannot_promote_a_behind_node() {
         store
             .record(
                 gate.epoch,
-                gate.held.held_lsn + 1000,
+                WriterLsn::from_writers_own_watermark(gate.held.held_lsn + 1000),
                 SyncPeerId(PEER_NODE_ID),
                 false,
-                false
+                false,
+                0
             )
             .is_err(),
         "a chunk that does not claim the tip is not an advertisement"
@@ -607,10 +622,11 @@ fn a_peer_that_wrote_its_own_tracker_holds_an_unbroken_state() {
     store
         .record(
             epoch,
-            held.held_lsn,
+            WriterLsn::from_writers_own_watermark(held.held_lsn),
             SyncPeerId(WRITER_NODE_ID),
             false,
             true,
+            0,
         )
         .expect("the writer's own tip is admissible");
     let registry = StoolapHolderRegistry::from_database(peer.db.clone()).with_freshness(Arc::new(
@@ -641,7 +657,14 @@ fn the_staleness_gate_survives_a_restart() {
     {
         let store = AdvertisementStore::open(&path).expect("a first start is an empty record");
         store
-            .record(gate.epoch, gate.held.held_lsn, gate.owner, false, true)
+            .record(
+                gate.epoch,
+                WriterLsn::from_writers_own_watermark(gate.held.held_lsn),
+                gate.owner,
+                false,
+                true,
+                0,
+            )
             .expect("the writer's own tip is admissible");
     }
 
@@ -1127,10 +1150,11 @@ fn tv_0977_10_a_peer_behind_the_writer_marks_its_answer_stale() {
     store
         .record(
             epoch,
-            held.held_lsn + 1,
+            WriterLsn::from_writers_own_watermark(held.held_lsn + 1),
             SyncPeerId(WRITER_NODE_ID),
             false,
             true,
+            0,
         )
         .expect("the writer's own tip is admissible");
     let registry = StoolapHolderRegistry::from_database(peer.db.clone()).with_freshness(Arc::new(

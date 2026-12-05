@@ -385,10 +385,11 @@ impl SyncSessionManager {
             is_own_writer || self.writer_owner(chunk.writer_epoch) == Some(peer_id);
         let _ = self.advertisements.record(
             chunk.writer_epoch,
-            chunk.to_lsn,
+            crate::types::WriterLsn::from_writers_own_watermark(chunk.to_lsn),
             peer_id,
             is_own_writer,
             chunk.is_last && owner_is_the_writer,
+            crate::advertisement::now_ms(),
         );
 
         // The chunk names the writer the entries belong to, and the session
@@ -452,6 +453,19 @@ impl SyncSessionManager {
     #[must_use]
     pub fn advertisements(&self) -> Arc<crate::advertisement::AdvertisementStore> {
         Arc::clone(&self.advertisements)
+    }
+
+    /// How long a recorded advertisement may be trusted, when the
+    /// configuration says.
+    ///
+    /// `None` means an advertisement never expires. A freshness source built
+    /// with [`crate::freshness::for_session`] honours this, so a caller cannot
+    /// compose the gate correctly and the expiry incorrectly.
+    ///
+    /// See mission `0977c`.
+    #[must_use]
+    pub fn advertisement_max_age_ms(&self) -> Option<u64> {
+        self.config.advertisement_max_age_ms
     }
 
     /// Retire a writer epoch: the writer rotated, and this node observed it.

@@ -49,6 +49,67 @@ pub type SegmentIndex = u32;
 /// See RFC-0978 §The requirements, R19.
 pub type WriterEpoch = u64;
 
+/// A position in **one writer's own number space**, as the staleness gate
+/// compares it.
+///
+/// The gate compares two numbers: what this node holds of a writer, and where
+/// the writer says it is. Both are in the writer's own space — the space
+/// [`WriterState::held_lsn`] and [`OwnWriter::writer_lsn`] are stated in — and
+/// **neither is the node's own file LSN**, which [`Lsn`] also names. A node that
+/// relays another writer's entries takes slots in the file's LSN space, so a
+/// file-LSN watermark overshoots the node's true position as a writer, and a
+/// gate that compared the two would read a behind node as level. That is a
+/// promotion, and this type exists so the comparison cannot be made by
+/// accident.
+///
+/// **There is no `From<Lsn>`.** A conversion into this type is a claim that the
+/// number came from a writer's own space, so it is named:
+///
+/// - [`WriterLsn::from_held_position`] — the substrate's statement of what this
+///   node holds of that writer;
+/// - [`WriterLsn::from_writers_own_watermark`] — a watermark the writer itself
+///   advertised, which RFC-0978's R29 defines as the named writer's own tip.
+///
+/// The trait boundary keeps speaking [`Lsn`], because the pinned fork implements
+/// [`DatabaseSyncAdapter`](crate::DatabaseSyncAdapter) and changing a field's
+/// type in the trait would break its compile. The distinctness is enforced
+/// where the gate lives: an advertisement is recorded only as a [`WriterLsn`],
+/// and the comparison is made only between two of them.
+///
+/// See mission `0977c` and RFC-0977's Rule F7.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriterLsn(u64);
+
+impl WriterLsn {
+    /// A position the substrate says this node **holds** of a writer.
+    #[must_use]
+    pub const fn from_held_position(held_lsn: Lsn) -> Self {
+        Self(held_lsn)
+    }
+
+    /// A watermark the writer itself advertised as its own tip.
+    ///
+    /// Only a number that is admissible as the named writer's own tip may come
+    /// through here — a relay's cut and an echo of the requester's own number
+    /// are refused before they reach the store.
+    #[must_use]
+    pub const fn from_writers_own_watermark(writer_lsn: Lsn) -> Self {
+        Self(writer_lsn)
+    }
+
+    /// The position, as a plain number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for WriterLsn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "writer-lsn {}", self.0)
+    }
+}
+
 /// A value in a row, as the reader holds it.
 ///
 /// The trait boundary cannot speak in the substrate's own value type — the

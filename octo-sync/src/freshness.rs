@@ -76,7 +76,60 @@ use std::sync::Arc;
 use octo_protocol::staleness::{FreshnessSource, Staleness};
 
 use crate::adapter::DatabaseSyncAdapter;
-use crate::types::WriterState;
+use crate::types::{WriterLsn, WriterState};
+
+/// How long a recorded advertisement may be trusted, and what time it is.
+///
+/// An advertisement is a claim the writer made at a moment, and a writer that
+/// dies with no successor leaves its last watermark standing for as long as the
+/// node runs. A source built with an expiry stops comparing against a watermark
+/// older than `max_age_ms` and answers [`Staleness::Unknown`] instead — which is
+/// never authoritative, so a caller that needs authority asks someone else.
+///
+/// The clock is **injected**. A gate that read the wall clock itself could not
+/// be tested at all, and an expiry that cannot be tested is an expiry nobody
+/// can trust; [`AdvertisementExpiry::wall_clock`] is the ordinary choice.
+#[derive(Clone)]
+pub struct AdvertisementExpiry {
+    max_age_ms: u64,
+    now: Arc<dyn Fn() -> u64 + Send + Sync>,
+}
+
+impl AdvertisementExpiry {
+    /// An expiry of `max_age_ms` milliseconds, read from `now`.
+    #[must_use]
+    pub fn new(max_age_ms: u64, now: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        Self {
+            max_age_ms,
+            now: Arc::new(now),
+        }
+    }
+
+    /// An expiry read from the wall clock, in milliseconds since the Unix
+    /// epoch. This is what a node running for real uses.
+    #[must_use]
+    pub fn wall_clock(max_age_ms: u64) -> Self {
+        Self::new(max_age_ms, crate::advertisement::now_ms)
+    }
+
+    /// The maximum age, in milliseconds.
+    #[must_use]
+    pub fn max_age_ms(&self) -> u64 {
+        self.max_age_ms
+    }
+
+    fn now_ms(&self) -> u64 {
+        (self.now)()
+    }
+}
+
+impl std::fmt::Debug for AdvertisementExpiry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AdvertisementExpiry")
+            .field("max_age_ms", &self.max_age_ms)
+            .finish_non_exhaustive()
+    }
+}
 
 /// A freshness source backed by what this node holds of its writers, and by
 /// the advertisements it has recorded for them.
@@ -86,6 +139,10 @@ pub struct HeldStateFreshness {
     /// them from. `None` means no advertisement can ever be available, so every
     /// hold answers `Unknown`.
     advertisements: Option<Arc<crate::advertisement::AdvertisementStore>>,
+    /// How long a recorded advertisement may be trusted. `None` means an
+    /// advertisement never expires, which is the behaviour before expiry
+    /// existed and is kept for a caller that has no clock to inject.
+    expiry: Option<AdvertisementExpiry>,
 }
 
 impl HeldStateFreshness {
@@ -101,6 +158,7 @@ impl HeldStateFreshness {
         Self {
             adapter,
             advertisements: None,
+            expiry: None,
         }
     }
 
@@ -110,6 +168,10 @@ impl HeldStateFreshness {
     /// and an unbroken hold that is **level** with the writer answers
     /// `Authoritative` — which is the whole point of the gate: only a node that
     /// is actually behind is denied.
+    ///
+    /// An advertisement recorded through this constructor **never expires**. A
+    /// caller that wants a watermark to age out uses
+    /// [`HeldStateFreshness::with_advertisements_expiring`].
     #[must_use]
     pub fn with_advertisements(
         adapter: Arc<dyn DatabaseSyncAdapter>,
@@ -118,6 +180,26 @@ impl HeldStateFreshness {
         Self {
             adapter,
             advertisements: Some(advertisements),
+            expiry: None,
+        }
+    }
+
+    /// Build a source that compares against recorded advertisements, and stops
+    /// trusting one older than `expiry`.
+    ///
+    /// An expired advertisement answers `Unknown`, never `NeverSeen`: the node
+    /// heard from the writer and can no longer compare, which is exactly the
+    /// case the gate exists for.
+    #[must_use]
+    pub fn with_advertisements_expiring(
+        adapter: Arc<dyn DatabaseSyncAdapter>,
+        advertisements: Arc<crate::advertisement::AdvertisementStore>,
+        expiry: AdvertisementExpiry,
+    ) -> Self {
+        Self {
+            adapter,
+            advertisements: Some(advertisements),
+            expiry: Some(expiry),
         }
     }
 }
@@ -132,12 +214,22 @@ impl HeldStateFreshness {
 ///
 /// The session's record is the one that is **persisted**, so a source built here
 /// keeps its verdict across a restart when the session was configured with an
-/// advertisement path.
+/// advertisement path. The session's configured maximum age is honoured too, so
+/// a caller cannot get the composition right and the expiry wrong.
 ///
 /// See RFC-0977's Rule F7 and mission `0977c`.
 #[must_use]
 pub fn for_session(session: &crate::session::SyncSessionManager) -> HeldStateFreshness {
-    HeldStateFreshness::with_advertisements(Arc::clone(session.adapter()), session.advertisements())
+    let adapter = Arc::clone(session.adapter());
+    let advertisements = session.advertisements();
+    match session.advertisement_max_age_ms() {
+        Some(max_age_ms) => HeldStateFreshness::with_advertisements_expiring(
+            adapter,
+            advertisements,
+            AdvertisementExpiry::wall_clock(max_age_ms),
+        ),
+        None => HeldStateFreshness::with_advertisements(adapter, advertisements),
+    }
 }
 
 impl FreshnessSource for HeldStateFreshness {
@@ -223,16 +315,29 @@ impl HeldStateFreshness {
     /// so a node that has never heard a writer's own tip answers `Unknown`
     /// rather than claiming to be level.
     fn compare(&self, writer: &WriterState) -> Staleness {
-        let Some(advertisement) = self
-            .advertisements
-            .as_ref()
-            .and_then(|store| store.get(writer.writer_epoch))
-        else {
+        let Some(store) = self.advertisements.as_ref() else {
             // Nothing admissible was ever recorded for this writer. This node
             // cannot tell whether it is behind, and it must not guess.
             return Staleness::Unknown;
         };
-        if writer.held_lsn >= advertisement.writer_lsn {
+        // An expired advertisement is not a comparison this node can make, and
+        // the verdict is `Unknown` rather than `NeverSeen`: the writer was
+        // heard from, and forgetting that would hand a behind node its
+        // authority back. The store keeps the heard set for exactly this.
+        let advertisement = match self.expiry.as_ref() {
+            Some(expiry) => {
+                store.get_live(writer.writer_epoch, expiry.now_ms(), expiry.max_age_ms())
+            }
+            None => store.get(writer.writer_epoch),
+        };
+        let Some(advertisement) = advertisement else {
+            return Staleness::Unknown;
+        };
+        // Both sides are `WriterLsn`: the hold the substrate states for this
+        // writer, and the watermark the writer itself advertised. Neither is the
+        // node's own file LSN, and the type is what keeps the comparison from
+        // being made against one by accident.
+        if WriterLsn::from_held_position(writer.held_lsn) >= advertisement.writer_lsn {
             Staleness::Authoritative
         } else {
             // Behind the writer's own tip: an answer from here can serve a
@@ -411,7 +516,7 @@ mod tests {
 
         let store = Arc::new(AdvertisementStore::new());
         store
-            .record(9, 100, SyncPeerId([1u8; 32]), false, true)
+            .record(9, tip(100), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
         assert_eq!(
             source_with(&adapter, &store).staleness(),
@@ -447,6 +552,11 @@ mod tests {
         HeldStateFreshness::with_advertisements(adapter.clone(), store.clone())
     }
 
+    /// A watermark the writer itself advertised.
+    fn tip(writer_lsn: u64) -> WriterLsn {
+        WriterLsn::from_writers_own_watermark(writer_lsn)
+    }
+
     /// An unbroken hold **level** with the writer's own advertised tip is
     /// authoritative. This is what the gate exists to allow: a node that is not
     /// behind answers normally, and only a node that is behind is denied.
@@ -461,7 +571,7 @@ mod tests {
         adapter.set_held_writer_contiguity(7, true);
         let store = Arc::new(AdvertisementStore::new());
         store
-            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
 
         let verdict = source_with(&adapter, &store).staleness();
@@ -482,7 +592,7 @@ mod tests {
         adapter.set_held_writer_contiguity(7, true);
         let store = Arc::new(AdvertisementStore::new());
         store
-            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
 
         let verdict = source_with(&adapter, &store).staleness();
@@ -507,7 +617,7 @@ mod tests {
         adapter.set_held_writer_contiguity(7, true);
         let store = Arc::new(AdvertisementStore::new());
         store
-            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
 
         assert_eq!(
@@ -532,7 +642,7 @@ mod tests {
         // A relay's chunk: it does not claim the writer's own tip, so the
         // advertisement is refused and nothing is recorded.
         assert!(store
-            .record(7, 9999, SyncPeerId([2u8; 32]), false, false)
+            .record(7, tip(9999), SyncPeerId([2u8; 32]), false, false, 0)
             .is_err());
 
         let verdict = source_with(&adapter, &store).staleness();
@@ -558,7 +668,7 @@ mod tests {
         adapter.set_held_writer_contiguity(7, false);
         let store = Arc::new(AdvertisementStore::new());
         store
-            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
 
         assert_eq!(source_with(&adapter, &store).staleness(), Staleness::Torn);
@@ -584,13 +694,77 @@ mod tests {
         let store = Arc::new(AdvertisementStore::new());
         // Only writer 7's tip was ever advertised.
         store
-            .record(7, 42, SyncPeerId([1u8; 32]), false, true)
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 0)
             .unwrap();
 
         assert_eq!(
             source_with(&adapter, &store).staleness(),
             Staleness::Unknown,
             "writer 9 was never heard from, so this node cannot say it is level"
+        );
+    }
+
+    fn source_expiring(
+        adapter: &Arc<MockAdapter>,
+        store: &Arc<AdvertisementStore>,
+        expiry: AdvertisementExpiry,
+    ) -> HeldStateFreshness {
+        HeldStateFreshness::with_advertisements_expiring(adapter.clone(), store.clone(), expiry)
+    }
+
+    /// An advertisement inside its age is still a comparison this node can
+    /// make, so a level hold answers normally. Expiry costs availability only
+    /// when the writer really has gone quiet.
+    #[test]
+    fn a_live_advertisement_still_answers_authoritatively() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 1_000)
+            .unwrap();
+
+        let verdict = source_expiring(&adapter, &store, AdvertisementExpiry::new(1_000, || 1_500))
+            .staleness();
+        assert_eq!(verdict, Staleness::Authoritative);
+    }
+
+    /// A writer that advertised once and then died leaves a watermark that
+    /// would otherwise stand for as long as the node runs. Past its age the
+    /// comparison is not made, and the verdict is `Unknown` — never
+    /// authoritative, and never `NeverSeen` either: this node **did** hear from
+    /// that writer, and forgetting it is the promotion the gate exists to
+    /// prevent.
+    #[test]
+    fn an_expired_advertisement_answers_unknown_and_not_never_seen() {
+        let adapter = adapter();
+        adapter.set_held_writer_state(WriterState {
+            writer_epoch: 7,
+            held_lsn: 42,
+            holds_state: false,
+        });
+        adapter.set_held_writer_contiguity(7, true);
+        let store = Arc::new(AdvertisementStore::new());
+        store
+            .record(7, tip(42), SyncPeerId([1u8; 32]), false, true, 1_000)
+            .unwrap();
+
+        let verdict = source_expiring(&adapter, &store, AdvertisementExpiry::new(1_000, || 10_000))
+            .staleness();
+        assert_eq!(
+            verdict,
+            Staleness::Unknown,
+            "an expired watermark is not a comparison this node can make"
+        );
+        assert!(!verdict.is_authoritative());
+        assert!(
+            store.has_heard_of(7),
+            "expiry must not turn a heard writer into a never-heard one"
         );
     }
 

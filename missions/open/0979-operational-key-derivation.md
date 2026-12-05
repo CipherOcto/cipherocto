@@ -21,14 +21,15 @@ Open. This mission was filed as an RFC-0858 amendment and **restated** when the
 survey showed RFC-0858 to be the wrong home. The derivation now has its own
 draft, RFC-0979, and this mission carries the code and the vectors.
 
-**R5 is not satisfiable as written.** RFC-0979's R5 requires the derivation to
-have exactly one implementation, "in the identity substrate". The RFC-0853 §1.1
-primitive it must use lives in `octo-network`, which depends on `octo-ident`;
-`octo-ident` cannot depend on it, and `octo-sync` cannot either because it is a
-leaf workspace. No crate sits below all three. Copying the primitive into
-`octo-ident` would be the second implementation R5 exists to forbid. See
-mission `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`, which records
-the same structural gap and the divergence it already caused.
+**R5 is satisfiable, and the blocker is gone.** RFC-0979's R5 requires the
+derivation to have exactly one implementation, "in the identity substrate".
+The RFC-0853 §1.1 primitive it must use used to live in `octo-network`, which
+depends on `octo-ident`, so `octo-ident` could not reach it and `octo-sync`
+could not either. It now lives in `crates/cipherocto-hkdf-blake3`, a Layer A
+crate below all three. R5 should still be amended to name the primitive's home
+separately from the derivation's — see mission
+`the-mission-key-ring-is-not-the-kdf-its-own-spec-names`, which records the
+divergence that gap caused and the fix that closed it.
 
 ## Why the home changed
 

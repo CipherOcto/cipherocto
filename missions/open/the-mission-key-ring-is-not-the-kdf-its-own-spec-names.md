@@ -16,9 +16,20 @@ metadata:
 
 ## Status
 
-Open. Found while implementing mission `0979-operational-key-derivation`, on the
-question of where the RFC-0853 §1.1 primitive lives — RFC-0979's R5 requires
-exactly one implementation, and the tree has two.
+**Landed, except the RFC-0979 amendment.** The primitive now lives in
+`crates/cipherocto-hkdf-blake3` — a Layer A crate, below `octo-ident`,
+`octo-sync` and `octo-network` alike. `octo_network::ocrypt::hkdf_blake3`
+delegates to it and keeps its signature, so none of that crate's callers
+changed. `MissionKeyRing::derive` calls it, and both are pinned by vectors
+computed with an independent implementation (the Python `blake3` package)
+rather than by the code against itself.
+
+The measured values above are the ones the fixed code now produces, and the
+key ring's own test asserts them.
+
+Still open: RFC-0979's R5 names "the identity substrate" as the derivation's
+home, which the dependency graph can now reach — so R5 needs amending to say
+where the primitive lives rather than where the derivation lives.
 
 ## The finding
 

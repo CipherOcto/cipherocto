@@ -48,15 +48,28 @@
 //! own tip — so a relay's chunk and an empty-hold echo record nothing and cannot
 //! promote a behind node.
 //!
-//! **The record is in memory.** A restarted node has no advertisement, so it
-//! answers `Unknown` until it hears from a writer again, and `Unknown` is never
-//! authoritative. The only production caller of `lookup_active` — the wallet's
-//! capability verification — reads through `authoritative_record()` and treats
-//! any non-authoritative verdict as `HolderNotActive`, so a restart would deny
-//! every capability verification on that node in the meantime. That is why
-//! nothing constructs this type in production yet, and why the gate still fails
-//! **open**: a registry built without a freshness source answers `Authoritative`,
-//! exactly as before. The wiring waits for the record to be persisted.
+//! **The record is persisted when the session names a path.** `SyncConfig`'s
+//! `advertisement_path` opens the [`AdvertisementStore`] from disk, and a record
+//! that cannot be read is **refused** rather than started empty, so a corrupt
+//! file cannot become a fail-open gate. A session that names no path keeps the
+//! record in memory, and such a node restarts with no advertisement and answers
+//! `Unknown` until it hears from a writer again — which is never authoritative,
+//! so a caller that requires authority denies. A node that wires this gate
+//! therefore has to name a path, or a restart denies every capability
+//! verification on it.
+//!
+//! **Nothing constructs this type in production, and the gate still fails
+//! open.** The only production caller of `lookup_active` — the wallet's
+//! capability verification — reads through `authoritative_record()`, so wiring
+//! this source changes its behaviour from "always authoritative" to "deny
+//! unless this node can stand behind the answer". The reason nothing wires it is
+//! no longer the record: it is that **there is no composition root**. No binary
+//! in the tree builds a `SyncSessionManager` and a registry together; the wallet
+//! node takes its `HolderRegistry` by injection, and every real composition in
+//! the tree lives in a test. Wiring the gate is a deployment decision — where a
+//! node's data directory lives, which mission root key it holds — and not a
+//! change to this module. Until then a registry built without a source answers
+//! [`Staleness::Authoritative`], exactly as before.
 
 use std::sync::Arc;
 

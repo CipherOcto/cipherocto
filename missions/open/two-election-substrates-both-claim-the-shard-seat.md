@@ -171,6 +171,30 @@ binding, not that one of them is forbidden.
 4. **A WAL implementation that is not `InMemoryWal`**, once the binding exists
    and something consumes it.
 
+### Landed
+
+All four are built, and the ordering in item 1 was decided against the epoch
+alone: the core owns no clock, so `SeatBinding` orders by epoch and **refuses**
+two bindings at one epoch with different holders rather than tie-breaking them.
+The lease layer resolves same-term ordering with its own HLC and hands the core
+an epoch that already reflects it. Epoch zero is unrepresentable, so the
+advertisement rule's `epoch != 0` is a type property.
+
+| Item | Where                                            |
+| ---- | ------------------------------------------------ |
+| 1    | `octo-coordinator-types::binding::SeatBinding`   |
+| 2    | `octo_sync::substrate::seat` — `ShardKey::scope` |
+| 3    | `octo_sync::substrate::seat::lease_binding`      |
+| 4    | `octo_sync::substrate::wal_file::FileWal`        |
+
+The seal on `WriterElection` was not widened, and `octo-sync` now depends on
+`octo-coordinator-types` one-way: the lease adapts to the binding, never the
+reverse.
+
+What remains is not on this mission. The gate still has no production freshness
+source because **nothing composes a session and a registry in production** — see
+mission `the-staleness-gate-has-no-composition-root`.
+
 ## Acceptance criteria
 
 - One substrate is canonical for the shard writer seat, and the other either

@@ -74,36 +74,65 @@ and the claim about who sent it is not.
 
 That check is also the gate RFC-0979 has to pass through. An operational key
 signs with `signer_did != from_did` by design, so the dispatcher refuses it
-until something proves the operational key belongs to the identity — which is
-RFC-0853's signed rotation chain, not a string comparison.
+until something proves the operational key belongs to the identity. What proves
+it is the identity's document, not a string comparison — see below.
 
 ## What R2 actually needs
 
 R2 was previously recorded as blocked on rollout order — every envelope in the
 tree is root-signed, so refusing a root signer breaks all current traffic. That
-framing was incomplete. The measured blocker is a missing mechanism.
+framing was incomplete, and the follow-up measurement corrected it twice: first
+to "a missing mechanism", then to "the mechanism is already here".
 
-| Question                                                                              | What the tree has                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Is there a protocol type saying "identity X authorizes operational key K at epoch E"? | No. Nothing in `octo-protocol` or `octo-ident` carries it.                                                                                                                               |
-| Is there a root-key rotation record?                                                  | Yes, and only locally: `octo-wallet`'s `IdentityRotationEvent` in the wallet index, for **root** rotation.                                                                               |
-| Does the dispatcher have a source of such records?                                    | No. It holds a cache, a clock, a config and one signer algorithm — no registry, no resolver, no DID document.                                                                            |
-| Is the shape specified?                                                               | Yes: RFC-0853 specifies signed successor linkage, a revocation carrying the compromised key and its successor, and retroactive validity for signatures made before the revocation epoch. |
+| Question                                              | What the tree has                                                                                                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Is there a type saying "identity X authorizes key K"? | **Yes.** `octo-ident`'s `DidDocument` carries the identity's root `public_key` plus typed `verification_methods`, each with its own `revoked_at` and custody posture.                |
+| Does adding a key move the DID?                       | No, by design: the canonical hash covers only `(public_key, revoked)`, so a verification method is a document update and not a DID regeneration. That is exactly RFC-0979's premise. |
+| Is there a source of documents?                       | Yes. `DidRegistry` is an object-safe trait in `octo-ident`, implemented over storage in `octo-ident-storage` and already injected as `Arc<dyn DidRegistry>` by the resolver node.    |
+| Is there a root-key rotation record?                  | Yes, and only locally: `octo-wallet`'s `IdentityRotationEvent` in the wallet index, for **root** rotation.                                                                           |
 
-So R2 is not one commit and not a flag. It needs a type that carries the
-linkage, a decision about where that type travels, and a source for it at the
-verifying node. The dispatcher currently refuses an operational key outright,
-which is the correct behaviour while no linkage exists: the alternative is
-accepting any key as any identity.
+So the linkage does not travel in the envelope. It lives where the tree already
+put it — in the identity's document — and the dispatcher is given the registry
+trait rather than any store, which keeps storage out of the protocol.
 
-**The decision this needs** is where the linkage travels: carried in the
-envelope alongside the authorization, or resolved from a DID document through a
-registry the dispatcher is given. The first makes an envelope self-contained
-and large; the second makes the verifying node depend on a resolver, which is
-the same shape as the composition-root gap in mission
-`the-staleness-gate-has-no-composition-root`. Neither is derivable from the
-tree, and neither should be guessed, because the choice determines what a
-verifier can check offline.
+### What landed
+
+`ReferenceDispatcher::with_key_registry` wires an `Arc<dyn DidRegistry>` into
+check 10. With one, `from_did` names an **identity** and the signing key must
+be a key that identity's document authorizes:
+
+| The signing key is…              | Outcome                                               |
+| -------------------------------- | ----------------------------------------------------- |
+| the identity's own root key      | refused — RFC-0979 R2                                 |
+| an unrevoked verification method | admitted — this is what an operational key looks like |
+| a revoked verification method    | refused                                               |
+| not in the document              | refused                                               |
+| and the identity has no document | refused                                               |
+
+Without a registry the dispatcher keeps the RFC-0976 Rule G5/G6 rule, because it
+cannot tell an operational key from a stranger's. The two are not alternatives:
+the stronger rule replaces the weaker one, and the weaker one is what a node
+without a document source can honestly enforce.
+
+### What this leaves open
+
+**Retroactive validity for revoked keys.** RFC-0853 gives retroactive validity
+to signatures made _before_ the revocation epoch. An envelope carries no
+signed-at time, so a receiver cannot tell a signature made before the
+revocation from one made after it, and the check refuses both. Accepting both
+would let a revoked key sign fresh envelopes, which is the worse failure. Giving
+retroactive validity its real meaning needs a signed-at field on the envelope —
+a wire change, and a decision this crate does not make.
+
+**Who wires the registry.** No node passes one yet, so R2 is enforceable but not
+enforced. That is the same shape as the composition-root gap in mission
+`the-staleness-gate-has-no-composition-root`: the rule exists, the deployment
+that turns it on does not.
+
+**Deriving keys is still separate from publishing them.** RFC-0979's derivation
+produces an operational key; nothing yet derives one, publishes it as a
+verification method, and signs with it. Until a node does all three, the
+admission case above has no producer.
 
 ## Scope
 
@@ -115,13 +144,11 @@ verifier can check offline.
    key; a different purpose deriving a different key.
 3. Enforce the root-key prohibition where envelopes are signed. RFC-0979 makes
    it a requirement rather than a recommendation, so a root key presented as an
-   envelope signer must be refused rather than accepted. **Measured:** the
-   dispatcher now refuses an envelope whose `from_did` does not name the signing
-   key (RFC-0976 Rule G5/G6, previously unimplemented — see below), and that
-   check is what an operational key must pass through. R2 itself is not yet
-   enforceable: refusing a root-signed envelope is a fleet-wide break, and a
-   derived operational key is refused too until a linkage check proves it
-   belongs to the identity.
+   envelope signer must be refused rather than accepted. **Landed as an
+   enforcement point:** `ReferenceDispatcher::with_key_registry` refuses a root
+   key and admits only an unrevoked verification method of the identity's
+   document. What remains is a node that derives a key, publishes it, signs
+   with it, and wires the registry — see §What R2 actually needs.
 4. Record retired epochs as a set rather than a floor, so a verifier can decide
    whether a signature was valid when it was made. The staleness-gate work
    already reached the same conclusion for writer epochs, and the two should

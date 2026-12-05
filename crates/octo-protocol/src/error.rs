@@ -4,6 +4,34 @@ use octo_ident::DidError;
 
 use thiserror::Error;
 
+/// Why a signing key is refused for an identity.
+///
+/// A verdict about the **key's standing**, not about the signature: the
+/// signature has already verified by the time this is consulted. Each variant
+/// is a distinct misbehaviour class, because the operator response differs —
+/// a root key signing envelopes is a cold-storage failure, an unbound key is a
+/// forgery attempt, and a revoked key is a rotation question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignerBinding {
+    /// The key is the identity's own root key. RFC-0979 R2 forbids this: the
+    /// root derives operational keys and signs rotation linkage, and signing
+    /// envelopes with it is what the whole derivation exists to prevent.
+    RootKey,
+    /// The key is a verification method of the identity that has been revoked.
+    ///
+    /// Refused even though RFC-0853 gives retroactive validity to signatures
+    /// made **before** the revocation epoch: an envelope carries no signed-at
+    /// time, so a receiver cannot tell a signature made before the revocation
+    /// from one made after it, and accepting both would let a revoked key sign
+    /// fresh envelopes. Retroactive validity needs a signed-at field, which is
+    /// a wire decision this crate does not make.
+    RevokedMethod,
+    /// The key is not a verification method of this identity at all.
+    Unbound,
+    /// The identity has no document, so no key can be bound to it.
+    UnknownIdentity,
+}
+
 /// Errors surfaceable by NodeEnvelope construction, dispatch, and verification.
 ///
 /// Per RFC-0871 §Error Handling, each variant maps to a specific caller-domain
@@ -72,6 +100,23 @@ pub enum ProtocolError {
         from_did: String,
         /// The key that actually signed the authorization.
         signer_did: String,
+    },
+
+    /// The signing key is not a key this identity may sign envelopes with.
+    ///
+    /// This is the RFC-0979 R2 enforcement point, and it is only reachable
+    /// when a [`crate::dispatch::ReferenceDispatcher`] is given a key
+    /// registry. Without one the dispatcher keeps the RFC-0976 Rule G5/G6
+    /// rule — `from_did` must name the signing key — because it has no way to
+    /// tell an operational key from a stranger's.
+    #[error("signing key {signer_did} is not authorized for {from_did}: {binding:?}")]
+    SignerNotBound {
+        /// The identity the envelope claims to come from.
+        from_did: String,
+        /// The key that signed the authorization.
+        signer_did: String,
+        /// Why the key is refused.
+        binding: SignerBinding,
     },
 
     /// Unknown authorization discriminator in `Authorization::Raw`. Per

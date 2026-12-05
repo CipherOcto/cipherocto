@@ -156,35 +156,36 @@ impl BlsSignature {
     }
 }
 
-/// The public key a `signer_did` names.
+/// The 32-byte payload a DID wire form carries.
 ///
-/// `did:octo:z<base58btc(public_key)>` — the signature form (RFC-0872 §Data
-/// Structures), whose payload **is** the key. A canonical DID's payload is a
-/// hash and is not invertible, so a canonical `signer_did` yields no key here
-/// and the caller's verify fails closed.
+/// `did:octo:z<base58btc(payload)>` — the payload is 32 bytes in **both**
+/// forms (RFC-0872 Rule G1.2: the canonical form's payload is a hash of the
+/// key, the signature form's payload is the key, and the two are
+/// syntactically identical). This function therefore does not say which form
+/// it decoded; the caller decides what the bytes mean from the field they came
+/// from.
 ///
-/// This is the one place the envelope's signer field is decoded. Both
-/// [`verify_authorization_signature`] and the dispatcher's sender-binding check
-/// go through it, so a second spelling of the decoding rule cannot appear and
-/// drift.
-pub fn signer_public_key(signer_did: &WireDid) -> Result<[u8; 32], ProtocolError> {
+/// This is the one place an envelope DID is decoded. The signature path, the
+/// sender-binding check and the key-binding check all go through it, so a
+/// second spelling of the decoding rule cannot appear and drift.
+pub fn did_payload(did: &WireDid) -> Result<[u8; 32], ProtocolError> {
     let prefix = "did:octo:z";
-    let s = signer_did.as_str();
+    let s = did.as_str();
     let suffix = s.strip_prefix(prefix).ok_or_else(|| {
-        ProtocolError::InvalidDid(format!("signer_did must start with did:octo:z; got {s:?}"))
+        ProtocolError::InvalidDid(format!("did must start with did:octo:z; got {s:?}"))
     })?;
-    let pk_bytes = bs58::decode(suffix)
+    let bytes = bs58::decode(suffix)
         .into_vec()
-        .map_err(|_| ProtocolError::InvalidDid("signer_did base58btc decode failed".into()))?;
-    if pk_bytes.len() != 32 {
+        .map_err(|_| ProtocolError::InvalidDid("did base58btc decode failed".into()))?;
+    if bytes.len() != 32 {
         return Err(ProtocolError::InvalidDid(format!(
-            "signer_did payload must be 32 bytes; got {}",
-            pk_bytes.len()
+            "did payload must be 32 bytes; got {}",
+            bytes.len()
         )));
     }
-    let mut pk_arr = [0u8; 32];
-    pk_arr.copy_from_slice(&pk_bytes);
-    Ok(pk_arr)
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
 }
 
 /// Verify a signature over `msg` with the public key derived from `signer_did`
@@ -211,7 +212,7 @@ pub fn verify_authorization_signature(
     msg: &[u8],
     sig_bytes: &Ed25519SignatureBytes,
 ) -> Result<(), ProtocolError> {
-    let pk_arr = signer_public_key(signer_did)?;
+    let pk_arr = did_payload(signer_did)?;
     octo_algo_ed25519::verify_dispatch(algorithm, &pk_arr, msg, &sig_bytes.0)
         .map_err(|e| ProtocolError::AuthorizationFailed(format!("signature verify: {e}")))
 }

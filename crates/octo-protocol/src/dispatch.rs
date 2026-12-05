@@ -305,6 +305,18 @@ pub struct ReferenceDispatcher {
     /// it. An algorithm absent from the registry still fails closed at verify
     /// time.
     signer_algorithm: octo_ident::AlgorithmId,
+    /// Where an identity's keys are looked up, when the deployment has one.
+    ///
+    /// Absent by default, and the absence is meaningful rather than lazy: with
+    /// no registry the dispatcher cannot tell an operational key from a
+    /// stranger's, so it keeps the RFC-0976 Rule G5/G6 rule that `from_did`
+    /// must name the signing key. Given one, it enforces RFC-0979 R2 — the
+    /// root key must not sign envelopes — and admits a key only when the
+    /// identity's document lists it as an unrevoked verification method.
+    ///
+    /// The trait lives in `octo-ident` and the implementation in storage, so
+    /// this crate depends on the abstraction and not on any store.
+    key_registry: Option<std::sync::Arc<dyn octo_ident::DidRegistry>>,
 }
 
 impl ReferenceDispatcher {
@@ -316,7 +328,29 @@ impl ReferenceDispatcher {
             clock,
             config,
             signer_algorithm: octo_algo_ed25519::ed25519_algorithm_id(),
+            key_registry: None,
         }
+    }
+
+    /// Give the dispatcher a source of identity documents.
+    ///
+    /// With one, check 10 stops requiring `from_did` to name the signing key
+    /// and starts requiring the signing key to be a key the identity's
+    /// document authorizes — refusing the identity's own root key, which
+    /// RFC-0979 R2 forbids from signing envelopes.
+    #[must_use]
+    pub fn with_key_registry(
+        mut self,
+        registry: std::sync::Arc<dyn octo_ident::DidRegistry>,
+    ) -> Self {
+        self.key_registry = Some(registry);
+        self
+    }
+
+    /// Whether a key registry is wired.
+    #[must_use]
+    pub fn has_key_registry(&self) -> bool {
+        self.key_registry.is_some()
     }
 
     /// Set the algorithm inbound signature authorizations verify under.
@@ -354,6 +388,73 @@ impl ReferenceDispatcher {
         &self.config
     }
 
+    /// Refuse a signing key the identity's document does not authorize.
+    ///
+    /// This is RFC-0979 R2's enforcement point and the admission rule for
+    /// operational keys. Three outcomes, and only the middle one admits:
+    ///
+    /// - the key **is** the identity's root key → refused. The root derives
+    ///   operational keys and signs rotation linkage; signing envelopes with it
+    ///   is the exposure the derivation exists to prevent.
+    /// - the key is an **unrevoked verification method** of the identity →
+    ///   admitted. This is what an RFC-0979 operational key looks like once it
+    ///   is published in the identity's document.
+    /// - anything else → refused: a revoked method, a key that is not in the
+    ///   document, or an identity with no document at all.
+    fn check_key_binding(
+        &self,
+        registry: &std::sync::Arc<dyn octo_ident::DidRegistry>,
+        envelope: &NodeEnvelope,
+        signer_did: &octo_ident::WireDid,
+        signer_key: &[u8; 32],
+    ) -> Result<(), ProtocolError> {
+        // `from_did` may name the identity in either spelling, and the two are
+        // syntactically identical (RFC-0872 Rule G1.2), so the registry is
+        // asked both ways: first treating the payload as the canonical hash it
+        // is in the canonical form, then as the key it is in the signature
+        // form. Both miss → unknown identity, which refuses.
+        let payload = crate::authorization::did_payload(&envelope.from_did)?;
+        let as_key = octo_ident::registry::canonical_hash_for_key(&payload);
+        let resolved = match registry.resolve(&payload) {
+            Ok(Some(doc)) => Some(doc),
+            Ok(None) => registry
+                .resolve(&as_key)
+                .map_err(|e| ProtocolError::AuthorizationFailed(format!("key registry: {e}")))?,
+            Err(e) => {
+                return Err(ProtocolError::AuthorizationFailed(format!(
+                    "key registry: {e}"
+                )))
+            }
+        };
+        let Some(doc) = resolved else {
+            return Err(ProtocolError::SignerNotBound {
+                from_did: envelope.from_did.as_str().to_owned(),
+                signer_did: signer_did.as_str().to_owned(),
+                binding: crate::error::SignerBinding::UnknownIdentity,
+            });
+        };
+
+        let binding = if doc.public_key == *signer_key {
+            crate::error::SignerBinding::RootKey
+        } else {
+            match doc
+                .verification_methods
+                .iter()
+                .find(|method| method.public_key.as_slice() == signer_key.as_slice())
+            {
+                Some(method) if method.revoked_at.is_none() => return Ok(()),
+                Some(_) => crate::error::SignerBinding::RevokedMethod,
+                None => crate::error::SignerBinding::Unbound,
+            }
+        };
+
+        Err(ProtocolError::SignerNotBound {
+            from_did: envelope.from_did.as_str().to_owned(),
+            signer_did: signer_did.as_str().to_owned(),
+            binding,
+        })
+    }
+
     /// Verify ALL `Authorization`s in the envelope (logical AND, RFC-0871
     /// §Adversary Analysis A6). Returns `Ok(())` only if every authorization
     /// verifies; any failure surfaces `ProtocolError::AuthorizationFailed`.
@@ -386,22 +487,24 @@ impl ReferenceDispatcher {
                     // de-facto convention, enforced nowhere". Nothing stopped
                     // any key from signing an envelope claiming any sender.
                     //
-                    // **RFC-0979's operational keys must pass through here.** A
-                    // node that derives an operational key and signs with it
-                    // has `signer_did != from_did` by design, and this check
-                    // refuses that — correctly, because nothing yet proves the
-                    // operational key belongs to the identity. Landing R2 means
-                    // replacing this comparison with a linkage check over
-                    // RFC-0853's signed rotation chain, not deleting it.
-                    let signer_key = crate::authorization::signer_public_key(signer_did)?;
-                    let names_signer = envelope.from_did.as_str() == signer_did.as_str()
-                        || envelope.from_did
-                            == octo_ident::did_forms::canonical_did_from_key(&signer_key);
-                    if !names_signer {
-                        return Err(ProtocolError::SenderSignerMismatch {
-                            from_did: envelope.from_did.as_str().to_owned(),
-                            signer_did: signer_did.as_str().to_owned(),
-                        });
+                    // **With a key registry the rule changes shape.** `from_did`
+                    // then names an *identity*, and the signing key must be one
+                    // that identity's document authorizes — which is what makes
+                    // RFC-0979's operational keys usable at all. The rule is not
+                    // deleted, it is replaced by a stronger one.
+                    let signer_key = crate::authorization::did_payload(signer_did)?;
+                    if let Some(registry) = &self.key_registry {
+                        self.check_key_binding(registry, envelope, signer_did, &signer_key)?;
+                    } else {
+                        let names_signer = envelope.from_did.as_str() == signer_did.as_str()
+                            || envelope.from_did
+                                == octo_ident::did_forms::canonical_did_from_key(&signer_key);
+                        if !names_signer {
+                            return Err(ProtocolError::SenderSignerMismatch {
+                                from_did: envelope.from_did.as_str().to_owned(),
+                                signer_did: signer_did.as_str().to_owned(),
+                            });
+                        }
                     }
                 }
                 Authorization::Capability(_token) => {
@@ -964,6 +1067,244 @@ mod tests {
         dispatcher
             .verify_all(&env)
             .expect("a canonical sender naming the signing key is admitted");
+    }
+
+    /// An in-memory `DidRegistry`, keyed the way the trait requires: by the
+    /// canonical hash of the document's own key.
+    #[derive(Default)]
+    struct InMemoryRegistry {
+        docs: std::sync::Mutex<std::collections::BTreeMap<[u8; 32], octo_ident::DidDocument>>,
+    }
+
+    impl InMemoryRegistry {
+        fn insert(&self, public_key: &[u8; 32], doc: octo_ident::DidDocument) {
+            self.docs.lock().unwrap().insert(
+                octo_ident::registry::canonical_hash_for_key(public_key),
+                doc,
+            );
+        }
+    }
+
+    impl octo_ident::DidRegistry for InMemoryRegistry {
+        fn register(
+            &self,
+            public_key: &[u8; 32],
+            doc: octo_ident::DidDocument,
+        ) -> Result<(), octo_ident::DidRegistryError> {
+            self.docs.lock().unwrap().insert(
+                octo_ident::registry::canonical_hash_for_key(public_key),
+                doc,
+            );
+            Ok(())
+        }
+
+        fn resolve(
+            &self,
+            canonical_hash: &[u8; 32],
+        ) -> Result<Option<octo_ident::DidDocument>, octo_ident::DidRegistryError> {
+            Ok(self.docs.lock().unwrap().get(canonical_hash).cloned())
+        }
+
+        fn revoke(&self, _public_key: &[u8; 32]) -> Result<(), octo_ident::DidRegistryError> {
+            Ok(())
+        }
+
+        fn list(&self) -> Result<Vec<octo_ident::DidDocument>, octo_ident::DidRegistryError> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn seed_of(base: u8) -> [u8; 32] {
+        let mut k = [0u8; 32];
+        for (i, byte) in k.iter_mut().enumerate() {
+            *byte = base.wrapping_add(i as u8);
+        }
+        k
+    }
+
+    /// An envelope from `identity_key` (named by its canonical DID) signed by
+    /// `signer_key`, for the key-binding tests.
+    fn envelope_signed_by(
+        identity_key: &[u8; 32],
+        signer_key: &[u8; 32],
+        nonce: [u8; 32],
+    ) -> NodeEnvelope {
+        let signer_sk = SigningKey::from_bytes(signer_key);
+        let from_did = octo_ident::did_forms::canonical_did_from_key(identity_key);
+        let signer_did =
+            octo_ident::did_forms::signature_did_from_key(&signer_sk.verifying_key().to_bytes());
+        let payload = vec![0x01, 0x02, 0x03];
+        let mut env = NodeEnvelope::build(
+            from_did,
+            RecipientRef::Direct([0x01; 32]),
+            IDENTITY_RESOLVE,
+            payload.clone(),
+            vec![],
+            nonce,
+            1_735_689_600_000,
+            crate::envelope::VERSION_TAG_V2,
+        )
+        .unwrap();
+        let preimage = signature_preimage(&env.envelope_id, env.from_did.as_str(), &payload);
+        env.authorization = vec![Authorization::Signature {
+            signer_did,
+            sig: Ed25519SignatureBytes::from_signature(&signer_sk.sign(preimage.as_ref())),
+        }];
+        env
+    }
+
+    /// A document for `root_key` listing `methods` as verification methods.
+    fn document_with_methods(
+        root_key: [u8; 32],
+        methods: Vec<octo_ident::rich_document::VerificationMethod>,
+    ) -> octo_ident::DidDocument {
+        octo_ident::DidDocument {
+            public_key: root_key,
+            verification_methods: methods,
+            ..octo_ident::DidDocument::default()
+        }
+    }
+
+    fn method_for(
+        key: &[u8; 32],
+        revoked_at: Option<u64>,
+    ) -> octo_ident::rich_document::VerificationMethod {
+        let mut method = octo_ident::rich_document::VerificationMethod::ed25519(
+            octo_ident::signature_algorithm::VerificationMethodId::derive("operational-1"),
+            *key,
+            octo_ident::rich_document::CustodyPosture::Software,
+        );
+        method.revoked_at = revoked_at;
+        method
+    }
+
+    fn dispatcher_with_registry(registry: InMemoryRegistry) -> ReferenceDispatcher {
+        test_dispatcher(1_735_689_500_000).with_key_registry(std::sync::Arc::new(registry))
+    }
+
+    #[test]
+    fn a_root_key_signing_an_envelope_is_refused_when_a_registry_is_wired() {
+        // RFC-0979 R2. The root derives operational keys and signs rotation
+        // linkage; signing envelopes with it is the exposure the derivation
+        // exists to prevent.
+        let root = seed_of(11);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let registry = InMemoryRegistry::default();
+        registry.insert(&root_pk, document_with_methods(root_pk, vec![]));
+
+        let env = envelope_signed_by(&root_pk, &root, [0xa1; 32]);
+        let err = dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SignerNotBound {
+                    binding: crate::error::SignerBinding::RootKey,
+                    ..
+                }
+            ),
+            "expected a root-key refusal, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn an_active_verification_method_may_sign_for_its_identity() {
+        // The admission case RFC-0979 exists for: the envelope names the
+        // identity, and an operational key published in its document signs.
+        let root = seed_of(12);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let operational = seed_of(13);
+        let operational_pk = SigningKey::from_bytes(&operational)
+            .verifying_key()
+            .to_bytes();
+        let registry = InMemoryRegistry::default();
+        registry.insert(
+            &root_pk,
+            document_with_methods(root_pk, vec![method_for(&operational_pk, None)]),
+        );
+
+        let env = envelope_signed_by(&root_pk, &operational, [0xa2; 32]);
+        dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .expect("an unrevoked verification method is admitted");
+    }
+
+    #[test]
+    fn a_revoked_verification_method_is_refused() {
+        let root = seed_of(14);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let operational = seed_of(15);
+        let operational_pk = SigningKey::from_bytes(&operational)
+            .verifying_key()
+            .to_bytes();
+        let registry = InMemoryRegistry::default();
+        registry.insert(
+            &root_pk,
+            document_with_methods(
+                root_pk,
+                vec![method_for(&operational_pk, Some(1_700_000_000))],
+            ),
+        );
+
+        let env = envelope_signed_by(&root_pk, &operational, [0xa3; 32]);
+        let err = dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SignerNotBound {
+                    binding: crate::error::SignerBinding::RevokedMethod,
+                    ..
+                }
+            ),
+            "expected a revoked-method refusal, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_key_the_document_does_not_list_is_refused() {
+        let root = seed_of(16);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let stranger = seed_of(17);
+        let registry = InMemoryRegistry::default();
+        registry.insert(&root_pk, document_with_methods(root_pk, vec![]));
+
+        let env = envelope_signed_by(&root_pk, &stranger, [0xa4; 32]);
+        let err = dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SignerNotBound {
+                    binding: crate::error::SignerBinding::Unbound,
+                    ..
+                }
+            ),
+            "expected an unbound-key refusal, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn an_identity_with_no_document_is_refused() {
+        let root = seed_of(18);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let env = envelope_signed_by(&root_pk, &root, [0xa5; 32]);
+        let err = dispatcher_with_registry(InMemoryRegistry::default())
+            .verify_all(&env)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SignerNotBound {
+                    binding: crate::error::SignerBinding::UnknownIdentity,
+                    ..
+                }
+            ),
+            "expected an unknown-identity refusal, got {err:?}"
+        );
     }
 
     #[test]

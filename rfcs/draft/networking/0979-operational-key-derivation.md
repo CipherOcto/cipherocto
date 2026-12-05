@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.1.0
+version: 0.2.0
 created: 2026-12-05
 updated: 2026-12-05
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-05).
+Draft (2026-12-05), v0.2.0.
 
 ## Authors
 
@@ -103,6 +103,31 @@ truncation explicitly.
 - `purpose_tag` is the length-prefixed ASCII purpose, defined below.
 - The output is 32 bytes: an Ed25519 seed. Exactly one expand block is consumed.
 
+#### The purpose tag
+
+`purpose_tag` is **one byte of big-endian length, followed by the purpose's
+ASCII bytes**:
+
+```text
+purpose_tag = u8_be(len(purpose)) ‖ purpose
+```
+
+So the info string is `30 + 8 + 1 + len(purpose)` bytes — 52 for both
+allocated purposes, since `envelope-sign` and `key-agreement` are each 13
+ASCII bytes. The length prefix is a `u8`, which is sufficient because an
+allocated purpose is a short ASCII identifier; a longer one is a specification
+error rather than something the derivation truncates.
+
+The prefix is **not** what makes the concatenation unambiguous today — the
+purpose is the last field, so it already is. It is there so that a future
+revision can append a field after the purpose without changing the meaning of
+every existing derivation's info string.
+
+An implementation MUST NOT substitute a wider length prefix. The info string is
+part of what the derivation hashes, so a `u32` prefix derives a different key
+from the same inputs and the two implementations cannot verify each other's
+signatures.
+
 ### Requirements
 
 **R1 — the input is the root private key.** `ikm` MUST be the identity's root
@@ -177,8 +202,28 @@ a fixed root private key, a fixed `key_epoch` and a fixed `purpose_tag`, the
 `key_epoch` derives a different key, and that a different `purpose_tag` derives
 a different key.
 
+All three use `root_private_key = 0x42` repeated 32 times.
+
+| Vector    | `key_epoch` | `purpose_tag`   | Derived operational key                                            |
+| --------- | ----------- | --------------- | ------------------------------------------------------------------ |
+| TV-0979-1 | 1           | `envelope-sign` | `047dc4809cae09cab25817fa829be9e67ae51703bdf082e1c68384fdbabacd45` |
+| TV-0979-2 | 2           | `envelope-sign` | `27bf8768de98c0d44092491cec3470b2a1261ff24d91f380d059bf9baf9dd31f` |
+| TV-0979-3 | 1           | `key-agreement` | `b25a5023bc7fd4ac8fa221eb6548624542c066e0131d1bdbd43fe42c4d293bd7` |
+
+TV-0979-1's info string is 52 bytes: the 30-byte label, the 8-byte
+big-endian epoch, the `0x0d` length prefix and the 13 ASCII bytes of
+`envelope-sign`.
+
+The expected values were computed with an implementation **independent** of the
+tree's — the `blake3` Python package — so that the vectors pin this
+construction rather than pinning the tree's implementation against itself. A
+derivation whose only evidence is a determinism test passes while disagreeing
+with the spec, which is what RFC-0858's own history records for its first
+revision and what the tree's `octo-sync` key ring did for its mission keys.
+
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                              |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's. |
+| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                  |

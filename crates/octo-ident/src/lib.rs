@@ -25,6 +25,7 @@ pub mod chain;
 pub mod derived_identity;
 pub mod did_forms;
 pub mod in_memory_did_registry;
+pub mod operational_key;
 pub mod registry;
 pub mod resolver_backend;
 pub mod rich_document;

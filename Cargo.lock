@@ -7853,6 +7853,7 @@ dependencies = [
  "blake3",
  "borsh",
  "bs58",
+ "cipherocto-hkdf-blake3",
  "hex",
  "octo-determin",
  "parking_lot 0.12.5",

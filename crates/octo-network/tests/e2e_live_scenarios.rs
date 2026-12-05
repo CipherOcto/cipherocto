@@ -45,7 +45,7 @@ use octo_network::dot::error::PlatformAdapterError;
 use octo_network::dot::pce::aggregate::aggregate_proofs;
 use octo_network::dot::pce::envelope::ProofCarryingEnvelope;
 use octo_network::dot::pce::error::PceError;
-use octo_network::dot::pce::proof_type::{ProofSystemId, VerificationResult};
+use octo_network::dot::pce::proof_type::ProofSystemId;
 use octo_network::dot::pce::verify::{compute_merkle_root, verify_pce};
 use octo_network::dot::replay::ReplayCache as DotReplayCache;
 use octo_network::dot::transport::{
@@ -722,9 +722,13 @@ async fn scenario8_pce_round_trip_aggregate_verify() {
     // Self-check: commitment matches blob.
     assert!(pce.verify_commitment());
 
-    // Receiver verifies the PCE.
-    let result = verify_pce(&pce, &public_inputs).unwrap();
-    assert!(matches!(result, VerificationResult::Valid));
+    // Receiver verifies the PCE. No verifier is wired behind the pipeline, so a
+    // structurally sound envelope is refused rather than reported valid: the
+    // blob here is a literal ASCII string, not a proof, and nothing checks it.
+    assert!(matches!(
+        verify_pce(&pce, &public_inputs),
+        Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+    ));
 
     // Tampered blob: commitment mismatch.
     let mut bad_pce = pce.clone();

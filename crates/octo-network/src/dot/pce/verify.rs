@@ -16,6 +16,29 @@ use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 ///
 /// This function implements the consensus-boundary verification (Class A).
 /// Proof generation is Class C (non-deterministic).
+///
+/// # No verifier is wired behind step 5
+///
+/// Every check this function performs is a **refusal**: a blob over the size
+/// limit, an unsupported system id, a commitment that does not match the blob, a
+/// public-input root that does not match the Merkle root, and an empty blob are
+/// all malformed regardless of what verifier eventually lands. None of them says
+/// anything about whether the proof is *valid*, so none of them may answer
+/// [`VerificationResult::Valid`].
+///
+/// Step 5 is not implemented, so this function returns
+/// [`PceError::NoVerifierWired`] rather than a verdict. Returning `Valid` here
+/// would be a statement about a proof that nothing checked: the commitment is
+/// computed over the prover's own blob and the root is compared against inputs
+/// the caller supplies, so an envelope carrying arbitrary bytes with a
+/// self-consistent commitment and root passed every check this function used to
+/// run. The real STWO verifier lives at `crates/zk-vendor/stwo-sys` and is not
+/// wired here.
+///
+/// The return type stays `Result<VerificationResult, PceError>` because that is
+/// what this function returns once a verifier exists; until then no
+/// `VerificationResult` variant is produced, and [`PceError::NoVerifierWired`]
+/// says so.
 pub fn verify_pce(
     pce: &ProofCarryingEnvelope,
     public_inputs: &[[u8; 32]],
@@ -49,10 +72,10 @@ pub fn verify_pce(
         return Err(PceError::MalformedProof("empty proof_blob".into()));
     }
 
-    // 5. Backend-specific verification would go here
-    // TODO: Actual cryptographic proof verification (Class B/C boundary)
-    // Currently returns Valid for structural checks only
-    Ok(VerificationResult::Valid)
+    // 5. Backend-specific verification. Nothing is wired here, so the envelope
+    //    has passed only the structural refusals above. Refuse rather than
+    //    report a verdict no verifier reached.
+    Err(PceError::NoVerifierWired(pce.proof_system_id))
 }
 
 /// Compute a Merkle root with RFC 6962 domain separation.
@@ -166,13 +189,16 @@ mod tests {
     }
 
     #[test]
-    fn test_verify_pce_valid() {
+    fn test_verify_pce_refuses_without_a_verifier() {
+        // A structurally sound envelope is refused, not reported valid: the blob
+        // here is five arbitrary bytes, and nothing in this pipeline checks that
+        // it proves anything about the public inputs.
         let inputs = vec![[0xAAu8; 32], [0xBBu8; 32]];
         let pce = make_test_pce(vec![1, 2, 3, 4, 5], &inputs);
-        assert_eq!(
-            verify_pce(&pce, &inputs).unwrap(),
-            VerificationResult::Valid
-        );
+        assert!(matches!(
+            verify_pce(&pce, &inputs),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+        ));
     }
 
     #[test]

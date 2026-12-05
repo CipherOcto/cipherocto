@@ -76,9 +76,13 @@ mod tests {
             parent_proof_commitment: None,
         };
 
-        // Verify pipeline
-        let result = verify_pce(&pce, &public_inputs).unwrap();
-        assert_eq!(result, VerificationResult::Valid);
+        // Verify pipeline. No verifier is wired behind step 5, so a
+        // structurally sound envelope is refused rather than reported valid —
+        // the blob here is five arbitrary bytes and nothing checks it.
+        assert!(matches!(
+            verify_pce(&pce, &public_inputs),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+        ));
 
         // Verify canonical boundary
         assert!(verify_canonical_boundary(&pce));
@@ -102,7 +106,10 @@ mod tests {
             parent_proof_commitment: Some(parent_commitment),
         };
 
-        let result = verify_pce(&pce, &public_inputs).unwrap();
-        assert_eq!(result, VerificationResult::Valid);
+        // Same refusal for the PLONK id: the pipeline checks structure only.
+        assert!(matches!(
+            verify_pce(&pce, &public_inputs),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::PLONK as u16
+        ));
     }
 }

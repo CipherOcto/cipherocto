@@ -114,6 +114,26 @@ cannot tell an operational key from a stranger's. The two are not alternatives:
 the stronger rule replaces the weaker one, and the weaker one is what a node
 without a document source can honestly enforce.
 
+### R3's home is the DID document
+
+R3 was recorded as having no home: nothing held operational-key epoch history,
+so a free-standing type would have had no consumer. The document is that home,
+and the end-to-end vector in
+`crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` proves it.
+
+| R3's requirement                                  | How the document carries it                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it.                                   |
+| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped.                |
+| A signature under a retired epoch stays evaluable | The record is what makes it evaluable — the receiver can see which epoch signed, and when it was retired. |
+
+The vector derives epoch 1, publishes it, signs with it, rotates to epoch 2, and
+asserts four things: the operational key is admitted, the root key is refused,
+the retired epoch is refused **and still present in the document**, and the
+canonical DID is the same string before and after. That is the whole RFC-0979
+story in one place, and it is the reference for what a node adopting RFC-0979
+has to do.
+
 ### What this leaves open
 
 **Retroactive validity for revoked keys.** RFC-0853 gives retroactive validity
@@ -130,9 +150,10 @@ enforced. That is the same shape as the composition-root gap in mission
 that turns it on does not.
 
 **Deriving keys is still separate from publishing them.** RFC-0979's derivation
-produces an operational key; nothing yet derives one, publishes it as a
-verification method, and signs with it. Until a node does all three, the
-admission case above has no producer.
+produces an operational key, and the vector shows what publishing it looks like,
+but no node derives one, publishes it as a verification method, signs with it,
+and wires the registry. Until a node does all four, the admission case has no
+producer.
 
 ## Scope
 

@@ -50,11 +50,16 @@ now correct, and the remaining work is what it is waiting for.
 
 So there are two separate things here, and they should not be conflated.
 
-`verify_via_dps` is a function that refuses every input and is called by
-nothing. It is the same shape as `DeterministicProofSystem`, which was removed
-for exactly that reason: a trait or function with no implementation and no
-consumer is a parallel abstraction, not an extension point. It should either be
-wired or removed.
+`verify_via_dps` was a function that refused every input and was called by
+nothing. **It is now removed**, together with its five tests and its re-export.
+That is the same shape `DeterministicProofSystem` was removed for: a function
+with no implementation behind it and no consumer in front of it is a parallel
+abstraction, not an extension point. With `verify_pce` carrying the honest
+refusal itself, a second refusing bridge beside it had no job.
+
+The `dps` module itself stays — it has a real consumer in
+`porelay/aggregation.rs`, which uses the recursive aggregator and the suite
+types. Only the bridge went.
 
 The pipeline itself is not removable — it is the live path — and it needs a
 verifier behind step 5.
@@ -69,8 +74,8 @@ verifier behind step 5.
    arguably what step 1 should have done — or implement them. Naming a system
    the tree cannot verify as "supported" is the confusion that let a structural
    pipeline answer for all eight.
-3. Decide whether `verify_via_dps` lives. If nothing wires it once step 5 has a
-   real verifier, remove it rather than leave a refusing bridge with no caller.
+3. ~~Decide whether `verify_via_dps` lives.~~ **Decided: it does not.** Removed —
+   see §What the tree has.
 4. Keep the structural refusals. They hold regardless of what verifier lands,
    and removing them would trade a correct refusal for a wrong verdict.
 
@@ -80,7 +85,7 @@ verifier behind step 5.
   carrying bytes that are not a proof is refused.
 - No proof-system id is accepted by step 1 unless a verifier exists for it.
 - No function in this module returns a verdict that no verifier reached.
-- `verify_via_dps` either has a caller and a verifier behind it, or is gone.
+- `verify_via_dps` is gone. **Met.**
 
 ## Why this is filed rather than attempted
 

@@ -105,55 +105,6 @@ pub fn verify_canonical_boundary(pce: &ProofCarryingEnvelope) -> bool {
     pce.verify_commitment()
 }
 
-/// Verify a proof via the DPS (Deterministic Proof Substrate) pipeline (RFC-0854).
-///
-/// Maps the raw `proof_system_id` to a DPS `ProofSystemId` enum and delegates
-/// to the DPS verification backend. This bridges PCE envelope verification
-/// with the underlying DPS proof system registry.
-///
-/// # Arguments
-/// * `proof_system_id` - Raw u16 proof system identifier from the PCE envelope
-/// * `proof_blob` - The serialized proof bytes
-/// * `public_inputs` - Raw public input bytes
-///
-/// # Returns
-/// `Err(PceError::NoVerifierWired)` for every proof system this tree can name:
-/// no verifier is wired behind this bridge, so it cannot say whether a proof is
-/// valid. An unknown system id is [`PceError::UnsupportedSystem`] and an empty
-/// blob or empty public inputs are [`PceError::MalformedProof`], both of which
-/// hold regardless of what verifier eventually lands here.
-pub fn verify_via_dps(
-    proof_system_id: u16,
-    proof_blob: &[u8],
-    public_inputs: &[u8],
-) -> Result<bool, PceError> {
-    // Map to DPS ProofSystemId
-    crate::dps::ProofSystemId::from_u16(proof_system_id)
-        .ok_or(PceError::UnsupportedSystem(proof_system_id))?;
-
-    // Validate inputs
-    if proof_blob.is_empty() {
-        return Err(PceError::MalformedProof("empty proof_blob".into()));
-    }
-
-    if public_inputs.is_empty() {
-        return Err(PceError::MalformedProof("empty public_inputs".into()));
-    }
-
-    // DPS integration point. The bridge cannot produce a verdict: there is no
-    // proof-system backend behind it. The two stubs that used to sit there
-    // returned `Ok(true)` for any proof of at least 32 bytes, and this function
-    // returned `Ok(true)` for every non-empty blob across all eight system ids
-    // — six of which have no implementation anywhere in the tree. The stubs are
-    // gone; the real STWO verifier lives at `crates/zk-vendor/stwo-sys` and is
-    // not wired here.
-    //
-    // The two checks above stay because they are refusals rather than
-    // verdicts: an unknown system id and an empty blob are unsupported
-    // regardless of what verifier eventually lands behind this bridge.
-    Err(PceError::NoVerifierWired(proof_system_id))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,56 +259,5 @@ mod tests {
         let mut pce = make_test_pce(vec![1, 2, 3], &inputs);
         pce.proof_commitment = [0xFFu8; 32];
         assert!(!verify_canonical_boundary(&pce));
-    }
-
-    #[test]
-    fn test_verify_via_dps_stwo_refuses() {
-        let result = verify_via_dps(ProofSystemId::STWO as u16, &[1, 2, 3], &[4, 5, 6]);
-        assert!(matches!(
-            result,
-            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
-        ));
-    }
-
-    #[test]
-    fn test_verify_via_dps_refuses_every_system() {
-        let ids = [
-            ProofSystemId::STWO,
-            ProofSystemId::RiscZero,
-            ProofSystemId::SP1,
-            ProofSystemId::Winterfell,
-            ProofSystemId::Halo2,
-            ProofSystemId::Groth16,
-            ProofSystemId::PLONK,
-            ProofSystemId::Cairo,
-        ];
-        for id in &ids {
-            let result = verify_via_dps(*id as u16, &[1, 2, 3], &[4, 5, 6]);
-            // Six of these eight have no implementation anywhere in the tree,
-            // and this used to return `Ok(true)` for all of them.
-            assert!(
-                matches!(result, Err(PceError::NoVerifierWired(refused)) if refused == *id as u16),
-                "failed for system id {:#x}",
-                *id as u16
-            );
-        }
-    }
-
-    #[test]
-    fn test_verify_via_dps_unsupported() {
-        let result = verify_via_dps(0x0099, &[1, 2, 3], &[4, 5, 6]);
-        assert!(matches!(result, Err(PceError::UnsupportedSystem(0x0099))));
-    }
-
-    #[test]
-    fn test_verify_via_dps_empty_blob() {
-        let result = verify_via_dps(ProofSystemId::STWO as u16, &[], &[4, 5, 6]);
-        assert!(matches!(result, Err(PceError::MalformedProof(_))));
-    }
-
-    #[test]
-    fn test_verify_via_dps_empty_inputs() {
-        let result = verify_via_dps(ProofSystemId::STWO as u16, &[1, 2, 3], &[]);
-        assert!(matches!(result, Err(PceError::MalformedProof(_))));
     }
 }

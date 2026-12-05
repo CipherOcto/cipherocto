@@ -185,10 +185,11 @@ pub struct WhoamiArgs {
     /// Path to a config file written by `qr-link` or `pair-link`.
     #[arg(long)]
     pub config: PathBuf,
-    /// Mission 0850p-a-replaced-state: if set, the CLI exits with
-    /// code 8 on `BotState::Replaced`, 7 on `BotState::SessionExpired`,
-    /// 2 on other `LoggedOut`. Used by CI/CD to trigger re-pair
-    /// automation on detected replacement.
+    /// NOT IMPLEMENTED — mission 0850p-a-replaced-state. This flag is
+    /// refused: the pinned whatsapp-rust does not expose the cause on
+    /// `Event::LoggedOut`, so `Replaced` cannot be told apart from
+    /// `LoggedOut`. The exit codes 8 / 7 / 2 this flag was specified to
+    /// produce are not produced, and it never reports a session healthy.
     #[arg(long)]
     pub detect_replacement: bool,
 }

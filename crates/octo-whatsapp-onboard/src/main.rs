@@ -171,28 +171,22 @@ async fn run_whoami(args: WhoamiArgs) -> std::result::Result<(), OnboardError> {
     // returns the phone in <2s for an already-paired bot. This
     // replaces the 250ms polling loop pattern.
     if args.detect_replacement {
-        // Mission 0850p-a-replaced-state: --detect-replacement
-        // exits 8 on Replaced, 7 on SessionExpired, 2 on other
-        // LoggedOut. Currently we cannot inspect the cause from
-        // the whatsapp-rust Event::LoggedOut (the cause field is
-        // not yet exposed in the pinned version), so this branch
-        // is a no-op stub that exits 0 on a healthy session and
-        // 7 on SessionExpired. The Replaced path will be enabled
-        // when whatsapp-rust exposes the cause.
-        let cfg = load_config(&args.config)?;
-        let session_path = std::path::PathBuf::from(&cfg.session_path);
-        let sidecar = session_path.with_extension("db.meta.json");
-        if !sidecar.exists() {
-            return Err(OnboardError::SessionExpired(
-                "no sidecar; session is not paired".into(),
-            ));
-        }
-        if let Ok((Some(p), _)) = read_sidecar(&sidecar) {
-            println!("+{p}");
-            return Ok(());
-        }
-        return Err(OnboardError::SessionExpired(
-            "sidecar unreadable; session may be invalid".into(),
+        // Mission 0850p-a-replaced-state owns this flag, and the cause field
+        // on whatsapp-rust `Event::LoggedOut` is not exposed in the pinned
+        // version, so `BotState::Replaced` cannot be distinguished from
+        // `LoggedOut`. This branch used to read the local sidecar and exit 0
+        // whenever it parsed. Replacement is a server-side fact, so a
+        // readable sidecar says nothing about it: a session replaced by a
+        // competing device was reported as healthy to the CI re-pair
+        // automation this flag exists to drive.
+        //
+        // Refuse until the cause is exposed. Exiting 0 here is a claim about
+        // the session that nothing in this process checked.
+        return Err(OnboardError::Unreachable(
+            "--detect-replacement cannot distinguish Replaced from LoggedOut: the pinned \
+             whatsapp-rust does not expose the cause on Event::LoggedOut. Refusing rather \
+             than reporting a session as healthy on the evidence of a local sidecar file."
+                .into(),
         ));
     }
     let cfg = load_config(&args.config)?;

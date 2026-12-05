@@ -77,6 +77,25 @@ Low (~80 lines; one new state, one new exit code, mapping update).
 
 ## Notes
 
+### Measured 2026-11-14: the flag exists and cannot detect anything
+
+`whoami --detect-replacement` is already wired in
+`crates/octo-whatsapp-onboard/src/cli.rs`, and its branch read the local
+session sidecar and exited 0 whenever that file parsed. Replacement is a
+server-side fact, so a readable sidecar says nothing about it: a session
+replaced by a competing device was reported as healthy to the re-pair
+automation this flag exists to drive.
+
+That branch now refuses with `OnboardError::Unreachable` (exit 3) and the
+flag's help text says so. Two further facts for whoever lands this mission:
+
+- The specified exit code `2 on other LoggedOut` has no `OnboardError`
+  variant behind it. `Generic` is 1, `Unreachable` 3, `Cancelled` 4,
+  `BadConfig` 5, `SessionExpired` 7, and the two guard variants are 5.
+  Code 8 is likewise unallocated. Landing this mission means adding both.
+- The `cause` field is the whole blocker. Until the pinned whatsapp-rust
+  exposes it, no amount of state-machine work makes the flag honest.
+
 ### Why a distinct `Replaced` state?
 
 Currently `Replaced` is silently mapped to `LoggedOut`, which is misleading: a replaced session is a different kind of failure (the session is still valid but owned by another device). The user needs to know to re-pair, not just reconnect.

@@ -5,7 +5,7 @@ metadata:
   node_type: mission
   type: implementation
   created: 2026-12-05T00:00:00.000Z
-  v: "1.1"
+  v: "1.2"
   depends_on:
     - RFC-0979
     - RFC-0853
@@ -13,7 +13,7 @@ metadata:
     - mission:0010-verification-relationships-and-key-rotation
 ---
 
-# Mission `0979-operational-key-derivation` v1.1
+# Mission `0979-operational-key-derivation` v1.2
 
 ## Status
 
@@ -175,11 +175,58 @@ enforced. That is the same shape as the composition-root gap in mission
 `the-staleness-gate-has-no-composition-root`: the rule exists, the deployment
 that turns it on does not.
 
+**Measured: the composition root already exists, and wiring it is a reorder.**
+`with_key_registry` has no production caller — only
+`tv_0979_operational_key_rotation.rs` and the dispatcher's own tests pass one.
+Four node crates build a `ReferenceDispatcher` and none does:
+`octo-identity-resolver-node`, `octo-reputation-anchor-node`,
+`octo-capability-issuer-node` and `octo-wallet-node`, two construction sites
+each.
+
+The resolver node is the one where the registry is already in scope, and the
+ordering is the only thing in the way. In `IdentityResolverNode::new` the
+dispatcher is built on the line **before** the registry is materialized:
+
+```rust
+let node_id = required_node_id(&config)?;
+let dispatcher = dispatcher_for(node_id);          // no registry yet
+let registry = Self::materialize_registry(&config);
+```
+
+and the receiver rebuilds it the same way, with `node.registry` cloned a few
+lines above `dispatcher_for(node.node_id)`. So for this node "who wires the
+registry" is not a deployment question at all — it is a two-line reorder, and the
+`Arc<dyn DidRegistry>` the dispatcher wants is the field the node already holds.
+
+**Measured: wiring it today would refuse every envelope.** That reorder cannot
+land on its own. Every `DidDocument` registered anywhere in the resolver node's
+tests and handlers is root-key-only:
+
+```rust
+DidDocument {
+    public_key: pk,
+    revoked: false,
+    ..Default::default()
+}
+```
+
+and `verification_methods` appears nowhere in the crate. R2 refuses a root key as
+an envelope signer by design, so a dispatcher carrying this node's registry would
+refuse **all** current traffic — every sender in the tree signs with the root key
+today. This is the ordering constraint stated precisely: the registry can be
+wired the moment identities publish verification methods, and not before.
+
+So the open item is narrower than "no composition root". The composition root
+exists and is cheap; the **producer** does not. The derivation-and-publication
+step below is the prerequisite, and wiring the resolver node's registry is the
+natural first enforcement point once it lands.
+
 **Deriving keys is still separate from publishing them.** RFC-0979's derivation
 produces an operational key, and the vector shows what publishing it looks like,
 but no node derives one, publishes it as a verification method, signs with it,
 and wires the registry. Until a node does all four, the admission case has no
-producer.
+producer — and per the measurement above, until that producer exists the
+enforcement point cannot be turned on without refusing everything.
 
 ## Scope
 

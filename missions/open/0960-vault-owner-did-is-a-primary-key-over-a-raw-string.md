@@ -1,18 +1,18 @@
 ---
 name: 0960-vault-owner-did-is-a-primary-key-over-a-raw-string
-description: "The vaults table's primary key is (chain_id, owner_did, asset_id) with owner_did as TEXT, and the derived vault_id hashes the raw owner_did bytes. A canonicalizing variant exists and is correct, but it is not the only path: the unchecked derivation is public, its guards are debug_assert and vanish in release, the column type is a bare String alias documented as opaque, and the read path filters by the raw string. Two spellings of one owner are therefore two vaults, and a vault holds a balance. Measured since filing: the tree's other keyed DIDs are BLOB(32), the fork does not enforce CHECK at all, the canonicalizer refuses every existing vault fixture, and the one cross-RFC join that depended on owner_did being TEXT has already been removed."
+description: "The vaults table's primary key is (chain_id, owner_did, asset_id) with owner_did as TEXT, and the derived vault_id hashes the raw owner_did bytes. A canonicalizing variant exists and is correct, but it is not the only path: the unchecked derivation is public, its guards are debug_assert and vanish in release, the column type is a bare String alias documented as opaque, and the read path filters by the raw string. Two spellings of one owner are therefore two vaults, and a vault holds a balance. Measured since filing: the tree's other keyed DIDs are BLOB(32), the fork does not enforce CHECK at all, the canonicalizer refuses every existing vault fixture, and the one cross-RFC join that depended on owner_did being TEXT has already been removed. Measured in v1.2: no production code derives a vault id, and the only production insert into the vaults table cannot write a v013 row at all, so nothing is producing vault rows today."
 metadata:
   node_type: mission
   type: implementation
   created: 2026-12-05T00:00:00.000Z
-  v: "1.1"
+  v: "1.2"
   depends_on:
     - RFC-0873
     - RFC-0960
     - mission:did-octo-method-specification-and-scoped-namespace
 ---
 
-# Mission `0960-vault-owner-did-is-a-primary-key-over-a-raw-string` v1.1
+# Mission `0960-vault-owner-did-is-a-primary-key-over-a-raw-string` v1.2
 
 ## Status
 
@@ -20,8 +20,10 @@ Open. Found while measuring the blast radius of the scoped-DID namespace: the
 `vaults` table is the one place where an unconstrained DID string is part of a
 primary key, and the row it keys holds a balance.
 
-v1.1 adds four measurements that change the shape of the decision. They are in
-§Measured since filing; the finding below is unchanged.
+v1.1 added four measurements that change the shape of the decision. v1.2 adds
+two more (§Measured 5 and §Measured 6) that together show the defect is not
+reachable today — there is no production writer of a vault row — while leaving
+the finding itself unchanged.
 
 ## The finding
 
@@ -87,7 +89,7 @@ home for the guard this mission needs.
 
 ## Measured since filing
 
-Four measurements, each of which moves the decision.
+Six measurements, each of which moves the decision.
 
 ### 1. RFC-0960 does specify this shape, and its wording is the defect
 
@@ -160,6 +162,22 @@ BLOB(16) join incompatibility" — and replaced by the `litellm_user_vault_link`
 bridge table keyed on `vault_id`. So changing the column type has no live
 cross-RFC consumer to break, and those two RFC SQL blocks should be corrected
 when it lands.
+
+### 6. No production code derives a vault id, and no production writer supplies an owner DID
+
+Measured across the tree: `vault_id`, `vault_id_canonical` and
+`canonical_owner_did` have **no caller outside tests, examples and their own
+unit tests**. The only production `INSERT INTO vaults` is
+`octo-vault-storage`'s `insert_vault`, which writes `(vault_id, chain_id, state)`
+and supplies no `owner_did` at all — it cannot write a v013 row, and its test
+hides that by hand-creating a three-column table. See mission
+`vault-storage-insert-cannot-write-a-migrated-vault-row`.
+
+So the defect this mission names is **not reachable today**: two spellings of
+one owner would be two vaults, but nothing is writing vault rows. That does not
+lower the priority — it raises the value of fixing the key before a writer
+lands, because the moment one does, the wrong shape is baked into the schema
+the first rows depend on.
 
 ## Scope
 

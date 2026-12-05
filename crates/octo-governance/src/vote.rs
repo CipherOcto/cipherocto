@@ -298,15 +298,37 @@ impl VoteLog {
 
 /// Quorum projection consumed by `VoteOutput` at the CLI boundary:
 /// `(current_approval_bps, current_rejection_bps, quorum_required_bps)`.
+///
+/// # Unit: summed voter weight, not a share
+///
+/// Every `*_bps` field here is a **sum of voter weights**, each voter
+/// contributing up to `10_000`. It is not a share of eligible weight, so
+/// `10_000` means "one full-cap voter", not "100% of the electorate", and the
+/// sum grows with the number of voters — the substrate's own guard trips when
+/// `approval_bps + rejection_bps` exceeds `100_000`, i.e. at the eleventh
+/// full-cap voter.
+///
+/// Do not compare these against `GovernancePolicy::quorum_bps` /
+/// `approval_bps`, which are shares where `10_000` is the whole electorate and
+/// which `octo_network::mon::governance::is_quorum_met` compares against. Two
+/// fields with one `bps` suffix and two meanings is a live trap; the numbers
+/// are not interchangeable, and a summed weight would meet almost any share
+/// threshold trivially.
+///
+/// This projection is rendered to the CLI envelope, not fed to that check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuorumProjection {
-    /// Summed approval bps across all recorded votes.
+    /// Summed approval weight across all recorded votes, in the unit above.
     pub approval_bps: u32,
-    /// Summed rejection bps across all recorded votes.
+    /// Summed rejection weight across all recorded votes, in the unit above.
     pub rejection_bps: u32,
-    /// Quorum threshold in bps (governance-policy-supplied; 10_000
-    /// is the canonical default — substrate does not enforce, the
-    /// CLI does per RFC-0011-g §Quorum Threshold).
+    /// Quorum threshold, in the same summed-weight unit.
+    ///
+    /// This is the constant `10_000` — one full-cap voter. It is **not**
+    /// read from a `GovernancePolicy`: `vote_v2` takes no policy argument, and
+    /// the substrate does not enforce a quorum. The previous doc called it
+    /// "governance-policy-supplied", which described a wiring that does not
+    /// exist.
     pub quorum_required_bps: u32,
 }
 

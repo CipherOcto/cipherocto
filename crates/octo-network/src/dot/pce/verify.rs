@@ -117,13 +117,13 @@ pub fn verify_via_dps(
         return Err(PceError::MalformedProof("empty public_inputs".into()));
     }
 
-    // DPS integration point. The bridge cannot produce a verdict: the DPS
-    // backends behind it are structural fixtures whose `verify` refuses with
-    // `DpsError::NoVerifierWired`, and only two of the eight system ids this
-    // function accepts have a backend at all. This used to return `Ok(true)`
-    // for every non-empty blob, so a caller asking "is this proof valid?" got
-    // "yes" for arbitrary bytes — including for proof systems that have no
-    // implementation anywhere in the tree.
+    // DPS integration point. The bridge cannot produce a verdict: there is no
+    // proof-system backend behind it. The two stubs that used to sit there
+    // returned `Ok(true)` for any proof of at least 32 bytes, and this function
+    // returned `Ok(true)` for every non-empty blob across all eight system ids
+    // — six of which have no implementation anywhere in the tree. The stubs are
+    // gone; the real STWO verifier lives at `crates/zk-vendor/stwo-sys` and is
+    // not wired here.
     //
     // The two checks above stay because they are refusals rather than
     // verdicts: an unknown system id and an empty blob are unsupported

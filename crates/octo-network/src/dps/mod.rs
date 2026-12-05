@@ -2,13 +2,28 @@
 //!
 //! Provides deterministic proof generation, verification, and aggregation
 //! with protocol-level proof attachment and canonical proof boundaries.
+//!
+//! # No proof-system backends live here
+//!
+//! RFC-0854 §3's Phase 2 called for concrete `DeterministicProofSystem`
+//! implementations for STARK (STWO) and PLONK. What landed was two stubs whose
+//! `prove` hashed its inputs into a zero-padded blob and whose `verify`
+//! returned `Ok(true)` for any proof of at least 32 bytes — so the round trip
+//! looked like a working proof system and answered "valid" for arbitrary
+//! bytes. They were first made to refuse, then removed: nothing outside their
+//! own directory referenced them, and the tree already carries a real STWO
+//! verifier at `crates/zk-vendor/stwo-sys`. A second proof-system abstraction
+//! with no implementation is a parallel abstraction, not an extension point.
+//!
+//! What remains is the part that has consumers: commitment-carrying envelopes,
+//! the verifier registry, recursive aggregation, and the witness shapes.
+//! A real backend belongs on the existing STWO path, not on a resurrected
+//! trait.
 
-pub mod backends;
 pub mod envelope;
 pub mod error;
 pub mod recursive;
 pub mod suite;
-pub mod trait_def;
 pub mod verifier;
 pub mod witness;
 
@@ -19,6 +34,5 @@ pub use recursive::{
     DEFAULT_MAX_AGGREGATION_DEPTH,
 };
 pub use suite::{ProofCircuitModel, ProofExecutionClass, ProofSuite, ProofSuiteId, ProofSystemId};
-pub use trait_def::DeterministicProofSystem;
 pub use verifier::{VerifierEntry, VerifierRegistry};
 pub use witness::{Witness, WitnessInput};

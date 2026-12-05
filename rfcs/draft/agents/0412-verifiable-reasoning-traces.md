@@ -145,8 +145,12 @@ struct ReasoningProof {
     // The reasoning program was followed
     program_hash: FieldElement,
 
-    // STARK proof
-    proof: StarkProof,
+    // STARK proof bytes. Deliberately opaque: this RFC specifies the
+    // reasoning graph, not a proof encoding, and the tree carries its STWO
+    // path in `crates/zk-vendor/stwo-sys`. No proof type is named here,
+    // because naming one would imply an implementation this RFC does not
+    // specify and the tree does not have.
+    proof: Vec<u8>,
 }
 ```
 
@@ -377,8 +381,8 @@ Royalties propagate backward through the lineage.
 
 ## Related Use Cases
 
-- [Verifiable AI Agents for DeFi](../../docs/use-cases/verifiable-ai-agents-defi.md)
-- [Verifiable Agent Memory Layer](../../docs/use-cases/verifiable-agent-memory-layer.md)
+- [Verifiable AI Agents for DeFi](../../../docs/use-cases/verifiable-ai-agents-defi.md)
+- [Verifiable Agent Memory Layer](../../../docs/use-cases/verifiable-agent-memory-layer.md)
 
 ---
 

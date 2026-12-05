@@ -1562,6 +1562,28 @@ fn m16_bluetooth_stub_does_not_issue_a_delivery_receipt() {
     );
 }
 
+/// The same rule for the other two adapters that have no wire behind them.
+/// M-16 was written against bluetooth alone, so webrtc and p2p kept issuing
+/// receipts for frames that never left the process until they were fixed.
+#[test]
+fn m16_no_stub_adapter_issues_a_delivery_receipt() {
+    for (path, phrase) in [
+        ("crates/octo-adapter-webrtc/src/lib.rs", "not transmitted"),
+        ("crates/octo-adapter-p2p/src/lib.rs", "not published"),
+    ] {
+        let src = strip_comments(&read(path));
+        let body = fn_body(&src, "async fn send_message");
+        assert!(
+            !body.contains("Ok(DeliveryReceipt"),
+            "M-16: {path} issues a DeliveryReceipt without sending anything"
+        );
+        assert!(
+            body.contains("Err(") && body.contains(phrase),
+            "M-16: {path} must refuse and say the frame was not sent"
+        );
+    }
+}
+
 // ── M-13: the CDP trace must not be world-readable session material ────────
 
 #[test]

@@ -1,11 +1,11 @@
 ---
 name: did-octo-method-specification-and-scoped-namespace
-description: "The tree has no DID method specification: the accepted RFCs define a codec and a wire form, not create, read, update and deactivate with resolution rules. A second namespace lives inside DID syntax — scoped forms such as did:octo:peer and did:octo:subgroup — which are not key-derived, are refused where an identity is required, and are branched on by prefix in production governance code. The blast radius is now measured: a scoped DID cannot enter the BLOB(32) DID columns at all, but it can enter the TEXT ones, and one CLI validator states a canonical form that contradicts the accepted codec."
+description: "The tree has no DID method specification: the accepted RFCs define a codec and a wire form, not create, read, update and deactivate with resolution rules. A second namespace lives inside DID syntax — scoped forms such as did:octo:peer and did:octo:subgroup — which are not key-derived, are refused where an identity is required, and are branched on by prefix in production governance code. The blast radius is now measured: a scoped DID can enter the TEXT DID columns but not the BLOB(32) ones, because those are guarded by a validated write path — the Stoolap fork accepts CHECK clauses and does not enforce them, so the constraint is documentation and not the protection. One CLI validator also states a canonical form that contradicts the accepted codec."
 metadata:
   node_type: mission
   type: rfc-amendment
   created: 2026-12-05T00:00:00.000Z
-  v: "1.1"
+  v: "1.2"
   depends_on:
     - RFC-0010
     - RFC-0872
@@ -13,7 +13,7 @@ metadata:
     - RFC-0855p-d
 ---
 
-# Mission `did-octo-method-specification-and-scoped-namespace` v1.1
+# Mission `did-octo-method-specification-and-scoped-namespace` v1.2
 
 ## Status
 
@@ -79,9 +79,41 @@ exposure.
 | `BLOB(32)` + length CHECK | `ledger_chain_registry.operator_did`, `registrant_did`, `policy_registry.registered_by_did`, `revoked_by_did` | **no** — a scoped DID is not 32 bytes |
 | `TEXT`                    | `holder_registry.holder_did`, `audience_did`, `revocation_events.revoked_by_did`, `vaults.owner_did`          | **yes** — an unconstrained string     |
 
-The `BLOB(32)` columns are safe by construction: the `CHECK (length(...) = 32)`
-constraint makes a scoped DID unrepresentable, so no boundary check is needed.
-This is the storage discipline the tree should converge on.
+The `BLOB(32)` columns are safe, but **not for the reason this mission
+previously gave**, and the reason matters because scope item 4 tells future work
+to converge on it.
+
+The earlier text said they are "safe by construction: the `CHECK
+(length(...) = 32)` constraint makes a scoped DID unrepresentable, so no boundary
+check is needed". The Stoolap fork does not fire CHECK. Its own migration
+records the fact:
+
+```text
+3. CHECK clauses are accepted-but-not-enforced at runtime
+   (per v017/v019 substrate recon); the BLOB length invariants
+   (`length(kind_uuid) = 16`, `length(registered_by_did) = 32`)
+   are application-layer load-bearing via the registry's INSERT
+   path (column-by-column writes, no fork-side CHECK firing).
+```
+
+`v019` says the same for the bridge table, and adds that a composite `PRIMARY
+KEY` on BLOB columns is also accepted-but-not-enforced. So the CHECK is
+documentation, and a `BLOB(32)` column that nothing validates can hold a blob of
+any length — which is exactly what a scoped DID would be.
+
+What actually keeps those columns safe is the Rust path on both sides: writes go
+through typed values, and reads decode with an explicit length refusal, e.g.
+`slash_store.rs` returning an error on `v.len() != 32`, and
+`settlement_event_repo.rs` mapping a `try_into` failure to
+`settlement_hash length != 32`. The columns are safe **because a boundary
+validates**, not because a constraint does.
+
+The correction is therefore to the conclusion, not the recommendation. The
+`BLOB(32)` representation is still the right one — a fixed-width key cannot have
+two spellings — but scope item 4 must ask for the application-layer length
+validation at each write path, and must not treat the DDL as the enforcement. A
+reviewer who writes the column and assumes the constraint protects them gets no
+protection at all.
 
 The `TEXT` columns are the exposure, and they differ in how bad it gets:
 
@@ -115,7 +147,9 @@ or be replaced by an explicitly non-DID subject type.
 3. Fix the CLI validator's stated model and its acceptance set.
 4. Converge DID storage on the `BLOB(32)`-plus-CHECK discipline for any column
    that is a key or an index, and record which `TEXT` columns are deliberately
-   opaque and why.
+   opaque and why. Per §Blast radius, the CHECK is documentation: converging
+   means an application-layer length validation at each write path, and the
+   acceptance criteria should say so.
 5. Keep or replace the attestation subject's deliberate verbatim recording.
 
 ## Acceptance criteria
@@ -126,7 +160,8 @@ or be replaced by an explicitly non-DID subject type.
 - The CLI validator's comment matches the accepted codec, and its acceptance set
   matches the decision.
 - Every DID column is classified as canonical-by-construction or
-  deliberately-opaque, and no key or index is keyed by an opaque one.
+  deliberately-opaque, and no key or index is keyed by an opaque one. "By
+  construction" means a validated write path, not a CHECK clause.
 - The two fail-closed subgroup gates are either resolved by RFC-0855p-d reaching
   acceptance or retained with their condition still stated.
 

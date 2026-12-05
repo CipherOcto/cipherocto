@@ -104,6 +104,39 @@ The code's own doc comment on `GovernanceModel::Dao` says the opposite:
 and the implementation's doc comment describe different elections, and the
 implementation's behaviour matches neither.
 
+### The accepted RFC contradicts itself, and the code matches neither half
+
+The mission above frames the choice as three defensible readings of one rule.
+Reading RFC-0855p-b in full shows the rule is not one rule.
+
+§Roles and Authorities, Mission Participant (voter), states the authority scope
+as:
+
+> `vote` (one vote per election per participant, **weighted by stake** or by
+> domain depending on governance model)
+
+§Election Algorithm's DAO row states:
+
+> Top-stake candidate wins if no candidate receives `>50%`. Otherwise top-stake
+> wins.
+
+The first says a vote **carries stake weight** — the tally is a stake-weighted
+sum over voters, which is reading (c) and needs per-voter stake. The second
+talks about **candidates'** stake and a `>50%` test, which is reading (a) or
+(b) and needs no per-voter weight at all.
+
+So the three readings are not three readings of one rule: two of them follow the
+table, one follows the authority scope, and the RFC states both. `StakeEntry`
+being keyed by candidate is consistent with the table and inconsistent with the
+authority scope.
+
+This matters for who decides. The mission's §Scope item 1 asks for an
+RFC-0855p-b decision between three answers; the actual defect is that
+RFC-0855p-b does not yet contain a single answer to choose between. Reconciling
+the authority scope with the table is a prerequisite, and it is a governance
+question — whether a DAO vote is one-person-one-vote or stake-weighted — and not
+a code question.
+
 ## What the vectors do and do not pin
 
 None of the canonical vectors reaches the majority branch, so all of them pass

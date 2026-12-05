@@ -21,6 +21,15 @@ Open. This mission was filed as an RFC-0858 amendment and **restated** when the
 survey showed RFC-0858 to be the wrong home. The derivation now has its own
 draft, RFC-0979, and this mission carries the code and the vectors.
 
+**R5 is not satisfiable as written.** RFC-0979's R5 requires the derivation to
+have exactly one implementation, "in the identity substrate". The RFC-0853 §1.1
+primitive it must use lives in `octo-network`, which depends on `octo-ident`;
+`octo-ident` cannot depend on it, and `octo-sync` cannot either because it is a
+leaf workspace. No crate sits below all three. Copying the primitive into
+`octo-ident` would be the second implementation R5 exists to forbid. See
+mission `the-mission-key-ring-is-not-the-kdf-its-own-spec-names`, which records
+the same structural gap and the divergence it already caused.
+
 ## Why the home changed
 
 The first version of this mission proposed adding a row to RFC-0858 §4.1's

@@ -1,0 +1,169 @@
+---
+name: the-mission-key-ring-is-not-the-kdf-its-own-spec-names
+description: "octo-sync's MissionKeyRing derives its two keys with a hand-rolled two-stage BLAKE3 chain rather than the RFC-0853 §1.1 HKDF-BLAKE3 primitive its doc comment, RFC-0862 and its own archived mission 0862d all name. Measured: for mission_root_key = 0x42×32 and mission_id = 0x11×32 the ring's transport_key is 76b5a1ff…937d, while the normative derivation gives e44831c5…2fd0. The extract step is an unkeyed BLAKE3 hash over salt ‖ mission_id — no keyed mode, and the salt and ikm roles are swapped — and the expand step feeds the mission root key where the info string belongs. transport_key authenticates sync summaries and is installed as the adapter's entry-integrity key, so a peer implementing the RFC derives a different key and cannot verify anything this node serves. The fix is structural: octo-sync is a leaf workspace that cannot depend on octo-network, and no crate exists that octo-ident, octo-sync and octo-network can all depend on to host the primitive."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-05T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0853
+    - RFC-0862
+    - RFC-0858
+---
+
+# Mission `the-mission-key-ring-is-not-the-kdf-its-own-spec-names` v1.0
+
+## Status
+
+Open. Found while implementing mission `0979-operational-key-derivation`, on the
+question of where the RFC-0853 §1.1 primitive lives — RFC-0979's R5 requires
+exactly one implementation, and the tree has two.
+
+## The finding
+
+`octo_sync::keyring::MissionKeyRing::derive` does not call HKDF-BLAKE3. It runs
+a hand-rolled two-stage BLAKE3 chain:
+
+```rust
+// Extract: PRK = BLAKE3(salt="sync:v1", ikm=mission_id, 0x00)
+// (The 0x00 byte is the HKDF "info" prefix; in our simple
+// implementation we omit it for clarity.)
+let mut prk_hasher = Hasher::new();          // <- unkeyed
+prk_hasher.update(b"sync:v1");
+prk_hasher.update(&mission_id);
+let prk = *prk_hasher.finalize().as_bytes();
+
+// Expand: OKM = BLAKE3-keyed(PRK, mission_root_key || 0x01) || ...
+```
+
+RFC-0853 §1.1, as amended in v1.2.0, pins the normative construction:
+
+```text
+salt_key = salt padded with 0x00 to 32 bytes (truncated to 32 if longer)
+prk      = BLAKE3-keyed(salt_key, ikm)                  -- 32 bytes
+T(1)     = BLAKE3-keyed(prk, info || 0x01)              -- XOF stream
+output   = first `length` bytes of T(1) || T(2) || ...  -- truncated
+```
+
+Three differences, each of which changes every derived byte:
+
+1. **The extract is unkeyed.** The normative extract is BLAKE3's **keyed** mode
+   over `ikm` with the salt as the key. The code hashes salt ‖ mission_id with
+   an ordinary hasher, so the salt is not a key and `mission_root_key` does not
+   enter the extract at all.
+2. **The roles are swapped.** The normative call is
+   `hkdf_blake3(salt="sync:v1", ikm=mission_root_key, info=mission_id)`. The
+   code feeds `mission_id` where `ikm` belongs and `mission_root_key` where
+   `info` belongs.
+3. **The salt is not padded or truncated.** The code concatenates a 7-byte salt;
+   the normative rule pads to 32 bytes.
+
+The doc comment on `derive` states the normative call —
+`HKDF-BLAKE3(salt="sync:v1", ikm=mission_root_key, info=mission_id)` — and the
+code implements something else. The inline comment says "This matches the
+cipherocto convention"; it does not.
+
+### Measured
+
+A probe re-implemented the normative construction in a test and compared. For
+`mission_root_key = [0x42; 32]` and `mission_id = [0x11; 32]`:
+
+| Derivation                             | `transport_key`                                                    |
+| -------------------------------------- | ------------------------------------------------------------------ |
+| RFC-0853 §1.1 (`octo_network::ocrypt`) | `e44831c527e5f8668bc2fa53a46922cc299d7ee483ca6868f35a2b35da442fd0` |
+| `MissionKeyRing::derive`               | `76b5a1ffb18a67b02c0abaeb9fc75fbfd7ab4523af39abc6073aa4de3992937d` |
+
+The probe was removed after it ran; it was a measurement, not a second
+implementation.
+
+### This deviates from its own mission, not from a design choice
+
+Archived mission `0862d-ocrypt-mission-key-ring` states the acceptance
+criterion:
+
+> The HKDF call uses `octo_network::ocrypt::hkdf_blake3(salt="sync:v1",
+ikm=mission_root_key, info=mission_id)` (the cipherocto convention; salt is
+> `"sync:v1"`, info is `mission_id`)
+
+and its design sketch calls exactly that. The shipped code calls neither the
+sketch nor the criterion. The same mission is marked archived, so nothing is
+still tracking the gap.
+
+## Why it matters
+
+`transport_key` is not a local detail:
+
+- `SyncSessionManager::new` installs it as the adapter's **entry-integrity key**
+  (`adapter.set_integrity_key(*keyring.transport_key())`), which authenticates
+  the WAL entries a node serves and applies.
+- `KeyRing::summary_hmac` uses it to authenticate `SyncSummary.hmac`.
+
+Two nodes running this same code agree with each other, so the tree's own tests
+pass. A peer implementing RFC-0853 §1.1 — or RFC-0858, which pins the same
+primitive and whose labels are derived through it — derives a **different** key
+and cannot verify anything this node serves, and this node cannot verify
+anything it serves. RFC-0853 §1.1 says of the substituted construction that
+"every onion layer fails to open"; the same reasoning applies here.
+
+It also means RFC-0979's R5 cannot be satisfied by copying the primitive into
+the identity substrate, because `octo-ident` is below both `octo-network` and
+`octo-sync` and cannot depend on either.
+
+## The structural fact underneath
+
+`octo_network::ocrypt::hkdf_blake3` is the one correct implementation, and it
+sits in `octo-network` — a Layer C crate that depends on `octo-ident`.
+
+- `octo-sync` **cannot** depend on `octo-network`: it is a leaf workspace whose
+  whole purpose is to break the cycle between the cipherocto workspace and the
+  Stoolap fork.
+- `octo-ident` **cannot** depend on `octo-network` either — the arrow points the
+  other way, and `octo-protocol` re-exports `octo_ident::WireDid`.
+- No crate in the tree sits below all three. `octo-algo-ed25519` and
+  `octo-algo-stark-schnorr` are per-algorithm Layer E extensions depending on
+  Layer B, not a Layer A crypto home, and `octo-protocol` is above `octo-ident`.
+
+So the primitive has no legal home that all three callers can reach, and the
+hand-rolled chain in `octo-sync` is what a developer reaches for when the real
+one is unreachable. That is the root cause; the key ring is its symptom.
+
+## Scope
+
+1. Decide where the RFC-0853 §1.1 primitive lives, so `octo-network`,
+   `octo-sync` and `octo-ident` can all reach **one** implementation. The layer
+   model says Layer A owns crypto primitives; whether that is a new crate or an
+   existing one is the decision.
+2. Move the implementation there, and leave `octo_network::ocrypt::hkdf_blake3`
+   as a re-export so the crate's existing callers do not change.
+3. Replace `MissionKeyRing::derive`'s chain with a call to it, and correct the
+   doc comment and the inline comment that describe the call.
+4. Pin the derivation with a byte-exact vector, so a second divergence cannot
+   land silently. A derivation whose only evidence is a determinism test is one
+   that passes while disagreeing with the spec — which is what happened here.
+5. Amend RFC-0979's R5, which requires the derivation to live "in the identity
+   substrate" and therefore cannot be satisfied while the primitive has no home
+   below `octo-ident`.
+
+## Acceptance criteria
+
+- `MissionKeyRing::derive` produces exactly the RFC-0853 §1.1 output for the
+  same `(salt, ikm, info, length)`, asserted against a pinned vector.
+- One implementation of HKDF-BLAKE3 exists in the tree, and `octo-sync` reaches
+  it rather than carrying its own.
+- `octo_network::ocrypt::hkdf_blake3` still resolves for its existing callers.
+- The doc comment on `derive` and the code agree, and no comment claims a
+  convention the code does not follow.
+- RFC-0979's R5 names a home the dependency graph can actually reach.
+
+## Why this is filed rather than fixed in passing
+
+The fix is a change to a live key-derivation path, and it moves a crypto
+primitive between crates. Step 1 is a structural decision about where Layer A
+crypto lives in a tree with ninety-seven crates, and step 2 touches every
+`octo-network` caller of the primitive. Doing that as a side effect of an
+identity-derivation mission would bury a key-derivation change inside an
+unrelated commit, which is exactly how the divergence landed in the first
+place: `0862d` shipped a simplification its own acceptance criteria forbade,
+and nothing caught it because the tests assert determinism rather than
+agreement with the spec.

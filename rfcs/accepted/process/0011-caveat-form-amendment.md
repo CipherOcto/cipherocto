@@ -31,9 +31,10 @@ freeze discipline for every change in this amendment, including the
 
 ## Version History
 
-| Version | Date       | Change                                                                                                                                                                                                                                      |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.0    | 2026-10-03 | Accepted. All four implementation phases landed; six adversarial review rounds plus two correction passes reached a dry closure; 23 `tv_cf_*` vectors green under default features, 3 more under `hex-ids`, plus the inverted guide vector. |
+| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.1    | 2026-12-06 | **A new hex-rendering arm landed, and it landed conformant rather than as a deviation.** `Caveat::RevocationAuthority` (RFC-0957-A2 §3.3 R9) renders its `cap_root_hash` through `hex::encode`, so it joins the set this amendment governs: `HEX_RENDERING_ARMS` in `tv_cf_hex_arm_acceptance.rs` gains it, `arms()` gains a case with `canonical_round_trips: true`, and `legacy_cases` in `tv_cf_24` gains the 32-element array form. All five vectors stay green with no arm changing sides. **No clause of this amendment is amended and no existing wire form changes** — the arm is new, so nothing that already exists decodes differently. The recording obligation the vectors impose is met here rather than left implicit. |
+| v1.0    | 2026-10-03 | Accepted. All four implementation phases landed; six adversarial review rounds plus two correction passes reached a dry closure; 23 `tv_cf_*` vectors green under default features, 3 more under `hex-ids`, plus the inverted guide vector.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Per `docs/BLUEPRINT.md` §Adversarial Review Process, the final review summary
 belongs in this section. Rounds 1 through 4 each found real defects and are
@@ -594,6 +595,36 @@ The arm now emits the derived form, so `rename_all` covers any variant added
 later. `tv_cf_26` still enumerates the variants from source and fails on a new
 one, because "the encoder is right by construction" is precisely the claim
 that was false here.
+
+### 6. `Caveat::RevocationAuthority` — a new hex-rendering arm, conformant on arrival
+
+`RevocationAuthority` was added on 2026-12-06 for RFC-0957-A2 §3.3 R9. It
+carries a 32-byte `cap_root_hash` and an `expires_at_unix_ms`, and its
+`canonical_ser` arm renders the hash through `hex::encode`, so it belongs to the
+set `tv_cf_22` derives from source. The vectors did not need to be relaxed for
+it: the arm adopts `hex_id_32` on `cap_root_hash` and emits an OBJECT under
+`value`, which are the two properties §Known deviations 3 and 4 established as
+the fix for the eight arms that used to reject their own hex. It round-trips on
+arrival, in both the canonical hex form and the legacy 32-element array form.
+
+**It is recorded here because the vectors require it, not because it deviates.**
+`tv_cf_22`'s failure message states that a new hex-rendering arm must be added
+to this section in the same commit. An arm that arrives conformant is still an
+arm the set grew by, and the reason the literal in `tv_cf_22` exists is that a
+set nobody can add to without noticing is not a completeness guarantee.
+
+**The wire-format cost is nil, and that is worth stating precisely.** Adding an
+arm changes what `Serialize` emits for a caveat that did not previously exist;
+it does not change the encoding of any caveat that already does. `caveat_body_hash`
+feeds the capability id, so a capability carrying a `RevocationAuthority` caveat
+has an id that depends on this shape — but no pre-existing capability's id moves.
+
+**The envelope discriminator for this arm is NOT settled**, and that is
+deliberate. RFC-0957-A2's R10 allocates `0x1A`, but `payment.rs:49,75` already
+claims `0x1A` for `PaymentCaveat`, so the allocation is blocked pending a
+maintainer ruling. This crate's canonical form emits string type tags and no
+discriminator byte, so the arm is independent of that decision. See mission
+`the-delegate-caveat-and-its-discriminator-are-not-written`.
 
 ## Acceptance Criteria
 

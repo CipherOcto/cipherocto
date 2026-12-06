@@ -246,6 +246,35 @@ pub enum Caveat {
     /// on USDC budgets being spent against OCTO-W queries).
     #[serde(rename = "asset_binding")]
     AssetBinding(AssetBinding),
+
+    /// Delegated revocation authority (RFC-0957-A2 §3.3 R9). Names the
+    /// `cap_root_hash` — or the issuer's root, when the delegation covers
+    /// every capability that issuer minted — that the delegation may revoke,
+    /// and the instant the delegation itself expires.
+    ///
+    /// **No evaluator is registered for this variant**, so a capability
+    /// carrying it is refused by `CaveatRefusal::EvaluatorNotFound`, which
+    /// `evaluator.rs` documents as fail-closed. Shipping the variant without
+    /// evaluation is therefore safe; R3's evaluation belongs to mission
+    /// `r2-and-r3-need-an-issuer-column-and-caveat-evaluation`.
+    ///
+    /// See `InvocationHashBind` for why `hex_id_32` is present: `cap_root_hash`
+    /// is a 32-byte digest, and without the adapter the emitter writes a
+    /// 64-hex string while the input form demands a 32-element array, so the
+    /// arm would reject the hex it produces.
+    ///
+    /// **The envelope discriminator is deliberately NOT settled here.** A2's
+    /// R10 allocates `0x1A`, but `payment.rs` already claims `0x1A` for
+    /// `PaymentCaveat`, so the allocation is blocked pending a maintainer
+    /// ruling. This crate's canonical form emits **string** type tags and no
+    /// discriminator byte, so the arm is independent of that decision — see
+    /// mission `the-delegate-caveat-and-its-discriminator-are-not-written`.
+    #[serde(rename = "revocation_authority")]
+    RevocationAuthority {
+        #[serde(with = "crate::hex_id_32")]
+        cap_root_hash: [u8; 32],
+        expires_at_unix_ms: u64,
+    },
 }
 
 /// A time window a caveat imposes on redemption.
@@ -434,6 +463,7 @@ pub enum CaveatName {
     Sharded,
     Payment,
     AssetBinding,
+    RevocationAuthority,
 }
 
 impl CaveatName {
@@ -468,6 +498,7 @@ impl CaveatName {
             Self::Sharded => "cipherocto/cap/v1/caveat/sharded",
             Self::Payment => "cipherocto/cap/v1/caveat/payment",
             Self::AssetBinding => "cipherocto/cap/v1/caveat/asset_binding",
+            Self::RevocationAuthority => "cipherocto/cap/v1/caveat/revocation_authority",
         }
     }
 
@@ -505,6 +536,7 @@ impl CaveatName {
             Self::Sharded => "sharded",
             Self::Payment => "payment",
             Self::AssetBinding => "asset_binding",
+            Self::RevocationAuthority => "revocation_authority",
         }
     }
 
@@ -541,6 +573,7 @@ impl CaveatName {
             "sharded" => Self::Sharded,
             "payment" => Self::Payment,
             "asset_binding" => Self::AssetBinding,
+            "revocation_authority" => Self::RevocationAuthority,
             _ => return None,
         })
     }
@@ -618,6 +651,25 @@ pub fn set_subsumes_with_registry<F: Fn(&str) -> bool>(
 #[allow(clippy::too_many_lines)]
 fn parent_caveat_implies(parent: &[Caveat], child: &Caveat) -> bool {
     match child {
+        // A delegation may only NARROW. The child must name the same
+        // `cap_root_hash` the parent names — a child that named a different
+        // capability would be granting authority the parent never held — and
+        // must expire no later than the parent. A parent with no
+        // `RevocationAuthority` implies none, so an attenuator cannot
+        // manufacture revocation authority for a capability that never
+        // carried it.
+        Caveat::RevocationAuthority {
+            cap_root_hash,
+            expires_at_unix_ms,
+        } => parent.iter().any(|p| {
+            matches!(
+                p,
+                Caveat::RevocationAuthority {
+                    cap_root_hash: p_hash,
+                    expires_at_unix_ms: p_expiry,
+                } if p_hash == cap_root_hash && *expires_at_unix_ms <= *p_expiry
+            )
+        }),
         Caveat::AmountMax(c) => parent
             .iter()
             .any(|p| matches!(p, Caveat::AmountMax(p) if dqa_cmp(*c, *p) <= 0)),
@@ -873,7 +925,18 @@ impl Caveat {
             | Self::RedemptionContext { .. }
             | Self::Sharded { .. }
             | Self::Payment(_)
-            | Self::AssetBinding(_) => None,
+            | Self::AssetBinding(_)
+            // `RevocationAuthority` carries an expiry, and it is deliberately
+            // NOT a redemption deadline. `expires_at_unix_ms` bounds how long
+            // the DELEGATION may revoke; the capability it is attached to is
+            // unaffected, and expiring the capability when the delegate's
+            // authority lapsed would deny a holder whose capability is still
+            // valid. It is also in milliseconds while `TimeBounds` is in
+            // seconds, so folding it in here would silently truncate it.
+            // R3's evaluation — including where the clock lives and which
+            // expiry caveat R3 reads — belongs to mission
+            // `r2-and-r3-need-an-issuer-column-and-caveat-evaluation`.
+            | Self::RevocationAuthority { .. } => None,
         }
     }
 
@@ -926,6 +989,7 @@ impl Caveat {
             Self::Sharded { .. } => CaveatName::Sharded,
             Self::Payment(_) => CaveatName::Payment,
             Self::AssetBinding(_) => CaveatName::AssetBinding,
+            Self::RevocationAuthority { .. } => CaveatName::RevocationAuthority,
         }
     }
 
@@ -1164,6 +1228,33 @@ impl Caveat {
                 serde_json::json!({
                     "type": "asset_binding",
                     "value": { "asset_id": hex::encode(b.asset_id) }
+                })
+            }
+            Caveat::RevocationAuthority {
+                cap_root_hash,
+                expires_at_unix_ms,
+            } => {
+                // Object envelope, for the same adjacently-tagged reason as
+                // `wrapped_only`: `Caveat` is adjacently tagged, so a
+                // struct-payload arm's input form expects an object under
+                // `value`, and a bare hex string here would parse under no
+                // input form at all.
+                //
+                // `cap_root_hash` is hex, matching the `hex_id_32` adapter the
+                // derived form uses. `expires_at_unix_ms` is emitted as a JSON
+                // number and NOT converted to seconds: `TimeBounds` is in
+                // seconds, but this field is the delegation's own expiry and is
+                // never folded into a redemption deadline, so truncating it here
+                // would lose sub-second precision for no reader.
+                //
+                // Digest-relevant: `caveat_body_hash` feeds the capability id,
+                // so this shape is frozen once it ships.
+                serde_json::json!({
+                    "type": "revocation_authority",
+                    "value": {
+                        "cap_root_hash": hex::encode(cap_root_hash),
+                        "expires_at_unix_ms": expires_at_unix_ms,
+                    }
                 })
             }
         };
@@ -1854,6 +1945,62 @@ mod tests {
         assert!(!set_subsumes(
             &parent,
             &[Caveat::InvocationHashBind(different)]
+        ));
+    }
+
+    #[test]
+    fn subsumes_revocation_authority_narrows_only() {
+        // A delegation may only narrow. Same capability, expiry no later than
+        // the parent's, is the only subsumed form.
+        let h = [0xab; 32];
+        let parent = vec![Caveat::RevocationAuthority {
+            cap_root_hash: h,
+            expires_at_unix_ms: 2_000,
+        }];
+        assert!(set_subsumes(
+            &parent,
+            &[Caveat::RevocationAuthority {
+                cap_root_hash: h,
+                expires_at_unix_ms: 2_000,
+            }]
+        ));
+        // Earlier expiry narrows.
+        assert!(set_subsumes(
+            &parent,
+            &[Caveat::RevocationAuthority {
+                cap_root_hash: h,
+                expires_at_unix_ms: 1_000,
+            }]
+        ));
+        // Later expiry WIDENS and is refused.
+        assert!(!set_subsumes(
+            &parent,
+            &[Caveat::RevocationAuthority {
+                cap_root_hash: h,
+                expires_at_unix_ms: 3_000,
+            }]
+        ));
+        // A different capability is authority the parent never held. This is
+        // the case that matters most: `cap_root_hash` may hold either a
+        // capability root or an ISSUER root covering every capability that
+        // issuer minted, so a child swapping a capability root for an issuer
+        // root would silently widen the delegation to the issuer's whole
+        // mint history. Equality is what refuses that.
+        assert!(!set_subsumes(
+            &parent,
+            &[Caveat::RevocationAuthority {
+                cap_root_hash: [0xcd; 32],
+                expires_at_unix_ms: 1_000,
+            }]
+        ));
+        // An attenuator cannot manufacture revocation authority for a
+        // capability that never carried it.
+        assert!(!set_subsumes(
+            &[Caveat::Vault([0x11; 32])],
+            &[Caveat::RevocationAuthority {
+                cap_root_hash: h,
+                expires_at_unix_ms: 1_000,
+            }]
         ));
     }
 

@@ -15,6 +15,17 @@ metadata:
 
 ## Status
 
+**Partly landed 2026-12-06.** The **variant half is done**: `Caveat::RevocationAuthority`
+exists in `crates/octo-cap-macaroon/src/caveat/mod.rs` with its `hex_id_32`
+serde form, its `canonical_ser` arm, its `CaveatName` mirror, its `time_bounds`
+classification, its `parent_caveat_implies` narrowing rule, and its coverage in
+`tv_cf_hex_arm_acceptance.rs`. All five `tv_cf_*` vectors are green with the new
+arm, including the `tv_cf_23` sentinel, which means the arm's canonical encoding
+is **covered rather than merely declared**. **The discriminator half is blocked**
+— see finding 5 below, which this mission's own scoping pass found: `0x1A` is
+already claimed by `PaymentCaveat`. AC12 covers both halves, so it stays
+unchecked.
+
 Open. Created by RFC-0957-A2's **Condition 2** ("the discriminator allocation in
 RFC-0965's table") and **Condition 2a** (its R9/R10 row) when that RFC was
 accepted on 2026-12-06. The two conditions name the same work, so this is one

@@ -58,7 +58,7 @@ use octo_cap_macaroon::{
 ///
 /// This literal is the comparison target for `tv_cf_22`, which derives the
 /// same set from `canonical_ser` itself.
-const HEX_RENDERING_ARMS: [&str; 11] = [
+const HEX_RENDERING_ARMS: [&str; 12] = [
     "AmountMax",
     "InvocationHashBind",
     "AskBinding",
@@ -70,6 +70,7 @@ const HEX_RENDERING_ARMS: [&str; 11] = [
     "RedemptionContext",
     "AssetBinding",
     "Payment",
+    "RevocationAuthority",
 ];
 
 /// A constructible arm under test.
@@ -157,6 +158,14 @@ fn arms() -> Vec<ArmCase> {
             caveat: Caveat::AssetBinding(AssetBinding {
                 asset_id: [0x66u8; 32],
             }),
+            canonical_round_trips: true,
+        },
+        ArmCase {
+            name: "revocation_authority",
+            caveat: Caveat::RevocationAuthority {
+                cap_root_hash: [0xAAu8; 32],
+                expires_at_unix_ms: 1_700_000_000_000,
+            },
             canonical_round_trips: true,
         },
         // The last remaining asymmetric arm. It round-trips now that the
@@ -580,6 +589,16 @@ fn tv_cf_24_fixed_width_arms_round_trip_and_still_accept_the_legacy_array_form()
                     // `serde_epoch` writes a decimal STRING, not a number.
                     "registry_snapshot_epoch": "1",
                     "nonce": id_val,
+                }
+            }),
+        ),
+        (
+            "revocation_authority",
+            serde_json::json!({
+                "type": "revocation_authority",
+                "value": {
+                    "cap_root_hash": id_val,
+                    "expires_at_unix_ms": 1_700_000_000_000u64,
                 }
             }),
         ),

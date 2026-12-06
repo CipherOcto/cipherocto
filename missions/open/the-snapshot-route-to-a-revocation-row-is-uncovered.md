@@ -1,6 +1,6 @@
 ---
 name: the-snapshot-route-to-a-revocation-row-is-uncovered
-description: "RFC-0957-A2's D12 and R18 record that a snapshot install is a second route to the same revocation row. R13a covers DELETE, TRUNCATE and DROP but not a snapshot-borne INSERT, and the registry has no public path that installs a snapshot segment into a live reader — the tree records this as blocked under TODO(mission 0977b). A revocation could be installed without passing the checks the WAL tail applies. Created by RFC-0957-A2's Condition 2a."
+description: "RFC-0957-A2's D12 and R18 record that a snapshot install is a second route to the same revocation row. R13a covers DELETE, TRUNCATE and DROP but not a snapshot-borne INSERT. The install path exists and is public, and the substrate already satisfies R18's shadow half on the real revocation_events DDL — but the adapter trait has a peer-binding form of the WAL apply and no snapshot counterpart, so a snapshot set is bound to no peer and its rows skip the apply-time checks a WAL-tail row passes. Created by RFC-0957-A2's Condition 2a."
 metadata:
   node_type: mission
   type: implementation
@@ -15,12 +15,13 @@ metadata:
 
 ## Status
 
-Open, but **the mission's premise is stale and its central question is now
-answered** (2026-12-06). See "Scoped against the tree" below: the snapshot route
-**exists**, it is **proven**, and **neither half of R18 needs implementing** —
-the substrate already satisfies the shadow half and read-time verification
-already satisfies the other. What remains is a proof against
-`revocation_events` specifically, and a separate anomaly the probes surfaced.
+Open, and **its premise is stale in one direction while its central question is
+answered in the other** (2026-12-06). The snapshot route **exists** and is
+**proven**; the substrate already satisfies R18's **shadow** half, on the real
+`revocation_events` DDL. But the **verification** half is **not** satisfied by
+construction, as this mission first recorded — the install path has no
+peer-binding counterpart to `apply_wal_entry_from`. **So R18 needs implementing
+on the verification side**, which is the opposite of the earlier conclusion.
 
 Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
 2026-12-06. AC10 is unchecked and depends on this.
@@ -40,10 +41,11 @@ R18 states the requirement: a revocation row that arrives by snapshot install
 MUST be verified exactly as one that arrives over the WAL tail, and a snapshot
 MUST NOT remove or shadow a revocation row the reader already holds.
 
-The registry cannot satisfy R18 today, for a reason that is not its own: **there
-is no public path that installs a snapshot segment into a live reader.** The tree
-records this as blocked under `TODO(mission 0977b)`, and the blocked reason names
-RFC-0978's R13.
+The registry cannot satisfy R18's **verification** half today, and the reason is
+not the registry's: **the install path takes no peer.** The tree used to record
+this whole route as blocked under `TODO(mission 0977b)` on the grounds that no
+public path existed — that is false, and TV-0977-9 no longer says it. The route
+is open, and what it lacks is the peer binding the WAL path has.
 
 ## A note on R18's two halves
 
@@ -81,16 +83,33 @@ install is a **merge, not a replace**. **So R18's shadow half is already
 satisfied by the substrate**, and a revocation row a snapshot could remove — a
 capability that revives — is not reachable by this route.
 
-**4. R18's verification half adds nothing, which confirms the mission's own
-suspicion.** Verification is at **read** time (R7, R8): `is_revoked` reads the
-row and `attribution()` checks it, and neither knows how the row arrived. A
-snapshot-installed row is therefore verified identically to a WAL-tail row **by
-construction**. There is no separate arrival-time check to add.
+**4. R18's verification half was recorded as adding nothing — that is WRONG,
+and the reason is structural.** The reasoning was that verification is at
+**read** time (R7, R8), so a snapshot-installed row is verified identically to a
+WAL-tail row **by construction**. That conflates read-time verification with
+_all_ the checks a WAL-tail row passes. A WAL-tail row also passes **apply-time**
+checks: RFC-0978's R15 integrity check and the R19/R24 binding of a writer's
+epoch to the peer that established it.
 
-**Taken together: R18 may not need implementing at all.** Both halves hold
-already — one by the substrate, one by construction. The mission's third item
-("restate R18 if it adds nothing") is therefore the live one, and R18 should be
-restated rather than implemented for its own sake.
+**The adapter trait has a peer-binding form of the WAL apply and no snapshot
+counterpart.** `apply_wal_entry_from(peer, entry)` exists, and its default
+**refuses** with `PeerBindingUnsupported` — an adapter that cannot bind an epoch
+says so rather than applying the entry anyway. **There is no
+`install_snapshot_from`.** `install_snapshot(set)` takes **no peer**, so nothing
+binds a snapshot set to the peer that supplied it, and the set's `writer_epoch`
+field is data the caller supplies rather than a fact the reader establishes.
+Every call site in the tree passes a set and nothing else.
+
+**So a snapshot install is a route to a revocation row that skips the
+apply-time checks entirely**, which is exactly the exposure D12 names. R18's
+verification half is **not** vacuous, and it is **not** satisfied by
+construction.
+
+**Taken together: R18's shadow half holds already, and its verification half
+does not.** The shadow half is satisfied by the substrate. The verification
+half is a real, unmet requirement with a structural cause, so the mission's
+third item ("restate R18 if it adds nothing") is answered: **R18 adds something,
+and should not be restated away.**
 
 **5. The advertised cut REGRESSES, and that is a real anomaly.** After
 re-installing the older set, the reader holds a row from cut 6 while advertising
@@ -142,26 +161,36 @@ meant a **Layer A → Layer C** dev-dependency, which inverts the layer model.
 `octo-storage-core` already depends on the engine, so the question is asked
 there without piercing the newtype.
 
-**AC10 is still not checked, and the reason has narrowed.** The table is the real
-DDL but it is created by the test rather than by the registry's migration
-runner, and the rows are inserted by SQL rather than through
-`StoolapHolderRegistry::revoke`. What remains is the same proof driven through
-the registry — which needs `table_id_for_name` reachable from
-`octo-ident-storage`, and that is a substrate API decision rather than a
-missing test.
+**AC10 is still not checked, but the reason has changed and it is no longer the
+registry-driven proof.** The shadow half is demonstrated on the real DDL, so
+"demonstrated on a plain table" is withdrawn. **What blocks the verification
+half is the missing `install_snapshot_from`**, which is a trait-surface gap in
+`octo-sync` rather than a substrate API decision: closing it means deciding what
+a peer-bound snapshot install must refuse, and that is design work in RFC-0978's
+territory, not a test to write. The registry-driven proof remains separately
+blocked on `table_id_for_name`, and is now the **lesser** of the two.
 
 ## What this mission must do
 
-1. Give the registry a public path that installs a snapshot segment into a live
-   reader, or record why it cannot have one.
-2. Extend R13a's coverage to a snapshot-borne `INSERT`.
-3. Settle whether R18's verification half adds anything beyond R7 and R8, and
-   restate R18 if it does not.
+1. ~~Give the registry a public path that installs a snapshot segment into a
+   live reader, or record why it cannot have one.~~ **DONE — the path exists and
+   is public**, and TV-0977-9 no longer claims otherwise.
+2. ~~Extend R13a's coverage to a snapshot-borne `INSERT`.~~ **Unnecessary**, on
+   the evidence: the route cannot remove or shadow a held row, cannot be
+   stitched across cuts, and the unique index survives an install.
+3. ~~Settle whether R18's verification half adds anything beyond R7 and R8.~~
+   **SETTLED — it does**, and the cause is structural: there is no
+   `install_snapshot_from` to bind a set to the peer that supplied it.
+4. **NEW, and now the live item: decide what a peer-bound snapshot install must
+   refuse.** The WAL path's `apply_wal_entry_from` refuses by default with
+   `PeerBindingUnsupported`; the snapshot path needs the same shape, and what it
+   must refuse is a question for RFC-0978, not for this crate.
 
 ## Acceptance
 
 - A revocation row arriving by snapshot passes exactly the checks a WAL-tail row
-  passes.
+  passes. **NOT MET** — the install path has no peer binding, so it skips the
+  apply-time checks a WAL-tail row passes.
 - A snapshot can neither remove nor shadow a revocation row the reader already
   holds.
 - D12 is discharged, or re-recorded with the remaining exposure stated.

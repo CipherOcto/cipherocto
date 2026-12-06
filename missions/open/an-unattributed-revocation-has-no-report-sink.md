@@ -32,8 +32,16 @@ the remaining defence, and it is not optional.
 **But R19 names no destination, does not say whether the report fires per read or
 once per row, and bounds nothing.** Three gaps follow:
 
-- Nothing in the tree consumes an attribution for reporting; `attribution()`
-  returns a value and nothing acts on it.
+- **Every caller of `revocation_event` discards the attribution.**
+  `crates/octo-ident-storage/src/holder_registry.rs:511` is `is_revoked`, which
+  calls `revocation_event` and keeps only `.is_some()` — so the attribution is
+  computed and thrown away on the hot path, and the signature verification behind
+  it runs on every revocation check for nothing. The only other caller in the tree
+  is a test (`crates/octo-ident-storage/tests/revocation_proofs.rs:920`). The two
+  other `revocation_event` implementations in the tree
+  (`crates/quota-router-core/src/ingress/capability_verifier.rs:261` and
+  `crates/quota-router-core/src/ingress/authenticator.rs:463`) are **test doubles
+  that return `Ok(None)`**, so they neither consume nor exercise it.
 - "MUST NOT serve the capability as though the revocation were ordinary" is
   undefined — the only serve semantics in the tree is `lookup_active` refusing.
 - With D6 recording that nothing bounds the number of **distinct** capabilities
@@ -43,6 +51,14 @@ once per row, and bounds nothing.** Three gaps follow:
 **A MUST with no destination is not a defence, and RFC-0957-A2 does not claim it
 is one.** AC11 records that the sink, the trigger and the bound are part of the
 criterion, not an implementation detail.
+
+**The discarded attribution is also a cost question, not only a reporting gap.**
+Because `is_revoked` computes the attribution and drops it, every revocation
+check pays for rebuilding the record and verifying the signature. This mission
+should say whether the report path reuses that computation or whether the two
+should be separated — an attribution that is computed, discarded, and then
+recomputed to report is wasted work on the path that decides whether a capability
+is live.
 
 ## What this mission must do
 

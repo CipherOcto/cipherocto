@@ -192,6 +192,8 @@ pub struct AdvertisementStore {
     heard: Mutex<BTreeSet<WriterEpoch>>,
     /// Where the record is persisted, when it is.
     path: Mutex<Option<PathBuf>>,
+    /// Serializes the file write. See [`AdvertisementStore::persist`].
+    persist_lock: Mutex<()>,
 }
 
 impl AdvertisementStore {
@@ -216,6 +218,7 @@ impl AdvertisementStore {
             retired: Mutex::new(BTreeSet::new()),
             heard: Mutex::new(BTreeSet::new()),
             path: Mutex::new(Some(path.clone())),
+            persist_lock: Mutex::new(()),
         };
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -259,7 +262,19 @@ impl AdvertisementStore {
     /// The temporary file is written and synced **before** the rename, so a
     /// crash leaves either the old record or the new one and never a
     /// half-written file that would decode as a shorter advertisement.
+    ///
+    /// **The whole write is serialized**, snapshot included. The temporary name
+    /// is derived from the target, so two concurrent writers would otherwise
+    /// share one temporary file: one could truncate it while the other was
+    /// writing, and the later rename could publish a snapshot that lacks a
+    /// record the other had already added. That last one matters most — a
+    /// record that is written down and then overwritten by an older snapshot is
+    /// an advertisement this node answered from and cannot keep, which is the
+    /// one thing this store exists to prevent.
     fn persist(&self) -> Result<(), PersistError> {
+        // Taken before the state locks and held across the file I/O, so a
+        // snapshot cannot be taken and then published after a newer one.
+        let _writing = self.persist_lock.lock();
         let path = {
             let guard = self.path.lock();
             match guard.as_ref() {
@@ -510,6 +525,8 @@ pub fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     fn peer(seed: u8) -> SyncPeerId {
@@ -889,5 +906,51 @@ mod tests {
         // "Now" is earlier than the record's instant: the age is zero, not a
         // wrapped huge number, and not a negative one.
         assert!(store.get_live(7, 1_000, 1_000).is_some());
+    }
+
+    /// Concurrent recordings must all reach the file.
+    ///
+    /// The write is serialized for this: the temporary file's name is derived
+    /// from the target, so unsynchronized writers would share it, and the last
+    /// rename could publish a snapshot taken before another thread's record
+    /// landed. That is an advertisement this node answered from and could not
+    /// keep — the failure this store exists to prevent.
+    #[test]
+    fn concurrent_recordings_all_reach_the_record() {
+        const WRITERS: u64 = 8;
+        const PER_WRITER: u64 = 16;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("advertisements");
+        let store = Arc::new(AdvertisementStore::open(&path).unwrap());
+
+        std::thread::scope(|scope| {
+            for writer in 0..WRITERS {
+                let store = Arc::clone(&store);
+                scope.spawn(move || {
+                    for n in 0..PER_WRITER {
+                        // Each writer owns its own epoch, so no recording is
+                        // contested and every one is admissible.
+                        let epoch = writer * 1_000 + n + 1;
+                        store
+                            .record(epoch, tip(epoch), peer(writer as u8 + 1), false, true, 0)
+                            .expect("every writer's advertisement is admissible");
+                    }
+                });
+            }
+        });
+
+        // A new process reading the file back must find every one of them.
+        let reopened = AdvertisementStore::open(&path).expect("the record is read back");
+        for writer in 0..WRITERS {
+            for n in 0..PER_WRITER {
+                let epoch = writer * 1_000 + n + 1;
+                assert_eq!(
+                    reopened.get(epoch).map(|ad| ad.writer_lsn.get()),
+                    Some(epoch),
+                    "writer {writer}'s advertisement at epoch {epoch} was lost"
+                );
+            }
+        }
     }
 }

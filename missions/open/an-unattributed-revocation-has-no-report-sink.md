@@ -112,6 +112,20 @@ dependency that could carry one. **So the destination is an architecture
 decision — which crate owns an operator channel, and at which layer — and not a
 choice among options that exist.**
 
+> **Corrected 2026-12-06 — the last two sentences are false, and the correction
+> narrows the decision.** `octo-ident-storage` **does** declare a dependency
+> that could carry an operator channel: `tracing.workspace = true`, at
+> `Cargo.toml:63`. The crate declares it and **uses it nowhere** — zero
+> references in the whole crate, no feature gate that could use one — so the
+> finding's own grep was right that nothing emits, and wrong that nothing could.
+> **So the destination is not "an architecture decision among options that do not
+> exist"**: the emitting dependency is already declared at Layer C, and what is
+> missing is a decision to use it and a bound on what it may carry. The bound
+> remains the hard part and is still item 3's — it cannot be settled
+> independently of the sibling mission's admission bound. The unused declaration
+> is a defect in its own right and is filed as
+> `three-crates-declare-tracing-and-use-it-nowhere`.
+
 **4. The bound cannot be settled independently of AC13.** D6 records that nothing
 bounds distinct capabilities revoked, and the mission's item 3 wants a bound "in
 total". A total bound on reports is only meaningful alongside a bound on rows:

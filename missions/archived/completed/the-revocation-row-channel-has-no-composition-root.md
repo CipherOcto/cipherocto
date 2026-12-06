@@ -33,8 +33,11 @@ Open. Created by RFC-0957-A2's **Condition 2** when that RFC was accepted on
 2. **A node that cannot sync refuses authoritative answers.**
    `open_unsynced_registry` builds a registry answering `Unknown`, so
    `authoritative_record()` yields nothing. **R16 is enforceable** — and the
-   remaining exposure is named: a caller that bypasses the root, such as the
-   wallet node's injected registry, still answers `Authoritative`.
+   remaining exposure is named: a caller that bypasses the root still gets a
+   registry that answers `Authoritative`. **No code outside tests constructs a
+   registry today** (checked: the wallet node's `sample_registry` and the
+   wallet's two `open_in_memory` sites are inside `#[cfg(test)]`), so nothing
+   violates R16 through them now.
 3. **AC1's measurement is made at the mechanism's level and not beyond it.**
    `a_revocation_on_one_node_reaches_the_other_through_the_composed_root`
    measures the delivery inside the thirty-second window over two in-process

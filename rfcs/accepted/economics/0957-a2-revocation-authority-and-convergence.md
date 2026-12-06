@@ -1024,8 +1024,12 @@ is honest; a change that claims AC1 on the strength of AC6 is not.
       the root**: `StoolapHolderRegistry::open_file` and `from_database` still
       answer `Authoritative`, because a registry that replicates nothing has no
       writer to be behind — so R16 is enforceable only for nodes composed
-      through the root, and the wallet node's injected registry is the caller
-      that must be moved onto it.
+      through the root. **No code outside tests constructs a registry today**
+      (checked, not assumed: the wallet node's `sample_registry` and the
+      wallet's two `open_in_memory` sites are all inside `#[cfg(test)]`, and the
+      first is documented as "a test double, not a deployment component"), so
+      no node violates R16 through them **now**. The exposure is that a future
+      caller could, and the root is the constructor that prevents it.
 - [ ] **AC8 (R11a).** **A capability is revoked at most once, by RFC-0977's
       F2.1 mechanism.** The criterion is met when a second revoke of the same
       capability **reuses the first event row's `revoked_at_millis_unix` and

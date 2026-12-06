@@ -22,8 +22,8 @@ mission and `nothing-composes-a-sync-session-and-a-holder-registry` both named.
 That mission's criteria are discharged by the same root, as the relationship
 section requires of whoever lands first.
 
-Open. Created by RFC-0957-A2's **Condition 2** when that RFC was accepted on
-2026-12-06. AC1 and AC7 are both unchecked and both depend on this.
+**The status this mission carried before the root landed, kept as the record:**
+created by RFC-0957-A2's **Condition 2** on 2026-12-06, with AC1 and AC7 unchecked.
 
 **What landed against the three items.**
 
@@ -183,3 +183,31 @@ while the other's criteria are unchecked.**
 - RFC-0957-A1 — the G4 convergence metric AC1 is measured against
 - RFC-0977 — the propagation model, and its Rule F7 on authoritative answers
 - RFC-0978 — the replicated apply contract the channel runs over
+
+## Superseded by the landing — which present-tense claims above are now false
+
+This section is appended rather than inserted, so the record of what the mission
+was filed against stays readable and no baselined lint finding shifts. **The
+Status block above is the authority; four claims in the body describe the tree
+before `composition.rs` existed and are false of it now.**
+
+1. **"Nothing composes it"** and **"no composition root opens the registry's
+   file with the sync"** — `open_replicating_registry` does exactly that, and the
+   row channel is the session's.
+2. **"No production crate depends on both halves today"** and **"the two sets do
+   not intersect"** — `octo-network` now declares `octo-ident-storage`, the one
+   downward edge this mission said was needed, with its rationale in the
+   manifest.
+3. **"R16 is violated by every node"** — R16 is now enforceable rather than
+   unmet: a node that cannot sync answers `Unknown` and never yields an
+   authoritative record. The remaining exposure is narrower and is named in the
+   Status block — a caller that bypasses the root still gets a fail-open
+   registry, and no code outside tests does that today.
+4. **"AC1 is unmet"** — the mechanism half is measured over two composed nodes
+   in one process. The **configured-peer-set** half remains unmeasured, and an
+   unmeasured metric is `null`, never `0`; AC1 stays unchecked for that reason
+   alone.
+
+The scoping in §Scoped against the tree is **not** withdrawn — it is what chose
+`octo-network` as the owner, and the layer argument it made is the argument the
+manifest now carries. What is withdrawn is the present tense.

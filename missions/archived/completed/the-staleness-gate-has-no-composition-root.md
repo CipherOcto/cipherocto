@@ -23,9 +23,9 @@ the same root: `nothing-composes-a-sync-session-and-a-holder-registry` and
 and neither referenced this one. All three are closed by the one root, which is
 what all three said had to happen.
 
-Open. The mechanism is complete and unwired. This mission records what a
-composition has to decide, because the decisions are deployment policy and not
-code.
+**The status this mission carried before the root landed, kept as the record:**
+the mechanism was complete and unwired, and the mission recorded what a
+composition had to decide. Every present-tense claim below predates the root.
 
 **The three decisions, as settled.**
 
@@ -165,3 +165,24 @@ advertisement record and silently answer `Unknown` for every hold.
       asserts `Unknown`; it is **mutation-checked** — making the no-advertisement
       branch claim authority fails it. The same test then records the tip and
       asserts the comparison survives a restart.
+
+## Superseded by the landing — which present-tense claims above are now false
+
+This section is appended rather than inserted, so the record of what the mission
+was filed against stays readable and no baselined lint finding shifts. **The
+Status block above is the authority; three claims in the body describe the tree
+before `composition.rs` existed and are false of it now.**
+
+1. **"The gate is built end to end and has no production entry point"** — the
+   entry point is `open_replicating_registry`, and it is the only constructor
+   that yields a registry carrying the source.
+2. **"Nothing constructs any of it outside a test"** — the composition root
+   constructs the session, the advertisement store, the freshness source and the
+   registry in one call, outside any test.
+3. **"So the gate fails open"** — true of a registry built without a source, and
+   the root no longer builds one. `open_unsynced_registry` is the deliberate
+   exception: it answers `Unknown`, which is never authoritative.
+
+The finding those claims carried is **not** withdrawn — the three decisions it
+named are the three the root settled, and §The three decisions, as settled is the
+record of how. What is withdrawn is the present tense.

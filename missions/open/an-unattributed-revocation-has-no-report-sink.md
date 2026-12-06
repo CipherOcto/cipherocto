@@ -98,16 +98,16 @@ gave (`:530`) no longer names the call it described: `is_revoked` is now at
 `:579` and answers from presence alone. The finding is kept because the
 correction is the record; it is not a live item.
 
-**2. `LookupAnswer` has no field to carry the attribution, so R19's "MUST NOT
-serve the capability as though the revocation were ordinary" cannot be expressed
-today.** `LookupAnswer` (`crates/octo-cap-macaroon/src/holder_registry.rs:88-93`)
-carries exactly two fields: `record: Option<HolderRecord>` and
-`staleness: Staleness`. A revoked capability answers
-`LookupAnswer::with(None, staleness)` — **the same shape as "no record exists"**
-(`:416`). A caller cannot distinguish "this capability is revoked and I can name
-the revoker" from "revoked and I cannot" from "there is no such capability",
-because the type does not carry the distinction. Item 4 of this mission is
-therefore **a type change to a Layer B struct**, not a serve-path tweak.
+**2. `LookupAnswer` had no field to carry the attribution, so R19's "MUST NOT
+serve the capability as though the revocation were ordinary" could not be
+expressed when this was written.** `LookupAnswer`
+(`crates/octo-cap-macaroon/src/holder_registry.rs:88-93`) **carried** exactly
+two fields: `record: Option<HolderRecord>` and `staleness: Staleness`. A
+revoked capability answered `LookupAnswer::with(None, staleness)` — **the same
+shape as "no record exists"** (`:416`). A caller could not distinguish "this
+capability is revoked and I can name the revoker" from "revoked and I cannot"
+from "there is no such capability". **SUPERSEDED by §4 below, which added
+`revoked: bool`; the attribution is still deliberately absent from the answer.**
 
 **3. There is no sink of any kind in `octo-ident-storage`, so the destination is
 not merely unnamed — nothing exists to name.** A grep for `tracing::`, `audit`,

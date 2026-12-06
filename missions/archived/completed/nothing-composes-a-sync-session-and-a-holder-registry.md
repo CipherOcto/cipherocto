@@ -54,7 +54,7 @@ which R30 requires the reader to consume — blocked every entry behind them. A
 revocation could not be delivered at all through a composed node. The session
 now consumes such an entry and continues, which is what R27 and R30 require.
 
-**What this does not claim.** No deployed node calls the root yet: the gates
+**What this does not claim.** No node outside tests calls the root yet: the gates
 compose two in-process nodes, and the sibling mission's G4 measurement is
 therefore a mechanism latency over two nodes in one process, not a measurement
 of a configured peer set.
@@ -166,3 +166,33 @@ decision with an RFC behind it, and choosing where a node's data directory
 lives, which is deployment. Doing it inside the gate's mission would have
 smuggled a layering decision into a change that is otherwise tree-local and
 provable.
+
+## Superseded by the landing — which present-tense claims above are now false
+
+This section is appended rather than inserted, so the record of what the mission
+was filed against stays readable and no baselined lint finding shifts. **The
+Status block above is the authority; four claims in the body describe the tree
+before `composition.rs` existed and are false of it now.**
+
+1. **"Nothing in the tree calls it outside a test"** — `open_replicating_registry`
+   calls `octo_sync::freshness::for_session` and hands the result to the registry,
+   in one constructor that cannot omit it.
+2. **"No production crate depends on both halves today, so the whole composition
+   is one new dependency edge"** — the root needed **two** downward edges,
+   `octo-ident-storage` and `octo-storage-core`, and the Status block records
+   both. The layer argument this item made is unchanged and is what the manifest
+   now carries; the count is what moved.
+3. **"It is what every production node does today, because no production node has
+   a freshness source to consult"** — no node outside tests builds a registry at
+   all, and the root's registry always carries a source. `open_unsynced_registry`
+   is the deliberate exception and answers `Unknown`, which is never
+   authoritative.
+4. **"The gate fails open, and that is deliberate"** — still true of a registry
+   built without a source, and the root no longer builds one. What the item said
+   nothing in the tree could do — distinguish a replicating node from a
+   non-replicating one at composition time — is exactly what the two constructors
+   now do.
+
+The scoping in §Why this is not a one-line change is **not** withdrawn: the three
+decisions it named are the three the root settled, and the acceptance criteria
+are discharged there. What is withdrawn is the present tense.

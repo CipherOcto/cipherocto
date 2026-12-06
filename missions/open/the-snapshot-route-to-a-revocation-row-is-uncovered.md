@@ -242,8 +242,9 @@ no origin, while the WAL path takes all three.
 `octo-storage-core` and `octo-ident-storage`, and the `MockAdapter` in
 `octo-sync/src/test_util.rs`, which is gated on
 `#[cfg(any(test, feature = "test-util"))]`. **No code outside tests installs a
-snapshot**, consistent with the standing record that no composition root wires
-the row channel. So no capability can be denied by this route today. **What is
+snapshot**, re-checked 2026-12-06. The standing record that no composition root
+wires the row channel is **now false** — `open_replicating_registry` wires it —
+so the exposure stays latent for the install path alone. **What is
 actionable is the ordering: the install path must gain an origin check before
 snapshot catch-up is wired, not after** — wiring it first would make the gap
 live, and the gap is one an adversary can satisfy.
@@ -312,8 +313,8 @@ than assumed either way, and closing it is item 5.
 
 - RFC-0957-A2 §3.4 (R13a), §3.5 (R18), §4 (D12), §5 (AC10), §10 Condition 2a
 - RFC-0978 — R12 (the append-only refusal) and R13 (the snapshot install path)
-- `crates/octo-ident-storage/tests/revocation_proofs.rs` — the blocked vector under
-  `TODO(mission 0977b)`
+- `crates/octo-ident-storage/tests/revocation_proofs.rs` — TV-0977-9, the vector
+  that used to record this route as blocked, and no longer does
 - The sibling mission
   `the-snapshot-install-path-has-no-origin-check-and-rfc-0978-must-amend` — **the
   owner of this mission's items 4 and 5**, created from the finding recorded in

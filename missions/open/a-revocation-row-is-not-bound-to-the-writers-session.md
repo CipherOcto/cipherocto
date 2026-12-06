@@ -101,7 +101,7 @@ a peer's. The state machine's `transport_keys_root` **for this peer** names a ro
 no code derives. **What is per-peer is the HMAC's message, not its key**:
 `summary_hmac` computes `HMAC-BLAKE3(transport_key, summary_body || node_id)`, so a
 summary cannot be replayed as another node's while the key authenticates mission
-membership. RFC-0862 carries the correction as v1.20.1, and it deliberately does
+membership. RFC-0862 carries the correction, and it deliberately does
 **not** resolve which side is normative — correcting the prose to per-mission would
 encode the security property this mission exists to decide. The gate
 `the_transport_key_is_per_mission_and_not_per_node` pins the implemented fact in
@@ -152,7 +152,7 @@ per-mission or per-peer. A writer-bound check has to say which.
    the establishing peer, and say what happens under relay.
 3. Settle RFC-0862's transport-key scope. **Partly discharged 2026-12-06:** the
    contradiction is verified against the code and RFC-0862 now records the
-   implemented fact (v1.20.1). What remains is the **normative** decision — whether
+   implemented fact. What remains is the **normative** decision — whether
    the hierarchy should be per-mission or per-peer — which decides whether R17 can
    be satisfied at all.
 4. Re-state R17 against the amended substrate, and discharge D1 and D10.

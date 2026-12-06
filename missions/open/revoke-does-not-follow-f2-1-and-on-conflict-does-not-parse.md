@@ -1,6 +1,6 @@
 ---
-name: revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness
-description: "RFC-0957-A2's R11a follows RFC-0977's Rule F2.1, but the writer's revoke() does not: it reuses nothing and pattern-matches the error text, swallowing a violation of any uniqueness constraint. Worse, in-tree comments record that the substrate's execute returns Ok(1) on a successful INSERT and never Err even when the PK collides, and that its parser rejects the ON CONFLICT form F2.1 mandates — so the swallow may never fire and a second revoke may write a second row. This mission settles the substrate's behaviour first, then fixes revoke(). Created by RFC-0957-A2's Condition 2a."
+name: revoke-does-not-follow-f2-1-and-on-conflict-does-not-parse
+description: "RFC-0957-A2's R11a follows RFC-0977's Rule F2.1, and the writer's revoke() still does not: it reuses nothing, so a second revoke of the same capability is not byte-identical. The substrate question this mission was created to settle is settled by execution — a unique-index collision is reported as a structured UniqueConstraint, so one row per capability IS enforced — and the error-text match that swallowed any uniqueness violation is closed. The conflict-tolerant insert F2.1 mandates cannot be written at all, because ON CONFLICT does not parse on the pinned engine. What remains is the reuse, and the decision that goes with it. Created by RFC-0957-A2's Condition 2a."
 metadata:
   node_type: mission
   type: implementation
@@ -11,7 +11,7 @@ metadata:
     - RFC-0977
 ---
 
-# Mission `revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness` v1.0
+# Mission `revoke-does-not-follow-f2-1-and-on-conflict-does-not-parse` v1.0
 
 ## Status
 
@@ -20,6 +20,14 @@ Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
 chosen** — and it has been, by executing against the pinned engine rather than
 by reading it. Two of the three halves of the divergence are now closed; the
 **reuse** half is still open and is what keeps this mission open.
+
+**The mission was renamed 2026-12-06**, from
+`revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness`. The
+old slug's second clause is **false of the tree**: the substrate does enforce
+uniqueness on `cap_root_hash`. The slug is not kept, because a mission's name is
+the first thing a reader sees and a path is not the place to leave a claim the
+tree has answered. Its two references — this file and RFC-0957-A2's §10 mission
+table — are updated.
 
 ## The gap
 
@@ -82,7 +90,12 @@ by `attribution()`'s `address_matches()` check, and such rows are not
 deduplicated by either constraint. R11 should say what actually enforces
 idempotence.
 
-## The substrate question, which comes first
+## The substrate question, which came first — SUPERSEDED by the section above
+
+**Every conditional in this section is now answered, and none of its conclusions
+is live.** It records the doubt as it stood before the probe, and it is kept
+because it is the reason the probe was needed. Read the section above for the
+answer; read this one only for why the question arose.
 
 Two in-tree comments put both halves of R11a in doubt:
 
@@ -114,9 +127,11 @@ withdraws any claim that the constraint is enforced.
    collision and writes a second row; it **does** report a unique-index collision
    as a structured `UniqueConstraint` naming the index; and `ON CONFLICT` does
    not parse. See the section above.
-2. If the constraint is **not** enforced, make `revoke()` write in a way that
+2. ~~If the constraint is **not** enforced, make `revoke()` write in a way that
    cannot produce a second row — a select-then-write like `octo-reputation`'s, not
-   a conflict-tolerant insert the parser may reject.
+   a conflict-tolerant insert the parser may reject.~~ **MOOT 2026-12-06** — the
+   constraint **is** enforced, so the select-then-write this item proposed is not
+   needed for correctness.
 3. If it **is** enforced, make the second revoke reuse the first row's timestamp
    and signature so the write is byte-identical, per F2.1. **STILL OPEN.** The
    reuse is the half this mission has not done. The conflict-tolerant insert
@@ -133,8 +148,8 @@ withdraws any claim that the constraint is enforced.
    **A primary-key collision is deliberately NOT treated as a no-op**, because
    `event_id` is the content address and a PK collision would mean the same
    revocation was written twice under one key — the defect R11 is about, and
-   the one case that must not be masked. All 22 `revocation_proofs` vectors
-   still pass, including `tv_0977_7`.
+   the one case that must not be masked. The `revocation_proofs` vectors pass,
+   including `tv_0977_7` (25 today).
 5. ~~Re-state D6's per-capability half and R11's demonstrated-behaviour claim
    against the answer.~~ **DONE 2026-12-06**, in RFC-0957-A2's A2.20. R11's
    **stated mechanism** is withdrawn and its **requirement** is not: the PK
@@ -180,19 +195,25 @@ quietly turn this proof into a gate that cannot fail.
 ## Acceptance
 
 - A test demonstrates that a second revoke of the same capability leaves **one**
-  row. **The substrate half is now confirmed**: the unique index refuses the
-  second row. What remains is the writer's half — `revoke()` must not treat that
-  refusal as a no-op by matching error text, and must not report success for a
-  write that did not happen.
+  row. **The substrate half is confirmed**: the unique index refuses the second
+  row. **The writer's reporting half is closed**: it matches the variant and the
+  index name, and reports a conflicting row as `RevocationKeyConflict` rather
+  than as a success. **What remains is F2.1's reuse** — `revoke()` still reuses
+  nothing.
 - A duplicate `event_id` leaves one row, the state unchanged, and no error.
   **MET** — `tv_0977_7`, and the equal-arm of the read-back.
 - A **different** revocation of the same capability is reported as a key
   conflict, writes no row, and leaves the first row standing. **MET** —
   `a_different_revocation_of_the_same_capability_is_a_key_conflict`, which is
   mutation-checked.
-- No code path recognises a duplicate by matching error text.
-- AC8 and TV-0957-A2-3 are checked.
-- D6's per-capability half is restated against the settled answer.
+- No code path recognises a duplicate by matching error text. **MET** —
+  `revoke()` matches `Error::UniqueConstraint` by variant and by index name, and
+  no path scans the formatted message.
+- TV-0957-A2-3 is executed — one row, state unchanged, no error, by `tv_0977_7`
+  and `tv_0977_2`. **AC8 stays unchecked** until the reuse lands, and the
+  decision recorded in §The no-op and the violation are now told apart is taken.
+- D6's per-capability half is restated against the settled answer. **MET** —
+  RFC-0957-A2's D6 row, AC13 and §14 (A2.20, A2.24).
 
 ## References
 

@@ -170,6 +170,39 @@ a peer-bound snapshot install must refuse, and that is design work in RFC-0978's
 territory, not a test to write. The registry-driven proof remains separately
 blocked on `table_id_for_name`, and is now the **lesser** of the two.
 
+**8. The install path has NO origin authentication, and this is demonstrated
+(2026-12-06).**
+`crates/octo-storage-core/tests/snapshot_install_has_no_origin_authentication.rs`
+runs against the real `revocation_events` DDL and establishes four things.
+
+- **The path is not unguarded entirely.** An altered payload is refused, a
+  truncated payload is refused, and a set whose claimed cut disagrees with its
+  segment's watermark is refused. Those are real checks and they are pinned.
+- **The integrity check is an unkeyed CRC32.** The refusal names it. A CRC32
+  detects corruption and not forgery, because anyone can compute one, and
+  `set_integrity_key` is set on both nodes in that file and does **not** cover
+  the snapshot path.
+- **A set claiming a `writer_epoch` the reader never established installs.**
+  `SnapshotSet::writer_epoch` is data the caller supplies, not a fact the reader
+  establishes.
+- **A snapshot from a node of a different mission installs, and its row is
+  held.** The foreign node has a different mission id and a different node id
+  and never spoke to the reader.
+
+**Why it is severe for a revocation row specifically.** Under R13a a revocation
+row is never updated or deleted, and under D8 a revocation cannot be revoked. So
+a row installed by a party that is not the writer is a **permanent** denial of
+the capability. Under F5 and D2 the capability is revoked even when the signature
+does not verify — only the attribution is withheld — so the victim is not even
+named as the revoker, and has no way to remove the row.
+
+**What is NOT demonstrated, and is the remaining exposure.** A _forged_ segment —
+bytes rewritten and CRC32 recomputed — is not shown to install; that needs the
+fork's segment framing. The claim here is narrower and sufficient: **the path has
+no origin authentication, and its only integrity check is one an adversary can
+satisfy.** The gap between "not demonstrated" and "not possible" is stated rather
+than assumed either way, and closing it is item 5.
+
 ## What this mission must do
 
 1. ~~Give the registry a public path that installs a snapshot segment into a
@@ -185,6 +218,10 @@ blocked on `table_id_for_name`, and is now the **lesser** of the two.
    refuse.** The WAL path's `apply_wal_entry_from` refuses by default with
    `PeerBindingUnsupported`; the snapshot path needs the same shape, and what it
    must refuse is a question for RFC-0978, not for this crate.
+5. **NEW, and more urgent: decide how a snapshot set is AUTHENTICATED.** Item 4
+   binds a set to a peer; this asks how a reader knows the bytes are the
+   writer's at all. The WAL path has R15's keyed integrity check. The snapshot
+   path has an unkeyed CRC32, which is a checksum and not a MAC.
 
 ## Acceptance
 
@@ -192,7 +229,9 @@ blocked on `table_id_for_name`, and is now the **lesser** of the two.
   passes. **NOT MET** — the install path has no peer binding, so it skips the
   apply-time checks a WAL-tail row passes.
 - A snapshot can neither remove nor shadow a revocation row the reader already
-  holds.
+  holds. **MET** — demonstrated on the real DDL, `APPEND ONLY` included.
+- A snapshot set is authenticated as the writer's. **NOT MET** — the check is an
+  unkeyed CRC32, and a set from a foreign mission installs.
 - D12 is discharged, or re-recorded with the remaining exposure stated.
 - AC10 is checked.
 

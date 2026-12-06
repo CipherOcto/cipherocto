@@ -42,6 +42,54 @@ R16 was deliberately kept unconditional. A conditional form — "when the row
 channel is implemented" — would make the rule vacuous the moment a composition
 root appeared, and the requirement has to survive its own discharge.
 
+## Scoped against the tree — the layer question has an answer, and it is `octo-network`
+
+**1. No production crate depends on both halves today.** `octo-ident-storage` is
+depended on by `octo-wallet`, `octo-wallet-node` and
+`octo-capability-issuer-node`; `octo-sync` is depended on by `octo-network` (and
+by the `sync-e2e-tests` harness). **The two sets do not intersect.** So a
+composition root needs exactly **one** new dependency edge, and the choice is
+between two directions — not an open design question.
+
+**2. `octo-network` is the owner, and the layer model already says so.** Its own
+`Cargo.toml:35-36` records that it sits "above `octo-ident` and `octo-sync` —
+neither of which can depend on this crate". It already depends on `octo-sync`
+and already owns the session half (`src/sync/mod.rs`, `src/sync/dgp_integration.rs`,
+`src/porelay/registry.rs`). **Adding `octo-ident-storage` to it is a downward
+edge and therefore layer-legal.** The sibling mission
+`nothing-composes-a-sync-session-and-a-holder-registry` left this open — "a
+third crate that owns both is the alternative the layer model points at" — and
+**that third crate already exists and already owns half of it.**
+
+**3. Every session construction under `crates/` is inside `#[cfg(test)]`, and
+that is now verified rather than asserted.** `crates/octo-network/src/sync/mod.rs:217`
+guards the constructions at `:238` and `:287`; `dgp_integration.rs:357` guards
+`:368`; `porelay/registry.rs:144` guards `:223` and `:269`. The only non-test
+session is `sync-e2e-tests/stoolap-node/src/main.rs:138`, a harness binary that
+builds no registry. So "no production node has a freshness source" is a fact
+about the tree, not an inference.
+
+**4. The composition is one call, and the signature says so.**
+`octo_sync::freshness::for_session(session: &SyncSessionManager) -> HeldStateFreshness`
+takes a session and returns the source a registry is built with. There is no
+second argument to get wrong. The wiring is: build the session, call
+`for_session`, build the registry with the result.
+
+**5. `advertisement_path` defaults to `None`, which is where the restart
+hazard lives.** `SyncConfig::advertisement_path` is `Option<PathBuf>` and
+defaults to `None` (`octo-sync/src/config.rs:78,107`), with
+`with_advertisement_path` (`:138`) as the setter. A node that wires the gate
+without setting it has no persisted advertisement record, so after a restart it
+cannot read its own record — and the sibling mission records that a node which
+cannot read its own record must not start as if it had none.
+
+**6. The fail-open default is the decision the composition root must own, and
+nothing below it can.** A registry built without a freshness source answers
+`Authoritative`. That is right for a node that replicates nothing and wrong for
+one that does, and **the composition root is the only place that knows which
+kind of node it is building.** This is the one item in the mission that cannot
+be discharged by wiring alone.
+
 ## What this mission must do
 
 1. Build the **composition root** that opens the registry's file with the sync

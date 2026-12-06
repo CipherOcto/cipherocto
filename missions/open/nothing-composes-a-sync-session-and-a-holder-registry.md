@@ -47,11 +47,16 @@ and nothing in the tree distinguishes the two at composition time.
 
 Three decisions sit behind the one call, and none is a mission-level choice:
 
-1. **Which crate owns the composition.** `octo-network` owns the session and
-   does not depend on `octo-ident-storage`; `octo-ident-storage` has `octo-sync`
-   only as a dev-dependency. Making either depend on the other is a Layer C /
-   RFC-level decision, and a third crate that owns both is the alternative the
-   layer model points at.
+1. **Which crate owns the composition.** **RESOLVED 2026-12-06: `octo-network`.**
+   It already owns the session half and already depends on `octo-sync`, and its
+   own `Cargo.toml:35-36` records that it sits "above `octo-ident` and
+   `octo-sync` — neither of which can depend on this crate". Adding
+   `octo-ident-storage` to it is a **downward edge and therefore layer-legal**, so
+   the "third crate that owns both" this item pointed at already exists and
+   already owns half of it. No production crate depends on both halves today, so
+   the whole composition is **one** new dependency edge. See
+   `the-revocation-row-channel-has-no-composition-root`, which is scoped against
+   the tree.
 2. **Where a node's data directory lives.** The advertisement record is
    persisted at `SyncConfig::advertisement_path`, and a node that wires the gate
    without a path denies every capability verification after a restart until it

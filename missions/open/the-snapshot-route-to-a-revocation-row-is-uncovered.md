@@ -198,6 +198,17 @@ the capability. Under F5 and D2 the capability is revoked even when the signatur
 does not verify — only the attribution is withheld — so the victim is not even
 named as the revoker, and has no way to remove the row.
 
+**The substrate already has the primitive, and does not apply it here.** The WAL
+path on the same engine seals each entry with a **keyed MAC** and the reader
+verifies it against its **own** key: the same entry bytes sealed under a foreign
+key are refused with `CorruptedWalEntry` **before** the payload is decoded, while
+the same bytes under the reader's key pass the MAC and fail only at payload
+decode. That is pinned by `tv_0978_11b_an_entry_sealed_under_a_foreign_key_is_refused_by_the_mac`,
+which also settles something TV-0978-11's byte-tampering could not: the check is
+**keyed**, not merely self-consistent. **So this is a gap in the install path and
+not a limitation of the substrate** — the snapshot path takes no key, no peer and
+no origin, while the WAL path takes all three.
+
 **The consequence half is already pinned, so route and consequence are both
 established.** `revocation_proofs.rs`'s **TV-0977-5** proves that a revocation row
 whose signature does not verify **keeps the capability revoked and withholds only

@@ -823,7 +823,18 @@ graph TB
   snapshot from a node of a **different mission** installs and its row is held —
   so the path is authenticated by neither mission, node, nor key. All pinned by
   `crates/octo-storage-core/tests/snapshot_install_has_no_origin_authentication.rs`
-  against the real `revocation_events` DDL. **What is not demonstrated is a
+  against the real `revocation_events` DDL.
+- **The substrate is not missing the primitive — it does not apply it here.**
+  The WAL path on the same engine seals each entry with a **keyed MAC**
+  (`mac_entry` under the integrity key), and the reader verifies it against its
+  **own** key: the same entry bytes sealed under a foreign key are refused with
+  `CorruptedWalEntry` **before** the payload is decoded, while the same bytes
+  under the reader's key pass the MAC and fail only at payload decode. **So the
+  check is keyed and not merely self-consistent**, which TV-0978-11's
+  byte-tampering did not settle. The snapshot install path takes no key, no peer
+  and no origin. **That makes this a gap in the install path rather than a
+  limitation of the substrate**, and closing it is a question for RFC-0978 and
+  not for the engine. **What is not demonstrated is a
   forged segment with a recomputed CRC32**, which needs the fork's segment
   framing; that difference is the whole of the remaining exposure and is stated
   rather than assumed either way. The WAL path is defended against this by R15's

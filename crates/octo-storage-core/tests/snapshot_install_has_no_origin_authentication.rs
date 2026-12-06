@@ -31,6 +31,23 @@
 //! - a set produced by a node of an **entirely different mission** **installs**,
 //!   and the row it carries is held by the reader.
 //!
+//! # The substrate is not missing the primitive — it does not apply it here
+//!
+//! **The WAL path on the same engine IS authenticated with a keyed MAC.**
+//! `stoolap::storage::mvcc::wal_manager::mac_entry` seals an entry under the
+//! integrity key, and the reader verifies it against **its own** key: the same
+//! entry bytes sealed with a foreign key are refused with `CorruptedWalEntry`
+//! **before** the payload is decoded, while the same bytes sealed with the
+//! reader's key pass the MAC and fail only at payload decode. So the refusal is
+//! the MAC and not the payload, and the check is keyed rather than
+//! self-consistent.
+//!
+//! **The snapshot path does not use that MAC at all.** Same engine, same adapter
+//! trait, same integrity key — and the install path takes no key, no peer and no
+//! origin. **That is what makes this a gap in the install path rather than a
+//! limitation of the substrate**, and it is why closing it is a question for
+//! RFC-0978 rather than for the engine.
+//!
 //! **What is NOT claimed.** This file does not demonstrate that a *forged*
 //! segment — one whose bytes were rewritten and whose CRC32 was recomputed —
 //! installs. That would require the fork's segment framing, and it is a

@@ -1722,3 +1722,76 @@ fn tv_0978_31_a_relay_of_the_same_entry_is_allowed() {
         .expect("the reader holds the writer");
     assert_eq!(state.held_lsn, 1, "the reader still holds what it applied");
 }
+
+// ── The keyed check, against a key the reader does not hold ────────────────
+
+/// **The integrity check is keyed against the reader's OWN key, not merely
+/// self-consistent.**
+///
+/// TV-0978-11 above tampers with a sealed entry and shows the change is caught.
+/// That does not settle whether the check is a keyed MAC: a plain checksum over
+/// the same bytes would also catch a flipped byte. This vector settles it by
+/// changing the **key** instead of the bytes.
+///
+/// The same entry bytes are sealed twice — once under a key the reader does not
+/// hold, once under the reader's own key — and the two results are told apart:
+///
+/// - sealed under a **foreign** key: refused with `CorruptedWalEntry`, and the
+///   refusal happens **before** the payload is looked at;
+/// - sealed under the **reader's** key: the MAC passes and the entry is refused
+///   later, at payload decode, for a reason about the payload.
+///
+/// The second is the control that makes the first meaningful: both entries carry
+/// the same deliberately-undecodable payload, so a refusal that differs between
+/// them can only be the MAC. **An adversary who does not hold the reader's
+/// integrity key cannot author a WAL entry this reader will apply.**
+///
+/// This is also the contrast that makes the snapshot route's gap specific: the
+/// same engine, adapter trait and integrity key authenticate WAL entries with
+/// this MAC, and `install_snapshot` takes no key, no peer and no origin at all
+/// — see `snapshot_install_has_no_origin_authentication.rs`.
+///
+/// See RFC-0978 §The requirements, R15.
+#[test]
+fn tv_0978_11b_an_entry_sealed_under_a_foreign_key_is_refused_by_the_mac() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let (_db, reader) = reader(dir.path(), "reader.db");
+
+    /// The same entry, sealed under the given key. The payload is deliberately
+    /// not a decodable row, so a MAC-passing entry fails later and differently.
+    fn sealed_under(key: &[u8; 32], lsn: u64) -> Vec<u8> {
+        let mut entry = WALEntry::new(
+            1,
+            TABLE.to_string(),
+            1,
+            WALOperationType::Insert,
+            b"not a row payload".to_vec(),
+        );
+        entry.writer_epoch = WRITER;
+        entry.writer_lsn = lsn;
+        let mut bytes = entry.encode();
+        let check = mac_entry(key, &bytes);
+        bytes.extend_from_slice(&check);
+        bytes
+    }
+
+    let foreign = reader.apply_wal_entry_from(&PEER, &sealed_under(&[0x11u8; 32], 1));
+    let own = reader.apply_wal_entry_from(&PEER, &sealed_under(&TEST_KEY, 2));
+
+    assert!(
+        matches!(foreign, Err(SyncError::CorruptedWalEntry)),
+        "an entry sealed under a key this reader does not hold must be refused \
+         by the MAC, got: {foreign:?}"
+    );
+    assert!(
+        !matches!(own, Err(SyncError::CorruptedWalEntry)),
+        "the same bytes sealed under the reader's own key must PASS the MAC, so \
+         that the foreign-key refusal is attributable to the key and not to the \
+         payload: got {own:?}"
+    );
+    assert!(
+        own.is_err(),
+        "the control entry still does not apply — its payload is not a row — so \
+         the two refusals are distinguishable: got {own:?}"
+    );
+}

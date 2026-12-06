@@ -46,8 +46,14 @@ use crate::{
 
 /// RFC-0965 caveat discriminator string for the paid-query variant.
 ///
-/// First slot in the `0x1A`-`0xCF` reserved range per RFC-0871
-/// §Implementation Phases Phase 5.
+/// RFC-0871 §Implementation Phases Phase 5 places `PaymentCaveat` in
+/// RFC-0965's reserved range `0x1A`-`0xCF`, and names **no byte**. An
+/// earlier version of this comment claimed the "first slot" — that is,
+/// `0x1A` — and attributed the byte to RFC-0871. RFC-0871 does not say
+/// that, and `0x1A` is allocated to `Caveat::RevocationAuthority` by
+/// RFC-0957-A2's R10. **`PaymentCaveat` has no allocated discriminator
+/// byte**; its canonical form is keyed by the string tag `"payment"`, so
+/// nothing depends on the byte today. See RFC-0965 §1.2.
 pub const PAID_QUERY_CAVEAT_NAME: &str = "paid-query/v1";
 
 /// Canonical OCTO-W asset_id (RFC-0105 §3.1).
@@ -72,7 +78,13 @@ pub fn octo_w_asset_id() -> AssetId {
 }
 
 /// Payment caveat — bounds holder spend against `budget` over queries
-/// against `model` (RFC-0965 reserved discriminator `0x1A`).
+/// against `model`.
+///
+/// **No discriminator byte is allocated to this variant.** An earlier
+/// version of this comment claimed RFC-0965's reserved `0x1A`, which
+/// RFC-0957-A2's R10 allocates to `Caveat::RevocationAuthority`. This
+/// variant sits in RFC-0965's reserved range `0x1A`-`0xCF` per RFC-0871
+/// Phase 5, which names the range and not a byte.
 ///
 /// A `PaymentCaveat` is a single-element composition in the macaroon
 /// caveat chain. The verifier (`PaymentCaveat::verify`) checks

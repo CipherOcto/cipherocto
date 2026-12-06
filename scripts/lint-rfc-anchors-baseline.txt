@@ -341,7 +341,7 @@ overlay cryptography (blake3	rfcs/accepted/networking/0970-forwarding-hop-auth-e
 pairing discipline (paired keep +	rfcs/accepted/process/0015-wallet-agent-operations.md:90
 per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0957-capability-token-format.md:1104
 per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:18
-per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:581
+per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:587
 per-extension crate layout; rfc-0871 §wallet node lifecycle; layer 4	rfcs/accepted/economics/0957-capability-token-format.md:1137
 performance targets; hkdf-blake3	rfcs/accepted/process/0009-identity-management.md:354
 phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:98
@@ -503,7 +503,7 @@ specification §trait	rfcs/accepted/process/0014-settlement-substrate.md:87
 specification §trait	rfcs/accepted/process/0014-settlement-substrate.md:88
 specification) +	rfcs/accepted/process/0011-a-audit-subcommands.md:691
 spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:19
-spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:193
+spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:199
 spendledger substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2316
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-j-oct-cli-network-phase-2.md:297
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-k-oct-cli-network-phase-3.md:252
@@ -562,7 +562,7 @@ summary "substrate-faithful	rfcs/accepted/process/0015-a-wallet-agent-write-path
 summary #6 (mintdual algorithm	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
 tally canonicalisation	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:19
 test vectors): tv-aud-3	rfcs/accepted/process/0016-audit-receipt-api.md:259
-third-party discharge	rfcs/accepted/economics/0965-capability-extension-format.md:547
+third-party discharge	rfcs/accepted/economics/0965-capability-extension-format.md:553
 tools → implementation guides	rfcs/accepted/process/0011-e-vault-operations.md:1327
 top k	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1193
 trait g3	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:149
@@ -590,7 +590,7 @@ vault substrate	rfcs/accepted/economics/0961-ciphero-sql-language-spec.md:633
 vault substrate	rfcs/accepted/economics/0962-consensus-session-protocol.md:630
 vault substrate	rfcs/accepted/economics/0963-resource-shard-routing.md:423
 vault substrate	rfcs/accepted/economics/0964-constraint-encoding-standard.md:613
-vault substrate	rfcs/accepted/economics/0965-capability-extension-format.md:542
+vault substrate	rfcs/accepted/economics/0965-capability-extension-format.md:548
 vault substrate	rfcs/accepted/economics/0967-policy-object-graph.md:314
 vault substrate (chain-aware pk	rfcs/accepted/economics/0963-resource-shard-routing.md:385
 vault/§vault substrate	rfcs/accepted/economics/0967-a1-policy-registry.md:357

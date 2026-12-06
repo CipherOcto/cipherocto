@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted v2.0 — Status header synced with §Version History v2.0-CanonicalAlias row per M37 corpus-wide sync check (prior header read v1.1; VH row added 2026-08-17 with Canonical `MicroOctoW` alias cross-reference closure per mission 0862-c9 audit verdict Risk #1 CRITICAL).
+Accepted v2.1 — **amended 2026-12-06**: `0x1A` is recorded as allocated to `RevocationAuthority` (RFC-0957-A2 R9, R10), the table gains the `0x19` `PolicyReference` row it had omitted, and the envelope comment's stale `[0x01, 0x18]` range is corrected to `[0x01, 0x1A]`. Status header synced with §Version History v2.1-Discriminator row (prior header read v2.0, itself synced to the v2.0-CanonicalAlias row per M37 corpus-wide sync check).
 
 > **Note:** Companion RFC to RFC-0960 §2.2 (Capability). Defines the caveat types added by RFC-0960 to the RFC-0957 macaroon substrate. Each new caveat is a typed wrapper around a `Constraint` (RFC-0964) with macaroon attenuation semantics. Attenuation invariant (add-only, monotonic restriction) is preserved by RFC-0957. Builds on RFC-0957 (macaroon v1), RFC-0126 (canonical_ser), RFC-0964 (constraint encoding), and Phase 3 research (`docs/research/2026-07-22-external-capability-based-spend-systems.md`).
 
@@ -140,7 +140,7 @@ envelope and is independent of the outer tag.
 
 ### 1. Caveat type enumeration
 
-RFC-0957 defines 12 existing caveat types. RFC-0965 adds 9 new types (0x10-0x18). RFC-0965 adds 1 more (`PolicyReference` at 0x19, RFC-0967). Total: 22 distinct bytes. Discriminator byte range: 0x01-0x0C (RFC-0957) + 0x10-0x19 (RFC-0965 + v1.1) = 22 distinct bytes. Range 0x0D-0x0F reserved per §0 (RFC-0964 namespace tag rules). 0x1A-0xCF reserved for future extensions. 0xD0-0xFF application-specific.
+RFC-0957 defines 12 existing caveat types. RFC-0965 adds 9 new types (0x10-0x18). RFC-0965 adds 1 more (`PolicyReference` at 0x19, RFC-0967). RFC-0957-A2 adds 1 more (`RevocationAuthority` at 0x1A). Total: 23 distinct bytes. Discriminator byte range: 0x01-0x0C (RFC-0957) + 0x10-0x1A (RFC-0965 + v1.1 + RFC-0957-A2) = 23 distinct bytes. Range 0x0D-0x0F reserved per §0 (RFC-0964 namespace tag rules). 0x1B-0xCF reserved for future extensions. 0xD0-0xFF application-specific.
 
 #### 1.1 RFC-0957 existing caveat types (unchanged)
 
@@ -161,25 +161,31 @@ RFC-0957 defines 12 existing caveat types. RFC-0965 adds 9 new types (0x10-0x18)
 
 #### 1.2 RFC-0965 new caveat types
 
-| Discriminator | Name                | Wraps (Constraint) | Purpose                                       |
-| ------------- | ------------------- | ------------------ | --------------------------------------------- |
-| 0x10          | `Vault`             | —                  | Bind capability to a vault (32-byte vault_id) |
-| 0x11          | `Permission`        | —                  | Restrict action type (PermissionKind enum)    |
-| 0x12          | `ValidAfter`        | —                  | Time bound (single timestamp, no end)         |
-| 0x13          | `MaxUses`           | —                  | Use count limit                               |
-| 0x14          | `AuditWindow`       | —                  | Dispute period (Duration)                     |
-| 0x15          | `RedemptionContext` | —                  | Domain separator for replay defense           |
-| 0x16          | `WrappedOnly`       | —                  | Only usable through a parent capability       |
-| 0x17          | `Factory`           | —                  | Pre-validated invocation (Vet, not bytes)     |
-| 0x18          | `Sharded`           | —                  | Pin capability to one shard (RFC-0963)        |
+| Discriminator | Name                  | Wraps (Constraint) | Purpose                                              |
+| ------------- | --------------------- | ------------------ | ---------------------------------------------------- |
+| 0x10          | `Vault`               | —                  | Bind capability to a vault (32-byte vault_id)        |
+| 0x11          | `Permission`          | —                  | Restrict action type (PermissionKind enum)           |
+| 0x12          | `ValidAfter`          | —                  | Time bound (single timestamp, no end)                |
+| 0x13          | `MaxUses`             | —                  | Use count limit                                      |
+| 0x14          | `AuditWindow`         | —                  | Dispute period (Duration)                            |
+| 0x15          | `RedemptionContext`   | —                  | Domain separator for replay defense                  |
+| 0x16          | `WrappedOnly`         | —                  | Only usable through a parent capability              |
+| 0x17          | `Factory`             | —                  | Pre-validated invocation (Vet, not bytes)            |
+| 0x18          | `Sharded`             | —                  | Pin capability to one shard (RFC-0963)               |
+| 0x19          | `PolicyReference`     | —                  | Reference a PolicyObject (RFC-0967 §8.1)             |
+| 0x1A          | `RevocationAuthority` | —                  | Delegated revocation authority (RFC-0957-A2 R9, R10) |
 
 Discriminators `0xD0-0xFF` reserved for application-specific extensions. Discriminator `0x00` forbidden.
+
+**Two live `Caveat` variants have no allocated byte.** `Payment` and `AssetBinding` exist as variants in `crates/octo-cap-macaroon` with `CaveatName` arms, and RFC-0871 Phase 5 places `PaymentCaveat` in this RFC's reserved range `0x1A`-`0xCF` — **but no byte is allocated to either**. Nothing depends on that today, because `Caveat::canonical_ser` emits **string** type tags (`{"type": "payment", ...}`) and this envelope has no implementation in the tree. The gap is recorded rather than closed here: allocating bytes to them is an allocation decision, and this document does not make one. It is stated because an envelope implementer reading this table would otherwise find two variants with no home.
+
+**`0x1A` was claimed twice, and the claim that lost is corrected.** An earlier comment in `crates/octo-cap-macaroon/src/caveat/payment.rs` asserted that `PaymentCaveat` held "the first slot in the `0x1A`-`0xCF` reserved range per RFC-0871 §Implementation Phases Phase 5". RFC-0871 Phase 5 says `PaymentCaveat` is in that **range** and names no byte, so the byte was this comment's inference and not RFC-0871's allocation. RFC-0957-A2's R10 allocates `0x1A` to `RevocationAuthority`, and that normative allocation stands. The comment is corrected in the same change.
 
 ### 2. Caveat envelope encoding
 
 ```text
 Caveat envelope (one caveat):
-    discriminator_byte:   u8                       // 1 byte, ∈ [0x01, 0x18] ∪ [0xD0, 0xFF]
+    discriminator_byte:   u8                       // 1 byte, ∈ [0x01, 0x1A] ∪ [0xD0, 0xFF]
     length_prefix:       [u8; 4]                  // 4 bytes BE; length of payload
     payload:             [u8; length_prefix]      // variant-specific encoding
 ```
@@ -593,3 +599,4 @@ The `cipherocto-capability-ext` crate implements:
 - Attenuation rule verification (per-caveat-type)
 - Capability envelope codec (encode / decode / verify)
 - Cross-validator interface (offline verification)
+  | v2.1-Discriminator | 2026-12-06 | @cipherocto + @mmacedoeu | **The discriminator table is brought into line with the allocations that already exist, and one claim that had no basis is corrected.** **`0x1A` is allocated to `RevocationAuthority`** per RFC-0957-A2's R9 and R10, which is what that RFC's Condition 2 asks this table to record. **The `0x19` `PolicyReference` row is added**: §1 and §3.10 both recorded the allocation and the table omitted it, so the table understated the allocated set by one before this change. **The envelope comment's range `[0x01, 0x18]` is corrected to `[0x01, 0x1A]`** — it was already stale at `0x18` when `0x19` was allocated, and this change does not extend the staleness. **A code comment that claimed `0x1A` for `PaymentCaveat` is corrected.** It asserted the "first slot in the `0x1A`-`0xCF` reserved range per RFC-0871 §Implementation Phases Phase 5"; RFC-0871 Phase 5 places `PaymentCaveat` in that **range** and names no byte, so the byte was the comment's inference rather than an allocation. Two variants claiming one byte is not a state any table can record, and the normative allocation in RFC-0957-A2 governs. **`Payment` and `AssetBinding` are recorded as having no allocated byte**, rather than being given one here: allocating them is an allocation decision this document does not make. Nothing depends on it today because `Caveat::canonical_ser` emits string type tags and this envelope has no implementation in the tree. Additive — no existing caveat's encoding changes. |

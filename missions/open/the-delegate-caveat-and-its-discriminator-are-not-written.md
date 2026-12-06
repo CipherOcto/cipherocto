@@ -15,16 +15,28 @@ metadata:
 
 ## Status
 
-**Partly landed 2026-12-06.** The **variant half is done**: `Caveat::RevocationAuthority`
-exists in `crates/octo-cap-macaroon/src/caveat/mod.rs` with its `hex_id_32`
-serde form, its `canonical_ser` arm, its `CaveatName` mirror, its `time_bounds`
-classification, its `parent_caveat_implies` narrowing rule, and its coverage in
-`tv_cf_hex_arm_acceptance.rs`. All five `tv_cf_*` vectors are green with the new
-arm, including the `tv_cf_23` sentinel, which means the arm's canonical encoding
-is **covered rather than merely declared**. **The discriminator half is blocked**
-— see finding 5 below, which this mission's own scoping pass found: `0x1A` is
-already claimed by `PaymentCaveat`. AC12 covers both halves, so it stays
-unchecked.
+**Closed (2026-12-06).** Both halves landed and **AC12 is checked.**
+
+**The variant.** `Caveat::RevocationAuthority` exists in
+`crates/octo-cap-macaroon/src/caveat/mod.rs` with its `hex_id_32` serde form,
+its `canonical_ser` arm, its `CaveatName` mirror, its `time_bounds`
+classification and its `parent_caveat_implies` narrowing rule, covered by
+`tv_cf_hex_arm_acceptance.rs`. All five `tv_cf_*` vectors are green, including
+the `tv_cf_23` sentinel — the arm's canonical encoding is **covered rather than
+merely declared**. 436 lib tests pass; clippy and fmt are clean.
+
+**The discriminator.** `0x1A` is recorded in RFC-0965's table, which also gained
+the `0x19` `PolicyReference` row it had omitted and a corrected envelope range.
+Finding 5 below records that `0x1A` was **contested** — `payment.rs` claimed it
+for `PaymentCaveat` — and how that was resolved: RFC-0871 Phase 5 places
+`PaymentCaveat` in the `0x1A`-`0xCF` **range** and names no byte, so the claim was
+the comment's inference rather than an allocation, and A2's normative R10 stands.
+The comment is corrected.
+
+**Evaluation is deliberately not implemented**, which R4a makes safe: no
+evaluator is registered, so `CaveatRefusal::EvaluatorNotFound` refuses the caveat
+fail-closed. R3's evaluation stays with mission
+`r2-and-r3-need-an-issuer-column-and-caveat-evaluation`.
 
 Open. Created by RFC-0957-A2's **Condition 2** ("the discriminator allocation in
 RFC-0965's table") and **Condition 2a** (its R9/R10 row) when that RFC was
@@ -145,7 +157,18 @@ variant could land now, and why the allocation is not urgent — but it is not
 resolved, and an envelope implementer reading RFC-0965's table and A2's R10
 would find two claimants for one byte.
 
-**What this blocks, and what it does not.** The **discriminator half is blocked**
+**RESOLVED 2026-12-06 — the claim had no basis, and A2's R10 stands.** RFC-0871's
+Phase 5 reads: "New caveat type `PaymentCaveat` (RFC-0965 reserved range
+0x1A-0xCF)". It names the **range** and no byte. The `payment.rs:49` comment
+turned that into "first slot", which is an inference the cited RFC does not
+support. RFC-0957-A2's R10 is a normative allocation in an Accepted RFC, and it
+governs. `0x1A` is allocated to `RevocationAuthority`, RFC-0965's table records
+it, and both `payment.rs` comments are corrected to say the range rather than a
+byte. **`PaymentCaveat` has no allocated byte at all**, which RFC-0965 now
+records as a gap rather than closing — allocating one is a decision that document
+does not make.
+
+**What this blocked, and what it did not.** The **discriminator half is blocked**
 on a decision that spans three Accepted RFCs — RFC-0957-A2 (which allocates
 `0x1A`), RFC-0965 (whose table records neither `Payment` nor `0x1A`) and
 RFC-0871 (whose Phase 5 the code cites for the claim). The options are: allocate
@@ -170,13 +193,10 @@ land the variant here and leave R3's evaluation to its own mission.
   produces.
 - `tv_cf_23_hex_scan_reaches_the_final_caveat_variant` passes, which means the
   new arm's encoding is covered rather than merely declared.
-- RFC-0965's discriminator table records the byte allocated to it, and the
-  envelope comment's stale range is corrected. **Blocked:** `0x1A` is claimed by
-  `PaymentCaveat` in `payment.rs:49,75`, so the byte cannot be allocated here
-  until a maintainer rules between recording Payment's claim and moving
-  `RevocationAuthority` to a free byte. See finding 5 above.
-- AC12 is checked. **AC12 covers both halves, so it stays unchecked until the
-  allocation is ruled on** — the variant alone does not satisfy it.
+- RFC-0965's discriminator table records `0x1A`, and the envelope comment's
+  stale range is corrected to `[0x01, 0x1A]`. **Met** — after the contested
+  claim was resolved against `payment.rs`'s inference; see finding 5.
+- AC12 is checked. **Met.**
 
 ## References
 

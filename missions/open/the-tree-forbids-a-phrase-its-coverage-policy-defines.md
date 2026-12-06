@@ -189,3 +189,53 @@ Cargo could not see it either.
   class of finding: a defect no gate in this tree looks for
 - `missions/open/0009-cg-key-revocation-is-never-checked-at-verify-time.md` —
   the densest live instance of the prohibited class
+
+## The phrase is in the tree's tooling, not only its prose
+
+Checked rather than assumed, because a term that appears only in documents can
+be renamed by editing documents. **It appears in the names of executable gates,
+and in a lint's own vocabulary** — which changes what the decision in item 1
+costs.
+
+**1. Gate names carry it, and one is a test function the harness runs by exact
+name.** `scripts/mutate-zk-guards.py` names gates
+`no_production_code_calls_a_placeholder_decoder`,
+`only_the_issuing_nodes_build_a_holder_record_in_production` and
+`every_verifier_trait_has_a_production_implementation_or_is_accounted_for`.
+The first is not only an identifier: the harness invokes it as
+`cargo test -p octo-cli --test security_regressions
+no_production_code_calls_a_placeholder_decoder -- --exact`, so it is the **name
+of a test function** in `octo-cli`'s security regressions, selected by exact
+match. **A rename that missed the harness would silently stop running a
+mutation check** rather than failing loudly — the worst way to break a gate. The
+same file's comment observes that "a recorded 'no production impl' set that
+drifts is a false claim", so the tree already treats the phrase as load-bearing.
+
+**2. A lint operationalizes it.** `scripts/lint-sync-allowlist.py` has a
+`production_ddl_sites()` helper and a notion of "the production Rust sources of
+a crate", meaning the non-fixture, non-test sources. That is the coverage
+policy's sense again, this time in code: **production = not a fixture and not a
+test**.
+
+**3. No lint reads for the phrase.** Every file in `scripts/` was searched with
+a **word-bounded** pattern, which matters: an unbounded search also matches
+`reproduction`, and a vocabulary gate built on one would report it. The real
+occurrences are the two items above, four prose uses in the mutation harness
+(including "must never reach a production build", which is the legitimate
+release-versus-dev class), and two baselines whose every hit is the **filename**
+of an RFC whose title contains the word. None of them is a check for the
+vocabulary.
+
+**So item 1's decision reaches further than prose.** If "code outside tests"
+becomes canonical, the gate names, the lint's helper and the coverage policy's
+four uses all move, and the gate names must move **together with** the
+harness's references to them. If the term of art is kept instead, `CLAUDE.md`'s
+rule needs restating so that it forbids the _deployment claim_ rather than the
+word — which is the reading its own worked example supports, since "no
+production code installs a snapshot" is wrong because it implies a fleet, not
+because "non-test" is the wrong set of files.
+
+**This is why the mission does not sweep.** A textual sweep would rename gate
+identifiers out from under the harness that invokes them, and would rewrite a
+lint's internal vocabulary, while leaving the four legitimate classes untouched.
+The count is the reason to decide; it is not the fix.

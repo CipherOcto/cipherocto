@@ -91,6 +91,26 @@ hierarchy diagram at `:1260-1262` repeats it. But `:408` says the transport key
 a per-peer key.** A mission that must amend this RFC has to fix the formula or
 the prose, and which one is wrong decides the security property.
 
+**3a. SETTLED AGAINST THE CODE 2026-12-06 — the implementation is per-mission, and
+RFC-0862 now says so without deciding which side is normative.** `MissionKeyRing::derive`
+in `octo-sync/src/keyring.rs` calls
+`hkdf_blake3(b"sync:v1", mission_root_key, &mission_id, &mut okm)` — **no peer
+input** — and `DatabaseSyncAdapter::set_integrity_key(key)` takes **one** key for
+every peer, so the entry-integrity check is bound to a mission-wide key and not to
+a peer's. The state machine's `transport_keys_root` **for this peer** names a root
+no code derives. **What is per-peer is the HMAC's message, not its key**:
+`summary_hmac` computes `HMAC-BLAKE3(transport_key, summary_body || node_id)`, so a
+summary cannot be replayed as another node's while the key authenticates mission
+membership. RFC-0862 carries the correction as v1.20.1, and it deliberately does
+**not** resolve which side is normative — correcting the prose to per-mission would
+encode the security property this mission exists to decide. The gate
+`the_transport_key_is_per_mission_and_not_per_node` pins the implemented fact in
+code: two nodes of one mission derive the **same** transport key, and a different
+mission derives a different one. It was mutation-checked — making the derivation
+ignore the mission id fails it, along with the two gates that already covered the
+derivation. The per-node half of the HMAC is already pinned by
+`summary_hmac_binds_node_id` and `summary_hmac_is_deterministic`.
+
 **4. This sharpens what R17 needs, and it is worse than "new key material".**
 If the transport key is **per-mission**, a check bound to it authenticates only
 mission membership — every member can produce it. If it is **per-peer**, it
@@ -100,6 +120,17 @@ cannot be satisfied by anything the current hierarchy defines. That is the real
 shape of the blocker, and it is why RFC-0978's no-new-secret-material constraint
 is not a technicality to be waived but the actual gap: **the hierarchy has no
 writer-scoped key to bind to.**
+
+**4a. The first branch is now the implemented one, and the peer binding is a
+separate check rather than part of the MAC (2026-12-06).** Item 3a settles that
+the key is per-mission, so a check bound to it authenticates mission membership
+and every member can produce it. The peer is bound **separately**, by state rather
+than by cryptography: `apply_wal_entry_from(&peer, entry)` keys the reader's window
+by the writer's epoch **and** the peer that established it, and the adapter's
+`set_integrity_key` takes no peer at all. So the two properties this mission has to
+weigh are independent — **who could have produced the MAC** (any mission member)
+and **whose epoch the row was applied under** (the establishing peer, which under
+relay need not be the writer) — and neither is the writer.
 
 ## Why this needs an amendment, not a fix
 
@@ -119,7 +150,11 @@ per-mission or per-peer. A writer-bound check has to say which.
    key material it may use and where that key comes from.
 2. Amend RFC-0978's R19 so the binding can name the **writer** rather than only
    the establishing peer, and say what happens under relay.
-3. Settle RFC-0862's transport-key scope.
+3. Settle RFC-0862's transport-key scope. **Partly discharged 2026-12-06:** the
+   contradiction is verified against the code and RFC-0862 now records the
+   implemented fact (v1.20.1). What remains is the **normative** decision — whether
+   the hierarchy should be per-mission or per-peer — which decides whether R17 can
+   be satisfied at all.
 4. Re-state R17 against the amended substrate, and discharge D1 and D10.
 
 ## Acceptance

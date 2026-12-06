@@ -186,6 +186,43 @@ impl KeyRing for MissionKeyRing {
 mod tests {
     use super::*;
 
+    /// Two nodes of **one mission** hold the **same** transport key, and two
+    /// nodes of different missions do not.
+    ///
+    /// This is the property that decides RFC-0957-A2's R17. A check bound to this
+    /// key authenticates mission membership and not a peer, and not a writer — so
+    /// "an integrity check bound to the writer's key" cannot be satisfied by
+    /// anything this hierarchy defines today. The derivation takes no peer input
+    /// at all, which is why this gate can fail only if someone adds one.
+    #[test]
+    fn the_transport_key_is_per_mission_and_not_per_node() {
+        let mission = sample_mission_id();
+        let other_mission = {
+            let mut m = mission;
+            m[0] = 0xCD;
+            m
+        };
+
+        // Two different nodes: the derivation is handed nothing that identifies
+        // either of them, and the keys come out identical.
+        let node_a = MissionKeyRing::derive(&sample_root_key(), mission);
+        let node_b = MissionKeyRing::derive(&sample_root_key(), mission);
+        assert_eq!(
+            node_a.transport_key(),
+            node_b.transport_key(),
+            "two nodes of one mission must hold the same transport key"
+        );
+        assert_eq!(node_a.execution_key(), node_b.execution_key());
+
+        // A different mission is a different key, so the scope is the mission.
+        let elsewhere = MissionKeyRing::derive(&sample_root_key(), other_mission);
+        assert_ne!(
+            node_a.transport_key(),
+            elsewhere.transport_key(),
+            "a different mission must not share the transport key"
+        );
+    }
+
     fn sample_mission_id() -> [u8; 32] {
         let mut m = [0u8; 32];
         m[0] = 0xAB;

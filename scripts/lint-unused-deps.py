@@ -74,12 +74,15 @@ def dependency_identifier(dep: dict) -> str:
 
 
 def kind_label(dep: dict) -> str:
-    return dep.get("kind") or "normal"
+    kind = dep.get("kind") or "normal"
+    if dep.get("optional"):
+        kind += ", optional"
+    return kind
 
 
 def main() -> int:
     packages = cargo_metadata()
-    findings: list[tuple[str, str, str, str]] = []
+    findings: list[tuple[str, str, str, str, bool]] = []
     scanned_files = 0
     declared = 0
     skipped: list[str] = []
@@ -108,13 +111,18 @@ def main() -> int:
                         dep["name"],
                         ident,
                         kind_label(dep),
+                        bool(dep.get("optional")),
                     )
                 )
+
+    optional_count = sum(1 for f in findings if f[4])
 
     print(f"packages:      {len(packages)}")
     print(f"rust files:    {scanned_files}")
     print(f"dependencies:  {declared}")
     print(f"unreferenced:  {len(findings)}")
+    print(f"  of which optional (feature-gated): {optional_count}")
+    print(f"  of which not optional:            {len(findings) - optional_count}")
     if skipped:
         print(f"skipped:       {len(skipped)} (no Rust source): {', '.join(sorted(skipped))}")
     print()
@@ -124,7 +132,7 @@ def main() -> int:
         return 0
 
     by_crate: dict[str, list[tuple[str, str, str]]] = {}
-    for crate, dep_name, ident, kind in findings:
+    for crate, dep_name, ident, kind, _optional in findings:
         by_crate.setdefault(crate, []).append((dep_name, ident, kind))
 
     for crate in sorted(by_crate):
@@ -136,7 +144,9 @@ def main() -> int:
 
     print(
         "Each line is an occurrence count of zero, not a verdict: read the crate\n"
-        "before concluding the dependency is vestigial."
+        "before concluding the dependency is vestigial. An OPTIONAL unreferenced\n"
+        "dependency is usually a declared feature surface with no implementation\n"
+        "yet, which is a different finding from a vestigial one."
     )
     return 1
 

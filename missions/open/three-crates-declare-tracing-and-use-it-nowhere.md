@@ -195,3 +195,56 @@ caught by a grep. These two have one, and were caught only by the check.
    crates declaring `tracing`. It is a slice of a tree-wide condition, and its
    own name now understates it. That is recorded here rather than corrected in
    the title, because the title is what the tree's other documents cite.
+
+## Classifying the 120 — the false-positive rate, measured rather than assumed
+
+The check now reports whether a declaration is **optional**, because an optional
+dependency that no source names is usually a **declared feature surface with no
+implementation**, which is a different finding from a vestigial one and must not
+be counted with it.
+
+| Class                                                    | Count |
+| -------------------------------------------------------- | ----- |
+| Unreferenced declarations                                | 120   |
+| — of which **optional** (feature-gated)                  | 12    |
+| — of which **not optional**                              | 108   |
+| Non-optional findings in crates with a single `.rs` file | 47    |
+| Non-optional findings in crates with more than one       | 61    |
+| `-sys` crates among all findings                         | **0** |
+
+**The obvious link-only class is empty**: no finding is a `-sys` crate, so the
+false-positive class the script documents first does not appear in this tree's
+results at all. What remains unclassified is the re-export class, which cannot
+be detected by counting.
+
+**`octo-whatsapp` is the clearest case of the optional class, and its manifest
+is honest about it.** Five of its seven findings — `candle-core`, `candle-nn`,
+`candle-transformers`, `tokenizers` and `hf-hub` — are declared `optional` and
+activated by the `query` feature, under a comment that says "All optional, gated
+by `query` feature so default builds stay slim". The `query` feature is **half
+built**: its FTS half is real, with `tantivy` referenced 148 times across seven
+files including `src/query/`, and its **embedding half has no implementation at
+all**. So the declaration is a forward statement the manifest makes openly, and
+the finding is "the feature is half implemented", not "the dependency is
+vestigial".
+
+**`quota-router-core` separates the two classes in one crate.** `axum` — under a
+comment reading "HTTP framework (for litellm-mode)" — and `rustls-pemfile` are
+optional and unreferenced, so they are declared surfaces. `anyhow`,
+`tracing-subscriber` and `futures-core` are **not** optional and are named by no
+source in a crate of 174 files and about 98 000 lines.
+
+**And `futures-core` is a third shape of misleading rationale, subtler than the
+two in `octo-ident-storage`.** Its manifest comment reads "For async streaming
+(`futures::StreamExt`)" and sits directly above **two** entries, `futures-core`
+and `futures`. `futures::StreamExt` is imported in five files under
+`src/native_http/`, so the comment is true of the **neighbour** and false of the
+entry it appears to cover. A reader checking the comment against the entry above
+it would conclude the dependency is used.
+
+**What this means for item 3.** Excluding optional declarations is mechanical,
+so a blocking gate could refuse on the 108 and report the 12 separately — the
+two classes have different owners and different fixes. The residual risk is the
+re-export class, which no count can see, so the honest position is that 108 is a
+**defect count for the non-optional class** and 12 is a **half-implemented
+feature count**, with re-exports as the named unknown.

@@ -528,7 +528,32 @@ impl HolderRegistry for StoolapHolderRegistry {
     }
 
     fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError> {
-        Ok(self.revocation_event(cap_root_hash)?.is_some())
+        // **Existence only.** RFC-0977's Rule F6 says a capability is revoked
+        // **iff** a revocation event row exists for it, and its §Algorithms note
+        // is explicit that "`is_revoked` says so without verifying anything".
+        //
+        // This used to answer `self.revocation_event(..)?.is_some()`, which
+        // rebuilt the record from the row, checked the row's key against the
+        // record's content address and verified the Ed25519 signature — and
+        // then discarded every bit of it, because only `.is_some()` survived.
+        // `lookup_active` answers revocation through this method, so **every
+        // capability lookup that hit a revoked capability paid a signature
+        // verification for a verdict that does not depend on it.**
+        //
+        // The attribution is a separate question with a separate caller:
+        // `revocation_event` still verifies, and still reports an unverifiable
+        // row as `Unattributed` with the revocation standing. Keeping the two
+        // apart is what makes the read predicate cheap without weakening it —
+        // a row's presence is the predicate, and its signature decides only who
+        // is named.
+        let rows = self
+            .db
+            .query(
+                "SELECT 1 FROM revocation_events WHERE cap_root_hash = ?",
+                (cap_root_hash.to_vec(),),
+            )
+            .map_err(|e| RegistryError::Storage(format!("is_revoked: {e}")))?;
+        Ok(rows.into_iter().next().is_some())
     }
 
     fn revocation_event(

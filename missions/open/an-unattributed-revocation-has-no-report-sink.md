@@ -62,7 +62,24 @@ is live.
 
 ## Scoped against the tree — the cost is on the serve path, and the answer type has no room for it
 
-**1. The discarded attribution is paid on the SERVE path, not only on a check.**
+**1. The discarded attribution was paid on the SERVE path, and that is now FIXED
+(2026-12-06).** `is_revoked` answered `self.revocation_event(..)?.is_some()`,
+which rebuilt the record, checked the row's key against its content address and
+verified the Ed25519 signature — then discarded all of it. `lookup_active`
+answers revocation through `is_revoked`, so **every capability lookup that hit a
+revoked capability paid a signature verification for a verdict that does not
+depend on it.** `is_revoked` now answers from **presence alone**
+(`SELECT 1 FROM revocation_events WHERE cap_root_hash = ?`), which is what
+RFC-0977's Rule F6 says — a capability is revoked **iff** a row exists — and
+what its §Algorithms note states outright: _"`is_revoked` says so **without
+verifying anything**."_ The attribution path still verifies, and
+`tests/read_predicate_and_attribution_are_separate.rs` pins the separation from
+both sides so a future "simplification" back into `revocation_event` fails.
+**This removes the cost finding; it does not discharge R19**, which still needs
+a destination, a trigger and a bound.
+
+**1a. The discarded attribution was paid on the SERVE path, not only on a check
+(the finding as first recorded).**
 The mission says `is_revoked` "keeps only `.is_some()`". True, and the
 consequence is larger than stated: `lookup_active`
 (`crates/octo-ident-storage/src/holder_registry.rs:397-425`) answers revocation

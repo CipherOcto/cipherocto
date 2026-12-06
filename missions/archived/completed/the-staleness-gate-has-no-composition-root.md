@@ -1,6 +1,6 @@
 ---
 name: the-staleness-gate-has-no-composition-root
-description: "Every part of the staleness gate exists and nothing in production constructs any of it. The verdict type is in octo-protocol, the source is HeldStateFreshness in octo-sync, the advertisement record persists, the seat binding is canonical, and a disk-backed WAL exists. No binary in the tree builds a session and a registry together: octo-wallet-node takes its HolderRegistry by injection and has no main, and every real composition lives in a test. So the gate still fails open, and the three decisions a composition has to make first — which node identity, who owns the integrity key, where the data lives — are unrecorded."
+description: "Every part of the staleness gate exists and nothing in production constructs any of it. The verdict type is in octo-protocol, the source is HeldStateFreshness in octo-sync, the advertisement record persists, the seat binding is canonical, and a disk-backed WAL exists. No binary in the tree builds a session and a registry together: octo-wallet-node takes its HolderRegistry by injection and has no main, and every real composition lives in a test. So the gate still fails open, and the three decisions a composition has to make first — which node identity, who owns the integrity key, where the data lives — are unrecorded. LANDED 2026-12-06: the composition root is crates/octo-network/src/sync/composition.rs, and all three decisions are settled there."
 metadata:
   node_type: mission
   type: implementation
@@ -16,9 +16,39 @@ metadata:
 
 ## Status
 
+**Closed (2026-12-06) — the composition root has landed**, in
+`crates/octo-network/src/sync/composition.rs`. This was the **third** view of
+the same root: `nothing-composes-a-sync-session-and-a-holder-registry` and
+`the-revocation-row-channel-has-no-composition-root` were written a day apart
+and neither referenced this one. All three are closed by the one root, which is
+what all three said had to happen.
+
 Open. The mechanism is complete and unwired. This mission records what a
 composition has to decide, because the decisions are deployment policy and not
 code.
+
+**The three decisions, as settled.**
+
+1. **Which node identity — settled by construction.** The file's `node_id` and
+   the session's `SyncNodeId` were two derivations and nothing said they must
+   agree. The root hands the file `SyncNodeId::derive(&config.public_key,
+&config.mission_id)` — the derivation the session itself performs — so there
+   is no pair for a caller to get wrong.
+2. **Who owns the integrity key — the session.** The root never calls
+   `set_integrity_key`; it builds the session over the adapter and the session
+   sets the key ring's derived key. A caller that sets it again through
+   `ReplicatingNode::session` overwrites the key ring's, and the module doc says
+   so.
+3. **Where the data lives — derived, not supplied.** The record is
+   `<octo_home>/network/sync-advertisement-record.bin`. **This removes the
+   sharp edge this mission named**: a caller cannot mistype a path it does not
+   supply, so a node cannot start with an empty record because the path was
+   wrong. What remains true is narrower and is recorded in the module doc rather
+   than fixed — a **missing** record is indistinguishable from a first start,
+   because a node cannot tell "I never wrote one" from "the path is wrong". The
+   consequence is fail-closed: an empty store answers `Unknown`, which is never
+   authoritative, so the node denies capability verification until it hears from
+   a writer rather than vouching for anything.
 
 ## The finding
 
@@ -106,17 +136,32 @@ advertisement record and silently answer `Unknown` for every hold.
 
 ## Acceptance criteria
 
-- A composition exists that opens a node's file with the sync, builds its
-  session, and returns a registry already carrying the gate's source — and a
-  caller cannot obtain a registry from it without the source.
-- The node identity the file uses and the one the session derives are stated to
-  agree, or the composition refuses a pair that does not.
-- Exactly one owner sets the integrity key, and a composition that is handed a
-  session does not set it again.
-- A node whose advertisement path does not exist is distinguishable from a node
-  on its first start, or the reason it must not be is recorded.
-- `octo_sync::freshness`'s module documentation no longer describes the record
-  as in-memory, and no longer gives persistence as the reason the gate is
-  unwired.
-- The gate fails **closed** for a node that wires it, and a test states what a
-  restarted node answers before it hears from a writer again.
+- [x] A composition exists that opens a node's file with the sync, builds its
+      session, and returns a registry already carrying the gate's source — and a
+      caller cannot obtain a registry from it without the source.
+      `open_replicating_registry`; the only other constructor is
+      `open_unsynced_registry`, whose registry answers `Unknown` and never
+      yields an authoritative record.
+- [x] The node identity the file uses and the one the session derives are stated
+      to agree, or the composition refuses a pair that does not. **They agree by
+      construction** — the same derivation is handed to both — so there is no
+      pair to refuse.
+- [x] Exactly one owner sets the integrity key, and a composition that is handed
+      a session does not set it again. The session owns it; the root never calls
+      `set_integrity_key`.
+- [x] A node whose advertisement path does not exist is distinguishable from a
+      node on its first start, **or the reason it must not be is recorded**. The
+      reason is recorded in the module doc, and the root additionally removes the
+      mistyped-path vector by deriving the path rather than accepting one.
+- [x] `octo_sync::freshness`'s module documentation no longer describes the record
+      as in-memory, and no longer gives persistence as the reason the gate is
+      unwired. **It no longer says there is no composition root at all** — that
+      sentence was false the moment the root landed, and a doc stating a false
+      model is itself the defect.
+- [x] The gate fails **closed** for a node that wires it, and a test states what a
+      restarted node answers before it hears from a writer again.
+      `a_node_holding_a_writer_it_cannot_compare_answers_unknown` delivers a
+      chunk that does not claim the tip, so no advertisement is recorded, and
+      asserts `Unknown`; it is **mutation-checked** — making the no-advertisement
+      branch claim authority fails it. The same test then records the tip and
+      asserts the comparison survives a restart.

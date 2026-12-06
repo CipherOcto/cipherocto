@@ -65,18 +65,24 @@
 //! therefore has to name a path, or a restart denies every capability
 //! verification on it.
 //!
-//! **Nothing constructs this type in production, and the gate still fails
-//! open.** The only production caller of `lookup_active` — the wallet's
-//! capability verification — reads through `authoritative_record()`, so wiring
-//! this source changes its behaviour from "always authoritative" to "deny
-//! unless this node can stand behind the answer". The reason nothing wires it is
-//! no longer the record: it is that **there is no composition root**. No binary
-//! in the tree builds a `SyncSessionManager` and a registry together; the wallet
-//! node takes its `HolderRegistry` by injection, and every real composition in
-//! the tree lives in a test. Wiring the gate is a deployment decision — where a
-//! node's data directory lives, which mission root key it holds — and not a
-//! change to this module. Until then a registry built without a source answers
-//! [`Staleness::Authoritative`], exactly as before.
+//! **The composition root exists, and a node composed through it fails
+//! closed.** `octo_network::sync::composition::open_replicating_registry`
+//! builds a `SyncSessionManager` and a registry together and attaches
+//! `for_session`, so a caller cannot obtain a replicating registry without the
+//! source. The only caller of `lookup_active` outside tests — the wallet's
+//! capability verification — reads through `authoritative_record()`, so a node
+//! that wires this source changes its behaviour from "always authoritative" to
+//! "deny unless this node can stand behind the answer", which is the intended
+//! direction: a behind node must not vouch for a capability the writer has
+//! since revoked.
+//!
+//! **A registry built without a source still answers
+//! [`Staleness::Authoritative`]**, because a registry that replicates nothing
+//! has no writer to be behind. That is right for a node that replicates
+//! nothing and wrong for a node that should be replicating and cannot, and the
+//! composition root is the only place that knows which kind of node it is
+//! building — which is why it exposes two constructors and no third, the second
+//! being one that answers `Unknown` and never yields an authoritative record.
 
 use std::sync::Arc;
 

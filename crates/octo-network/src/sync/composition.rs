@@ -39,6 +39,42 @@
 //! of which nodes replicate.
 //!
 //! See RFC-0957-A2's R14, R16, AC1 and AC7, and RFC-0977's Rule F7.
+//!
+//! # The three decisions a composition has to make first
+//!
+//! Mission `the-staleness-gate-has-no-composition-root` named three, and each
+//! is settled here rather than left to a caller to get wrong.
+//!
+//! **1. Which node identity.** `Database::open_with_sync` takes a `node_id`,
+//! and `SyncSessionManager::new` derives a `SyncNodeId` from
+//! `config.public_key` and `config.mission_id` — a different derivation. A
+//! composition that passes both can give the file and the session **two
+//! identities**, and the mission was right that nothing said which one a peer
+//! sees. This root makes them agree **by construction**: the id handed to the
+//! file is `SyncNodeId::derive(&config.public_key, &config.mission_id)`, the
+//! same derivation the session performs, so there is no pair for a caller to
+//! get wrong.
+//!
+//! **2. Who owns the integrity key.** The session sets it from the mission key
+//! ring — `keyring.transport_key()` — and a caller that sets it too, before or
+//! after, silently overwrites one or the other. This root sets it **once**, by
+//! building the session over the adapter and never calling
+//! `set_integrity_key` itself, so the key ring's derived key is the only one
+//! the adapter carries. A caller that reaches the adapter through
+//! [`ReplicatingNode::session`] and sets the key again is overwriting the key
+//! ring's, and must not.
+//!
+//! **3. Where the data lives.** A node has at least two files, and the mission
+//! was right that nothing said where. This root **derives** the record's path
+//! from `octo_home` rather than accepting one, which removes the failure the
+//! mission called the sharp edge: a caller cannot mistype a path it does not
+//! supply, so a node cannot start with an empty record because the path was
+//! wrong. What remains true is narrower and is recorded rather than fixed: a
+//! **missing** record file is indistinguishable from a first start, because a
+//! node genuinely cannot tell "I never wrote one" from "the path is wrong". The
+//! consequence is fail-closed — an empty store answers `Unknown`, which is never
+//! authoritative — so the node denies capability verification until it hears
+//! from a writer, rather than vouching for anything.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

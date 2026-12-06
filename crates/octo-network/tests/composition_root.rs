@@ -100,6 +100,21 @@ fn signed_revocation(record: &HolderRecord, seed: u8, at_millis: u64) -> Revocat
 /// writer's epoch (RFC-0978's R19 and R24). The chunk names the writer's own
 /// epoch, which the writer states through `own_writer`.
 fn deliver(writer: &ReplicatingNode, reader: &ReplicatingNode) {
+    deliver_chunk(writer, reader, true);
+}
+
+/// Deliver the writer's entries in a chunk that does **not** claim the writer's
+/// tip.
+///
+/// This is the relay's shape: the entries arrive, and nothing in them says where
+/// the writer is. Under RFC-0978's R29 the session records no advertisement for
+/// such a chunk, so the reader holds a writer it cannot compare against — which
+/// is the state the gate must answer `Unknown` for.
+fn deliver_without_tip(writer: &ReplicatingNode, reader: &ReplicatingNode) {
+    deliver_chunk(writer, reader, false);
+}
+
+fn deliver_chunk(writer: &ReplicatingNode, reader: &ReplicatingNode, is_last: bool) {
     let adapter = writer.session.adapter();
     let own = adapter
         .own_writer()
@@ -115,7 +130,7 @@ fn deliver(writer: &ReplicatingNode, reader: &ReplicatingNode) {
         to_lsn: to,
         writer_epoch: own.writer_epoch,
         entries: served.entries,
-        is_last: true,
+        is_last,
     };
     reader
         .session
@@ -454,5 +469,90 @@ fn the_node_directory_is_created_by_the_composition_root() {
     assert!(
         octo_home.join("network").is_dir(),
         "the composition root created the directory its record lives in"
+    );
+}
+
+/// **A node holding a writer it cannot compare against answers `Unknown`, and
+/// a restart keeps the comparison once it has heard the writer.**
+///
+/// This is what a node answers *before* it hears from a writer again, which is
+/// the window the gate exists for. The first half is the fail-closed
+/// consequence: a node that holds another writer's entries but no advertisement
+/// for that writer cannot tell whether it is behind, so it answers `Unknown` —
+/// never authoritative — and the wallet's `authoritative_record()` yields
+/// nothing until the node hears from the writer. The second half is why the
+/// record is persisted at all: a restart keeps what the node heard, so the
+/// comparison is not thrown away.
+#[test]
+fn a_node_holding_a_writer_it_cannot_compare_answers_unknown() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = open_replicating_registry(
+        dir.path().join("writer.db").to_str().expect("utf-8 path"),
+        &dir.path().join("writer-home"),
+        config_for(0x51),
+        &ROOT_KEY,
+    )
+    .expect("the writer composes");
+    let reader = open_replicating_registry(
+        dir.path().join("reader.db").to_str().expect("utf-8 path"),
+        &dir.path().join("reader-home"),
+        config_for(0x61),
+        &ROOT_KEY,
+    )
+    .expect("the reader composes");
+
+    // The writer writes, and the reader takes the entries in a chunk that does
+    // **not** claim the tip — so no advertisement is recorded, and nothing told
+    // the reader where the writer says it is.
+    writer
+        .registry
+        .insert(holder_with_canonical_did(1))
+        .expect("the writer writes its holder record");
+    deliver_without_tip(&writer, &reader);
+
+    assert_eq!(
+        reader.registry.staleness(),
+        Staleness::Unknown,
+        "a node holding another writer's entries with no advertisement for that \
+         writer cannot tell whether it is behind, so it may not claim authority"
+    );
+
+    // The reader hears the writer's own tip, and the comparison becomes
+    // possible. The record is written down, so a restart keeps it.
+    let tip = writer
+        .session
+        .adapter()
+        .own_writer()
+        .expect("the writer states its own writer")
+        .expect("the writer is a writer");
+    reader
+        .session
+        .advertisements()
+        .record(
+            tip.writer_epoch,
+            octo_sync::types::WriterLsn::from_writers_own_watermark(tip.writer_lsn),
+            SyncPeerId([0xE1; 32]),
+            false,
+            true,
+            NOW_MILLIS,
+        )
+        .expect("the writer's own tip is an admissible advertisement");
+
+    assert_eq!(
+        reader.registry.staleness(),
+        Staleness::Authoritative,
+        "a reader whose hold is at the writer's advertised tip may speak for it"
+    );
+
+    let restarted = open_replicating_registry(
+        dir.path().join("reader.db").to_str().expect("utf-8 path"),
+        &dir.path().join("reader-home"),
+        config_for(0x61),
+        &ROOT_KEY,
+    )
+    .expect("the restarted node composes");
+    assert!(
+        restarted.session.advertisement(tip.writer_epoch).is_some(),
+        "the restart kept what the node heard, so the comparison survives it"
     );
 }

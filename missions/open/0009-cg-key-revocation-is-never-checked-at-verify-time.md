@@ -68,6 +68,56 @@ So this mission stays open in full, and the one-line status change is: _a
 production capability verifier exists, and it enforces the holder gate only._
 Recording it as closed would be claiming a neighbour's fix.
 
+## SCOPED 2026-12-06 — what a key-level gate would need, and why it is not implementable yet
+
+Four measurements, each taken against the tree rather than inferred, sharpen this
+mission's premise. **Two of them weaken it and one makes it worse.**
+
+**1. The verifier exists, and its dependency claim is now partly lifted.** The
+mission's Dependencies section says "a production verification path must exist
+first" and that "nothing is checked, including the signature". A
+`ProductionCapabilityVerifier` now exists in `quota-router-core` and runs the
+full `verify_with_resolve` pipeline. What it does **not** have is any source of
+DID documents: its `VerifyContext` carries a clock and a holder registry, and
+nothing else.
+
+**2. The types are reachable — the blocker is not a dependency.** `quota-router-core`
+already depends on `octo-ident`, so `DidDocument`, `VerificationMethod` and
+`DidRegistry` can be named from the ingress crate today. Adding a gate is not
+blocked by a missing edge.
+
+**3. No production path publishes a verification method, so a fail-closed gate
+would refuse everything.** Every `VerificationMethod::ed25519(..)` construction in
+the tree is a test or a test helper. A gate that requires the signing key to be an
+**unrevoked** verification method of the holder's document therefore has no method
+to find, and a gate that fails closed on "no document" or "no matching method"
+refuses **every** capability. That is the correct behaviour for a verifier and the
+wrong state for a deployment — the same shape the verifier's own module comment
+records for ask-unbound tokens. **Which of those two wins is a policy decision an
+RFC has to make, not a detail an implementation can choose.**
+
+**4. The mechanism that already refuses a revoked method has no production
+caller.** `ReferenceDispatcher::check_key_binding` refuses a revoked verification
+method, a key absent from the document, and an identity with no document — but
+`with_key_registry` is called **only from tests** (`dispatch.rs`'s own test helper
+and `tv_0979_operational_key_rotation`). So the tree has the refusal and does not
+wire it, which is a stronger statement than "the gate does not exist".
+
+**And AC#14's stale half has no substrate to stand on.** `VerificationMethod`'s own
+doc says the `revoked_at` **unit is not defined** and that the field's only
+supported use is `is_revoked()` — _whether_ a key is revoked, not _when_. A
+"stale revocation snapshot" cannot be evaluated against a timestamp whose unit is
+unspecified, and a DID registry has no version or staleness notion at all (the
+holder registry's freshness work needed RFC-0977's F7 and a composition root to
+get one). **So `stale_revocation_snapshot_is_rejected` is not merely unwritable
+today — it names a concept no type in the tree carries.**
+
+**What this means for the acceptance criteria.** The key-level and identity-scoped
+gates are implementable **only after** an RFC decides what an absent document and
+an absent matching method mean, and the stale half needs a staleness concept that
+does not exist. This mission stays open, and the reason is now precise rather than
+"the verifier does not exist".
+
 ## Why this is filed rather than closed
 
 This is not a missing test for a missing feature. The data model exists and looks

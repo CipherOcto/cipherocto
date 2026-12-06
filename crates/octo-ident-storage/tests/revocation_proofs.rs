@@ -935,6 +935,78 @@ fn tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_a
     }
 }
 
+/// **RFC-0957-A2's AC2.** A peer can say **which node revoked** a capability
+/// it holds by replication, and it can **check the claim** — the signature
+/// covers the record's content address (Rule R6), not its canonical bytes.
+///
+/// This is the half `a_genuine_row_is_attributed` does not reach: that test
+/// attributes a row the same registry wrote, and this one attributes a row that
+/// **travelled** — written at the writer, applied at a peer over the row
+/// channel, and read back at the peer.
+///
+/// What the test does **not** claim is R20's limit: a verifying signature is
+/// not evidence that the named DID acted. The peer can check that the record
+/// verifies and that its key derives the DID it names; it cannot check that the
+/// key was used by that party.
+#[test]
+fn a_peer_attributes_a_revocation_it_received_and_can_check_the_claim() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(32);
+    let cap = holder.cap_root_hash;
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
+    let revocation = signed_revocation(&holder, 32, NOW_MILLIS);
+    writer
+        .registry
+        .revoke(&revocation)
+        .expect("the revocation is written");
+
+    let entries = writer.served_entries();
+    peer.apply_all(&entries);
+
+    let (event_id, attribution) = peer
+        .registry
+        .revocation_event(&cap)
+        .expect("the peer answers")
+        .expect("the peer holds the event row");
+
+    let record = match attribution {
+        RevocationAttribution::Attributed(record) => record,
+        RevocationAttribution::Unattributed { reason } => {
+            panic!("a genuine replicated row must be attributed, got unattributed: {reason}")
+        }
+    };
+
+    assert_eq!(
+        record.cap_root_hash, cap,
+        "the record names the capability it revokes"
+    );
+    assert_eq!(
+        record.revoked_by_did.as_str(),
+        revocation.revoked_by_did.as_str(),
+        "the peer names the revoker the writer named"
+    );
+    assert_eq!(
+        record.revoker_pub, revocation.revoker_pub,
+        "the peer holds the key the claim is made under"
+    );
+    // The claim is checkable: the event id the peer holds **is** the record's
+    // content address, and the signature verifies over that address.
+    assert_eq!(
+        event_id.as_bytes(),
+        record.content_address().as_bytes(),
+        "the event id the peer holds is the record's content address (R6)"
+    );
+    record
+        .check()
+        .expect("the record verifies: the signature covers the content address, and the key derives the DID it names");
+}
+
 /// **RFC-0957-A2's AC5, first half.** A plain holder record from a peer is
 /// never applied **as a revocation** (Design Goals' G5: "a non-revocation row
 /// is never accepted as one").

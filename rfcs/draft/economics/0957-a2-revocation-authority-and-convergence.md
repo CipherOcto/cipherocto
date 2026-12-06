@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (2026-12-05, A2.11).** Amendment to RFC-0957-A1 (the holder registry).
+**Draft (2026-12-05, A2.12).** Amendment to RFC-0957-A1 (the holder registry).
 The revocation record's canonical encoding has one home, in
 `crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is
 applied: the record carries the revoker's canonical DID and public key, its
@@ -22,9 +22,9 @@ and the substrate's own code says so". **The code no longer says that**: the
 check exists and a stranger's revoke is refused. The correction is in §1 and
 §8.
 
-**Rounds 1 to 7 of this amendment's adversarial review are complete and their
-findings are applied**; the record is in §11. **All seven rounds are recorded as
-FAIL**, and each round's fix for the previous round's finding was
+**The multi-round adversarial review is complete: round 8 returned zero
+CRITICAL and zero HIGH, and the loop closes.** Rounds 1 to 7 are recorded as
+FAIL and round 8 as PASS; the record is in §11, and each round's fix for the previous round's finding was
 itself found wanting: round 2's CRITICAL is that a bound this amendment claimed
 is not one the substrate provides, round 3's is that round 2's R11a contradicted
 RFC-0977's Rule F2.1 while fixing a smaller finding, and round 4's is that the
@@ -34,8 +34,7 @@ withdrawal of that bound did not reach three places still asserting it, and roun
 and round 7's is that each round's fix reached the places the previous round had
 named and missed one more. Rounds 4 and 5 each had lenses returning zero CRITICAL
 and zero HIGH, and each is recorded as FAIL on findings raised in review of those
-results. **Round 8 must return no CRITICAL
-or HIGH, and must make no edits, before the loop closes.** This amendment is not
+results. **The loop closed at round 8.** This amendment is not
 ready for acceptance on the strength of its review record alone.
 
 **Origin of the ask.** The specification that prompted this amendment is
@@ -932,6 +931,7 @@ deletable, and a deletable revocation is a capability that revives.
 
 | Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A2.12   | 2026-12-05 | **Round 8 of the adversarial review returned PASS — zero CRITICAL, zero HIGH, no edits — and the loop closes.** One exhaustive lens asked a third time whether any sentence still asserts, implies, or depends on a withdrawn claim, and audited every section by **mood** rather than by keyword. Round 7's full sweep held at every named location, and no surviving sentence was found. The lens also checked the one schema claim against the migration — `CREATE UNIQUE INDEX idx_unique_revocation_cap ON revocation_events(cap_root_hash)` — so "the schema declares" is a true statement about the DDL and not a false one about enforcement. Six borderline sentences were read and adjudicated as **not** findings, each because requirement framing sits within its own paragraph or row: R11's title defined by the MUST in its body, AC4's title, D5's decision cell whose own defence column says the bound is stated and not enforced, §3.2's field comment conditioned two lines later, R11's necessary-condition statement, and §9's prose describing the amendment's specified apply path rather than substrate behaviour. **The only text added after round 8 is the round-8 record, this row, and the review-state sentences in the Status header and Condition 1 — none of which asserts, implies, or depends on any claim round 8 audited.** A round that verifies a document, and the record of that verification, are different things; the loop closes on the former. **Acceptance remains a maintainer decision and nothing in this loop performs it.** What the loop establishes is narrower: the amendment no longer claims a bound the substrate may not provide, and its open gaps — D1 with D10 and R17, D6, D8, D12, and the R11 and R11a enforcement question — are recorded as open rather than argued away.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | A2.11   | 2026-12-05 | **Round 7 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked the same question round 6 asked, after round 6's fixes, and audited every section by **mood** rather than by keyword — an indicative assertion and a requirement can share every word. It returned **FAIL** on one HIGH: **AC8 still asserted the withdrawn claim**, "so it swallows a violation of any uniqueness constraint the same way" — the identical wording and mood round 6 graded HIGH as F-R6-1, two sections away from R11a, which now says the opposite. AC8 says the code is **written to** swallow, and that whether the branch ever runs is R11a's open question. Two MEDIUM fixes: §9's answer table says the apply is **required** to be idempotent, and §14's replay bullet says both no-ops are **required to be**, closing by saying whether either holds at runtime is unverified. **The pattern is now the finding:** rounds 4 to 7 each found a surviving instance, and each round's fix reached the places the previous round had named and missed one more. Fixing instances is the wrong method for a defect that is a property of the document's mood, so round 7's fixes were applied as a **full sweep** of every carrier phrase rather than as a response to the reported line — including two the lens did not report: G5's metric cell now reads **must be** a no-op and **required, not demonstrated**, and TV-0957-A2-3's title no longer asserts the no-op it exists to test. Every remaining occurrence was read and adjudicated: R11's rule body is a MUST and stands, D5, D6, §13's row, AC4 and §3.2's field comment carry the conditional, and §8 and §11 quote the old wording as history. **Round 8 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A2.10   | 2026-12-05 | **Round 6 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked whether any sentence still asserts, implies, or depends on a claim rounds 4 and 5 withdrew, and answered section by section across the whole document — the first round to state a verdict for **every** section rather than only the ones a fix had touched. The lens returned **FAIL** on one HIGH: **R11a's own body still asserted the withdrawn claim** in the indicative, "That makes a second revoke a silent no-op by swallowing", two paragraphs above the same rule's "the swallow this rule describes never fires, and a second revoke writes a second row". The sentence now says the code is **written to** make a second revoke a silent no-op, and that whether it ever runs is the open question the next paragraph records. Two LOW fixes: §13's row says the no-op **would** hide a violation **if it fires at all**, and Design Goals says the **required** behaviour rather than the observable one. **Two further findings were raised in review rather than by the lens, completing round 5's F-R5-X-1** — that finding named G5, AC4 **and** TV-3, and only R11 and TV-3 were fixed. **G5's metric and AC4 now state that the idempotence half is a requirement and not a demonstrated property**, and that AC4 is unmet for a reason the tree cannot settle; §1 no longer says `revoke` "is idempotent" as a runtime fact but that it is **written to be** idempotent. **Round 7 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | A2.9    | 2026-12-05 | **Round 5 of the adversarial review is complete and its findings are applied.** Both lenses returned **FAIL**, and both independently confirmed that the two in-tree citations round 4 added are **accurate and not overstated**. What did not hold was the withdrawal's **reach**: round 4 withdrew the per-capability bound in D6, R11a and AC8 and left it asserted as fact in three other places — a withdrawal applied to four locations out of seven is not a withdrawal. **Fixed:** §14's "Denial of service" bullet no longer says "at most one row per capability" as present fact and now says unbounded across capabilities **and possibly within one**; §4's **D4** row no longer claims growth is "bounded per capability by R11a", which had put it one row above the D6 that denies it — the same D4/D6 contradiction round 2 raised as F-R2-5; §13's assumptions row now says **neither half is established**. **A fourth HIGH was raised here rather than by either lens:** R11's duplicate-`event_id` no-op rests on the **same** substrate behaviour R11a doubts, and TV-0957-A2-3 asserted it as "Implemented at" — so if `execute` never returns `Err` on a collision, a duplicate `event_id` is written as a second row and G5, AC4 and TV-3 all describe behaviour the code does not have. **R11 now records the shared dependency and states that what is withdrawn is the claim that it is demonstrated, not the requirement; TV-3 no longer claims implementation.** §3.2's R5 field comment says R11a _requires_ one row per capability rather than stating it in the indicative, and D5 and §14's replay bullet say the swallow _would_ hide violations _if it fires at all_. **Round 6 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -971,12 +971,13 @@ boundary in the direction of _more_ restriction (R4a refuses what would
 otherwise be accepted), and it adds a wire type. It needs a multi-round
 adversarial review of its own before acceptance.
 
-> **Rounds 1 to 7 are complete** and their findings are applied (§11).
-> **All seven rounds are recorded as FAIL.** Rounds 1–3 failed on their lenses'
+> **Rounds 1 to 8 are complete** and their findings are applied (§11).
+> **Rounds 1 to 7 are recorded as FAIL; round 8 returned PASS — zero CRITICAL,
+> zero HIGH, no edits — and the loop closes.** Rounds 1–3 failed on their lenses'
 > findings; round 4's two lenses both returned PASS with zero CRITICAL and zero
 > HIGH, and the round is recorded as FAIL on two findings raised in review of
 > those results. The round is not closed until a round returns no CRITICAL or
-> HIGH finding **and makes no edits**, so **a round 8 is still required** —
+> HIGH finding **and makes no edits**, and **round 8 met both** —
 > round 3 is the reason, since round 2's fix looked right to round 2.
 > **Acceptance remains a maintainer decision** — this document does not accept
 > itself, and no round of this loop accepts it.
@@ -1231,6 +1232,42 @@ wording as history and are exempt.
 
 **Round 8 must return no CRITICAL or HIGH, and must make no edits, before the
 round closes.**
+
+### Round 8 — 2026-12-05 — one exhaustive lens — **the loop closes**
+
+Round 8 asked the same question a third time, after round 7's full sweep, and
+audited every section by **mood** rather than by keyword. It returned **PASS:
+zero CRITICAL, zero HIGH, and it made no edits.**
+
+The sweep held at every named location, and the lens found no sentence anywhere
+in the document that asserts, implies, or depends on a withdrawn claim. It also
+checked the one schema claim against the migration — `CREATE UNIQUE INDEX
+idx_unique_revocation_cap ON revocation_events(cap_root_hash)` — so "the schema
+declares" is a true statement about the DDL and not a false one about
+enforcement.
+
+Six borderline sentences were read and adjudicated as **not** findings, each
+because requirement framing sits within its own paragraph or row: R11's title,
+defined by the MUST in its body; AC4's title, an unchecked criterion whose body
+states the requirement and the doubt; D5's decision cell, whose own defence
+column says the bound is stated and not enforced; §3.2's field comment, a
+schema declaration conditioned two lines later; R11's "is reached only because",
+a necessary-condition statement whose next sentence says the cited evidence
+would defeat it; and §9's prose, which describes the amendment's specified apply
+path rather than substrate behaviour.
+
+**The loop closes here, on the terms §10 sets.** The only text added after round
+8 is this record, the A2.12 version-history row, and the review-state sentences
+in the Status header and Condition 1 — **none of which asserts, implies, or
+depends on any claim round 8 audited**. A round that verifies a document, and the
+record of that verification, are different things; the loop closes on the former.
+
+**Acceptance is still a maintainer decision, and nothing here performs it.** This
+document does not accept itself. What the loop establishes is narrower and worth
+stating plainly: the amendment no longer claims a bound the substrate may not
+provide, and the six open gaps it does record — D1 with D10 and R17, D6, D8,
+D10, D12, and the R11 and R11a enforcement question — are recorded as open
+rather than argued away.
 
 ## 12. Compatibility
 

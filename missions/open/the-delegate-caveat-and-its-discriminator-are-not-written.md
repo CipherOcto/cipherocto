@@ -133,6 +133,18 @@ is behind it by one more. **This mission cannot correct that by allocating
 `0x1A`**, because doing so would resolve an existing ambiguity in the wrong
 direction.
 
+**No implementation of RFC-0965's caveat envelope exists in the tree, so the
+collision has zero current code impact.** The only one-byte discriminator
+envelope in the tree is `crates/quota-router-core/src/node/mod.rs:67-79`, which
+wraps **node payloads** (`[discriminator: u8][body: bincode(payload)]`) for
+RFC-0871 gossip announces. It is unrelated to caveats and does not carry a
+`Caveat`. So the ambiguity is real in the specification and inert in the code:
+it becomes a wire bug only when someone implements RFC-0965's
+`discriminator_byte` caveat envelope, which nothing does today. That is why the
+variant could land now, and why the allocation is not urgent — but it is not
+resolved, and an envelope implementer reading RFC-0965's table and A2's R10
+would find two claimants for one byte.
+
 **What this blocks, and what it does not.** The **discriminator half is blocked**
 on a decision that spans three Accepted RFCs — RFC-0957-A2 (which allocates
 `0x1A`), RFC-0965 (whose table records neither `Payment` nor `0x1A`) and

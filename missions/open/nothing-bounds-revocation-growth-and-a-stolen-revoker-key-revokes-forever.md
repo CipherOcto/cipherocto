@@ -39,9 +39,10 @@ substrate-enforced, and a single capability cannot be flooded.**
 What that probe also found is the opposite problem on the _other_ key: a
 **PRIMARY KEY collision on `event_id` is not reported at all** and writes a
 second row. That does not reopen the per-capability bound — the unique index
-still holds it — but it means RFC-0957-A2's R11 is not enforced by anything, and
-a row whose `event_id` is not its record's content address is deduplicated by
-neither constraint.
+still holds it — but the primary key enforces nothing, so **RFC-0957-A2's R11
+holds through a different constraint than R11 names**: the content address
+covers `cap_root_hash`, so two rows can share an `event_id` only if they also
+share a `cap_root_hash`, which the unique index refuses.
 
 **D8 — key rotation.** The revoker's public key travels in the record and is
 never rotated out. Terminality means a fraudulent revocation cannot be reversed,
@@ -109,8 +110,9 @@ breaking change to an Accepted RFC's determinism table.
    already written under a retired key. Terminality forbids removing them, so the
    answer must distinguish a fraudulent row from a genuine one, or accept that it
    cannot.
-3. Re-state D6's per-capability half against whatever the sibling mission settles
-   about substrate enforcement.
+3. **Discharged 2026-12-06.** D6's per-capability half is re-stated here and in
+   RFC-0957-A2's D6 row, AC13 and §14: the bound is substrate-enforced, and what
+   remains of D6 is growth **across** capabilities.
 
 ## Acceptance
 

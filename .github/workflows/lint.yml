@@ -22,6 +22,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # The clippy step below builds the whole workspace with every feature, so
+      # this job needs the cache the other Rust workflows already use. Without
+      # it every run pays a cold all-features build.
+      - uses: Swatinem/rust-cache@v2
+
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
@@ -45,10 +50,12 @@ jobs:
       # GitHub Actions workflow lint (audit §8 R11).
       #
       # Deliberately the ONLY step in this job without a `|| true` suffix. The
-      # clippy, prettier, black and flake8 steps above all swallow their exit
-      # code, so a failure in any of them is invisible — that is a separate
-      # finding (R9), raised and left for the owner, and it is the reason this
-      # step is called out rather than following the local convention.
+      # prettier, black and flake8 steps all swallow their exit code, so a
+      # failure in any of them is invisible — that is a separate finding (R9),
+      # raised and left for the owner, and it is the reason this step is called
+      # out rather than following the local convention. The clippy step below
+      # also swallows its outcome, for a reason now written in it: its backlog
+      # is unmeasured.
       #
       # Running actionlint found four real defects in workflows that read
       # correctly and did not do what they said, including a `github.before`
@@ -67,9 +74,35 @@ jobs:
       - name: Lint GitHub Actions workflows
         uses: docker://rhysd/actionlint:1.7.7
 
+      - name: Install system deps
+        # libdbus-1-dev + pkg-config for bluer/dbus transitives pulled in via
+        # octo-cable -> bluer -> dbus -> libdbus-sys. Without these,
+        # libdbus-sys' build.rs panics with `explicit panic` and the build
+        # fails **before any crate compiles** — which is what this job's clippy
+        # step did on every run, silently, because of the `|| true` below.
+        # Every other workflow that builds the workspace already calls this
+        # script; this job was the one that did not.
+        run: bash scripts/ci/install-system-deps.sh
+
       - name: Rust clippy
+        # Still not a gate, and the reason is stated rather than hidden: the
+        # backlog this step would report is **unmeasured**. Removing the
+        # swallow-on-failure on an unmeasured backlog would turn the Lint job
+        # red on findings nobody has seen yet.
+        #
+        # What changed is that the step can now **reach** clippy at all, and
+        # that its outcome is written into the job summary so a reader sees a
+        # failure instead of a green step. The remaining work — measure the
+        # backlog, baseline it, then drop the swallow-on-failure — is filed as
+        # mission `the-lint-jobs-clippy-step-has-never-run-clippy`.
         run: |
-          if [ -f Cargo.toml ]; then cargo clippy --all-targets --all-features -- -D warnings || true; fi
+          if [ -f Cargo.toml ]; then
+            if cargo clippy --all-targets --all-features -- -D warnings; then
+              echo "clippy: clean" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "clippy: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
 
       - name: Run Prettier
         run: prettier --check . || true

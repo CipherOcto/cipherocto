@@ -56,6 +56,16 @@ Three independent gaps, any one of which would have hidden it:
    `cargo clippy --all-targets --all-features -- -D warnings || true`.
    The `|| true` swallows every failure, compile errors included.
 
+   **Corrected 2026-12-05: this understates it.** The step does not merely
+   swallow failures — it **has never reached clippy**. The Lint job does not
+   install `libdbus-1-dev`, so the build dies in `libdbus-sys`'s build script
+   before any crate compiles, on every run. So removing the `|| true` would not
+   have caught these 22 errors either: the step would have gone red for a
+   missing system library and the compile errors would have stayed invisible
+   behind it. The Lint job now installs the system deps through the same shared
+   script the other five workflows use; see mission
+   `the-lint-jobs-clippy-step-has-never-run-clippy`.
+
 The third is the sharpest. The same workflow file, four steps later,
 carries a comment explaining that its other steps swallow their exit
 codes, that "a failure in any of them is invisible", and that "a check

@@ -56,15 +56,24 @@ Three independent gaps, any one of which would have hidden it:
    `cargo clippy --all-targets --all-features -- -D warnings || true`.
    The `|| true` swallows every failure, compile errors included.
 
-   **Corrected 2026-12-05: this understates it.** The step does not merely
-   swallow failures — it **has never reached clippy**. The Lint job does not
-   install `libdbus-1-dev`, so the build dies in `libdbus-sys`'s build script
-   before any crate compiles, on every run. So removing the `|| true` would not
-   have caught these 22 errors either: the step would have gone red for a
-   missing system library and the compile errors would have stayed invisible
-   behind it. The Lint job now installs the system deps through the same shared
-   script the other five workflows use; see mission
+   **Corrected 2026-12-05: this understates it, twice.** The step does not
+   merely swallow failures — it **has never reached clippy**. The Lint job does
+   not install `libdbus-1-dev`, so the build dies in `libdbus-sys`'s build
+   script before any crate compiles, on every run. And even with that fixed,
+   `--all-features` **cannot compile this workspace**: it enables both
+   `litellm-mode` and `any-llm-mode` on `quota-router-core`, which
+   `crates/quota-router-core/src/router.rs` refuses with a deliberate
+   `compile_error!`. So removing the `|| true` would not have caught these 22
+   errors either — the step would have gone red for a missing system library,
+   and then permanently red for a feature pair no fix could clear, with the
+   compile errors invisible behind both. The Lint job now installs the system
+   deps and lints default features and every target; see mission
    `the-lint-jobs-clippy-step-has-never-run-clippy`.
+
+   **What that means for this mission's item 3.** A workspace-wide
+   `--all-features` gate is not available, so the `live-whatsapp` feature has no
+   safety net of that shape and will not get one. The feature-gated code is
+   linted by nothing.
 
 The third is the sharpest. The same workflow file, four steps later,
 carries a comment explaining that its other steps swallow their exit

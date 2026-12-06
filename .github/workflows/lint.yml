@@ -85,19 +85,28 @@ jobs:
         run: bash scripts/ci/install-system-deps.sh
 
       - name: Rust clippy
-        # Still not a gate, and the reason is stated rather than hidden: the
-        # backlog this step would report is **unmeasured**. Removing the
-        # swallow-on-failure on an unmeasured backlog would turn the Lint job
-        # red on findings nobody has seen yet.
+        # **Not `--all-features`, because that can never compile this
+        # workspace.** Measured on run 47590682585, the first run in which this
+        # step reached the linter at all: `--all-features` enables both
+        # `litellm-mode` and `any-llm-mode` on `quota-router-core`, and
+        # `crates/quota-router-core/src/router.rs` refuses exactly that pair
+        # with a deliberate `compile_error!` — RFC-0917's provider-strategy
+        # exclusivity. So the old step had two independent reasons to be red on
+        # every run, and neither was a lint finding.
         #
-        # What changed is that the step can now **reach** clippy at all, and
-        # that its outcome is written into the job summary so a reader sees a
-        # failure instead of a green step. The remaining work — measure the
-        # backlog, baseline it, then drop the swallow-on-failure — is filed as
-        # mission `the-lint-jobs-clippy-step-has-never-run-clippy`.
+        # Default features and every target is the form that can compile, so it
+        # is the form that can be measured.
+        #
+        # Still not a gate, and the reason is stated rather than hidden: the
+        # backlog in **this** form is unmeasured. Removing the swallow on an
+        # unmeasured backlog would turn Lint red on findings nobody has seen.
+        # The outcome is written into the job summary so a reader sees a failure
+        # instead of a green step, and the remaining work — read that
+        # measurement, baseline it, then drop the swallow — is filed as mission
+        # `the-lint-jobs-clippy-step-has-never-run-clippy`.
         run: |
           if [ -f Cargo.toml ]; then
-            if cargo clippy --all-targets --all-features -- -D warnings; then
+            if cargo clippy --all-targets -- -D warnings; then
               echo "clippy: clean" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "clippy: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"

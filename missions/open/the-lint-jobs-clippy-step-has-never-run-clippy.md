@@ -66,12 +66,37 @@ rather than left as a bare `|| true`: it writes `clippy: clean` or
 `clippy: FAILED (see the step log)` into the job summary, so a reader sees the
 outcome instead of a green step.
 
+## The measurement (2026-12-05, run 47590682585)
+
+The first run in which the step reached clippy reported **one thing, and it was
+not a lint finding**:
+
+```
+error: Cannot enable both 'litellm-mode' and 'any-llm-mode' — use 'full' for both
+  --> crates/quota-router-core/src/router.rs:23:1
+error: could not compile `quota-router-core` (lib) due to 1 previous error
+```
+
+`--all-features` enables both features by definition, and `quota-router-core`
+refuses that pair with a deliberate `compile_error!` — RFC-0917's
+provider-strategy exclusivity, which is a correct guard and not a defect.
+
+**So `--all-features` can never compile this workspace**, and the step as
+written had **two** independent reasons to be red on every run, neither of them
+a lint finding. Removing the swallow-on-failure alone would therefore have made
+Lint permanently red for a reason no amount of fixing clippy findings could
+clear.
+
+The step now lints **default features and every target**, which is the form that
+can compile and therefore the form that can be measured. The backlog in that
+form is still unmeasured — that is the next thing this mission owes.
+
 ## Why the swallow-on-failure was not removed in the same change
 
-Removing it would turn the Lint job red on a backlog **nobody has measured**,
-because the step has never run. That would block every pull request in the tree
-on findings that have never been seen, and the honest state is that the size of
-that backlog is unknown — not zero.
+Removing it would turn the Lint job red on a backlog **nobody has measured**.
+That would block every pull request in the tree on findings that have never been
+seen, and the honest state is that the size of that backlog is unknown — not
+zero.
 
 The tree's own pattern for this is the two RFC lints in the same file: baselined,
 so an existing backlog does not block the gate, and non-zero on anything new.
@@ -85,6 +110,19 @@ so an existing backlog does not block the gate, and non-zero on anything new.
 2. Decide the gate's shape from that measurement. Either the backlog is small
    enough to fix outright, or it is baselined the way the RFC lints are.
 3. Drop the swallow-on-failure, so a **new** finding fails CI.
+
+**Item 1 is partly done, and what it found changed the step.** The
+`--all-features` form cannot compile the workspace at all, so there is no
+backlog to measure in it — see the measurement above. The step now lints default
+features and every target, and the backlog in **that** form is what item 1 still
+owes.
+
+**A separate question this raises, and does not answer.** `--all-features` is
+the only form that would compile the feature-gated code — the
+`live-whatsapp` tests, for one — and it is unavailable for the whole workspace
+because one crate's feature union is deliberately unbuildable. Whether the tree
+wants a per-crate all-features lint for the crates whose unions do compile is a
+gate-design decision, and it is not made here.
 
 ## Acceptance criteria
 

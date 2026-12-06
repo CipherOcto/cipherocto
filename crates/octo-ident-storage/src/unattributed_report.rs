@@ -67,6 +67,15 @@ use std::sync::{Mutex, PoisonError};
 /// must not change with a refactor.
 pub const TARGET: &str = "octo_ident_storage::unattributed_revocation";
 
+/// The target for a **bound violation**: a capability holding more than one
+/// revocation row.
+///
+/// A separate target, because this is a different condition with a different
+/// cause and a different fix — it is the replicated apply installing a row the
+/// table's unique index would refuse at the writer. An operator that filters one
+/// channel must not silently receive the other.
+pub const DUPLICATE_TARGET: &str = "octo_ident_storage::duplicate_revocation";
+
 /// How many **distinct** unattributed capabilities are reported individually.
 ///
 /// A fixed constant rather than a derived one: nothing in the tree measures a
@@ -101,6 +110,11 @@ pub struct UnattributedReportSummary {
     pub suppressed: u64,
     /// Whether the cap has been reached.
     pub channel_full: bool,
+    /// How many distinct capabilities were seen holding more than one
+    /// revocation row, and were named.
+    pub duplicated: usize,
+    /// How many duplicate sightings were counted past the cap instead of named.
+    pub duplicates_suppressed: u64,
 }
 
 #[derive(Debug, Default)]
@@ -108,6 +122,10 @@ struct State {
     reported: BTreeSet<[u8; 32]>,
     suppressed: u64,
     full_announced: bool,
+    /// Capabilities seen holding more than one revocation row.
+    duplicated: BTreeSet<[u8; 32]>,
+    duplicates_suppressed: u64,
+    duplicates_full_announced: bool,
 }
 
 /// The bounded report channel.
@@ -167,6 +185,51 @@ impl UnattributedReporter {
         ReportOutcome::Reported
     }
 
+    /// Record that one capability holds more than one revocation row.
+    ///
+    /// The table declares `UNIQUE(cap_root_hash)`, so this state can only be
+    /// reached on the **replicated apply path**, which resolves a primary-key
+    /// conflict and does not consult a unique index. The registry cannot refuse
+    /// the row — the substrate has already installed it — so what it can do is
+    /// refuse to be silent about it.
+    ///
+    /// Bounded by the same cap and on the same terms as [`Self::record`]: a
+    /// distinct capability is named once, and past the cap the sighting is
+    /// counted.
+    pub fn record_duplicate(&self, cap_root_hash: &[u8; 32], rows: i64) -> ReportOutcome {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if state.duplicated.contains(cap_root_hash) {
+            return ReportOutcome::AlreadyReported;
+        }
+
+        if state.duplicated.len() >= MAX_REPORTED_CAPABILITIES {
+            state.duplicates_suppressed = state.duplicates_suppressed.saturating_add(1);
+            if !state.duplicates_full_announced {
+                state.duplicates_full_announced = true;
+                tracing::warn!(
+                    target: DUPLICATE_TARGET,
+                    event = "duplicate_revocation_channel_full",
+                    reported = MAX_REPORTED_CAPABILITIES,
+                    "the duplicate-revocation channel is full; further capabilities \
+                     holding more than one revocation row are counted and not named"
+                );
+            }
+            return ReportOutcome::Suppressed;
+        }
+
+        state.duplicated.insert(*cap_root_hash);
+        tracing::warn!(
+            target: DUPLICATE_TARGET,
+            event = "duplicate_revocation",
+            cap_root_hash = %hex(cap_root_hash),
+            rows,
+            "this node holds more than one revocation row for one capability; the \
+             table's UNIQUE(cap_root_hash) is not enforced on the replicated apply path"
+        );
+        ReportOutcome::Reported
+    }
+
     /// What the channel holds right now.
     #[must_use]
     pub fn summary(&self) -> UnattributedReportSummary {
@@ -175,6 +238,8 @@ impl UnattributedReporter {
             reported: state.reported.len(),
             suppressed: state.suppressed,
             channel_full: state.reported.len() >= MAX_REPORTED_CAPABILITIES,
+            duplicated: state.duplicated.len(),
+            duplicates_suppressed: state.duplicates_suppressed,
         }
     }
 }
@@ -257,6 +322,45 @@ mod tests {
             ReportOutcome::AlreadyReported
         );
         assert_eq!(reporter.summary().suppressed, 0);
+    }
+
+    /// The duplicate channel names a capability once and is bounded on the same
+    /// terms as the unattributed one — and the two budgets are separate, so a
+    /// flood of bound violations cannot consume the budget that reports an
+    /// unattributed revocation.
+    #[test]
+    fn the_duplicate_channel_is_separate_and_bounded() {
+        let reporter = UnattributedReporter::new();
+
+        assert_eq!(
+            reporter.record_duplicate(&cap(1), 2),
+            ReportOutcome::Reported
+        );
+        assert_eq!(
+            reporter.record_duplicate(&cap(1), 3),
+            ReportOutcome::AlreadyReported,
+            "one capability is named once"
+        );
+
+        // `cap(1)` already occupies one slot, so the loop fills the rest.
+        for seed in 0..(MAX_REPORTED_CAPABILITIES - 1) {
+            let seed = u8::try_from(seed).expect("the cap fits in a byte");
+            let mut key = cap(seed);
+            key[1] = 0xD0;
+            reporter.record_duplicate(&key, 2);
+        }
+        assert_eq!(
+            reporter.record_duplicate(&cap(0xFE), 2),
+            ReportOutcome::Suppressed
+        );
+
+        let summary = reporter.summary();
+        assert_eq!(summary.duplicated, MAX_REPORTED_CAPABILITIES);
+        assert_eq!(summary.duplicates_suppressed, 1);
+        // The unattributed budget is untouched by a flood of duplicates.
+        assert_eq!(summary.reported, 0);
+        assert_eq!(summary.suppressed, 0);
+        assert!(!summary.channel_full);
     }
 
     #[test]

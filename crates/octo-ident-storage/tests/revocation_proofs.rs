@@ -1221,6 +1221,81 @@ fn a_second_revoke_of_the_same_capability_reuses_the_first_row() {
 /// per-capability bound and the attribution, which reads one of the two rows.
 /// The mission `a-peer-can-hold-two-revocation-rows-for-one-capability` owns
 /// the fix, which is the substrate's; this gate is here so that the day the
+/// A peer that holds two revocation rows for one capability **says so**.
+///
+/// The gate above pins the defect: the second row is installed with no cause
+/// reported. This one pins the mitigation, which is narrower than a refusal and
+/// must not be mistaken for one — the registry cannot refuse a row the substrate
+/// has already installed, so what it does is refuse to be silent. The capability
+/// stays revoked, and the bound violation reaches the operator under its own
+/// target.
+#[test]
+fn a_peer_holding_two_rows_for_one_capability_reports_the_bound_violation() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer_a = Node::open(&dir.path().join("a"), WRITER_NODE_ID);
+    let writer_b = Node::open(&dir.path().join("b"), [9u8; 32]);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(12);
+    writer_a
+        .registry
+        .insert(holder.clone())
+        .expect("writer A holds the holder row");
+    writer_b
+        .registry
+        .insert(holder.clone())
+        .expect("writer B holds the holder row");
+
+    let first = signed_revocation(&holder, 12, NOW_MILLIS);
+    writer_a.registry.revoke(&first).expect("writer A revokes");
+    let second = signed_revocation(&holder, 12, NOW_MILLIS + 1_000);
+    writer_b.registry.revoke(&second).expect("writer B revokes");
+
+    peer.apply_all(&writer_a.served_entries());
+    for entry in writer_b.served_entries() {
+        let _ = peer.adapter.apply_wal_entry(&entry);
+    }
+    assert_eq!(
+        peer.event_row_count(),
+        2,
+        "the fixture must reach the state the mitigation is about"
+    );
+
+    // Before the sweep the channel knows nothing: detection is a pass, not a
+    // property of the rows.
+    assert_eq!(
+        peer.registry.unattributed_report_summary().duplicated,
+        0,
+        "nothing is reported until the sweep runs"
+    );
+
+    let summary = peer
+        .registry
+        .report_unattributed_revocations()
+        .expect("the peer sweeps");
+    assert_eq!(
+        summary.duplicated, 1,
+        "the peer must name the capability holding two revocation rows"
+    );
+    assert_eq!(summary.duplicates_suppressed, 0);
+
+    // The revocation still stands: two rows answer revoked exactly as one does,
+    // and the mitigation must not revive anything.
+    assert!(
+        peer.registry
+            .is_revoked(&holder.cap_root_hash)
+            .expect("the peer answers"),
+        "the capability is revoked at the peer"
+    );
+
+    // A second sweep reports nothing new: the trigger is once per capability.
+    let again = peer
+        .registry
+        .report_unattributed_revocations()
+        .expect("the peer sweeps again");
+    assert_eq!(again.duplicated, 1);
+}
+
 /// substrate enforces the index, it fails and says so.
 #[test]
 fn a_peer_holds_two_revocation_rows_for_one_capability_when_two_writers_revoke() {

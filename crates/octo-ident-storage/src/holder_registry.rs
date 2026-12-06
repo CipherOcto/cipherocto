@@ -650,6 +650,53 @@ fn sweep_unattributed(
         report_row_in(db, reporter, &cap);
     }
 
+    // The per-capability bound, checked rather than assumed. The table declares
+    // `UNIQUE(cap_root_hash)`, and the writer's path enforces it — but the
+    // replicated apply resolves a primary-key conflict and does not consult a
+    // unique index, so a peer can hold two rows for one capability. The registry
+    // cannot refuse the second row: the substrate has already installed it. What
+    // it can do is refuse to be silent, and that is what this pass is.
+    //
+    // A capability named here is **still revoked** — presence is the read
+    // predicate, and two rows answer revoked exactly as one does. This reports a
+    // bound violation, not a revived capability.
+    //
+    // **The `HAVING` clause is deliberately absent, and the reason was measured.**
+    // On the pinned substrate, `GROUP BY cap_root_hash` returns the real counts —
+    // a capability with two rows reports `2` — but the same query with
+    // `HAVING COUNT(*) > 1` returns **no rows at all**. The planner appears to
+    // trust the unique index on `cap_root_hash`, which is exactly the index the
+    // replicated apply does not enforce, so the clause filters away the very
+    // rows this pass exists to find. The count is therefore read in Rust, where
+    // nothing can assume the bound holds.
+    let duplicated = db
+        .query(
+            "SELECT cap_root_hash, COUNT(*) FROM revocation_events GROUP BY cap_root_hash",
+            (),
+        )
+        .map_err(|e| RegistryError::Storage(format!("duplicate sweep: {e}")))?;
+
+    for row_result in duplicated {
+        let row =
+            row_result.map_err(|e| RegistryError::Storage(format!("duplicate sweep row: {e}")))?;
+        let raw: Vec<u8> = row
+            .get(0)
+            .map_err(|e| RegistryError::Storage(format!("duplicate sweep cap: {e}")))?;
+        let count: i64 = row
+            .get(1)
+            .map_err(|e| RegistryError::Storage(format!("duplicate sweep count: {e}")))?;
+        if count < 2 {
+            continue;
+        }
+        let cap: [u8; 32] = raw.try_into().map_err(|v: Vec<u8>| {
+            RegistryError::Storage(format!(
+                "duplicate sweep: a revocation row's cap_root_hash is {} bytes, not 32",
+                v.len()
+            ))
+        })?;
+        reporter.record_duplicate(&cap, count);
+    }
+
     Ok(reporter.summary())
 }
 

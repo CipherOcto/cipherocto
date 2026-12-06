@@ -115,12 +115,40 @@ because the route cannot remove or shadow a held row and cannot be stitched
 across cuts. Item 3 is the live question and its answer is leaning towards
 "restate R18".
 
-**AC10 is not checked, and should not be yet.** Both halves are demonstrated on
-a plain text-keyed table, not on `revocation_events`, which is `APPEND ONLY` —
-a property that should only make the shadow half safer, but "should" is not a
-proof. The honest position is that AC10's two halves are now **demonstrable**
-rather than blocked, and the remaining work is the same proof against the real
-table.
+**7. Both halves now hold on the real `revocation_events` DDL, including
+`APPEND ONLY`.** The open question was whether the append-only property — which
+RFC-0978's R12 enforces by refusing `DELETE`, `TRUNCATE` and `DROP` — also
+constrains a **snapshot install**.
+`crates/octo-storage-core/tests/revocation_snapshot_on_append_only.rs` settles
+it three ways against the DDL copied verbatim from
+`migrations/v002__create_revocation_events.sql`:
+
+- **`APPEND ONLY` does not refuse a snapshot install.** The route is **open**,
+  so D12 is a real gap and not a closed door. If the property had refused it,
+  R18 would have been satisfied for free.
+- **An older snapshot install does not remove a revocation row the reader
+  holds**, so R18's shadow half holds on this table — the append-only property
+  is consistent with the merge behaviour.
+- **The unique index still refuses a duplicate after a snapshot install.** That
+  matters because `UNIQUE(cap_root_hash)` is the per-capability bound R11a
+  relies on, and the snapshot route is the other way a second row for one
+  capability could have appeared.
+
+**Where this test lives, and why.** It needs `table_id_for_name`, which is the
+pinned engine's and is deliberately **not** re-exported through the substrate's
+`pub mod stoolap` block (RFC-0206 §Substrate Re-export Block excludes the inner
+`Database` type for the same reason). Reaching the registry instead would have
+meant a **Layer A → Layer C** dev-dependency, which inverts the layer model.
+`octo-storage-core` already depends on the engine, so the question is asked
+there without piercing the newtype.
+
+**AC10 is still not checked, and the reason has narrowed.** The table is the real
+DDL but it is created by the test rather than by the registry's migration
+runner, and the rows are inserted by SQL rather than through
+`StoolapHolderRegistry::revoke`. What remains is the same proof driven through
+the registry — which needs `table_id_for_name` reachable from
+`octo-ident-storage`, and that is a substrate API decision rather than a
+missing test.
 
 ## What this mission must do
 

@@ -1684,6 +1684,15 @@ deployment depends on. Nothing is owed a compatibility guarantee.
     `tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_attribution`.
     **They are RFC-0977's vectors, so this amendment does not renumber them** — the
     correction is that "not yet written" was false of the tree.
+- **Two gates carry acceptance criteria and are deliberately not TV-numbered**
+  (added 2026-12-06), because each was written to close a criterion that had no
+  test at all rather than to execute a vector:
+  `a_plain_holder_record_from_a_peer_is_never_applied_as_a_revocation` (AC5's
+  first half) and
+  `a_peer_attributes_a_revocation_it_received_and_can_check_the_claim` (AC2).
+  **Both are mutation-checked** — each fails when the property it pins is
+  broken — and both live in
+  `crates/octo-ident-storage/tests/revocation_proofs.rs`.
 
 ## 16. Related RFCs
 

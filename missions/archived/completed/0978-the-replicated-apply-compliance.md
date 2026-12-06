@@ -182,11 +182,11 @@ allowed.
 **Nothing is owed.** Every one of RFC-0978's twenty-eight requirements is landed, and
 all thirty-one vectors are executed.
 
-**As of RFC-0978 v1.3.1 (2026-12-06), one requirement is owed again: R29's fork limb.**
-R29 and R30 were added to the contract after this mission completed. R30 is landed on
-both sides and R29's tree limb is landed, and its fork limb is the fork's to implement.
-The mission's record is not rewritten — this note is appended so that "nothing is owed"
-is read as what was true when the mission closed.
+**As of RFC-0978 v1.3.5 (2026-12-06), the count is thirty and nothing is owed.** R29 and
+R30 were added to the contract after this mission completed, and both are landed — R30
+on both sides, and R29's tree limb and fork limb alike. The mission's record is not
+rewritten — this note is appended so that "twenty-eight requirements" is read as the
+count when the mission closed.
 
 **R24 is landed, and nothing is owed.**
 

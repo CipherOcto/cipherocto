@@ -1,6 +1,6 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state and the authority
 
-> **Status:** **Accepted (v0.7, amended to v0.18)** (promoted 2026-11-29). This document states how a fact
+> **Status:** **Accepted (v0.7, amended to v0.19)** (promoted 2026-11-29). This document states how a fact
 > crosses a node boundary in the holder registry, and what the receiving node believes
 > when it arrives. It specifies the model, not the wiring; the wiring lands with the
 > missions named in §Implementation Phases.
@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.18) — 2026-12-06.**
+**Accepted (v0.19) — 2026-12-06.**
 
 **v0.15 re-cuts three of Amendment 2's rows, because RFC-0957-A2 reached
 Accepted.** The amendment set was written against A2 as it stood before A2's own
@@ -41,11 +41,9 @@ Amendment 2 is therefore live rather than void.
 **v0.12 records that the substrate meets S1–S8**, which is the condition Rule S9
 names, and it names the work that is left: Rule S10's cipherocto-side limb and Rule
 F7's staleness gate, carried by mission `0977c`. The proof is in the tree — RFC-0978
-is at v1.3.1: every one of R1–R28 **and R30** is landed, and R29's tree limb is
-landed with its **fork limb outstanding** — the one requirement the contract still
-owes, and the fork's to implement. Mission `0978` — archived as completed —
-executes its thirty-one vectors over a text-keyed table and a real adapter, none
-blocked.
+is at v1.3.5 with **every one of its thirty requirements landed**, R29 on both sides
+included. Mission `0978` — archived as completed — executes its thirty-one vectors
+over a text-keyed table and a real adapter, none blocked.
 
 **v0.13 amends the model for the staleness gate**, on two findings that two
 independent reviews converged on. First, the rule could not be met on the path it
@@ -589,10 +587,9 @@ Stoolap-side documents here; S1–S10 and R1–R30 are the same guarantees state
 each side, and RFC-0978's Appendix A maps them onto each other.
 
 > **The condition S9 names is met (v0.12).** The substrate meets S1–S8: RFC-0978 is
-> at v1.3.1, where every one of R1–R28 and R30 is landed and R29's tree limb is
-> landed with its fork limb outstanding, and mission `0978` — archived as completed —
-> executes its thirty-one vectors over a text-keyed table and a real adapter, none
-> blocked. The **fork's own** RFC process has still not
+> at v1.3.5 with every one of its thirty requirements landed, R29 on both sides
+> included, and mission `0978` — archived as completed — executes its thirty-one
+> vectors over a text-keyed table and a real adapter, none blocked. The **fork's own** RFC process has still not
 > adopted the requirement as a fork-side document, and this programme cannot make that
 > filing: the Stoolap-side documents live here, and the fork receives code. So the
 > condition this repository owns is met, and the formality that remains is stated
@@ -1216,9 +1213,9 @@ deleted.
 
 - The substrate meets Rules S1–S8 (**external**: the Stoolap fork, under its own
   process). Until it does, nothing below is safe. **Met (2026-12-04)**: RFC-0978 is
-  at v1.3.1, where every one of R1–R28 and R30 is landed, proved by mission `0978`.
-  R29's fork limb and the fork's own RFC filing of the requirement are still
-  outstanding, and this programme cannot make either.
+  at v1.3.5 with every one of its thirty requirements landed, proved by mission `0978`.
+  The fork's own RFC filing of the requirement is still outstanding, and this
+  programme cannot make it.
 - ~~Settle the `stoolap` pin~~ — **done (2026-11-29)**: the two dead rev-pinned
   declarations are deleted and the build carries one package.
 - Give the storage substrate a sync-aware open, so a file can be opened with the sync
@@ -1513,6 +1510,7 @@ to.
 | 0.16 | 2026-12-06 | **A review of the promotion commit found that v0.15's sweep had not reached everywhere, and v0.15's own row overstated what it did.** v0.15 said "All three now match A2's accepted text"; the three rows it named were correct, but **nine further sites still described the signed message as the record's canonical bytes**, and one of them is normative — **Rule P3**, which would have told an implementer to sign the address's input rather than the address. All nine now say **content address**, and P3 states that the canonical bytes are the address's input and not the signed message. **Four more Amendment 2 rows had fallen behind A2's post-review text** and are re-cut: **R7** named "Rules R1–R3" where A2's R4a makes an unevaluable branch refuse; **R14** said the row channel "is not implemented" where it **is** implemented at the substrate level and what is missing is a composition root; **R15** forbade bare holder records outright where A2 forbids them only **as a way of asserting a revocation**; and the **adversary-cases** row said a plain holder record from a peer "is refused outright" where A2's model is "never applied **as a revocation**". **The §7 row's heading** pointed at "What this amendment does not change" while A2 retitled that section "What this amendment changes, and what it leaves alone". **The re-cut R8 row was incomplete:** it carried the read-time check but omitted A2's explicit prohibition on verifying at apply time and dropping the row — the omission that matters, because a peer that dropped a non-verifying row would leave the capability **active**. **Two of this document's own version references were wrong** — a "v0.10" that was written when the re-cut landed in v0.15. **This is a correction of text that had become wrong, not a change of design.** A2's rules govern. |
 | 0.17 | 2026-12-06 | **Amendment 2's AC4/AC5 row carried a note that A2 has since answered.** The row said AC4 "additionally records that the idempotence half is a requirement and not a demonstrated property", which was true when v0.15 re-cut it and is false now: **AC4 and AC5 are both met.** The pinned engine reports a unique-index collision as a structured `UniqueConstraint`, `revoke()` matches it by variant and by index name, and each of AC4's three halves is carried by a named test; AC5's first half had no test in the tree at all until one was written and mutation-checked. The row now says so. **No rule of this RFC changes** — the amendment set still records what A2's text must read, and A2's rules govern. |
 | 0.18 | 2026-12-06 | **Four version rows were in the wrong table, and this RFC repeated the contract's stale count.** The rows for v0.14, v0.15, v0.16 and v0.17 had been appended to **Appendix B's** comparison table instead of §Version History, so the history ended at v0.13, `lint_status_vh_sync.sh` reported this document out of sync, and the version-order lint could not see the disorder at all — a table bounded by the first non-pipe line is a table that stops where the stray rows begin. The rows are moved, in ascending order, and their text is unchanged. **The count is corrected too:** four live sites said RFC-0978 is at v1.1.1 with twenty-eight requirements landed. RFC-0978 is at **v1.3.1**: the contract holds **thirty** requirements, every one of R1–R28 and R30 is landed, and **R29's fork limb is outstanding**, its tree limb being landed. The vector count of thirty-one is unchanged — the file holds TV-0978-01 through TV-0978-31. |
+| 0.19 | 2026-12-06 | **v0.18 repeated a stale claim about R29, and this row corrects it.** v0.18 said RFC-0978's R29 has its tree limb landed and its **fork limb outstanding**, and four live sites here repeated it. The fork limb is **landed**: the pinned engine's `src/sync_adapter.rs` implements `own_writer`, and the tree's own `a_node_level_with_the_writers_own_tip_answers_authoritative` passes against it. Mission `0977c` had recorded the fork limb as landed on 2026-12-04, so the RFC was the wrong document. RFC-0978 is at v1.3.5 with every one of its thirty requirements landed, and the v0.18 row above is superseded rather than rewritten |
 
 ## Related RFCs
 

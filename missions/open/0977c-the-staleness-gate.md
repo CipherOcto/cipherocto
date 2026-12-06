@@ -15,12 +15,10 @@ metadata:
 > **Open — RFC-0977 is Accepted, and the substrate's condition is met.**
 >
 > RFC-0977's Rule S9 held the phases back until the substrate met Rules S1–S8. It
-> does now: RFC-0978 is at v1.3.1, where every one of R1–R28 and R30 is landed and
-> R29's tree limb is landed with its fork limb outstanding, proved by mission `0978`
-> — archived as completed — whose thirty-one vectors are executed over a text-keyed
-> table and a real adapter, none blocked. R29's fork limb is the contract's one owed
-> requirement, and it is the fork's to implement; it does not gate this mission's two
-> items, which were never substrate requirements. What is left
+> does now: RFC-0978 is at v1.3.5 with every one of its thirty requirements landed,
+> R29 on both sides included, proved by mission `0978` — archived as completed — whose
+> thirty-one vectors are executed over a text-keyed table and a real adapter, none
+> blocked. What is left
 > is the two items that were never substrate requirements: the **cipherocto-side** limb
 > of Rule S10 and Rule F7's gate itself. This mission carries both.
 
@@ -167,10 +165,9 @@ Missions that must be completed before this one:
 
 - **The substrate meets RFC-0977's Rules S1–S8** (**external** — the Stoolap fork,
   under its own RFC and mission process). The requirement is written down in this
-  repository as RFC-0978 and is met: RFC-0978 is at v1.3.1, where every one of R1–R28
-  and R30 is landed, proved by mission `0978`. R29's fork limb and the fork's own RFC
-  filing of the requirement are still outstanding, and this programme cannot make
-  either.
+  repository as RFC-0978 and is met: RFC-0978 is at v1.3.5 with every one of its
+  thirty requirements landed, proved by mission `0978`. The fork's own RFC filing of
+  the requirement is still outstanding, and this programme cannot make it.
 
 **Blocking dependencies found by the second review (2026-12-04).** This mission is
 **not completable as a tree-only change**, which is what it assumed until the

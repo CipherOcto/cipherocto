@@ -170,7 +170,7 @@ What changes if this is implemented:
   feeds.
 - RFC-0978 — the replicated apply contract, which states the requirement in full as
   thirty requirements and carries the thirty-nine defects this use case selects from.
-  Twenty-nine of the thirty are landed; R29's fork limb is outstanding.
+  All thirty are landed, R29 on both sides included.
 - RFC-0862 — the row channel this requirement is about.
 
 ---

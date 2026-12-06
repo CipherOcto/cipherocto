@@ -1,7 +1,7 @@
 # Use Case: A replicated apply that cannot lose a fact
 
 **Date:** 2026-11-29
-**Status:** Defined v0.5 (RFC-0978 Accepted)
+**Status:** Defined v0.6 (RFC-0978 Accepted, v1.3.1)
 
 ---
 
@@ -169,8 +169,8 @@ What changes if this is implemented:
 - RFC-0977 — the propagation model, whose §Substrate Requirements this use case
   feeds.
 - RFC-0978 — the replicated apply contract, which states the requirement in full as
-  twenty-eight requirements and carries the thirty-nine defects this use case selects
-  from.
+  thirty requirements and carries the thirty-nine defects this use case selects from.
+  Twenty-nine of the thirty are landed; R29's fork limb is outstanding.
 - RFC-0862 — the row channel this requirement is about.
 
 ---

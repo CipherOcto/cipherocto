@@ -72,6 +72,7 @@ pub struct SnapshotSegment {
 /// | [`write_snapshot_segment`](Self::write_snapshot_segment) | writer | Atomic-rename segment write |
 /// | [`regenerate_snapshot`](Self::regenerate_snapshot) | reader | Rebuild a table's snapshot segments |
 /// | [`install_snapshot`](Self::install_snapshot) | reader | Install a snapshot set into a live reader (refusing default) |
+/// | [`install_snapshot_from`](Self::install_snapshot_from) | reader | Install a set that arrived **from a peer**, bound to that peer (refusing default) |
 /// | [`set_paused`](Self::set_paused) | reader → writer | Backpressure (default no-op) |
 /// | [`held_writer_state`](Self::held_writer_state) | reader | The writer LSN the reader holds |
 /// | [`held_writer_is_contiguous`](Self::held_writer_is_contiguous) | reader | Whether that hold is unbroken (refusing default) |
@@ -82,14 +83,14 @@ pub struct SnapshotSegment {
 /// | [`mission_id`](Self::mission_id) | both | Per-mission identity |
 /// | [`node_id`](Self::node_id) | both | `BLAKE3(public_key ‖ mission_id)` |
 ///
-/// **20 methods total: 13 required, 7 with defaults.** The defaults are
+/// **22 methods total: 13 required, 9 with defaults.** The defaults are
 /// `set_paused` (a no-op, so a database without writer-side pause can opt out
-/// and the cipherocto sync engine falls back to per-peer rate-limiting), and six
+/// and the cipherocto sync engine falls back to per-peer rate-limiting), and eight
 /// **refusals** — `apply_wal_entry_from`, `apply_wal_entries_from`,
-/// `install_snapshot`, `reader_row`, `note_writer_start` and
-/// `held_writer_is_contiguous` — each of which lets an adapter that cannot
-/// answer say so rather than let a caller read an unanswered question as a
-/// clean one. An added method with a refusing default never breaks an adapter
+/// `install_snapshot`, `install_snapshot_from`, `reader_row`, `note_writer_start`,
+/// `own_writer` and `held_writer_is_contiguous` — each of which lets an adapter
+/// that cannot answer say so rather than let a caller read an unanswered question
+/// as a clean one. An added method with a refusing default never breaks an adapter
 /// that has not caught up.
 pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     // ── A. WAL-tail streaming (RFC-0862 §4.3.3) ──────────────────────
@@ -446,6 +447,49 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
     fn install_snapshot(&self, _set: &SnapshotSet) -> Result<SnapshotInstallOutcome, SyncError> {
         Err(SyncError::SnapshotInstallUnsupported {
             reason: "this adapter does not install snapshots into a live reader".to_string(),
+        })
+    }
+
+    /// Install a snapshot set that arrived **from a peer**, binding the set to
+    /// the peer that supplied it.
+    ///
+    /// This is [`install_snapshot`](Self::install_snapshot)'s peer-bound form,
+    /// and it exists because the peer-less form cannot tell a set the reader
+    /// produced from a set a peer sent. The peer-less form's checks are real —
+    /// a common cut, the reader's own row numbers, a row the reader wrote left
+    /// alone — and none of them is about **where the set came from**: it takes
+    /// no key, no peer and no origin, and its only integrity check is one an
+    /// adversary can satisfy. A set installed through it is therefore a route
+    /// to a row that skipped every apply-time check the WAL path performs.
+    ///
+    /// An adapter that implements this **MUST**, before any row is installed:
+    ///
+    /// - authenticate the set's origin with a **keyed** check over every
+    ///   segment and over the cut and writer epoch the set names, verified
+    ///   against the reader's own integrity key. A checksum is not sufficient,
+    ///   for the reason RFC-0978's R15 gives for an entry's check.
+    /// - refuse a set whose `writer_epoch` the reader has not established for
+    ///   **that** peer, exactly as an entry's epoch is bound under R24.
+    ///
+    /// The default implementation **refuses**, with
+    /// [`SyncError::PeerBindingUnsupported`]. An adapter that cannot
+    /// authenticate a set's origin must say so rather than install it: the
+    /// peer-less form is then the only install it offers, and a caller that
+    /// reaches for it with a peer's set is installing a row no apply-time check
+    /// has seen.
+    ///
+    /// **The ordering this implies.** Snapshot catch-up MUST NOT be wired to
+    /// `install_snapshot` while no adapter implements this form: the exposure
+    /// is latent only because no code outside tests installs a snapshot today.
+    ///
+    /// See RFC-0978 §The requirements, R31, and R13, R15, R19, R24 and R25.
+    fn install_snapshot_from(
+        &self,
+        _peer: &SyncPeerId,
+        _set: &SnapshotSet,
+    ) -> Result<SnapshotInstallOutcome, SyncError> {
+        Err(SyncError::PeerBindingUnsupported {
+            reason: "this adapter cannot authenticate a snapshot set's origin".to_string(),
         })
     }
 

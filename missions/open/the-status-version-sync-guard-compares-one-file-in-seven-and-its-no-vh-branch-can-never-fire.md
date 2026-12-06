@@ -142,5 +142,20 @@ visible defect for an invisible one, so the corpus is untouched.
   their Status block; whether that should be a finding is a policy question, and
   the guard currently reports it without failing. Making it blocking would gate
   the repository on 160 documents.
+  **That sentence is false of at least one of the 160, and the file is in this
+  repository's most-edited RFC (found 2026-12-06).**
+  `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md` is
+  classified `NO_STATUS_VERSION` **and** `NO_VH_ROWS`, while its Status reads
+  `**Accepted (2026-12-06, A2.35).**` in plain sight and its Version History
+  holds thirty-six rows. The cause is the same one
+  `the-version-order-lint-cannot-see-forty-one-rfcs` records for the order
+  guard: the version cell is **letter-prefixed** — `A2.35`, not `1.3.0` — so the
+  guard's numeric matcher reads a version that is there as a version that is
+  absent, and the file falls into the class this mission treats as "nothing to
+  compare". **The consequence was live**: the Status named A2.35 while the
+  history had reached A2.36, and no guard reported it. It was found by reading,
+  not by any gate. So the population behind `NO_STATUS_VERSION=160` is not one
+  population, and the policy question above cannot be answered until the
+  prefixed-token files are separated from the genuinely version-less ones.
 - No guard runs in CI. See the CI-wiring proposal in
   `seven-numbered-guards-exist-and-none-of-them-runs-in-ci`.

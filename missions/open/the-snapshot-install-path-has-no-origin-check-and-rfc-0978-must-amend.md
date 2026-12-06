@@ -26,6 +26,21 @@ capability can be denied by this route today. **The actionable finding is the
 ordering — the install path must gain an origin check before snapshot catch-up is
 wired, not after.**
 
+**Item 4 is done (2026-12-06), and the requirement now exists.** RFC-0978 states
+**R31**: a set arriving from a peer MUST be bound to that peer and authenticated
+before any row is installed, the trait MUST carry a peer-bound install whose
+default refuses, the check MUST be keyed rather than a checksum, and a set naming
+an epoch the reader has not established for that peer MUST be refused.
+`install_snapshot_from(peer, set)` is on `DatabaseSyncAdapter` with a refusing
+default, and **TV-0978-32** executes that refusal against the pinned adapter
+while the same set installs through the peer-less form — mutation-checked, so a
+default that delegated to `install_snapshot` fails it. **What remains is the
+substrate's implementation of the bound form**: the pinned adapter does not
+implement it, so a set from a peer is still installable and RFC-0957-A2's AC10
+stays unchecked for that one reason. **The ordering rule is now stated in the
+requirement itself**, because the catch-up work will read RFC-0978 and not this
+mission.
+
 ## The gap
 
 `DatabaseSyncAdapter::install_snapshot(set)` takes a `SnapshotSet` and nothing
@@ -136,21 +151,26 @@ they did not.**
    than a field the caller supplies, and what the reader does when a set names an
    epoch it never established.
 4. **Amend RFC-0978** with whatever 1 to 3 settle, and re-state RFC-0957-A2's
-   R18 and AC10 against it.
+   R18 and AC10 against it. **Done (2026-12-06):** RFC-0978 is at v1.4.0 with
+   R31, TV-0978-32 and a ledger row; RFC-0957-A2 is at A2.37 and AC10's reason
+   is now one sentence.
 5. **Decide the ordering rule.** If snapshot catch-up is wired before this lands,
    the gap becomes live. That ordering constraint should be stated where the
    catch-up work will read it.
 
 ## Acceptance
 
-- `install_snapshot` refuses a set it cannot authenticate, and an adapter that
-  cannot authenticate says so rather than installing.
-- A set from a different mission, a different node, or a different integrity key
-  is refused.
-- A set naming an unestablished `writer_epoch` is refused.
-- The positive half still holds: an altered payload, a truncated payload and an
-  inflated cut are refused.
-- RFC-0978 is amended, and RFC-0957-A2's R18 and AC10 are re-stated against it.
+- [x] `install_snapshot` refuses a set it cannot authenticate, and an adapter that
+      cannot authenticate says so rather than installing. **The tree limb:**
+      `install_snapshot_from` refuses with `PeerBindingUnsupported`, and
+      TV-0978-32 asserts both the refusal and that the reader holds nothing.
+- [ ] A set from a different mission, a different node, or a different integrity key
+      is refused. **Owed to the substrate** — the bound form is not implemented.
+- [ ] A set naming an unestablished `writer_epoch` is refused. **Owed to the
+      substrate**, for the same reason.
+- [x] The positive half still holds: an altered payload, a truncated payload and an
+      inflated cut are refused.
+- [x] RFC-0978 is amended, and RFC-0957-A2's R18 and AC10 are re-stated against it.
 
 ## References
 

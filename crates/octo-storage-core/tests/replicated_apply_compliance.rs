@@ -1,7 +1,7 @@
 //! RFC-0978's test vectors, run against the substrate.
 //!
 //! The mission this file belongs to is `0978-the-replicated-apply-compliance`:
-//! the tree's proof that the substrate meets the twenty-eight requirements
+//! the tree's proof that the substrate meets the thirty-one requirements
 //! RFC-0978 states. Every test below names the vector it carries, so a
 //! reader can check the claim against RFC-0978 §Test Vectors.
 //!
@@ -1793,5 +1793,78 @@ fn tv_0978_11b_an_entry_sealed_under_a_foreign_key_is_refused_by_the_mac() {
         own.is_err(),
         "the control entry still does not apply — its payload is not a row — so \
          the two refusals are distinguishable: got {own:?}"
+    );
+}
+
+/// **TV-0978-32 — a snapshot set that arrived from a peer is refused by an
+/// adapter that cannot authenticate its origin, while the same set installs
+/// through the peer-less form.**
+///
+/// This vector is R31's tree limb, and it is written to make the gap visible
+/// rather than to hide it. The pinned adapter implements the **peer-less**
+/// `install_snapshot` and does not implement the peer-bound form, so the
+/// default refusal is what answers. The second half — the same bytes installing
+/// through `install_snapshot` — is what makes the first half mean something: a
+/// set from a peer is installable today, and the only thing that will refuse it
+/// is a form the substrate does not yet implement.
+///
+/// **The refusal must name the peer binding, not the install.** An adapter that
+/// refuses because it cannot install a snapshot at all would answer this vector
+/// for the wrong reason and would be read as "the route is closed".
+///
+/// See RFC-0978 §The requirements, R31, and §Test Vectors.
+#[test]
+fn tv_0978_32_a_snapshot_set_from_a_peer_is_refused_by_an_adapter_that_cannot_authenticate_it() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+
+    let (writer_db, writer) = reader(dir.path(), "writer.db");
+    writer_db
+        .execute(
+            "INSERT INTO users (id, name) VALUES ('alice', 'the writer wrote this')",
+            (),
+        )
+        .expect("the writer writes its own row");
+    writer
+        .regenerate_snapshot(table_id_for_name(TABLE))
+        .expect("the writer snapshots its table");
+    let segment = writer
+        .read_snapshot_segment(table_id_for_name(TABLE), 0)
+        .expect("the writer serves its segment")
+        .expect("the segment is there");
+
+    let set = SnapshotSet {
+        segments: vec![SnapshotSetSegment {
+            table_id: table_id_for_name(TABLE),
+            segment_index: 0,
+            payload: segment.payload.clone(),
+        }],
+        cut: segment.lsn_watermark,
+        writer_epoch: WRITER,
+    };
+
+    // The peer-bound form refuses, and says why.
+    let (_reader_db, bound) = reader(dir.path(), "bound.db");
+    let refused = bound.install_snapshot_from(&PEER, &set);
+    assert!(
+        matches!(refused, Err(SyncError::PeerBindingUnsupported { .. })),
+        "an adapter that cannot authenticate a set's origin must refuse the \
+         peer-bound install rather than install it, and the refusal must name \
+         the peer binding rather than the install: got {refused:?}"
+    );
+    assert!(
+        row_at(&bound, TABLE, "alice").is_none(),
+        "the refused install must leave the reader holding nothing"
+    );
+
+    // The same set installs through the peer-less form: that is the exposure
+    // R31 exists to close, and pinning it keeps the first half honest.
+    let (_unbound_db, unbound) = reader(dir.path(), "unbound.db");
+    unbound
+        .install_snapshot(&set)
+        .expect("the peer-less form installs the same set, which is the gap R31 names");
+    assert!(
+        row_at(&unbound, TABLE, "alice").is_some(),
+        "the peer-less install really did install the row, so the bound form's \
+         refusal is the only thing standing between a peer's set and the reader"
     );
 }

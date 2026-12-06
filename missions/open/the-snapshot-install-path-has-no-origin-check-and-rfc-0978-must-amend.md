@@ -1,0 +1,133 @@
+---
+name: the-snapshot-install-path-has-no-origin-check-and-rfc-0978-must-amend
+description: "A snapshot install is a second route to a revocation row, and the install path authenticates nothing. Its only integrity check is an unkeyed CRC32, set_integrity_key does not cover it, a set may name any writer_epoch, and a set from a node of a different mission under a different integrity key installs and its row is held. The WAL path on the same engine seals entries with a keyed MAC verified against the reader's own key, so the primitive exists and the install path does not use it. Closing this is a change to RFC-0978's install contract, not to the engine. Found while scoping RFC-0957-A2's AC10."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-06T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0978
+    - RFC-0957-A2
+---
+
+# Mission `the-snapshot-install-path-has-no-origin-check-and-rfc-0978-must-amend` v1.0
+
+## Status
+
+Open. Created 2026-12-06 from RFC-0957-A2's AC10 scoping, when the snapshot
+route's exposure turned out to be demonstrable rather than arguable. **The
+exposure is latent, not live**: no production code installs a snapshot, so no
+capability can be denied by this route today. **The actionable finding is the
+ordering — the install path must gain an origin check before snapshot catch-up is
+wired, not after.**
+
+## The gap
+
+`DatabaseSyncAdapter::install_snapshot(set)` takes a `SnapshotSet` and nothing
+else. It takes **no key, no peer and no origin**. Its contract — in
+`octo-sync/src/adapter.rs` — requires that every table of a set share one cut,
+that rows take the reader's own row numbers, and that a row the reader wrote is
+not replaced. **It says nothing about where the set came from.**
+
+The WAL path, on the same engine and the same trait, does say so:
+
+- entries are sealed with a **keyed MAC** (`mac_entry` under the integrity key);
+- the reader verifies it against **its own** key;
+- there is a peer-binding form, `apply_wal_entry_from(peer, entry)`, whose
+  default **refuses** with `PeerBindingUnsupported`.
+
+**There is no `install_snapshot_from`.**
+
+## What is demonstrated
+
+By `crates/octo-storage-core/tests/snapshot_install_has_no_origin_authentication.rs`
+against the real `revocation_events` DDL, `APPEND ONLY` and unique index
+included:
+
+1. **The path is not unguarded entirely.** An altered payload is refused, a
+   truncated payload is refused, and a set whose claimed cut disagrees with its
+   segment's watermark is refused. Those are pinned so they cannot be lost.
+2. **The integrity check is an unkeyed CRC32.** The refusal for an altered
+   payload names it. A CRC32 detects corruption and not forgery, because anyone
+   can compute one.
+3. **`set_integrity_key` does not cover the snapshot path.** A set produced under
+   a **different** integrity key installs. This is demonstrated rather than
+   inferred: an error message names the first check that failed, not the only
+   one, so the CRC32 message alone would not have settled it.
+4. **A set naming an unestablished `writer_epoch` installs.**
+   `SnapshotSet::writer_epoch` is data the caller supplies, not a fact the reader
+   establishes.
+5. **A set from a node of a different mission, under a different integrity key,
+   installs, and its row is held.** So the path is authenticated by neither
+   mission, node, nor key.
+
+And the contrast that makes it specific, by
+`tv_0978_11b_an_entry_sealed_under_a_foreign_key_is_refused_by_the_mac` in
+`crates/octo-storage-core/tests/replicated_apply_compliance.rs`: the same entry
+bytes sealed under a foreign key are refused with `CorruptedWalEntry` **before**
+the payload is decoded, while the same bytes under the reader's key pass the MAC
+and fail only at payload decode. **So the substrate has the primitive, and the
+install path does not use it.** This is a gap in the contract, not a limitation
+of the engine.
+
+## Why it matters for a revocation row
+
+Under RFC-0957-A2's R13a a revocation row is never updated or deleted, and under
+D8 a revocation cannot be revoked. **So a row installed by a party that is not
+the writer is a permanent denial of the capability.** Under RFC-0977's Rule F5
+and A2's D2 the capability is revoked even when the signature does not verify —
+only the attribution is withheld — so the victim is not named as the revoker and
+has no way to remove the row. The consequence half is already pinned
+independently by `tv_0977_5`.
+
+## What is NOT demonstrated
+
+A **forged** segment — bytes rewritten and CRC32 recomputed — is not shown to
+install; that needs the fork's segment framing. The claim is narrower and
+sufficient: **the path has no origin authentication, and its only integrity check
+is one an adversary can satisfy.** The difference between "not demonstrated" and
+"not possible" is the whole of the remaining exposure, and it is stated rather
+than assumed either way.
+
+## What this mission must do
+
+1. **Decide what a snapshot install must refuse.** The WAL path's
+   `apply_wal_entry_from` refuses by default; the snapshot path needs the same
+   shape. This is a question for RFC-0978, not for this crate.
+2. **Decide how a snapshot set is authenticated.** The engine already has
+   `mac_entry`. Whether a set is sealed per segment, per set, or per cut is a
+   design decision with a cost.
+3. **Decide whether `writer_epoch` becomes a fact the reader establishes** rather
+   than a field the caller supplies, and what the reader does when a set names an
+   epoch it never established.
+4. **Amend RFC-0978** with whatever 1 to 3 settle, and re-state RFC-0957-A2's
+   R18 and AC10 against it.
+5. **Decide the ordering rule.** If snapshot catch-up is wired before this lands,
+   the gap becomes live. That ordering constraint should be stated where the
+   catch-up work will read it.
+
+## Acceptance
+
+- `install_snapshot` refuses a set it cannot authenticate, and an adapter that
+  cannot authenticate says so rather than installing.
+- A set from a different mission, a different node, or a different integrity key
+  is refused.
+- A set naming an unestablished `writer_epoch` is refused.
+- The positive half still holds: an altered payload, a truncated payload and an
+  inflated cut are refused.
+- RFC-0978 is amended, and RFC-0957-A2's R18 and AC10 are re-stated against it.
+
+## References
+
+- RFC-0978 — R13 (the snapshot install path), R15 (the keyed integrity check),
+  R19 and R24 (the peer that establishes an epoch)
+- RFC-0957-A2 — R13a, R18, D8, D12, AC10, and version rows A2.21 and A2.22
+- `octo-sync/src/adapter.rs` — `install_snapshot`, and `apply_wal_entry_from` as
+  the shape it lacks
+- `crates/octo-storage-core/tests/snapshot_install_has_no_origin_authentication.rs`
+  — the demonstrated behaviour
+- `crates/octo-storage-core/tests/replicated_apply_compliance.rs` —
+  `tv_0978_11b`, the keyed-MAC contrast
+- The sibling mission
+  `the-snapshot-route-to-a-revocation-row-is-uncovered`, which found this

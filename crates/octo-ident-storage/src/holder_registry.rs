@@ -498,16 +498,7 @@ impl StoolapHolderRegistry {
     /// be attributed, and skipping it would let the channel claim a coverage it
     /// does not have.
     fn report_row(&self, cap_root_hash: &[u8; 32]) {
-        match self.revocation_event(cap_root_hash) {
-            Ok(Some((_, RevocationAttribution::Unattributed { reason }))) => {
-                self.unattributed.record(cap_root_hash, &reason);
-            }
-            Ok(Some((_, RevocationAttribution::Attributed(_))) | None) => {}
-            Err(e) => {
-                self.unattributed
-                    .record(cap_root_hash, &format!("the row could not be read: {e}"));
-            }
-        }
+        report_row_in(&self.db, &self.unattributed, cap_root_hash);
     }
 
     /// Sweep **every** revocation row this node holds, and report the ones that
@@ -537,27 +528,7 @@ impl StoolapHolderRegistry {
     pub fn report_unattributed_revocations(
         &self,
     ) -> Result<UnattributedReportSummary, RegistryError> {
-        let rows = self
-            .db
-            .query("SELECT cap_root_hash FROM revocation_events", ())
-            .map_err(|e| RegistryError::Storage(format!("unattributed sweep: {e}")))?;
-
-        for row_result in rows {
-            let row = row_result
-                .map_err(|e| RegistryError::Storage(format!("unattributed sweep row: {e}")))?;
-            let raw: Vec<u8> = row
-                .get(0)
-                .map_err(|e| RegistryError::Storage(format!("unattributed sweep cap: {e}")))?;
-            let cap: [u8; 32] = raw.try_into().map_err(|v: Vec<u8>| {
-                RegistryError::Storage(format!(
-                    "unattributed sweep: a revocation row's cap_root_hash is {} bytes, not 32",
-                    v.len()
-                ))
-            })?;
-            self.report_row(&cap);
-        }
-
-        Ok(self.unattributed.summary())
+        sweep_unattributed(&self.db, &self.unattributed)
     }
 
     /// What the unattributed-revocation report channel holds right now.
@@ -565,6 +536,121 @@ impl StoolapHolderRegistry {
     pub fn unattributed_report_summary(&self) -> UnattributedReportSummary {
         self.unattributed.summary()
     }
+
+    /// A handle that can sweep this registry's rows **without** the registry.
+    ///
+    /// The composition root needs one: an observer registered on a sync session
+    /// outlives the call that built the node, and the session is a different
+    /// crate. The handle holds a cheap clone of the database handle and a shared
+    /// reference to the same report channel, so a sweep through it is the same
+    /// sweep — one channel, one bound, one summary.
+    #[must_use]
+    pub fn unattributed_sweep(&self) -> UnattributedSweep {
+        UnattributedSweep {
+            db: self.db.clone(),
+            reporter: std::sync::Arc::clone(&self.unattributed),
+        }
+    }
+}
+
+/// A registry's unattributed-revocation sweep, held independently of the
+/// registry.
+///
+/// See [`StoolapHolderRegistry::unattributed_sweep`].
+#[derive(Clone)]
+pub struct UnattributedSweep {
+    db: octo_storage_core::Database,
+    reporter: std::sync::Arc<UnattributedReporter>,
+}
+
+impl std::fmt::Debug for UnattributedSweep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnattributedSweep")
+            .field("summary", &self.reporter.summary())
+            .finish_non_exhaustive()
+    }
+}
+
+impl UnattributedSweep {
+    /// Sweep every revocation row this node holds, and report the ones that
+    /// cannot be attributed. Identical to
+    /// [`StoolapHolderRegistry::report_unattributed_revocations`], including its
+    /// errors and its cost.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError::Storage`] when the rows cannot be read, or when a row's
+    /// `cap_root_hash` is not 32 bytes.
+    pub fn sweep(&self) -> Result<UnattributedReportSummary, RegistryError> {
+        sweep_unattributed(&self.db, &self.reporter)
+    }
+
+    /// What the shared report channel holds right now.
+    #[must_use]
+    pub fn summary(&self) -> UnattributedReportSummary {
+        self.reporter.summary()
+    }
+}
+
+/// Classify one capability's revocation row, and report it through `reporter`
+/// if it cannot be attributed.
+///
+/// A row that cannot be **read** is reported too: an unreadable row cannot be
+/// attributed, and skipping it would let the channel claim a coverage it does
+/// not have.
+fn report_row_in(
+    db: &octo_storage_core::Database,
+    reporter: &UnattributedReporter,
+    cap_root_hash: &[u8; 32],
+) {
+    match read_revocation_event(db, cap_root_hash) {
+        Ok(Some((_, RevocationAttribution::Unattributed { reason }))) => {
+            reporter.record(cap_root_hash, &reason);
+        }
+        Ok(Some((_, RevocationAttribution::Attributed(_))) | None) => {}
+        Err(e) => {
+            reporter.record(cap_root_hash, &format!("the row could not be read: {e}"));
+        }
+    }
+}
+
+/// Sweep **every** revocation row in `db`, reporting the ones that cannot be
+/// attributed through `reporter`.
+///
+/// `O(rows)`: nothing bounds the number of rows while mission
+/// `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`
+/// is open, so this cost is a consequence of that gap. What the channel bounds
+/// is what the sweep **emits**.
+///
+/// # Errors
+///
+/// [`RegistryError::Storage`] when the rows cannot be read, or when a row's
+/// `cap_root_hash` is not 32 bytes — a sweep that skips rows is a report that
+/// cannot be trusted to have covered anything.
+fn sweep_unattributed(
+    db: &octo_storage_core::Database,
+    reporter: &UnattributedReporter,
+) -> Result<UnattributedReportSummary, RegistryError> {
+    let rows = db
+        .query("SELECT cap_root_hash FROM revocation_events", ())
+        .map_err(|e| RegistryError::Storage(format!("unattributed sweep: {e}")))?;
+
+    for row_result in rows {
+        let row = row_result
+            .map_err(|e| RegistryError::Storage(format!("unattributed sweep row: {e}")))?;
+        let raw: Vec<u8> = row
+            .get(0)
+            .map_err(|e| RegistryError::Storage(format!("unattributed sweep cap: {e}")))?;
+        let cap: [u8; 32] = raw.try_into().map_err(|v: Vec<u8>| {
+            RegistryError::Storage(format!(
+                "unattributed sweep: a revocation row's cap_root_hash is {} bytes, not 32",
+                v.len()
+            ))
+        })?;
+        report_row_in(db, reporter, &cap);
+    }
+
+    Ok(reporter.summary())
 }
 
 impl HolderRegistry for StoolapHolderRegistry {
@@ -855,8 +941,33 @@ impl HolderRegistry for StoolapHolderRegistry {
         &self,
         cap_root_hash: &[u8; 32],
     ) -> Result<Option<(RevocationEventId, RevocationAttribution)>, RegistryError> {
-        let rows = self
-            .db
+        read_revocation_event(&self.db, cap_root_hash)
+    }
+}
+
+/// Read one capability's revocation row and say what this node can say about
+/// its attribution.
+///
+/// The row is **checked, not trusted**: the record is rebuilt from the row, the
+/// row's key is checked against the record's content address, and the record's
+/// signature and DID binding are verified. A row that fails any of those is
+/// **unattributed** — the revocation still stands and the revoker is not named
+/// (RFC-0977 Rule F5).
+///
+/// Free-standing so that [`UnattributedSweep`] can classify rows without a
+/// registry: the two must not drift into two readings of one row.
+///
+/// # Errors
+///
+/// [`RegistryError::Storage`] when the row cannot be read, or when its
+/// `event_id` is not 32 bytes — an unreadable row is an error here, and the
+/// sweep reports it rather than skipping it.
+fn read_revocation_event(
+    db: &octo_storage_core::Database,
+    cap_root_hash: &[u8; 32],
+) -> Result<Option<(RevocationEventId, RevocationAttribution)>, RegistryError> {
+    {
+        let rows = db
             .query(
                 "SELECT event_id, revoked_by_did, revoker_pub, revoked_at_millis_unix, signature \
              FROM revocation_events WHERE cap_root_hash = ?",
@@ -895,10 +1006,6 @@ impl HolderRegistry for StoolapHolderRegistry {
             revoked_at_millis_unix: revoked_at_millis_unix as u64,
             signature,
         };
-        // The row is **checked, not trusted**: the peer says what it can say
-        // about the row. A row whose signature does not verify is
-        // **unattributed** — the revocation stands, and the revoker is not
-        // named (RFC-0977 Rule F5).
         Ok(Some((event.event_id, event.attribution())))
     }
 }
@@ -1586,6 +1693,29 @@ mod tests {
         assert_ne!(
             revoked, absent,
             "the two answers must not be the same value"
+        );
+    }
+
+    /// The sweep handle classifies the same rows through the **same** channel,
+    /// so an observer that outlives the registry cannot become a second reading
+    /// of what this node holds.
+    #[test]
+    fn a_sweep_handle_shares_the_registrys_channel() {
+        let r = reg();
+        forge_unattributed_row(&r, [0xD1; 32]);
+
+        let sweep = r.unattributed_sweep();
+        let summary = sweep.sweep().expect("the handle sweeps");
+        assert_eq!(summary.reported, 1);
+        assert_eq!(
+            r.unattributed_report_summary().reported,
+            1,
+            "the registry and the handle must see one channel"
+        );
+        assert_eq!(
+            sweep.sweep().expect("the handle sweeps again").reported,
+            1,
+            "a second sweep through the handle reports nothing new"
         );
     }
 

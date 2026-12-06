@@ -230,18 +230,43 @@ an unattributed row is reported rather than served.
 
 ## What remains open
 
-**Rows that arrive over the row channel _while a node is running_ are not swept
-until the next open, or until a caller invokes
-`StoolapHolderRegistry::report_unattributed_revocations()` itself.** The
-substrate applies those rows, and there is no post-apply hook in
-`octo_sync::session::SyncSessionManager` for this crate to register against;
-`octo-sync` is Layer B and does not know `octo-ident-storage`. Nor does any
-non-test caller of `apply_wal_tail` exist in the tree today, so the sweep has no
-delivery path to ride on.
+**The mid-process coverage gap is CLOSED (2026-12-06), and what remains is
+cost — not coverage.** The composition root now registers an applied-rows
+observer on the session, so a row that arrives **while the node is running** is
+classified as soon as the apply that carried it returns. The seam is
+`octo_sync::observer::AppliedRowsObserver`: `octo-sync` is Layer B and knows
+nothing about revocations, so the trait is generic and the composition root — the
+one place that holds both — supplies the implementation. An observer that fails
+makes the apply call fail and the rows stay applied, because a node that cannot
+discharge an obligation about what it holds must not look as though it did.
 
-The exposure is therefore real and stated: a peer that receives an unattributed
-row mid-process denies the capability immediately and reports it at the next
-open. The channel's state is per process, so a restart re-reports rows that were
+Every path a composed node comes to hold a row by now notifies:
+
+| Path                                   | Notified by                         |
+| -------------------------------------- | ----------------------------------- |
+| a row written locally                  | the `revoke()` hook                 |
+| rows already held at open              | the sweep in both constructors      |
+| rows applied from a peer while running | the session's applied-rows observer |
+
+**Two residuals remain, and neither is a coverage gap inside the root's
+contract.**
+
+1. **A caller that drives the adapter directly bypasses the observer** —
+   `ReplicatingNode::session().adapter()` is reachable, and an
+   `apply_wal_entry_from` or a snapshot install issued through it does not pass
+   through the session. This is the same shape as the integrity key: reaching
+   past the root is outside its contract, and the module doc says so. No
+   non-test caller does it, and the bound snapshot form refuses.
+2. **The sweep is `O(rows)` per apply, and nothing bounds rows.** A peer that
+   sends many small chunks makes a composed node re-classify its whole table each
+   time — an amplification the emission bound does not address. It cannot be
+   fixed here: the session deliberately does not parse an entry's bytes, so it
+   cannot say which rows an entry carried, and a verdict cache would have to be
+   unbounded to help. **This is D6's consequence, and it belongs to
+   `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`
+   or to a substrate that reports which rows an entry carried.**
+
+The channel's state is per process, so a restart re-reports rows that were
 already reported — bounded, because the cap still holds, but not deduplicated
 across restarts.
 
@@ -258,24 +283,31 @@ across restarts.
 - The report channel is bounded in total, and a test shows it cannot grow without
   limit. **Met:** `the_report_channel_is_bounded_in_total`, and the unit gate
   `the_channel_stops_reporting_at_the_cap_and_counts_the_rest`.
-- AC11 is checked. **Not yet:** AC11 is not checked while the mid-process
-  residual in §What remains open stands. A criterion is checked when the
-  mechanism is complete, and a residual recorded as open is not a mechanism.
+- AC11 is checked. **Not yet, and the reason is now cost rather than
+  coverage.** Every path a composed node holds a row by notifies, so the report
+  fires; but RFC-0957-A2's AC11 names the report's **bounded cost** as part of
+  the criterion, and the classification pass is `O(rows)` per apply while D6 is
+  open. A criterion is checked when the mechanism is complete, and a cost that
+  is unbounded is not complete.
 
 ## The gates that landed
 
 Each was mutation-checked and observed to fail without the code it pins.
 
-| Gate                                                           | What it pins                                  |
-| -------------------------------------------------------------- | --------------------------------------------- |
-| `an_unattributed_row_is_reported_once_by_the_sweep`            | the trigger is once per row, not per sweep    |
-| `an_attributed_row_is_not_reported`                            | the channel carries unattributed rows only    |
-| `the_report_channel_is_bounded_in_total`                       | the cap, and that the overflow is **counted** |
-| `a_row_that_cannot_be_read_is_reported_rather_than_skipped`    | a sweep that skips rows cannot claim coverage |
-| `a_revoked_capability_is_distinguishable_from_an_absent_one`   | R19's serve half                              |
-| `a_revoke_that_reuses_an_unattributed_row_reports_it`          | the F2.1 reuse path is reported               |
-| `a_composed_node_reports_an_unattributed_revocation_it_holds`  | the root sweeps rows the substrate applied    |
-| `an_unsynced_node_reports_an_unattributed_revocation_it_holds` | R19 does not depend on replicating            |
+| Gate                                                               | What it pins                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------- |
+| `an_unattributed_row_is_reported_once_by_the_sweep`                | the trigger is once per row, not per sweep              |
+| `an_attributed_row_is_not_reported`                                | the channel carries unattributed rows only              |
+| `the_report_channel_is_bounded_in_total`                           | the cap, and that the overflow is **counted**           |
+| `a_row_that_cannot_be_read_is_reported_rather_than_skipped`        | a sweep that skips rows cannot claim coverage           |
+| `a_revoked_capability_is_distinguishable_from_an_absent_one`       | R19's serve half                                        |
+| `a_revoke_that_reuses_an_unattributed_row_reports_it`              | the F2.1 reuse path is reported                         |
+| `a_composed_node_reports_an_unattributed_revocation_it_holds`      | the root sweeps rows the substrate applied              |
+| `an_unsynced_node_reports_an_unattributed_revocation_it_holds`     | R19 does not depend on replicating                      |
+| `a_row_that_arrives_while_the_node_runs_is_reported`               | the mid-process gap is closed end to end                |
+| `a_sweep_handle_shares_the_registrys_channel`                      | the handle is the same channel, not a second reading    |
+| `an_applied_rows_observer_is_notified_only_when_rows_were_applied` | an apply that changed nothing notifies nothing          |
+| `an_observer_that_fails_surfaces_on_the_apply`                     | a failed observation is loud, and the rows stay applied |
 
 ## References
 

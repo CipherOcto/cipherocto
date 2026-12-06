@@ -116,6 +116,15 @@ pub struct SyncSessionManager {
     ///
     /// See RFC-0977's Rule F7 and mission `0977c`.
     advertisements: Arc<crate::advertisement::AdvertisementStore>,
+    /// The observer notified after rows are applied, when one is registered.
+    ///
+    /// `None` means no composition root registered one. The session does not
+    /// require an observer: a session that replicates rows is complete without
+    /// one, and an obligation that belongs to a Layer C crate is not this
+    /// crate's to demand.
+    ///
+    /// See [`crate::observer`].
+    applied_rows_observer: Mutex<Option<crate::observer::AppliedRowsObserverHandle>>,
 }
 
 impl SyncSessionManager {
@@ -177,7 +186,25 @@ impl SyncSessionManager {
             peers: Mutex::new(HashMap::new()),
             writer_owners,
             advertisements,
+            applied_rows_observer: Mutex::new(None),
         })
+    }
+
+    /// Register the observer notified after this session applies rows.
+    ///
+    /// A composition root calls this once, with an observer that discharges
+    /// whatever obligations attach to the rows this node holds. Registering a
+    /// second observer **replaces** the first: two observers would mean two
+    /// roots with two ideas of what the node owes, which is the failure mode
+    /// the composition root exists to prevent.
+    pub fn set_applied_rows_observer(&self, observer: crate::observer::AppliedRowsObserverHandle) {
+        *self.applied_rows_observer.lock() = Some(observer);
+    }
+
+    /// Whether an applied-rows observer is registered.
+    #[must_use]
+    pub fn has_applied_rows_observer(&self) -> bool {
+        self.applied_rows_observer.lock().is_some()
     }
 
     /// Return the local `SyncNodeId`.
@@ -426,6 +453,24 @@ impl SyncSessionManager {
         if let Some(session) = self.peers.lock().get_mut(&peer_id) {
             session.writer_epoch = Some(chunk.writer_epoch);
         }
+
+        // The rows are applied; an obligation that attaches to what this node
+        // **holds** is discharged here, and only when something was applied —
+        // a chunk that changed nothing gives an observer nothing to look at.
+        //
+        // The observer's failure is surfaced as an error on this call, and the
+        // rows stay applied: refusing the apply would misstate what this node
+        // holds. The observer handle is cloned out from under the lock so an
+        // observer that calls back into the session cannot deadlock it.
+        if applied > 0 {
+            let observer = self.applied_rows_observer.lock().clone();
+            if let Some(observer) = observer {
+                observer
+                    .on_rows_applied()
+                    .map_err(|reason| SyncError::ReaderStateUnavailable { reason })?;
+            }
+        }
+
         Ok(applied)
     }
 
@@ -982,6 +1027,85 @@ mod tests {
         let mgr =
             SyncSessionManager::new(adapter.clone(), config, &sample_mission_root_key()).unwrap();
         (mgr, adapter)
+    }
+
+    /// An observer is notified after a chunk that applied something, and a
+    /// chunk that applied nothing gives it nothing to look at.
+    #[test]
+    fn an_applied_rows_observer_is_notified_only_when_rows_were_applied() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Counting(AtomicUsize);
+        impl crate::observer::AppliedRowsObserver for Counting {
+            fn on_rows_applied(&self) -> Result<(), String> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let (mgr, _adapter) = make_manager(SyncRole::Replicator);
+        let peer = SyncPeerId([0x11u8; 32]);
+        mgr.subscribe_peer(peer).unwrap();
+
+        let observer = Arc::new(Counting(AtomicUsize::new(0)));
+        mgr.set_applied_rows_observer(observer.clone());
+        assert!(mgr.has_applied_rows_observer());
+
+        let chunk = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        mgr.apply_wal_tail(peer, &chunk).unwrap();
+        assert_eq!(
+            observer.0.load(Ordering::SeqCst),
+            1,
+            "an apply that changed what this node holds must notify the observer"
+        );
+
+        // The same chunk again: every entry is in the replay cache, so nothing
+        // was applied and there is nothing new for the observer to look at.
+        mgr.apply_wal_tail(peer, &chunk).unwrap();
+        assert_eq!(
+            observer.0.load(Ordering::SeqCst),
+            1,
+            "a chunk that applied nothing must not notify the observer"
+        );
+    }
+
+    /// An observer that fails makes the apply call fail, and the rows stay
+    /// applied. A node that cannot discharge an obligation about the rows it
+    /// holds must not look as though it did.
+    #[test]
+    fn an_observer_that_fails_surfaces_on_the_apply() {
+        struct Failing;
+        impl crate::observer::AppliedRowsObserver for Failing {
+            fn on_rows_applied(&self) -> Result<(), String> {
+                Err("the rows could not be classified".to_owned())
+            }
+        }
+
+        let (mgr, _adapter) = make_manager(SyncRole::Replicator);
+        let peer = SyncPeerId([0x12u8; 32]);
+        mgr.subscribe_peer(peer).unwrap();
+        mgr.set_applied_rows_observer(Arc::new(Failing));
+
+        let chunk = crate::envelope::WalTailChunk {
+            from_lsn: 1,
+            to_lsn: 1,
+            writer_epoch: 7,
+            entries: vec![b"entry1".to_vec()],
+            is_last: true,
+        };
+        let error = mgr
+            .apply_wal_tail(peer, &chunk)
+            .expect_err("a failing observer must surface on the apply");
+        assert!(
+            matches!(error, SyncError::ReaderStateUnavailable { .. }),
+            "the refusal must name the reader's state, got {error:?}"
+        );
     }
 
     #[test]

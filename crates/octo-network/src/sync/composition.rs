@@ -79,7 +79,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use octo_ident_storage::holder_registry::StoolapHolderRegistry;
+use octo_ident_storage::holder_registry::{StoolapHolderRegistry, UnattributedSweep};
 use octo_storage_core::Database;
 use octo_sync::config::SyncConfig;
 use octo_sync::identity::SyncNodeId;
@@ -125,6 +125,30 @@ pub enum CompositionError {
          not opened rather than opened without it"
     )]
     UnattributedReport(String),
+}
+
+/// The applied-rows observer a composed node registers.
+///
+/// The session is Layer B and knows nothing about revocations; this crate holds
+/// both and is the one place that can say what a node owes about the rows it
+/// holds. Rows that arrive over the row channel are applied by the substrate and
+/// never pass through `revoke()`, so without this the report for a row that
+/// arrived **while the node was running** would wait for the next open.
+struct UnattributedRevocationObserver {
+    sweep: UnattributedSweep,
+}
+
+impl octo_sync::observer::AppliedRowsObserver for UnattributedRevocationObserver {
+    fn on_rows_applied(&self) -> Result<(), String> {
+        // The rows are already applied. A sweep that fails is reported as a
+        // failure on the apply that triggered it — loud, and never swallowed —
+        // because a node that cannot classify what it holds must not look as
+        // though it did.
+        self.sweep
+            .sweep()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
 }
 
 /// A node whose registry replicates: the registry and the session that carries
@@ -223,6 +247,13 @@ pub fn open_replicating_registry(
     registry
         .report_unattributed_revocations()
         .map_err(|error| CompositionError::UnattributedReport(error.to_string()))?;
+
+    // The same obligation for the rows that arrive **while the node runs**: the
+    // session notifies this observer after it applies anything, and the observer
+    // sweeps the same channel — one channel, one bound, one summary.
+    session.set_applied_rows_observer(Arc::new(UnattributedRevocationObserver {
+        sweep: registry.unattributed_sweep(),
+    }));
 
     Ok(ReplicatingNode { registry, session })
 }

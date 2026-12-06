@@ -644,3 +644,61 @@ fn an_unsynced_node_reports_an_unattributed_revocation_it_holds() {
         "a node that cannot sync still owes the operator the report"
     );
 }
+
+/// A row that arrives over the row channel **while the node is running** is
+/// reported, not left until the next open.
+///
+/// This is the residual that kept RFC-0957-A2's AC11 unchecked: the substrate
+/// applies those rows and they never pass through `revoke()`. The composition
+/// root registers an applied-rows observer on the session, so the sweep runs
+/// after any apply.
+#[test]
+fn a_row_that_arrives_while_the_node_runs_is_reported() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = open_replicating_registry(
+        dir.path().join("writer.db").to_str().expect("utf-8 path"),
+        &dir.path().join("writer-home"),
+        config_for(0x11),
+        &ROOT_KEY,
+    )
+    .expect("the writer composes");
+    let reader = open_replicating_registry(
+        dir.path().join("reader.db").to_str().expect("utf-8 path"),
+        &dir.path().join("reader-home"),
+        config_for(0x21),
+        &ROOT_KEY,
+    )
+    .expect("the reader composes");
+
+    // The writer's file gains a row it cannot attribute — the shape a
+    // compromised or malformed writer leaves behind. It is written through a
+    // second handle because `revoke()` refuses a record that does not check
+    // out, which is exactly why such a row can only arrive by another path.
+    {
+        let db = octo_storage_core::Database::open(
+            dir.path().join("writer.db").to_str().expect("utf-8 path"),
+        )
+        .expect("the writer's file opens a second handle");
+        db.execute(
+            "INSERT INTO revocation_events (event_id, cap_root_hash, revoked_by_did, \
+             revoker_pub, revoked_at_millis_unix, signature) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                vec![0xEE; 32],
+                [0xC1; 32].to_vec(),
+                "did:example:forged".to_owned(),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .expect("the row is written");
+    }
+
+    deliver(&writer, &reader);
+
+    assert_eq!(
+        reader.registry.unattributed_report_summary().reported,
+        1,
+        "a row that arrived while the node was running must be reported"
+    );
+}

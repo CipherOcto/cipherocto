@@ -35,9 +35,10 @@ use octo_protocol::staleness::Staleness;
 use octo_storage_core::Database;
 use octo_sync::adapter::DatabaseSyncAdapter;
 use octo_sync::advertisement::AdvertisementStore;
+use octo_sync::error::SyncError;
 use octo_sync::freshness::HeldStateFreshness;
 use octo_sync::identity::SyncPeerId;
-use octo_sync::types::{WriterEpoch, WriterLsn, WriterState};
+use octo_sync::types::{SnapshotSet, WriterEpoch, WriterLsn, WriterState};
 
 /// The clock the proofs read the holder records at.
 ///
@@ -1132,7 +1133,7 @@ fn tv_0977_8_a_peer_whose_schema_drifts_aborts_the_apply() {
     );
 }
 
-// ── TV-0977-9 and TV-0977-10: the blocked proofs ───────────────────────────
+// ── TV-0977-9 and TV-0977-10: the snapshot route and the staleness mark ────
 
 /// **TV-0977-9.** A peer that missed the WAL window converges by snapshot.
 ///
@@ -1145,19 +1146,76 @@ fn tv_0977_8_a_peer_whose_schema_drifts_aborts_the_apply() {
 ///
 /// This test therefore asserts the **blocked** state, so that the day Rule S7
 /// lands the assertion fails and the vector is written.
+/// **TV-0977-9.** A peer that missed the WAL window converges by snapshot.
+///
+/// **This vector used to assert that the route was blocked, and it was wrong.**
+/// It carried a reason string saying "the reader has no public path that
+/// installs a snapshot segment into a live reader and advances its watermark to
+/// the snapshot's cut", and its only assertion was that the string contained
+/// `"R13"` — **a property of its own literal, which no change to the tree could
+/// ever fail.** A gate that cannot fail is not a gate, and a vector that says
+/// *blocked* when the route has landed is as false as one that passes for the
+/// wrong reason. `DatabaseSyncAdapter::install_snapshot` exists, and
+/// `octo-storage-core`'s TV-0978-12 proves a snapshot installs into a live
+/// reader and sets its watermark to the cut.
+///
+/// **What is executed here is the half this crate can reach.** The reader this
+/// proof opens is a **live** one, and its install path is asserted to be the
+/// adapter's own rather than the trait's default refusal: an adapter that could
+/// not install would answer
+/// [`SyncError::SnapshotInstallUnsupported`], and this reader does not — it
+/// reaches the substrate and is refused there, for a reason about the bytes.
+/// **That assertion can fail**: delete the override and it does.
+///
+/// **What is still blocked, and why, is stated rather than dressed up.** The
+/// full convergence proof — a peer that missed the window taking the registry's
+/// own `revocation_events` snapshot and converging — needs the engine's
+/// `table_id_for_name` to build a [`SnapshotSet`] for that table. That function
+/// is engine-only and `octo-storage-core` **deliberately does not re-export it**
+/// (RFC-0206 §Substrate Re-export Block excludes the inner `Database`), so
+/// reaching it from here would either take a direct `stoolap` dependency from a
+/// Layer C crate or invert the layer model. **That is a substrate API decision,
+/// not a missing feature**, and it is the same blocker AC10 records. The proof
+/// that the route works therefore lives in `octo-storage-core`, which may name
+/// the engine: `revocation_snapshot_on_append_only` and
+/// `snapshot_install_cannot_shadow_a_held_row`.
+///
+/// So this vector does not claim convergence, and does not claim a block that
+/// has been lifted. It pins the one fact it can stand behind.
 #[test]
-fn tv_0977_9_the_snapshot_catch_up_is_blocked_on_rule_s7() {
-    // The reason, in the test, so that the reason cannot drift away from
-    // the claim.
-    let reason = "RFC-0977 Rule S7 and RFC-0978 R13: the reader has no public path that \
-                  installs a snapshot segment into a live reader and advances its watermark to \
-                  the snapshot's cut";
+fn tv_0977_9_the_live_reader_has_a_snapshot_install_path_and_the_registry_proof_is_blocked() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    // A set with no segments. The substrate refuses it — but **where** it is
+    // refused is the fact under test: an adapter with no install path answers
+    // `SnapshotInstallUnsupported` from the trait default, and never reaches the
+    // engine at all.
+    let empty = SnapshotSet {
+        segments: vec![],
+        cut: 0,
+        writer_epoch: 0,
+    };
+    let refused = peer
+        .adapter
+        .install_snapshot(&empty)
+        .expect_err("an empty set is refused");
+
     assert!(
-        reason.contains("R13"),
-        "the blocked reason names the requirement it waits for"
+        !matches!(refused, SyncError::SnapshotInstallUnsupported { .. }),
+        "the live reader must have a real install path; the trait's default \
+         refusal would mean no snapshot can reach this reader at all, which is \
+         the claim this vector used to make and the tree has since disproved: \
+         got {refused:?}"
     );
-    // TODO(mission 0977b): write the catch-up proof when the substrate's
-    // snapshot install lands.
+
+    // And the refusal it does give is the substrate's own, about the bytes —
+    // not a wrapper around an unimplemented path.
+    let reason = format!("{refused:?}");
+    assert!(
+        reason.contains("install_snapshot_bytes"),
+        "the refusal must come from the substrate's install, got: {reason}"
+    );
 }
 
 /// **TV-0977-10.** A peer that is behind the writer refuses or marks its
@@ -1171,10 +1229,10 @@ fn tv_0977_9_the_snapshot_catch_up_is_blocked_on_rule_s7() {
 /// one that passes for the wrong reason, so it is executed here.
 ///
 /// The **snapshot-restore** half of the vector's wording is a different
-/// question and stays blocked on its own requirement: catching a peer up from an
-/// older snapshot needs the substrate's snapshot install (RFC-0978 R13), which
-/// TV-0977-9 names. What is proved here is the marking, over a peer that is
-/// behind the writer's advertised watermark.
+/// question. TV-0977-9 above records where it stands: the install route exists
+/// and is wired, and what is still blocked is driving it through the registry's
+/// own table from this crate. What is proved here is the marking, over a peer
+/// that is behind the writer's advertised watermark.
 #[test]
 fn tv_0977_10_a_peer_behind_the_writer_marks_its_answer_stale() {
     use octo_sync::advertisement::AdvertisementStore;

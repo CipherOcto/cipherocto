@@ -135,9 +135,16 @@ withdraws any claim that the constraint is enforced.
    revocation was written twice under one key — the defect R11 is about, and
    the one case that must not be masked. All 22 `revocation_proofs` vectors
    still pass, including `tv_0977_7`.
-5. Re-state D6's per-capability half and R11's demonstrated-behaviour claim
-   against the answer. **STILL OPEN**, and it is a text change in an Accepted
-   RFC, so it belongs with the RFC's own amendment rather than here.
+5. ~~Re-state D6's per-capability half and R11's demonstrated-behaviour claim
+   against the answer.~~ **DONE 2026-12-06**, in RFC-0957-A2's A2.20. R11's
+   **stated mechanism** is withdrawn and its **requirement** is not: the PK
+   collision R11 assumed is not reported, but the content address covers
+   `cap_root_hash`, so two rows can share an `event_id` only if they also share
+   a `cap_root_hash`, which the unique index refuses — R11's outcome holds
+   through a different constraint than R11 names, and is now demonstrated.
+   R11a's doubt is withdrawn: the per-capability bound IS substrate-enforced,
+   so a second revoke cannot write a second row. **AC8 stays unchecked**, because
+   F2.1's reuse is still unimplemented.
 
 ## The no-op and the violation are now told apart (2026-12-06)
 

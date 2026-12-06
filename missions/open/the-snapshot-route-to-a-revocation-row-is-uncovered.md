@@ -179,9 +179,11 @@ runs against the real `revocation_events` DDL and establishes four things.
   truncated payload is refused, and a set whose claimed cut disagrees with its
   segment's watermark is refused. Those are real checks and they are pinned.
 - **The integrity check is an unkeyed CRC32.** The refusal names it. A CRC32
-  detects corruption and not forgery, because anyone can compute one, and
-  `set_integrity_key` is set on both nodes in that file and does **not** cover
-  the snapshot path.
+  detects corruption and not forgery, because anyone can compute one.
+- **`set_integrity_key` does not cover the snapshot path, and that is
+  demonstrated rather than inferred.** The foreign node below runs under a
+  **different integrity key** from the reader's, and its set still installs. So
+  the path is authenticated by neither mission, node, nor key.
 - **A set claiming a `writer_epoch` the reader never established installs.**
   `SnapshotSet::writer_epoch` is data the caller supplies, not a fact the reader
   establishes.

@@ -22,9 +22,10 @@
 //!
 //! **But the integrity check is an unkeyed CRC32, and the origin is not checked
 //! at all.** The refusal names `CRC32` — a checksum, which detects corruption
-//! and not forgery, because anyone can compute one. `set_integrity_key` is set
-//! on both nodes here and does **not** cover the snapshot path. And two facts
-//! are demonstrated rather than argued:
+//! and not forgery, because anyone can compute one. **That `set_integrity_key`
+//! does not cover the snapshot path is demonstrated rather than inferred**: a
+//! set produced under a **different** integrity key installs. And two further
+//! facts are demonstrated rather than argued:
 //!
 //! - a set claiming a `writer_epoch` the reader never established **installs**;
 //! - a set produced by a node of an **entirely different mission** **installs**,
@@ -60,6 +61,9 @@ use stoolap::sync_adapter::{table_id_for_name, SyncConfig};
 const TABLE: &str = "revocation_events";
 const WRITER_EPOCH: WriterEpoch = 1;
 const TEST_KEY: [u8; 32] = [0x5Au8; 32];
+/// An integrity key that is **not** the reader's, so a keyed check on the
+/// snapshot path would refuse what the foreign node produces.
+const FOREIGN_KEY: [u8; 32] = [0x11u8; 32];
 
 /// The `revocation_events` DDL, verbatim from the registry's v002 migration —
 /// including `APPEND ONLY` and the unique index on `cap_root_hash`.
@@ -102,7 +106,7 @@ fn foreign_node(dir: &Path, name: &str) -> (stoolap::Database, Arc<dyn DatabaseS
         stoolap::Database::open_with_sync(&dsn, SyncConfig::new(FOREIGN_MISSION, FOREIGN_NODE))
             .expect("the foreign node opens");
     adapter
-        .set_integrity_key(TEST_KEY)
+        .set_integrity_key(FOREIGN_KEY)
         .expect("the integrity key is set");
     db.execute(DDL, ()).expect("the DDL applies");
     db.execute(UNIQUE_INDEX, ())
@@ -256,19 +260,27 @@ fn a_set_claiming_an_unestablished_writer_epoch_installs() {
     );
 }
 
-/// **A snapshot produced by a node of a different mission installs, and its row
-/// is held.**
+/// **A snapshot produced by a node of a different mission, under a different
+/// integrity key, installs — and its row is held.**
 ///
-/// This is the sharpest form of the gap. The foreign node has a different
-/// mission id and a different node id, and it never spoke to this reader. Its
-/// snapshot is accepted whole. Under R13a the installed row can never be
-/// removed, and under D8 the revocation cannot be revoked — so a party that can
-/// reach a reader's install path can deny a capability there permanently, and
-/// under F5/D2 the victim is not even named as the revoker.
+/// This is the sharpest form of the gap, and the key is what makes it decisive.
+/// The foreign node has a different mission id, a different node id, and a
+/// **different integrity key**, and it never spoke to this reader. If the
+/// install path authenticated a set at all — by mission, by node, or by the key
+/// R15 uses for WAL entries — this set would be refused. **It is accepted
+/// whole.** So `set_integrity_key` does not cover the snapshot path, and the
+/// CRC32 is the only check on it.
+///
+/// Under R13a the installed row can never be removed, and under D8 the
+/// revocation cannot be revoked — so a party that can reach a reader's install
+/// path can deny a capability there permanently, and under F5/D2 the victim is
+/// not even named as the revoker.
 #[test]
 fn a_snapshot_from_a_foreign_mission_installs_and_its_row_is_held() {
     let dir = tempfile::tempdir().expect("temp dir");
 
+    // The foreign node shares nothing with this reader: a different mission, a
+    // different node, and a different integrity key.
     let (foreign_db, foreign) = foreign_node(dir.path(), "foreign.db");
     revoke(&foreign_db, 4, 4, "did:octo:attacker");
     foreign
@@ -288,6 +300,7 @@ fn a_snapshot_from_a_foreign_mission_installs_and_its_row_is_held() {
     assert_eq!(outcome.rows, 1, "the foreign row is installed");
     assert!(
         holds(&reader, 4),
-        "the reader holds a revocation row written by a node of another mission"
+        "the reader holds a revocation row written by a node of another mission, \
+         under an integrity key this reader does not hold"
     );
 }

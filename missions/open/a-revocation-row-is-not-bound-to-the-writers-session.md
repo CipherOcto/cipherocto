@@ -47,6 +47,50 @@ and the entry's integrity check MUST be bound to the **writer's** key.
 D10 follows from it: attribution is a claim about the row's writer, not about the
 DID it names, so a verified attribution inherits D1's open gap.
 
+## Scoped against the tree — four things the mission's own reasoning gets wrong or leaves soft
+
+**1. All four RFC-0978 premises are verified verbatim, and none is overstated.**
+R15 (`0978-the-replicated-apply-contract.md:463`) permits "a keyed MAC, or a hash
+bound to the **peer's** session key". R19 (`:477`) binds an applied entry to
+"the **authenticated session's peer identity**". The no-new-secret-material
+constraint is at `:1020`. R24 (`:482`) is quoted correctly.
+
+**2. R24's relay exception is NARROWER than this mission says, and the forgery
+path is epoch ESTABLISHMENT, not relay.** R24 permits an entry from a
+non-establishing peer only "**unless the entry carries the same content as one
+already applied for that epoch**". A relaying peer therefore cannot inject
+_new_ content under another peer's epoch — it can only re-send what the reader
+already holds.
+
+The exposure is the other half: RFC-0978's own closure note (`:2318`) says
+"**The peer that first delivers a writer's entries is the one that establishes
+it**". An establishing peer can install arbitrary entries as that writer's
+facts, because R24 checks only that the delivering peer owns the epoch. **So the
+threat is not "any mission member able to relay for a writer"; it is "any
+mission member able to reach the reader first".** That is a sharper statement,
+and it changes what an amendment has to prevent: not relay forgery, but a
+non-writer establishing a writer's epoch.
+
+**3. RFC-0862's key scope is not merely unsettled — one of its two statements is
+false, and the contradiction is checkable.** `:303` gives the derivation
+`HKDF-BLAKE3(mission_root_key, "sync:v1", mission_id)` and says "**Per-mission,
+not per-message**". **That formula has no peer input**, and the Appendix B key
+hierarchy diagram at `:1260-1262` repeats it. But `:408` says the transport key
+"is derived **per-peer per-mission**", and `:381`'s state machine says "Derive
+`transport_keys_root` **for this peer**". **The stated derivation cannot produce
+a per-peer key.** A mission that must amend this RFC has to fix the formula or
+the prose, and which one is wrong decides the security property.
+
+**4. This sharpens what R17 needs, and it is worse than "new key material".**
+If the transport key is **per-mission**, a check bound to it authenticates only
+mission membership — every member can produce it. If it is **per-peer**, it
+authenticates the peer, which under relay is not the writer. **Either way the
+transport key is not a writer key**, so R17's "bound to the **writer's** key"
+cannot be satisfied by anything the current hierarchy defines. That is the real
+shape of the blocker, and it is why RFC-0978's no-new-secret-material constraint
+is not a technicality to be waived but the actual gap: **the hierarchy has no
+writer-scoped key to bind to.**
+
 ## Why this needs an amendment, not a fix
 
 RFC-0978 states as a constraint that **"No new secret material is minted. R15's

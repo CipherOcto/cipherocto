@@ -100,3 +100,98 @@ the one that bit this session:
 - `crates/octo-core/Cargo.toml` — `tracing = "0.1"`
 - The sibling mission `an-unattributed-revocation-has-no-report-sink`, whose
   item 3 this finding corrected
+
+## The check now exists, and it found far more than this mission did
+
+`scripts/lint-unused-deps.py` is a **report**, not a blocking gate. It reads
+`cargo metadata --no-deps`, takes each dependency's identifier — the `rename`
+when there is one, otherwise the package name, with hyphens as underscores —
+and counts word-bounded occurrences across every `.rs` file in the package:
+`src`, `tests`, `benches`, `examples` and `build.rs`. It reports a declaration
+whose count is **zero**, and exits non-zero when it finds any, so a caller can
+tell "clean" from "findings". It never edits a manifest.
+
+**Operational note, learned by losing a cycle.** `lint-mission-paths.py`
+resolves a path against **tracked** files, so a mission that names a script
+created in the same change reports that path as dead until the script is staged.
+`git add` the new script before running the battery; the finding is not a real
+dead path.
+
+**Measured against the tree:**
+
+| Measure                                       | Value                     |
+| --------------------------------------------- | ------------------------- |
+| Workspace packages                            | 95                        |
+| Rust files scanned                            | 1400                      |
+| Declared dependencies                         | 1244                      |
+| **Declarations no source in the crate names** | **120**, across 44 crates |
+
+**This mission's own ground truth is confirmed in both directions.** It reports
+`tracing` for `octo-adapter-wechat` and for `octo-core`, the two crates this
+mission was filed for, and it does **not** report `tracing` for
+`octo-ident-storage`, which left the finding when the R19 report channel landed.
+A check that reproduced the known answer and the known non-answer is at least
+measuring the thing it claims to measure.
+
+**120 is an upper bound on the defect, not a defect count.** The script
+documents three false-positive classes — link-only and `-sys` crates, an API
+reached through another crate's re-export, and a dependency declared for a
+feature nobody has implemented — and none of them is classified yet. It also
+documents the opposite error: the match is word-bounded anywhere in the file, so
+a crate named only in a comment or a string counts as **used**, which makes a
+zero count strong and a non-zero count weak.
+
+**What the shape of the findings says.** 50 of the 120 sit in 15 crates that
+have a **single** `.rs` file — the adapter stubs, each carrying a full
+dependency set. The rest are in real crates: `quota-router-core` has 174 files
+and about 98 000 lines and still has 5 unreferenced declarations, and
+`octo-whatsapp` has 245 files and 7. So this is not only a stub-crate
+phenomenon, and a gate that assumed it was would be wrong.
+
+## Two manifest rationales in `octo-ident-storage` are false
+
+This is the mission's thesis in its sharpest form, and it was found by the
+check rather than by reading. `octo-ident-storage` carries rationale comments
+on both of its unreferenced dev-dependencies, and **both name a test that
+exists and does not use the dependency**.
+
+1. **`serde_json`** — the manifest says "`cargo metadata` over the workspace,
+   for the one-package proof (TV-0977-13)". TV-0977-13 exists, in
+   `tests/revocation_proofs.rs`, and it reads `Cargo.lock` with
+   `std::fs::read_to_string` and counts `name = "stoolap"` with `str::matches`.
+   Its own comment says the count is made on the lock file "so that the proof
+   does not need the network". **It never touches JSON.** The identifier
+   `serde_json` appears in no `.rs` file in the crate.
+2. **`octo-storage`** — the manifest says "`octo-storage` facade for the
+   per-adapter `register_roundtrip` fixture (RFC-0206 §Format Bypass Defense)".
+   `tests/register_roundtrip.rs` exists and its only import is
+   `octo_ident_storage::StoolapDidRegistry`; its own doc says it exercises the
+   substrate's `open_in_memory` + `apply_pending` path. **It does not use the
+   facade**, and the identifier `octo_storage` appears in no `.rs` file in the
+   crate.
+
+**A rationale comment that is false is worse than no comment.** The tree's rule
+is that a non-trivial dependency entry carries a comment saying why it is
+there; a comment that names a use which does not exist satisfies the rule's
+form and defeats its purpose, because it stops the next reader from asking. The
+two crates this mission was filed for have **no** rationale comment, and were
+caught by a grep. These two have one, and were caught only by the check.
+
+## What this changes about the mission
+
+1. **Item 1 is no longer two declarations.** It is 120 candidates across 44
+   crates, each needing the same judgement this mission made for `tracing`:
+   intended, or vestigial. The two `octo-ident-storage` rationales show that
+   "the manifest explains it" is not evidence — the explanation has to be
+   checked against the source, exactly as a citation does.
+2. **Item 3 is answered, with a measurement.** A manifest-versus-source check is
+   **worth having**: it found 120 candidates in one run, including two whose
+   stated rationale is false, and it reproduced this mission's own finding. It is
+   **not ready to block**, because the false-positive classes are unclassified
+   and a gate that reports link-only crates and re-exports will be disabled
+   rather than fixed. Whether it blocks is a separate decision from whether it
+   runs.
+3. **The mission's framing is narrower than its finding.** It was filed as three
+   crates declaring `tracing`. It is a slice of a tree-wide condition, and its
+   own name now understates it. That is recorded here rather than corrected in
+   the title, because the title is what the tree's other documents cite.

@@ -1,6 +1,6 @@
 ---
-name: the-delegate-caveat-and-its-discriminator-are-not-written
-description: "RFC-0957-A2's R9 and R10 define a RevocationAuthority caveat variant carrying the cap_root_hash a delegation may revoke and an expires_at_unix_ms, and allocate discriminator 0x1A in RFC-0965's table. Neither is written: AC12 is unchecked. Unlike the other gaps RFC-0957-A2 records, this one is not blocked by any substrate gap — both halves are implementable now, independently of R3 being unevaluable. Created by RFC-0957-A2's Condition 2 and Condition 2a, which name the same work."
+name: the-delegate-caveat-and-its-discriminator
+description: "CLOSED — RFC-0957-A2's R9 and R10 define a RevocationAuthority caveat variant carrying the cap_root_hash a delegation may revoke and an expires_at_unix_ms, and allocate discriminator 0x1A in RFC-0965's table. Both are now written and AC12 is checked. Evaluation is deliberately not implemented, which R4a makes safe; R3's evaluation stays with its own mission. Created by RFC-0957-A2's Condition 2 and Condition 2a, which name the same work."
 metadata:
   node_type: mission
   type: implementation
@@ -11,11 +11,16 @@ metadata:
     - RFC-0965
 ---
 
-# Mission `the-delegate-caveat-and-its-discriminator-are-not-written` v1.0
+# Mission `the-delegate-caveat-and-its-discriminator` — CLOSED 2026-12-06
 
 ## Status
 
-**Closed (2026-12-06).** Both halves landed and **AC12 is checked.**
+**Closed 2026-12-06.** Both halves landed and **AC12 is checked.** The
+file lives in `missions/archived/completed/` because the work is done. It
+was created by RFC-0957-A2's **Condition 2** ("the discriminator allocation
+in RFC-0965's table") and **Condition 2a** (its R9/R10 row), which name the
+same work, so this was one mission and not two — and it was the one gap
+RFC-0957-A2 recorded that no substrate question blocked.
 
 **The variant.** `Caveat::RevocationAuthority` exists in
 `crates/octo-cap-macaroon/src/caveat/mod.rs` with its `hex_id_32` serde form,
@@ -38,27 +43,20 @@ evaluator is registered, so `CaveatRefusal::EvaluatorNotFound` refuses the cavea
 fail-closed. R3's evaluation stays with mission
 `r2-and-r3-need-an-issuer-column-and-caveat-evaluation`.
 
-Open. Created by RFC-0957-A2's **Condition 2** ("the discriminator allocation in
-RFC-0965's table") and **Condition 2a** (its R9/R10 row) when that RFC was
-accepted on 2026-12-06. The two conditions name the same work, so this is one
-mission and not two.
+## The gap, as it stood when the mission was created
 
-**This is the most tractable of RFC-0957-A2's open gaps**, and the only one that
-is not blocked by a substrate question: AC12 records that both halves are
-implementable now, independently of the fact that R3 cannot evaluate a delegation
-yet.
-
-## The gap
+**Everything in this section is now done**; it is kept as the record of what
+the mission was for.
 
 **R9 — the caveat.** A delegation is a `Caveat` variant named
 `RevocationAuthority`, carrying the `cap_root_hash` — or the issuer's root, when
 the delegation covers every capability that issuer minted — that the delegation
-may revoke, and an `expires_at_unix_ms`. The variant does not exist.
+may revoke, and an `expires_at_unix_ms`. The variant did not exist.
 
 **R10 — the discriminator.** The caveat's discriminator is **`0x1A`**, the first
 byte of RFC-0965's reserved range `0x1A-0xCF` for future extensions, and
 RFC-0965's discriminator table is to be amended to record it as allocated to
-`RevocationAuthority`. The table does not record it.
+`RevocationAuthority`. The table did not record it.
 
 RFC-0957-A2 notes that `0x1A` is named in the substrate's own code as a
 _reserved_ value that some documents have treated as if it were allocated, so the
@@ -66,10 +64,11 @@ allocation must be made deliberately and the table amended in the same change.
 
 ## What this mission must do
 
-1. Add the `RevocationAuthority` caveat variant, carrying the `cap_root_hash` (or
-   the issuer's root) and an `expires_at_unix_ms`.
-2. Record `0x1A` as allocated to `RevocationAuthority` in RFC-0965's discriminator
-   table.
+1. ~~Add the `RevocationAuthority` caveat variant, carrying the `cap_root_hash`
+   (or the issuer's root) and an `expires_at_unix_ms`.~~ **DONE 2026-12-06.**
+2. ~~Record `0x1A` as allocated to `RevocationAuthority` in RFC-0965's
+   discriminator table.~~ **DONE 2026-12-06**, after the contested claim in
+   finding 5 was resolved.
 3. Do **not** implement caveat _evaluation_ here. That is R3, and it belongs to
    mission `r2-and-r3-need-an-issuer-column-and-caveat-evaluation`, which also
    owns D7's question of where the expiry clock may live.
@@ -168,16 +167,15 @@ byte. **`PaymentCaveat` has no allocated byte at all**, which RFC-0965 now
 records as a gap rather than closing — allocating one is a decision that document
 does not make.
 
-**What this blocked, and what it did not.** The **discriminator half is blocked**
-on a decision that spans three Accepted RFCs — RFC-0957-A2 (which allocates
-`0x1A`), RFC-0965 (whose table records neither `Payment` nor `0x1A`) and
-RFC-0871 (whose Phase 5 the code cites for the claim). The options are: allocate
-`RevocationAuthority` a different byte and record Payment's `0x1A` in the table;
-or rule that Payment's code comment is wrong and give `0x1A` to
-`RevocationAuthority`. **Either is a maintainer decision and neither is this
-mission's to make.** The **variant half is not blocked**: the arm, its
-`hex_id_32` serde form, its `canonical_ser` arm and its `CaveatName` mirror are
-all independent of which envelope byte it eventually carries.
+**What this blocked, and what it did not — as recorded before the resolution
+above.** The discriminator half looked blocked on a decision spanning three
+Accepted RFCs — RFC-0957-A2 (which allocates `0x1A`), RFC-0965 (whose table
+recorded neither `Payment` nor `0x1A`) and RFC-0871 (whose Phase 5 the code
+cited for the claim). **That reading was superseded by the RESOLVED paragraph
+above**: the claim had no basis, A2's R10 governs, and `0x1A` is allocated. The
+variant half was never blocked: the arm, its `hex_id_32` serde form, its
+`canonical_ser` arm and its `CaveatName` mirror are all independent of which
+envelope byte it eventually carries.
 
 **Shipping the variant without an evaluator is safe, and that is worth stating.**
 `crates/octo-cap-macaroon/src/caveat/evaluator.rs:284-286` defines

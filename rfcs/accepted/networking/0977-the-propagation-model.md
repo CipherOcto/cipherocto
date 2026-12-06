@@ -1,6 +1,6 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state and the authority
 
-> **Status:** **Accepted (v0.7, amended to v0.19)** (promoted 2026-11-29). This document states how a fact
+> **Status:** **Accepted (v0.7, amended to v0.20)** (promoted 2026-11-29). This document states how a fact
 > crosses a node boundary in the holder registry, and what the receiving node believes
 > when it arrives. It specifies the model, not the wiring; the wiring lands with the
 > missions named in §Implementation Phases.
@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.19) — 2026-12-06.**
+**Accepted (v0.20) — 2026-12-06.**
 
 **v0.15 re-cuts three of Amendment 2's rows, because RFC-0957-A2 reached
 Accepted.** The amendment set was written against A2 as it stood before A2's own
@@ -612,18 +612,23 @@ local LSN counter is not it.
 > writer, which RFC-0978's R14 and R17 landed and persist. The adapter's local LSN
 > counter is neither: it counts this node's own writes.
 
-> **This requirement is cipherocto-side, not fork-side, and its cipherocto-side limb
-> is still unmet (corrected in v0.12).** The note this replaces said the reader's apply
-> path deduplicates by a byte hash in an in-memory cache and never reads the chunk's
-> LSN range, and that the session's LSN tracker exists but is never advanced. Both were
-> true when it was written; neither is true now. The reader's apply path tracks the
-> **writer's** keys and persists them across restarts (RFC-0978's R14 and R17), and
-> the session's tracker advances on the LSN ack. What is still unmet is the other half
-> of the comparison Rule F7 makes: the peer does not **hold** the writer's advertised
-> watermark. The summary response carries it and the chunk carries `to_lsn`, and both
-> are decoded for the anti-entropy comparison — the watermark is logged, not kept — so
-> there is nothing to compare the reader's hold against, and a peer cannot say whether
-> it is behind. Mission `0977c` carries that half and the gate.
+> **This requirement is cipherocto-side, not fork-side, and its mechanism has landed
+> (corrected in v0.20).** The note this replaces said the reader's apply path
+> deduplicates by a byte hash in an in-memory cache and never reads the chunk's LSN
+> range, and that the session's LSN tracker exists but is never advanced. Both were true
+> when it was written; neither is true now. The reader's apply path tracks the
+> **writer's** keys and persists them across restarts (RFC-0978's R14 and R17), and the
+> session's tracker advances on the LSN ack. **The other half of the comparison has
+> landed too**: `octo_sync::advertisement::AdvertisementStore` keeps the writer's
+> advertised watermark, records an advertisement only when it is admissible, and
+> persists it through `SyncConfig::with_advertisement_path` with an atomic write and a
+> file that does not decode **refused** rather than read as empty;
+> `HeldStateFreshness::with_advertisements` compares an unbroken hold against it, and
+> `the_staleness_gate_survives_a_restart` proves a restarted node keeps its verdict.
+> **What is still unmet is the wiring**: nothing outside tests constructs a freshness
+> source, `freshness::for_session` has no caller in non-test code, and a registry built
+> without one answers `Authoritative` — the gate fails open. Mission `0977c` carries
+> that.
 
 ### Data Structures
 
@@ -1251,10 +1256,15 @@ deleted.
 - The peer set is the sync session's configured peers; the RFC adds no second peer-set
   artifact.
 - The peer-side watermark (Rule S10): the reader tracks the writer's LSN from the
-  protocol's own fields and persists it. **The cipherocto-side limb is owed** — the
-  tracker is in memory — and it is mission `0977c`.
+  protocol's own fields and persists it. **The cipherocto-side limb's mechanism has
+  landed** — the advertisement record is kept and persisted, no longer in memory — and
+  **its wiring is owed**: no caller outside tests builds a freshness source, so the gate
+  fails open. Mission `0977c` carries it.
 - The staleness gate (Rule F7): a peer behind the writer's watermark refuses or marks
-  its answer. **Owed**, and it is mission `0977c`.
+  its answer. **The gate discriminates in the tests that drive it** — a level hold
+  answers `Authoritative`, a hold below the advertised watermark answers `Stale`, and a
+  relay's cut cannot promote a behind node — and **what is owed is the composition root**
+  that wires it. Mission `0977c`.
 
 ### Phase 5 — The proofs
 
@@ -1511,6 +1521,7 @@ to.
 | 0.17 | 2026-12-06 | **Amendment 2's AC4/AC5 row carried a note that A2 has since answered.** The row said AC4 "additionally records that the idempotence half is a requirement and not a demonstrated property", which was true when v0.15 re-cut it and is false now: **AC4 and AC5 are both met.** The pinned engine reports a unique-index collision as a structured `UniqueConstraint`, `revoke()` matches it by variant and by index name, and each of AC4's three halves is carried by a named test; AC5's first half had no test in the tree at all until one was written and mutation-checked. The row now says so. **No rule of this RFC changes** — the amendment set still records what A2's text must read, and A2's rules govern. |
 | 0.18 | 2026-12-06 | **Four version rows were in the wrong table, and this RFC repeated the contract's stale count.** The rows for v0.14, v0.15, v0.16 and v0.17 had been appended to **Appendix B's** comparison table instead of §Version History, so the history ended at v0.13, `lint_status_vh_sync.sh` reported this document out of sync, and the version-order lint could not see the disorder at all — a table bounded by the first non-pipe line is a table that stops where the stray rows begin. The rows are moved, in ascending order, and their text is unchanged. **The count is corrected too:** four live sites said RFC-0978 is at v1.1.1 with twenty-eight requirements landed. RFC-0978 is at **v1.3.1**: the contract holds **thirty** requirements, every one of R1–R28 and R30 is landed, and **R29's fork limb is outstanding**, its tree limb being landed. The vector count of thirty-one is unchanged — the file holds TV-0978-01 through TV-0978-31. |
 | 0.19 | 2026-12-06 | **v0.18 repeated a stale claim about R29, and this row corrects it.** v0.18 said RFC-0978's R29 has its tree limb landed and its **fork limb outstanding**, and four live sites here repeated it. The fork limb is **landed**: the pinned engine's `src/sync_adapter.rs` implements `own_writer`, and the tree's own `a_node_level_with_the_writers_own_tip_answers_authoritative` passes against it. Mission `0977c` had recorded the fork limb as landed on 2026-12-04, so the RFC was the wrong document. RFC-0978 is at v1.3.5 with every one of its thirty requirements landed, and the v0.18 row above is superseded rather than rewritten |
+| 0.20 | 2026-12-06 | **Rule S10's note and Phase 4 still said the advertisement record is in memory and that the staleness gate is owed, and both are half true.** The mechanism has landed: `AdvertisementStore` keeps the writer's advertised watermark and records only an admissible advertisement, `SyncConfig::with_advertisement_path` persists it with an atomic write and a refusing decode, `HeldStateFreshness::with_advertisements` compares an unbroken hold against it, and `the_staleness_gate_survives_a_restart` proves a restarted node keeps its verdict. **What is owed is the wiring**: `freshness::for_session` has no caller outside tests, so a registry built without a freshness source answers `Authoritative` and the gate fails open. Both sites now say which half is which |
 
 ## Related RFCs
 

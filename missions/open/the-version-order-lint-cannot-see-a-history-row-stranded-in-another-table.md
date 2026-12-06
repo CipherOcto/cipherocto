@@ -45,6 +45,15 @@ them was visible:
 is not wholly blind. But the order lint, which is the gate whose whole purpose is
 the row order, reported a clean document.
 
+**The gate is sound on rows it can read, and that is worth recording.** On the
+same day this mission was written, a new row was inserted one position too early
+in RFC-0977's history — the rows ran `0.17, 0.19, 0.18` — and
+`lint-version-history-order.py` reported it as a **NEW** non-monotonic table and
+failed. That is the defect the lint exists for, caught on the first run after the
+stranded rows were moved into the table. So the blind spot is exactly the one
+described here and not a general weakness: a row the parser reads is checked, and
+a row it does not read is not.
+
 ## Why this is not a one-line fix
 
 The obvious gate is "a version-shaped row with a date in its second cell, outside

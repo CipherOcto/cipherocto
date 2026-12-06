@@ -117,6 +117,14 @@ pub enum CompositionError {
     /// The registry's schema could not be applied.
     #[error("the registry's schema could not be applied: {0}")]
     Schema(String),
+    /// The node could not classify the revocations it holds.
+    #[error(
+        "this node could not report the revocations it cannot attribute: {0}. \
+         RFC-0957-A2's R19 makes that report the whole of the remaining defence \
+         against an unattributed revocation, so a node that cannot produce it is \
+         not opened rather than opened without it"
+    )]
+    UnattributedReport(String),
 }
 
 /// A node whose registry replicates: the registry and the session that carries
@@ -205,6 +213,17 @@ pub fn open_replicating_registry(
     let registry = StoolapHolderRegistry::open_database_with_freshness(db, freshness)
         .map_err(|error| CompositionError::Schema(error.to_string()))?;
 
+    // RFC-0957-A2's R19, at the root: every revocation this node already holds
+    // is classified once, here, and the ones that cannot be attributed are
+    // reported through the bounded channel. The rows that arrived over the row
+    // channel never passed through `revoke()`, so this is the only place a
+    // composed node can be made to look at them. An open that cannot classify
+    // its rows **refuses** — a node that cannot produce the report must not
+    // serve, because the report is the whole of the remaining defence.
+    registry
+        .report_unattributed_revocations()
+        .map_err(|error| CompositionError::UnattributedReport(error.to_string()))?;
+
     Ok(ReplicatingNode { registry, session })
 }
 
@@ -223,6 +242,16 @@ pub fn open_unsynced_registry(
 ) -> Result<StoolapHolderRegistry, CompositionError> {
     let db =
         Database::open(registry_path).map_err(|error| CompositionError::Open(error.to_string()))?;
-    StoolapHolderRegistry::open_database_unsynced(db)
-        .map_err(|error| CompositionError::Schema(error.to_string()))
+    let registry = StoolapHolderRegistry::open_database_unsynced(db)
+        .map_err(|error| CompositionError::Schema(error.to_string()))?;
+
+    // A node that cannot sync still holds revocations, and it still owes the
+    // operator the report for the ones it cannot attribute. It answers
+    // `Unknown` and never vouches for a record, but R19's obligation does not
+    // depend on whether this node replicates.
+    registry
+        .report_unattributed_revocations()
+        .map_err(|error| CompositionError::UnattributedReport(error.to_string()))?;
+
+    Ok(registry)
 }

@@ -15,8 +15,14 @@ metadata:
 ## Status
 
 Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
-2026-12-06. AC11 is unchecked and cannot be checked until this mission specifies
-the sink, the trigger and the bound.
+2026-12-06.
+
+**The three decisions are made and implemented (2026-12-06).** The destination,
+the trigger and the bound are settled below and landed in
+`crates/octo-ident-storage/src/unattributed_report.rs`, the registry, and the
+composition root. What keeps this mission open is **not** the three gaps it was
+created for — it is one residual the implementation could not close, recorded in
+§What remains open rather than assumed away.
 
 ## The gap
 
@@ -148,30 +154,128 @@ the property RFC-0978's R24 reasoning relies on elsewhere. **So the design
 question is not only where the report goes but whether a verdict is cached, and
 a cached verdict needs an invalidation rule.**
 
-## What this mission must do
+## The three decisions, and what each one denies
 
-1. Specify the report's **destination** — what the operator reads, and through
-   what channel.
-   1a. Specify the **call site**: what calls `revocation_event` and acts on an
-   `Unattributed` answer. **Nothing outside a test does today**, so the report
-   needs a path that exists before it can have a destination.
-2. Specify the **trigger**: per read, once per row, or once per row per epoch.
-3. Specify the **bound**, in total and not only per row, so an attacker who can
-   get rows written cannot make a peer's report channel grow without limit. This
-   is the same shape as RFC-0978's requirement that the naming of a hole be
-   bounded in total.
-4. Define what "MUST NOT serve the capability as though the revocation were
-   ordinary" means in terms of the existing serve path.
+Each decision below states what it **denies**, because a bound that does not say
+what it costs is a guess.
+
+### 1. Destination — `tracing`, and deliberately not a table
+
+The operator channel is **`tracing`**: one `warn!` event per sighting under the
+fixed target `octo_ident_storage::unattributed_revocation`, carrying only
+fixed-width fields (the capability's 32-byte digest as 64 hex characters, and an
+attribution reason truncated to 160 characters).
+
+`octo-ident-storage` already declared `tracing` and used it nowhere, so this is
+**not** a new dependency edge — the manifest entry now carries a rationale
+comment saying what it is for.
+
+**The destination is not a table in the registry's file, and that is a
+correctness requirement rather than a preference.** That file is the one the row
+channel replicates: a report table written there would travel to every peer, and
+a writer that can get rows written could then grow every peer's report channel
+without limit — the exact attack the bound exists to stop. **A sink that
+replicates is not a sink.**
+
+**What it denies:** nothing about the revocation. A subscriber that is not
+configured receives nothing, which is why the channel's summary is also readable
+programmatically through `StoolapHolderRegistry::unattributed_report_summary`.
+
+### 2. Trigger — once per row, at first sight, per process
+
+Not per read. The read path answers revocation from **presence alone**
+(RFC-0977's Rule F6), and putting an attribution check there would put a
+signature verification back on the path that decides whether a capability is
+live — the cost item 1 of this mission removed.
+
+First sight is recorded in the channel's own state, so a second sighting of one
+capability emits nothing. Two call sites exist outside tests, and both were
+needed:
+
+- **`StoolapHolderRegistry::revoke()`**, after the write — this covers the
+  F2.1 reuse path, where the bytes left in place are a row this method did not
+  author.
+- **the composition root**, at open, in **both** constructors — this covers the
+  rows that arrived over the row channel, which the substrate applies without
+  passing through `revoke()`. A composed node whose sweep fails is **refused**
+  (`CompositionError::UnattributedReport`), because R19's report is the whole of
+  the remaining defence and a node that cannot produce it must not serve.
+
+### 3. Bound — by aggregation, not by refusal
+
+At most **64 distinct** unattributed capabilities are reported individually.
+Past that, per-row events stop, the sighting is **counted**, and one further
+event announces that the channel is full. So the channel emits at most 65 events
+however many rows an attacker gets written, and holds at most 64 digests.
+
+**What it denies:** the operator learns the _count_ of the rows past the cap and
+not their identities. **It denies no revocation, no attribution and no row** — a
+report may be dropped; a revocation may not.
+
+**This is why AC11 does not wait on the sibling mission.** The sibling's growth
+bound can only be an **admission** control, which denies a genuine revocation
+when it fires. This bound needs no such trade: it bounds what a node **emits**,
+and bounding an emission costs evidence, never a revocation. The two bounds are
+independent, and this one is enforceable today.
+
+### 4. "MUST NOT serve the capability as though the revocation were ordinary"
+
+`LookupAnswer` now carries `revoked: bool` (Layer B). A revoked capability
+answers `LookupAnswer::revoked(staleness)` — the same absence of a record, and a
+statement that the absence is a revocation rather than a capability that was
+never minted. The field carries **presence only**: no signature is verified on
+the read path, so the distinction costs one row lookup the read already
+performed. _Who_ revoked stays a separate question with a separate caller, and
+an unattributed row is reported rather than served.
+
+## What remains open
+
+**Rows that arrive over the row channel _while a node is running_ are not swept
+until the next open, or until a caller invokes
+`StoolapHolderRegistry::report_unattributed_revocations()` itself.** The
+substrate applies those rows, and there is no post-apply hook in
+`octo_sync::session::SyncSessionManager` for this crate to register against;
+`octo-sync` is Layer B and does not know `octo-ident-storage`. Nor does any
+non-test caller of `apply_wal_tail` exist in the tree today, so the sweep has no
+delivery path to ride on.
+
+The exposure is therefore real and stated: a peer that receives an unattributed
+row mid-process denies the capability immediately and reports it at the next
+open. The channel's state is per process, so a restart re-reports rows that were
+already reported — bounded, because the cap still holds, but not deduplicated
+across restarts.
 
 ## Acceptance
 
 - **A path outside tests calls `revocation_event` and reports an `Unattributed`
-  row** — the trigger exists, and not only the sink.
+  row** — the trigger exists, and not only the sink. **Met:** `revoke()` and
+  both composition-root constructors.
 - An unattributed revocation reaches the operator through a named channel.
-- The trigger is specified and matches the implementation.
+  **Met:** the `tracing` target
+  `octo_ident_storage::unattributed_revocation`.
+- The trigger is specified and matches the implementation. **Met:** once per row
+  at first sight, per process.
 - The report channel is bounded in total, and a test shows it cannot grow without
-  limit.
-- AC11 is checked.
+  limit. **Met:** `the_report_channel_is_bounded_in_total`, and the unit gate
+  `the_channel_stops_reporting_at_the_cap_and_counts_the_rest`.
+- AC11 is checked. **Not yet:** AC11 is not checked while the mid-process
+  residual in §What remains open stands. A criterion is checked when the
+  mechanism is complete, and a residual recorded as open is not a mechanism.
+
+## The gates that landed
+
+Each was mutation-checked and observed to fail without the code it pins.
+
+| Gate                                                           | What it pins                                  |
+| -------------------------------------------------------------- | --------------------------------------------- |
+| `an_unattributed_row_is_reported_once_by_the_sweep`            | the trigger is once per row, not per sweep    |
+| `an_attributed_row_is_not_reported`                            | the channel carries unattributed rows only    |
+| `the_report_channel_is_bounded_in_total`                       | the cap, and that the overflow is **counted** |
+| `a_row_that_cannot_be_read_is_reported_rather_than_skipped`    | a sweep that skips rows cannot claim coverage |
+| `a_revoked_capability_is_distinguishable_from_an_absent_one`   | R19's serve half                              |
+| `a_revoke_that_reuses_an_unattributed_row_reports_it`          | the F2.1 reuse path is reported               |
+| `a_composed_node_reports_an_unattributed_revocation_it_holds`  | the root sweeps rows the substrate applied    |
+| `an_unsynced_node_reports_an_unattributed_revocation_it_holds` | R19 does not depend on replicating            |
 
 ## References
 

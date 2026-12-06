@@ -104,6 +104,21 @@ pub struct LookupAnswer {
     pub record: Option<HolderRecord>,
     /// How much of the writer's log this node has applied.
     pub staleness: Staleness,
+    /// Whether a revocation event row exists for this capability.
+    ///
+    /// **A revocation is not an absence.** Without this field a revoked
+    /// capability answered the same shape as a capability that was never
+    /// minted, so a caller could not tell "this was revoked" from "there is no
+    /// such capability" — which is RFC-0957-A2's R19 requirement that a peer
+    /// MUST NOT serve a revocation as though it were ordinary.
+    ///
+    /// The field carries **presence only**, exactly as
+    /// [`HolderRegistry::is_revoked`] answers: no signature is verified on the
+    /// read path, so this costs one row lookup the read already performed.
+    /// *Who* revoked is a separate question with a separate caller — see
+    /// [`HolderRegistry::revocation_event`] — and an unattributed row is
+    /// reported to the operator rather than served.
+    pub revoked: bool,
 }
 
 impl LookupAnswer {
@@ -113,13 +128,35 @@ impl LookupAnswer {
         Self {
             record,
             staleness: Staleness::Authoritative,
+            revoked: false,
         }
     }
 
     /// An answer carrying a verdict.
     #[must_use]
     pub const fn with(record: Option<HolderRecord>, staleness: Staleness) -> Self {
-        Self { record, staleness }
+        Self {
+            record,
+            staleness,
+            revoked: false,
+        }
+    }
+
+    /// An answer for a capability that **is revoked**: no record, and the
+    /// revocation stated rather than left to look like an absence.
+    #[must_use]
+    pub const fn revoked(staleness: Staleness) -> Self {
+        Self {
+            record: None,
+            staleness,
+            revoked: true,
+        }
+    }
+
+    /// Whether a revocation event row exists for this capability.
+    #[must_use]
+    pub const fn is_revoked(&self) -> bool {
+        self.revoked
     }
 
     /// Whether a caller that needs authority may act on this answer.

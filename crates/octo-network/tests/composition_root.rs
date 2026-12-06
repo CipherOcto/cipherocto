@@ -556,3 +556,91 @@ fn a_node_holding_a_writer_it_cannot_compare_answers_unknown() {
         "the restart kept what the node heard, so the comparison survives it"
     );
 }
+
+/// A composed node **reports** the revocations it holds and cannot attribute
+/// (RFC-0957-A2's R19).
+///
+/// The rows that arrive over the row channel are applied by the substrate and
+/// never pass through `revoke()`, so the composition root is the only place a
+/// composed node can be made to look at them. Without the sweep at open, a peer
+/// holding an unattributed revocation would deny the capability permanently and
+/// tell the operator nothing.
+#[test]
+fn a_composed_node_reports_an_unattributed_revocation_it_holds() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let registry_path = dir.path().join("registry.db");
+
+    // A row that arrived by a path other than a local revoke: its `event_id` is
+    // not the content address of the record it carries, so it cannot be
+    // attributed. The registry's own `revoke()` refuses such a record, which is
+    // why the row is written directly here.
+    {
+        let db = octo_storage_core::Database::open(registry_path.to_str().expect("utf-8 path"))
+            .expect("the registry file opens");
+        octo_ident_storage::migrations::apply_pending(&db).expect("the schema applies");
+        db.execute(
+            "INSERT INTO revocation_events (event_id, cap_root_hash, revoked_by_did, \
+             revoker_pub, revoked_at_millis_unix, signature) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                vec![0xEE; 32],
+                [0xA1; 32].to_vec(),
+                "did:example:forged".to_owned(),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .expect("the row is written");
+    }
+
+    let node = open_replicating_registry(
+        registry_path.to_str().expect("utf-8 path"),
+        dir.path(),
+        config(),
+        &ROOT_KEY,
+    )
+    .expect("the node composes");
+
+    let summary = node.registry.unattributed_report_summary();
+    assert_eq!(
+        summary.reported, 1,
+        "a composed node must report the unattributed revocation it already holds"
+    );
+    assert_eq!(summary.suppressed, 0);
+}
+
+/// A node that **cannot sync** owes the same report: it holds revocations, and
+/// R19's obligation does not depend on whether the node replicates.
+#[test]
+fn an_unsynced_node_reports_an_unattributed_revocation_it_holds() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let registry_path = dir.path().join("registry.db");
+
+    {
+        let db = octo_storage_core::Database::open(registry_path.to_str().expect("utf-8 path"))
+            .expect("the registry file opens");
+        octo_ident_storage::migrations::apply_pending(&db).expect("the schema applies");
+        db.execute(
+            "INSERT INTO revocation_events (event_id, cap_root_hash, revoked_by_did, \
+             revoker_pub, revoked_at_millis_unix, signature) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                vec![0xEE; 32],
+                [0xB1; 32].to_vec(),
+                "did:example:forged".to_owned(),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .expect("the row is written");
+    }
+
+    let registry = open_unsynced_registry(registry_path.to_str().expect("utf-8 path"))
+        .expect("the unsynced node opens");
+
+    assert_eq!(
+        registry.unattributed_report_summary().reported,
+        1,
+        "a node that cannot sync still owes the operator the report"
+    );
+}

@@ -74,6 +74,16 @@ denial-of-revocation, and which side wins is a policy question — not something
 this mission can settle by picking a number. A bound that is not stated together
 with what it denies is not a bound, it is a guess.
 
+**This mission's bound is no longer on the critical path of the report sink
+(2026-12-06).** Mission `an-unattributed-revocation-has-no-report-sink` needed a
+bound on **reports**, and it landed one that does not depend on this mission's:
+the report channel bounds what a node **emits** — 64 distinct capabilities
+reported individually, the rest counted — and bounding an emission costs
+evidence, never a revocation. So the two bounds are independent, and no report
+bound waits on an admission bound. What still waits on this mission is the cost
+of the report **sweep** (`O(rows)`) and the falsifiability of G1's 30-second
+convergence metric, both of which remain open here.
+
 **2. The row is SELF-VERIFYING, so key rotation cannot invalidate a row already
 written.** `RevocationEvent::attribution()` (`revocation.rs:197-219`) rebuilds
 the record from the row, checks the row's key against the record's content

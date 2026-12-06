@@ -47,6 +47,7 @@ use octo_protocol::revocation::RevocationRecord;
 use octo_protocol::staleness::{FreshnessSource, Staleness};
 
 use crate::migrations::apply_pending;
+use crate::unattributed_report::{UnattributedReportSummary, UnattributedReporter};
 
 /// Canonical INSERT statement for the `holder_registry` table.
 /// Shared by `insert` (single-record) + `insert_dual` (atomic pair) so
@@ -191,6 +192,10 @@ pub struct StoolapHolderRegistry {
     /// is what tells the caller whether this node may speak for the writer
     /// (RFC-0977's Rule F7, mission `0977c`).
     freshness: Option<std::sync::Arc<dyn FreshnessSource>>,
+    /// The bounded channel RFC-0957-A2's R19 reports unattributed revocations
+    /// through. See [`crate::unattributed_report`] for the destination, the
+    /// trigger and the bound.
+    unattributed: std::sync::Arc<UnattributedReporter>,
 }
 
 impl std::fmt::Debug for StoolapHolderRegistry {
@@ -209,6 +214,7 @@ impl StoolapHolderRegistry {
         Ok(Self {
             db,
             freshness: None,
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         })
     }
 
@@ -224,6 +230,7 @@ impl StoolapHolderRegistry {
         Ok(Self {
             db,
             freshness: None,
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         })
     }
 
@@ -232,6 +239,7 @@ impl StoolapHolderRegistry {
         Self {
             db,
             freshness: None,
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         }
     }
 
@@ -249,6 +257,7 @@ impl StoolapHolderRegistry {
         Self {
             db,
             freshness: Some(freshness),
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         }
     }
 
@@ -286,6 +295,7 @@ impl StoolapHolderRegistry {
         Ok(Self {
             db,
             freshness: Some(freshness),
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         })
     }
 
@@ -310,6 +320,7 @@ impl StoolapHolderRegistry {
         Ok(Self {
             db,
             freshness: Some(std::sync::Arc::new(NoSyncFreshness)),
+            unattributed: std::sync::Arc::new(UnattributedReporter::new()),
         })
     }
 
@@ -479,6 +490,83 @@ fn existing_revocation(
     Ok(Some((event_id, cap, did, pub_key, at, signature)))
 }
 
+impl StoolapHolderRegistry {
+    /// Classify one capability's revocation row, and report it through the
+    /// bounded channel if this node cannot attribute it.
+    ///
+    /// A row that cannot be **read** is reported too: an unreadable row cannot
+    /// be attributed, and skipping it would let the channel claim a coverage it
+    /// does not have.
+    fn report_row(&self, cap_root_hash: &[u8; 32]) {
+        match self.revocation_event(cap_root_hash) {
+            Ok(Some((_, RevocationAttribution::Unattributed { reason }))) => {
+                self.unattributed.record(cap_root_hash, &reason);
+            }
+            Ok(Some((_, RevocationAttribution::Attributed(_))) | None) => {}
+            Err(e) => {
+                self.unattributed
+                    .record(cap_root_hash, &format!("the row could not be read: {e}"));
+            }
+        }
+    }
+
+    /// Sweep **every** revocation row this node holds, and report the ones that
+    /// cannot be attributed (RFC-0957-A2's R19).
+    ///
+    /// This is the sweep half of the trigger: it covers the rows this node did
+    /// not write — rows that arrived over the row channel, which the substrate
+    /// applies without passing through [`HolderRegistry::revoke`]. It is
+    /// idempotent, because the channel reports each capability once per process.
+    ///
+    /// # Cost, stated rather than assumed away
+    ///
+    /// The sweep reads **every** row in `revocation_events` and verifies each
+    /// one. That is `O(rows)`, and nothing bounds the number of rows while
+    /// mission
+    /// `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`
+    /// is open — so the sweep's cost is a consequence of that open gap, not a
+    /// property this method can fix. What this module does bound is what the
+    /// sweep **emits**.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError::Storage`] when the rows cannot be read, or when a row's
+    /// `cap_root_hash` is not 32 bytes — a malformed key is a substrate-level
+    /// corruption this method refuses to skip, because a sweep that skips rows
+    /// is a report that cannot be trusted to have covered anything.
+    pub fn report_unattributed_revocations(
+        &self,
+    ) -> Result<UnattributedReportSummary, RegistryError> {
+        let rows = self
+            .db
+            .query("SELECT cap_root_hash FROM revocation_events", ())
+            .map_err(|e| RegistryError::Storage(format!("unattributed sweep: {e}")))?;
+
+        for row_result in rows {
+            let row = row_result
+                .map_err(|e| RegistryError::Storage(format!("unattributed sweep row: {e}")))?;
+            let raw: Vec<u8> = row
+                .get(0)
+                .map_err(|e| RegistryError::Storage(format!("unattributed sweep cap: {e}")))?;
+            let cap: [u8; 32] = raw.try_into().map_err(|v: Vec<u8>| {
+                RegistryError::Storage(format!(
+                    "unattributed sweep: a revocation row's cap_root_hash is {} bytes, not 32",
+                    v.len()
+                ))
+            })?;
+            self.report_row(&cap);
+        }
+
+        Ok(self.unattributed.summary())
+    }
+
+    /// What the unattributed-revocation report channel holds right now.
+    #[must_use]
+    pub fn unattributed_report_summary(&self) -> UnattributedReportSummary {
+        self.unattributed.summary()
+    }
+}
+
 impl HolderRegistry for StoolapHolderRegistry {
     fn lookup(&self, cap_root_hash: &[u8; 32]) -> Result<Option<HolderRecord>, RegistryError> {
         let rows = self
@@ -540,7 +628,12 @@ impl HolderRegistry for StoolapHolderRegistry {
         // capability is revoked iff a revocation event row exists for it
         // (RFC-0977 §Algorithms).
         if self.is_revoked(cap_root_hash)? {
-            return Ok(LookupAnswer::with(None, staleness));
+            // The revocation is **stated**, not left to look like an absence:
+            // `LookupAnswer::with(None, ..)` is the shape "there is no such
+            // capability", and RFC-0957-A2's R19 forbids serving a revocation as
+            // though it were ordinary. No signature is verified here — presence
+            // is the predicate, and the attribution is the report channel's job.
+            return Ok(LookupAnswer::revoked(staleness));
         }
         match self.lookup(cap_root_hash)? {
             None => Ok(LookupAnswer::with(None, staleness)),
@@ -642,7 +735,7 @@ impl HolderRegistry for StoolapHolderRegistry {
                     event.signature.clone(),
                 )
             };
-        match self.db.execute(INSERT_REVOCATION_SQL, params.clone()) {
+        let outcome = match self.db.execute(INSERT_REVOCATION_SQL, params.clone()) {
             Ok(_) => Ok(()),
             // The per-capability bound fired: `UNIQUE(cap_root_hash)` refused a
             // second revocation of the same capability. The substrate reports it
@@ -717,7 +810,16 @@ impl HolderRegistry for StoolapHolderRegistry {
                 }
             }
             Err(e) => Err(RegistryError::Storage(format!("revoke: {e}"))),
-        }
+        };
+        outcome?;
+
+        // RFC-0957-A2's R19, at the writer: the row this call left in place is
+        // classified once, here, and reported if it cannot be attributed. This
+        // is the *first sight* half of the trigger, and it matters most on the
+        // F2.1 reuse path — the bytes written may be a row this method did not
+        // author and cannot attribute.
+        self.report_row(&record.cap_root_hash);
+        Ok(())
     }
 
     fn is_revoked(&self, cap_root_hash: &[u8; 32]) -> Result<bool, RegistryError> {
@@ -804,6 +906,7 @@ impl HolderRegistry for StoolapHolderRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unattributed_report::MAX_REPORTED_CAPABILITIES;
     use ed25519_dalek::{Signer, SigningKey};
     use octo_cap_macaroon::{BearerCapsule, FixedClock};
     use octo_ident::did_forms::canonical_did_from_key;
@@ -1346,6 +1449,163 @@ mod tests {
             pre_got,
             Some(pre_bearer),
             "TV9-I3: pre-existing bearer must remain"
+        );
+    }
+
+    /// Write a revocation row **directly**, the way a row that arrived over the
+    /// row channel is present.
+    ///
+    /// The registry's own `revoke()` refuses a record that does not check out,
+    /// so a row this node cannot attribute can only exist by a path other than
+    /// a local revoke — which is exactly why the sweep exists.
+    fn forge_unattributed_row(r: &StoolapHolderRegistry, cap_root_hash: [u8; 32]) {
+        r.db.execute(
+            INSERT_REVOCATION_SQL,
+            (
+                // Not the content address of any record the row carries, so the
+                // row cannot be attributed.
+                vec![0xEE; 32],
+                cap_root_hash.to_vec(),
+                "did:example:forged".to_owned(),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .unwrap();
+    }
+
+    /// A row this node cannot attribute is reported **once** by the sweep, and
+    /// a second sweep reports nothing new — the trigger is once per row, not per
+    /// read and not per sweep.
+    #[test]
+    fn an_unattributed_row_is_reported_once_by_the_sweep() {
+        let r = reg();
+        forge_unattributed_row(&r, [0xA1; 32]);
+
+        let first = r.report_unattributed_revocations().unwrap();
+        assert_eq!(first.reported, 1, "the sweep must report the row");
+        assert_eq!(first.suppressed, 0);
+
+        let second = r.report_unattributed_revocations().unwrap();
+        assert_eq!(
+            second.reported, 1,
+            "a second sweep must not report the same row again"
+        );
+        assert_eq!(second.suppressed, 0);
+    }
+
+    /// A row this node **can** attribute is not reported: the channel carries
+    /// unattributed rows only, and reporting every revocation would make it
+    /// useless.
+    #[test]
+    fn an_attributed_row_is_not_reported() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        r.revoke(&signed_revocation(rec.cap_root_hash, 0x77))
+            .unwrap();
+
+        let summary = r.report_unattributed_revocations().unwrap();
+        assert_eq!(summary.reported, 0);
+        assert_eq!(summary.suppressed, 0);
+        assert!(!summary.channel_full);
+    }
+
+    /// The channel is bounded **in total**: past the cap, rows are counted and
+    /// not reported individually, so a peer that receives unbounded rows cannot
+    /// make this node's report channel grow without limit.
+    #[test]
+    fn the_report_channel_is_bounded_in_total() {
+        let r = reg();
+        let overflow = 5;
+        for i in 0..(MAX_REPORTED_CAPABILITIES + overflow) {
+            let mut cap = [0u8; 32];
+            cap[0] = i as u8;
+            cap[1] = 0xC0;
+            forge_unattributed_row(&r, cap);
+        }
+
+        let summary = r.report_unattributed_revocations().unwrap();
+        assert_eq!(
+            summary.reported, MAX_REPORTED_CAPABILITIES,
+            "the channel must stop reporting at the cap"
+        );
+        assert_eq!(
+            summary.suppressed, overflow as u64,
+            "the rows past the cap must be counted, not silently dropped"
+        );
+        assert!(summary.channel_full);
+    }
+
+    /// A row that cannot be **read** is reported rather than skipped: a sweep
+    /// that skips rows is a report that cannot be trusted to have covered
+    /// anything.
+    #[test]
+    fn a_row_that_cannot_be_read_is_reported_rather_than_skipped() {
+        let r = reg();
+        r.db.execute(
+            INSERT_REVOCATION_SQL,
+            (
+                vec![0x01, 0x02, 0x03, 0x04, 0x05], // an event id that is not 32 bytes
+                [0xB2; 32].to_vec(),
+                "did:example:unreadable".to_owned(),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .unwrap();
+
+        let summary = r.report_unattributed_revocations().unwrap();
+        assert_eq!(
+            summary.reported, 1,
+            "an unreadable row cannot be attributed, so it must be reported"
+        );
+    }
+
+    /// A revocation is **not** an absence: RFC-0957-A2's R19 forbids serving a
+    /// revocation as though it were ordinary, and before `LookupAnswer` carried
+    /// the distinction a revoked capability answered the same shape as a
+    /// capability that was never minted.
+    #[test]
+    fn a_revoked_capability_is_distinguishable_from_an_absent_one() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        r.revoke(&signed_revocation(rec.cap_root_hash, 0x77))
+            .unwrap();
+
+        let clock = FixedClock::new(1_700_000_000_600);
+        let revoked = r.lookup_active(&rec.cap_root_hash, &clock).unwrap();
+        let absent = r.lookup_active(&[0xAA; 32], &clock).unwrap();
+
+        assert!(revoked.is_revoked(), "a revoked capability must say so");
+        assert!(!absent.is_revoked(), "an absent capability is not revoked");
+        assert!(revoked.record.is_none() && absent.record.is_none());
+        assert_ne!(
+            revoked, absent,
+            "the two answers must not be the same value"
+        );
+    }
+
+    /// The `revoke()` half of the trigger: a writer whose write **reused** an
+    /// existing row (RFC-0977 Rule F2.1) leaves an unattributed row in place,
+    /// and the hook must report it.
+    #[test]
+    fn a_revoke_that_reuses_an_unattributed_row_reports_it() {
+        let r = reg();
+        let rec = holder_with_canonical_did(0x77, 1_700_000_000_000);
+        r.insert(rec.clone()).unwrap();
+        forge_unattributed_row(&r, rec.cap_root_hash);
+
+        r.revoke(&signed_revocation(rec.cap_root_hash, 0x77))
+            .unwrap();
+
+        assert_eq!(
+            r.unattributed_report_summary().reported,
+            1,
+            "the row left in place is the unattributed one, and it must be reported"
         );
     }
 }

@@ -60,6 +60,11 @@ borsh = { version = "=1.6.0", features = ["derive"] }
 
 # Standard workspace deps.
 thiserror.workspace = true
+# The operator channel for RFC-0957-A2's R19: `src/unattributed_report.rs`
+# emits one bounded `warn!` per unattributed revocation under the fixed target
+# `octo_ident_storage::unattributed_revocation`. This crate used it nowhere
+# before that module landed (mission
+# `three-crates-declare-tracing-and-use-it-nowhere`).
 tracing.workspace = true
 
 [dev-dependencies]

@@ -1,6 +1,6 @@
 ---
 name: three-crates-declare-tracing-and-use-it-nowhere
-description: "Three workspace crates declare the tracing dependency and reference it nowhere in the crate. octo-ident-storage declares tracing.workspace = true, octo-adapter-wechat and octo-core declare tracing = 0.1, and each has zero references in any .rs file including tests, with no feature gate that could use one. Cargo does not warn about an unused dependency, so no gate in this tree can see it. A declared dependency is a statement about what a crate needs, and an unused one makes that statement false. Found 2026-12-06 while scoping RFC-0957-A2's AC11 report sink, whose mission asserted the opposite — that octo-ident-storage has no dependency that could carry an operator channel."
+description: "Two workspace crates declare the tracing dependency and reference it nowhere in the crate: octo-adapter-wechat and octo-core, each with zero references in any .rs file including tests and no feature gate that could use one. A third, octo-ident-storage, declared tracing.workspace = true and used it nowhere when this was found; it now uses it for RFC-0957-A2's R19 unattributed-revocation report channel, so its declaration is no longer part of this finding. Cargo does not warn about an unused dependency, so no gate in this tree can see the remaining two. A declared dependency is a statement about what a crate needs, and an unused one makes that statement false. Found 2026-12-06 while scoping RFC-0957-A2's AC11 report sink, whose mission asserted the opposite — that octo-ident-storage has no dependency that could carry an operator channel."
 metadata:
   node_type: mission
   type: implementation
@@ -21,16 +21,23 @@ says otherwise — which is how this surfaced.
 
 ## The finding
 
-Three crates declare `tracing` and reference it nowhere:
+**As found, three crates declared `tracing` and referenced it nowhere. Two
+still do** — `octo-ident-storage` left this finding on 2026-12-06, when the
+report channel for RFC-0957-A2's R19 was implemented over it
+(`crates/octo-ident-storage/src/unattributed_report.rs`), so its declaration is
+now justified by a use and carries a rationale comment in the manifest.
 
-| Crate                 | Declaration                | References in the crate |
-| --------------------- | -------------------------- | ----------------------- |
-| `octo-ident-storage`  | `tracing.workspace = true` | 0                       |
-| `octo-adapter-wechat` | `tracing = "0.1"`          | 0                       |
-| `octo-core`           | `tracing = "0.1"`          | 0                       |
+| Crate                 | Declaration       | References in the crate |
+| --------------------- | ----------------- | ----------------------- |
+| `octo-adapter-wechat` | `tracing = "0.1"` | 0                       |
+| `octo-core`           | `tracing = "0.1"` | 0                       |
 
-Each count is over the **whole crate**, tests and benches included, and none of
-the three has a `[features]` section that could gate a use.
+| Left this finding    | Declaration                | Now used by                                      |
+| -------------------- | -------------------------- | ------------------------------------------------ |
+| `octo-ident-storage` | `tracing.workspace = true` | `src/unattributed_report.rs` (RFC-0957-A2's R19) |
+
+Each count is over the **whole crate**, tests and benches included, and neither
+of the remaining two has a `[features]` section that could gate a use.
 
 ## Why no gate reports it
 
@@ -78,8 +85,10 @@ the one that bit this session:
 
 ## Acceptance
 
-- Each of the three declarations is classified as intended or vestigial, with
-  the reason recorded in the manifest's own comment.
+- Each of the remaining two declarations is classified as intended or
+  vestigial, with the reason recorded in the manifest's own comment.
+  `octo-ident-storage`'s is settled: it is intended, and its manifest entry now
+  says what it is for.
 - A decision is recorded on whether a manifest-versus-source check is worth
   having, and if it is, whether it is blocking.
 - No dependency is removed without the maintainer's approval.

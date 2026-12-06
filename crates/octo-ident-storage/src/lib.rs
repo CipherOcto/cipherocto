@@ -35,6 +35,13 @@ pub mod holder_registry;
 /// The registry's rows travel over the row channel, so the registry has its
 /// own file and its own version line. See the module's docs.
 pub mod migrations;
+/// The bounded report channel for revocations this node cannot attribute
+/// (RFC-0957-A2's R19). See the module's docs for the destination, the trigger
+/// and the bound.
+pub mod unattributed_report;
 
 pub use did_registry::{DidRegistryStorageError, StoolapDidRegistry, MAINNET_CHAIN_ID_BYTES};
 pub use holder_registry::StoolapHolderRegistry;
+pub use unattributed_report::{
+    ReportOutcome, UnattributedReportSummary, UnattributedReporter, MAX_REPORTED_CAPABILITIES,
+};

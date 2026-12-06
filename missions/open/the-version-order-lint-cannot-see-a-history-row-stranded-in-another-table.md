@@ -68,6 +68,20 @@ of which is settled here:
    row's.** The RFC-0977 table is detectable because its first six rows are
    prose comparisons and its last four are version/date/changes.
 
+## A second instance of the same shape, in another lint
+
+The same failure mode — **a check that reads one region of a document and
+reports the document clean** — turned up in `lint-markdown-tables` on the same
+day. RFC-0978's requirement rows for **R29 and R30** were the only two rows in
+the requirement table without its third cell, and the lint passed, because those
+rows sit inside a **blockquote** and the lint does not read blockquoted tables.
+The rows are fixed (RFC-0978 v1.3.3); the blind spot is not.
+
+This mission does not own that lint, and the two detections may share nothing
+but the shape of the defect. It is recorded here so that whoever picks this up
+sees both instances: a gate whose region is narrower than the thing it claims to
+check is a gate that cannot fail on the part it does not read.
+
 ## What this mission must do
 
 - **Choose the detection** from the candidates above or from a better one, and

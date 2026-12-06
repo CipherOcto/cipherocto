@@ -91,6 +91,48 @@ amending the discriminator table **and** that envelope comment, and the
 pre-existing staleness should be corrected in the same change rather than
 extended.
 
+**5. `0x1A` is not free, and this mission's premise is wrong as written.**
+RFC-0957-A2's R10 allocates `0x1A` to `RevocationAuthority` as "the first byte
+of RFC-0965's reserved range `0x1A-0xCF`". The range is stated correctly. **The
+byte is already claimed.** `crates/octo-cap-macaroon/src/caveat/payment.rs:49`
+records `PAID_QUERY_CAVEAT_NAME` as the "**First slot in the `0x1A`-`0xCF`
+reserved range** per RFC-0871 §Implementation Phases Phase 5", and
+`payment.rs:75` documents `PaymentCaveat` as carrying "RFC-0965 reserved
+discriminator `0x1A`". RFC-0871:668 records `PaymentCaveat` against the
+`0x1A-0xCF` range without naming a byte, so the _authoritative_ record does not
+pin `0x1A` to Payment — but the substrate's own code does, and two caveat types
+claiming one discriminator byte is not a state any allocation table can record.
+
+**The collision is at the envelope, not in this crate's encoding, and that
+bounds the damage.** `Caveat::canonical_ser` (`mod.rs:938`) emits **string** type
+tags — `{"type": "vault", "value": ...}` — and no arm emits a discriminator byte.
+RFC-0965's `discriminator_byte: u8` lives in the caveat **envelope**
+(`0965-capability-extension-format.md:182`), which this crate does not implement.
+So allocating `0x1A` to `RevocationAuthority` would not corrupt any signature or
+`capability_id` computed today; it would make the envelope allocation ambiguous
+for whoever implements that envelope, which is the same class of defect as the
+two-encodings problem A2 warns about at its §3.2 — the ambiguity is latent until
+the envelope lands, and then it is a wire bug.
+
+**RFC-0965's table is missing more than `0x1A`.** The table allocates `0x10`-`0x19`
+and records nothing for `Payment` or `AssetBinding`, both of which are live
+`Caveat` variants with `CaveatName` arms (`mod.rs:409`). So the table is behind
+the code by at least two variants, and the envelope comment's `[0x01, 0x18]` range
+is behind it by one more. **This mission cannot correct that by allocating
+`0x1A`**, because doing so would resolve an existing ambiguity in the wrong
+direction.
+
+**What this blocks, and what it does not.** The **discriminator half is blocked**
+on a decision that spans three Accepted RFCs — RFC-0957-A2 (which allocates
+`0x1A`), RFC-0965 (whose table records neither `Payment` nor `0x1A`) and
+RFC-0871 (whose Phase 5 the code cites for the claim). The options are: allocate
+`RevocationAuthority` a different byte and record Payment's `0x1A` in the table;
+or rule that Payment's code comment is wrong and give `0x1A` to
+`RevocationAuthority`. **Either is a maintainer decision and neither is this
+mission's to make.** The **variant half is not blocked**: the arm, its
+`hex_id_32` serde form, its `canonical_ser` arm and its `CaveatName` mirror are
+all independent of which envelope byte it eventually carries.
+
 **Shipping the variant without an evaluator is safe, and that is worth stating.**
 `crates/octo-cap-macaroon/src/caveat/evaluator.rs:284-286` defines
 `CaveatRefusal::EvaluatorNotFound`, documented as "No evaluator is registered
@@ -105,9 +147,13 @@ land the variant here and leave R3's evaluation to its own mission.
   produces.
 - `tv_cf_23_hex_scan_reaches_the_final_caveat_variant` passes, which means the
   new arm's encoding is covered rather than merely declared.
-- RFC-0965's discriminator table records `0x1A` as allocated to it, and the
-  envelope comment's stale range is corrected.
-- AC12 is checked.
+- RFC-0965's discriminator table records the byte allocated to it, and the
+  envelope comment's stale range is corrected. **Blocked:** `0x1A` is claimed by
+  `PaymentCaveat` in `payment.rs:49,75`, so the byte cannot be allocated here
+  until a maintainer rules between recording Payment's claim and moving
+  `RevocationAuthority` to a free byte. See finding 5 above.
+- AC12 is checked. **AC12 covers both halves, so it stays unchecked until the
+  allocation is ruled on** — the variant alone does not satisfy it.
 
 ## References
 

@@ -935,6 +935,51 @@ fn tv_0977_5_a_forged_signature_keeps_the_capability_revoked_and_withholds_the_a
     }
 }
 
+/// **RFC-0957-A2's AC5, first half.** A plain holder record from a peer is
+/// never applied **as a revocation** (Design Goals' G5: "a non-revocation row
+/// is never accepted as one").
+///
+/// The writer's log carries a holder row and nothing else — it never revokes —
+/// and the peer applies the whole of it. The peer holds the holder row, holds
+/// **no** revocation row, and answers the capability active.
+///
+/// The property is structural today: a `HolderRecord` carries no revocation
+/// state, and a holder row is written to the holder table. That is exactly why
+/// it is worth pinning — the failure mode is a read or apply path that begins
+/// treating a holder record as revocation state, and this test fails when one
+/// does. It is the half AC5's second half (`tv_0977_5`) does not reach: that
+/// test is about a revocation row whose signature does not verify, and this one
+/// is about a row that is not a revocation at all.
+#[test]
+fn a_plain_holder_record_from_a_peer_is_never_applied_as_a_revocation() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(31);
+    let cap = holder.cap_root_hash;
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
+
+    // The writer never revokes: its log is the schema, the holder row, and the
+    // tracker's own rows.
+    let entries = writer.served_entries();
+    peer.apply_all(&entries);
+
+    assert_eq!(peer.holder_row_count(), 1, "the peer holds the holder row");
+    assert_eq!(
+        peer.event_row_count(),
+        0,
+        "a plain holder record wrote no revocation row"
+    );
+    assert!(
+        !peer.registry.is_revoked(&cap).expect("the peer answers"),
+        "the capability is active at the peer: a holder record is not a revocation"
+    );
+}
+
 /// **TV-0977-6.** A revoke attempted by a party that is not authorized, at
 /// the writer: refused, and **no row is written** (Rule F1's writer step 1,
 /// Rule R4).

@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (2026-12-05, A2.10).** Amendment to RFC-0957-A1 (the holder registry).
+**Draft (2026-12-05, A2.11).** Amendment to RFC-0957-A1 (the holder registry).
 The revocation record's canonical encoding has one home, in
 `crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is
 applied: the record carries the revoker's canonical DID and public key, its
@@ -22,17 +22,19 @@ and the substrate's own code says so". **The code no longer says that**: the
 check exists and a stranger's revoke is refused. The correction is in §1 and
 §8.
 
-**Rounds 1 to 6 of this amendment's adversarial review are complete and their
-findings are applied**; the record is in §11. **All six rounds are recorded as
+**Rounds 1 to 7 of this amendment's adversarial review are complete and their
+findings are applied**; the record is in §11. **All seven rounds are recorded as
 FAIL**, and each round's fix for the previous round's finding was
 itself found wanting: round 2's CRITICAL is that a bound this amendment claimed
 is not one the substrate provides, round 3's is that round 2's R11a contradicted
 RFC-0977's Rule F2.1 while fixing a smaller finding, and round 4's is that the
 per-capability bound may not be enforced at all, and round 5's is that round 4's
 withdrawal of that bound did not reach three places still asserting it, and round
-6's is that round 5 left two of its own finding's three named locations unfixed.
-Rounds 4 and 5 each had lenses returning zero CRITICAL and zero HIGH, and each is
-recorded as FAIL on findings raised in review of those results. **Round 7 must return no CRITICAL
+6's is that round 5 left two of its own finding's three named locations unfixed,
+and round 7's is that each round's fix reached the places the previous round had
+named and missed one more. Rounds 4 and 5 each had lenses returning zero CRITICAL
+and zero HIGH, and each is recorded as FAIL on findings raised in review of those
+results. **Round 8 must return no CRITICAL
 or HIGH, and must make no edits, before the loop closes.** This amendment is not
 ready for acceptance on the strength of its review record alone.
 
@@ -117,7 +119,7 @@ title as well as the number.
 | **G2: Attribution**       | node B can say which node revoked the capability, and can check the claim                            | the record carries the revoker's **canonical DID**, its **public key**, and a signature over the record's **content address** (R6). **The claim is only as trustworthy as the row's writer** — D1 and D10 |
 | **G3: Authority**         | a caller that is not the holder (and holds no revocation authority) cannot revoke                    | a revoke request from an unauthorized signer is refused, and the capability stays active                                                                                                                  |
 | **G4: Terminality**       | a revocation is never undone by a later record, in either direction of the sync                      | a stale active record applied after a revocation does not clear it                                                                                                                                        |
-| **G5: Fail-closed apply** | a record a peer already holds is not overwritten, and a non-revocation row is never accepted as one  | the same revocation event applied twice is a **no-op** — one row, no state change, **no error** (R11)                                                                                                     |
+| **G5: Fail-closed apply** | a record a peer already holds is not overwritten, and a non-revocation row is never accepted as one  | the same revocation event applied twice **must be** a no-op — one row, no state change, no error (R11). **Required, not demonstrated** — see the note below                                               |
 
 **G5 and R11 say the same thing.** An earlier metric read "the same record
 applied twice is **refused** the second time", which contradicted R11's
@@ -827,8 +829,10 @@ is honest; a change that claims AC1 on the strength of AC6 is not.
       MUST be reported with that distinguishable cause (RFC-0978's Rule R9).
       **This is not met today**: the writer's `revoke()`
       (`crates/octo-ident-storage/src/holder_registry.rs:490-506`) reuses
-      nothing and pattern-matches the error string, so it swallows a violation
-      of **any** uniqueness constraint the same way. **The criterion has a
+      nothing and pattern-matches the error string, **so it is written to
+      swallow a violation of any uniqueness constraint the same way — and
+      whether that branch ever runs is the open question R11a records, not a
+      behaviour this criterion may assume.** **The criterion has a
       prerequisite it cannot skip:** in-tree comments record that the substrate's
       parser rejects the `ON CONFLICT` form F2.1 mandates, and that `execute`
       never returns `Err` on a collision — so AC8 is met only when a test
@@ -928,6 +932,7 @@ deletable, and a deletable revocation is a capability that revives.
 
 | Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A2.11   | 2026-12-05 | **Round 7 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked the same question round 6 asked, after round 6's fixes, and audited every section by **mood** rather than by keyword — an indicative assertion and a requirement can share every word. It returned **FAIL** on one HIGH: **AC8 still asserted the withdrawn claim**, "so it swallows a violation of any uniqueness constraint the same way" — the identical wording and mood round 6 graded HIGH as F-R6-1, two sections away from R11a, which now says the opposite. AC8 says the code is **written to** swallow, and that whether the branch ever runs is R11a's open question. Two MEDIUM fixes: §9's answer table says the apply is **required** to be idempotent, and §14's replay bullet says both no-ops are **required to be**, closing by saying whether either holds at runtime is unverified. **The pattern is now the finding:** rounds 4 to 7 each found a surviving instance, and each round's fix reached the places the previous round had named and missed one more. Fixing instances is the wrong method for a defect that is a property of the document's mood, so round 7's fixes were applied as a **full sweep** of every carrier phrase rather than as a response to the reported line — including two the lens did not report: G5's metric cell now reads **must be** a no-op and **required, not demonstrated**, and TV-0957-A2-3's title no longer asserts the no-op it exists to test. Every remaining occurrence was read and adjudicated: R11's rule body is a MUST and stands, D5, D6, §13's row, AC4 and §3.2's field comment carry the conditional, and §8 and §11 quote the old wording as history. **Round 8 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A2.10   | 2026-12-05 | **Round 6 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked whether any sentence still asserts, implies, or depends on a claim rounds 4 and 5 withdrew, and answered section by section across the whole document — the first round to state a verdict for **every** section rather than only the ones a fix had touched. The lens returned **FAIL** on one HIGH: **R11a's own body still asserted the withdrawn claim** in the indicative, "That makes a second revoke a silent no-op by swallowing", two paragraphs above the same rule's "the swallow this rule describes never fires, and a second revoke writes a second row". The sentence now says the code is **written to** make a second revoke a silent no-op, and that whether it ever runs is the open question the next paragraph records. Two LOW fixes: §13's row says the no-op **would** hide a violation **if it fires at all**, and Design Goals says the **required** behaviour rather than the observable one. **Two further findings were raised in review rather than by the lens, completing round 5's F-R5-X-1** — that finding named G5, AC4 **and** TV-3, and only R11 and TV-3 were fixed. **G5's metric and AC4 now state that the idempotence half is a requirement and not a demonstrated property**, and that AC4 is unmet for a reason the tree cannot settle; §1 no longer says `revoke` "is idempotent" as a runtime fact but that it is **written to be** idempotent. **Round 7 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | A2.9    | 2026-12-05 | **Round 5 of the adversarial review is complete and its findings are applied.** Both lenses returned **FAIL**, and both independently confirmed that the two in-tree citations round 4 added are **accurate and not overstated**. What did not hold was the withdrawal's **reach**: round 4 withdrew the per-capability bound in D6, R11a and AC8 and left it asserted as fact in three other places — a withdrawal applied to four locations out of seven is not a withdrawal. **Fixed:** §14's "Denial of service" bullet no longer says "at most one row per capability" as present fact and now says unbounded across capabilities **and possibly within one**; §4's **D4** row no longer claims growth is "bounded per capability by R11a", which had put it one row above the D6 that denies it — the same D4/D6 contradiction round 2 raised as F-R2-5; §13's assumptions row now says **neither half is established**. **A fourth HIGH was raised here rather than by either lens:** R11's duplicate-`event_id` no-op rests on the **same** substrate behaviour R11a doubts, and TV-0957-A2-3 asserted it as "Implemented at" — so if `execute` never returns `Err` on a collision, a duplicate `event_id` is written as a second row and G5, AC4 and TV-3 all describe behaviour the code does not have. **R11 now records the shared dependency and states that what is withdrawn is the claim that it is demonstrated, not the requirement; TV-3 no longer claims implementation.** §3.2's R5 field comment says R11a _requires_ one row per capability rather than stating it in the indicative, and D5 and §14's replay bullet say the swallow _would_ hide violations _if it fires at all_. **Round 6 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A2.8    | 2026-12-05 | **Round 4 of the adversarial review is complete and its findings are applied.** Two lenses verified the round-3 fixes and attacked the material round 3 changed, and **both returned PASS — zero CRITICAL and zero HIGH**: R11a no longer contradicts RFC-0977's F2.1, and its peer-side report does not contradict RFC-0978's R4, R5, R6 or R9, because R4's no-op exception is narrow (unless its content is already installed) and a re-dated second revoke has different content, so R4 requires refusal and report. **The round is nevertheless recorded as FAIL, on two findings raised in review of those results.** (1) **R9 and R10 had no acceptance criterion** — round 3 raised exactly that defect to HIGH for R11a, R17, R18 and R19 and left the two oldest rules uncovered by the same standard; **AC12** now covers them and records that it is not blocked by any substrate gap. (2) **The per-capability bound may not be a bound:** in-tree comments record that `execute` returns `Ok(1)` on a successful INSERT and never `Err` even when the PK collides, and that the parser rejects the `ON CONFLICT` form F2.1 mandates — so if the first holds for `revocation_events`, the swallow never fires, a second revoke writes a second row, `UNIQUE(cap_root_hash)` is not enforced through this path, and D6's "one row per capability" is false. **The claim is withdrawn rather than asserted around:** R11a records both facts and withdraws any assertion that the constraint is enforced, D6 states the per-capability half is unconfirmed, AC8 gains the test that must exist first, and the Condition 2a mission must settle the substrate's behaviour before choosing a fix. **Fixes:** the Status header no longer says "Rounds 1 and 2"; RFC-0978's R9 and R19, which round 3 made load-bearing, are named in Dependencies and in the Related RFCs; Condition 2a's D1/R17 mission names **RFC-0862 as well as RFC-0978**, because D1 claims ownership against both and the key-scope ambiguity is RFC-0862's; R11a says the key-conflict cause is named for the surface R9 requires rather than claimed to be RFC-0978's own case. **Round 5 must return no CRITICAL or HIGH, and must make no edits, before the loop closes** — a round that edits cannot also be the round that verifies, and round 3 is the reason. |
@@ -946,12 +951,12 @@ The wallet's specification `a-revocation-must-reach-the-peers` (version
 3.0, itself corrected by an adversarial review) made three asks and one
 warning:
 
-| the wallet's ask                                                                                   | this amendment                                                                                                   |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| implement the peer sync, or say that it is unowned                                                 | **Rule R14** — the row channel is the route, and no propagation is claimed until a composition root exists       |
-| say who may invoke a revoke                                                                        | **Rules R1–R4a** — the holder, the issuer, or a delegate; nobody else, and an unevaluable branch refuses         |
-| make a revocation travel as an authenticated fact                                                  | **Rules R5–R8** — a signed `RevocationRecord`, attributable and checkable                                        |
-| _warning:_ do not make the apply an unconditional upsert, and do not let a sync clear a revocation | **Rules R11–R13a** — the apply is idempotent, terminality holds in both directions, and the table is append-only |
+| the wallet's ask                                                                                   | this amendment                                                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| implement the peer sync, or say that it is unowned                                                 | **Rule R14** — the row channel is the route, and no propagation is claimed until a composition root exists                                                                                                             |
+| say who may invoke a revoke                                                                        | **Rules R1–R4a** — the holder, the issuer, or a delegate; nobody else, and an unevaluable branch refuses                                                                                                               |
+| make a revocation travel as an authenticated fact                                                  | **Rules R5–R8** — a signed `RevocationRecord`, attributable and checkable                                                                                                                                              |
+| _warning:_ do not make the apply an unconditional upsert, and do not let a sync clear a revocation | **Rules R11–R13a** — the apply is **required** to be idempotent, terminality holds in both directions, and the table is append-only. R11 records that the idempotence is a requirement and not a demonstrated property |
 
 The wallet's review had found that "gossip must carry an update" would be
 an **unauthenticated write**, because a `HolderRecord` carries no
@@ -966,12 +971,12 @@ boundary in the direction of _more_ restriction (R4a refuses what would
 otherwise be accepted), and it adds a wire type. It needs a multi-round
 adversarial review of its own before acceptance.
 
-> **Rounds 1 to 6 are complete** and their findings are applied (§11).
-> **All six rounds are recorded as FAIL.** Rounds 1–3 failed on their lenses'
+> **Rounds 1 to 7 are complete** and their findings are applied (§11).
+> **All seven rounds are recorded as FAIL.** Rounds 1–3 failed on their lenses'
 > findings; round 4's two lenses both returned PASS with zero CRITICAL and zero
 > HIGH, and the round is recorded as FAIL on two findings raised in review of
 > those results. The round is not closed until a round returns no CRITICAL or
-> HIGH finding **and makes no edits**, so **a round 7 is still required** —
+> HIGH finding **and makes no edits**, so **a round 8 is still required** —
 > round 3 is the reason, since round 2's fix looked right to round 2.
 > **Acceptance remains a maintainer decision** — this document does not accept
 > itself, and no round of this loop accepts it.
@@ -1195,6 +1200,38 @@ TV-3:
 **Round 7 must return no CRITICAL or HIGH, and must make no edits, before the
 round closes.**
 
+### Round 7 — 2026-12-05 — one exhaustive lens
+
+Round 7 asked the same question round 6 asked, after round 6's fixes, and
+audited every section by **mood** rather than by keyword — an indicative
+assertion and a requirement can share every word. It returned **FAIL** on one
+HIGH, and the finding is the same wording round 6 graded HIGH, in the one place
+round 6 had not reached.
+
+**The pattern is now the finding.** Rounds 4, 5, 6 and 7 each found a surviving
+instance of the withdrawn claim, and each round's fix reached the places the
+previous round had named and missed one more. Fixing instances is the wrong
+method for this defect: it is a property of the document's mood, and it has to
+be swept. Round 7's fixes were therefore applied as a **full sweep** of every
+carrier phrase in the document, not as a response to the reported line.
+
+| ID     | Severity | Finding                                                                                                                                                                                                                                                                                               | Disposition                                                                                                                                                     |
+| ------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-R7-1 | HIGH     | **AC8 still asserted the withdrawn claim.** "…reuses nothing and pattern-matches the error string, **so it swallows a violation of any uniqueness constraint the same way**" — the identical wording and mood round 6 graded HIGH as F-R6-1, two sections away from R11a, which now says the opposite | **Fixed.** AC8 says the code is **written to** swallow, and that whether the branch ever runs is R11a's open question, not a behaviour the criterion may assume |
+| F-R7-2 | MEDIUM   | §9's answer table read "**Rules R11–R13a** — the apply **is idempotent**", with no caveat                                                                                                                                                                                                             | **Fixed.** It says **required** to be idempotent, and points at R11                                                                                             |
+| F-R7-3 | MEDIUM   | §14's replay bullet opened "a replayed revocation **is** a no-op (R11), and a second revoke … **is** a no-op too"                                                                                                                                                                                     | **Fixed.** Both are now **required to be**, and the bullet closes by saying whether either holds at runtime is unverified                                       |
+
+**Swept in the same pass, beyond what the lens reported:** G5's metric cell
+(:the same event applied twice **must be** a no-op, **required, not
+demonstrated**), and TV-0957-A2-3's title, which asserted the no-op it exists
+to test. Every remaining occurrence of the carrier phrases was read and
+adjudicated: R11's rule body is a MUST and stands; D5, D6, §13's row, AC4 and
+§3.2's field comment all carry the conditional; §8 and §11 quote the old
+wording as history and are exempt.
+
+**Round 8 must return no CRITICAL or HIGH, and must make no edits, before the
+round closes.**
+
 ## 12. Compatibility
 
 The tree is **pre-production**: there is no deployment, no testnet, no
@@ -1248,17 +1285,19 @@ deployment depends on. Nothing is owed a compatibility guarantee.
 - **Proof forgery:** the revocation record's signature covers its content
   address; forging one requires writing a row, which is the writer's authority
   (D1).
-- **Replay attacks:** a replayed revocation is a no-op (R11), and a **second
-  revoke of the same capability** is a no-op too — but only because RFC-0977's
-  Rule F2.1 makes the writer **reuse** the first row's timestamp and signature,
-  so the second write is byte-identical and hashes to the same content address
-  (R11a). A second revoke that carries a **new** timestamp is not a replay and
-  not a no-op: `revoked_at_millis_unix` is inside the preimage, so it is a
-  different address colliding with `UNIQUE(cap_root_hash)`. F2.1 forbids that
-  write at the writer; if it reaches a **peer** anyway it is a **key conflict**
-  and MUST be reported with that cause (RFC-0978's Rule R9), not swallowed.
-  The writer's code does not reuse, and recognises a duplicate only by matching
-  the error text — which R11a records may never fire — an open gap (AC8).
+- **Replay attacks:** a replayed revocation **is required to be** a no-op (R11),
+  and a **second revoke of the same capability** is required to be a no-op too —
+  but only because RFC-0977's Rule F2.1 makes the writer **reuse** the first
+  row's timestamp and signature, so the second write is byte-identical and
+  hashes to the same content address (R11a). A second revoke that carries a
+  **new** timestamp is not a replay and not a no-op: `revoked_at_millis_unix`
+  is inside the preimage, so it is a different address colliding with
+  `UNIQUE(cap_root_hash)`. F2.1 forbids that write at the writer; if it reaches a
+  **peer** anyway it is a **key conflict** and MUST be reported with that cause
+  (RFC-0978's Rule R9), not swallowed. The writer's code does not reuse, and
+  recognises a duplicate only by matching the error text — which R11a records
+  may never fire — so **whether either no-op holds at runtime is unverified**,
+  an open gap (AC8).
 - **Determinism violations:** no wall clock enters the apply path or the read
   predicate. `revoked_at_millis_unix` is informational and orders nothing.
 - **Denial of service:** **unbounded across capabilities, and possibly unbounded
@@ -1280,7 +1319,7 @@ deployment depends on. Nothing is owed a compatibility guarantee.
 - **TV-0957-A2-2 — a stranger's revoke is refused.**
   `crates/octo-ident-storage/tests/revocation_proofs.rs:961` and
   `crates/octo-ident-storage/src/holder_registry.rs:733`.
-- **TV-0957-A2-3 — a duplicate apply is a no-op.** The code that intends this is
+- **TV-0957-A2-3 — a duplicate apply must be a no-op (unverified).** The code that intends this is
   `crates/octo-ident-storage/src/holder_registry.rs:490-506`, which recognises
   a duplicate by matching the error text. **This vector is not verified, and an
   earlier version of this line said "Implemented at" as though it were:** if the

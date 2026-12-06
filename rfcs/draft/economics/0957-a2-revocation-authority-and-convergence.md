@@ -2,14 +2,30 @@
 
 ## Status
 
-**Draft (2026-12-01, A2.3).** Amendment to RFC-0957-A1 (the holder registry). The revocation record's canonical encoding has one home, in `crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is applied: the record carries the revoker's canonical DID and public key, its identity is its content address, and the signature covers that address.
+**Draft (2026-12-05, A2.5).** Amendment to RFC-0957-A1 (the holder registry).
+The revocation record's canonical encoding has one home, in
+`crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is
+applied: the record carries the revoker's canonical DID and public key, its
+identity is its content address, and the signature covers that address.
 
-**Why it is a draft and not a mission:** the mechanism is implemented and
-correct; the **authority** rule and the **propagation** rule are not written
-down anywhere, and the substrate's own code says so. A revocation that no
-peer can check is not a ledger fact, and a revoke that any caller may
-invoke is not an authority. Both are specification gaps, and this document
-is the specification.
+**Why it is still a draft.** The **authority** rule is now partly implemented —
+`check_authority` evaluates R1 and refuses R2 and R3 — and the **propagation**
+model is specified by RFC-0977 and proven in its missions. What this amendment
+still owes is the written rule for the branches the registry cannot evaluate,
+the caveat a delegate needs, the attribution a peer may withhold, and the
+bounds (growth, clock, key rotation) its own adversary analysis now names. A
+revocation that no peer can check is not a ledger fact, and a revoke that any
+caller may invoke is not an authority.
+
+An earlier status line said the authority rule was "not written down anywhere,
+and the substrate's own code says so". **The code no longer says that**: the
+check exists and a stranger's revoke is refused. The correction is in §1 and
+§8.
+
+**Round 1 of this amendment's adversarial review is complete and its findings
+are applied** — three lenses, independently, against the tree. The round's
+record, including the two findings that withdrew text rather than amended it,
+is in §11. Round 2 verifies the fixes and scans for what they introduced.
 
 **Origin of the ask.** The specification that prompted this amendment is
 the wallet's — `a-revocation-must-reach-the-peers` in the wallet
@@ -27,21 +43,24 @@ own, and that exposed the next question, which is the substrate's.
 
 ## Summary
 
-This amendment gives a revocation two things it does not have today.
+This amendment gives a revocation two things, and states the bounds on both.
 
-1. **An authority.** It states **who may revoke** a capability, and it
-   makes the registry check it. Today the substrate's issuer node says so
-   in its own documentation: "**Any caller that reaches this payload kind
-   can revoke any capability this node knows** … **No RFC specifies who may
-   invoke a revoke.**" (§3)
-2. **A route.** It states that a revocation MUST travel to the peers that
-   hold the record, as an **attributable** fact — signed by the revoker, and
-   **terminal** in both directions of the sync. Today the peer sync is a
-   stub that returns `Ok` and names an archived mission as its owner, and
-   the gossip path cannot carry a _changed_ record at all. (§4, §5)
+1. **An authority.** It states **who may revoke** a capability (R1–R4a) and
+   makes the registry check it. The registry already evaluates the holder
+   branch and refuses the rest; this amendment writes the rule down, states
+   that an unevaluable branch MUST refuse rather than accept (R4a), and
+   allocates the caveat a delegate needs (R9, R10). (§3.1, §3.3)
+2. **A route.** It states that a revocation MUST travel to the peers that hold
+   the record, as an **attributable** fact — signed by the revoker, and
+   **terminal** in both directions of the sync (R14–R16). The row channel is
+   the route; what is missing is a composition root, which is why AC1 is a code
+   criterion. (§3.5)
 
 It also amends RFC-0957-A1's own goals **G4** (sync convergence) and **G5**
-(cross-node verifiability), which are stated and unmet.
+(cross-node verifiability), which that RFC states and which no deployed path
+meets today. This amendment's own goals are also numbered G1–G5; every
+reference to RFC-0957-A1's is written out as "RFC-0957-A1's G4/G5" to keep the
+two sets apart.
 
 ## Dependencies
 
@@ -52,116 +71,127 @@ It also amends RFC-0957-A1's own goals **G4** (sync convergence) and **G5**
   keeps)
 - RFC-0871: Specialized Node Protocol Envelope (the envelope, and the
   authorization vector a revocation is carried in)
-- RFC-0862: Writer Election + Bootstrap Integration (the peer set, and the
-  sync the fan-out runs against)
+- RFC-0862: **Stoolap Data Sync Protocol** (the row channel: the WAL tail, the
+  snapshot segments and the LSN order the fan-out runs over)
+- RFC-0977: The Propagation Model (Rules F4, F5, F6 and F7, §Determinism
+  Requirements, and Amendments 1, 2 and 5 — this amendment is one side of
+  them)
+- RFC-0978: The Replicated Apply Contract (Rule R18, the substrate's authority
+  check, and Rule R12, the append-only refusal)
+- RFC-0873: DID String Forms and Migration (Rule F2 — the signature form is
+  never stored; Rule F4 — how two DIDs are compared)
+- RFC-0126 Part 3: the canonical encoding scheme `canonical_ser` names
+- RFC-0965: Capability Extension Format (the caveat vocabulary). **Required,
+  and amended:** Rule R10 allocates discriminator `0x1A` from its reserved
+  range and records the allocation in its table. An earlier draft of this
+  section listed RFC-0965 as optional and said this amendment allocated no
+  discriminator, which contradicted R10 and §6.
 
 **Optional:**
 
-- RFC-0965: Capability Extension Format (the caveat vocabulary; this
-  amendment allocates **no** caveat discriminator — see §3.3)
+- RFC-0959: named only to record what is out of scope — the settlement of a
+  revoked capability (§7).
+
+**A note on the number 0862.** Four documents carry it, and RFC-0977 records
+the collision as its Future Work F1. The fan-out this amendment specifies runs
+over the **data-sync** document, which is the one that carries the peer set and
+the sync — not the writer-election bootstrap. Every reference below names the
+title as well as the number.
 
 ## Design Goals
 
-| Goal                      | Target                                                                                       | Metric                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **G1: Convergence**       | a revocation on node A is refused by node B's `lookup_active` within RFC-0957-A1 G4's window | N peers converge in ≤ 30s                                                                |
-| **G2: Attribution**       | node B can say which node revoked the capability, and can check the claim                    | a revocation record carries the revoker's DID and a signature over it                    |
-| **G3: Authority**         | a caller that is not the holder (and holds no revocation authority) cannot revoke            | a revoke request from an unauthorized signer is refused, and the capability stays active |
-| **G4: Terminality**       | a revocation is never undone by a later record, in either direction of the sync              | a stale active record applied after a revocation does not clear it, and is refused       |
-| **G5: Fail-closed apply** | a record a peer already holds is refused, unless it is an authenticated revocation           | the same record applied twice is refused the second time                                 |
+| Goal                      | Target                                                                                               | Metric                                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **G1: Convergence**       | a revocation written on node A is refused by node B's `lookup_active` within RFC-0957-A1's G4 window | every peer in the configured peer set holds the revocation row within ≤ 30s of the writer's commit                                 |
+| **G2: Attribution**       | node B can say which node revoked the capability, and can check the claim                            | the record carries the revoker's **canonical DID**, its **public key**, and a signature over the record's **content address** (R6) |
+| **G3: Authority**         | a caller that is not the holder (and holds no revocation authority) cannot revoke                    | a revoke request from an unauthorized signer is refused, and the capability stays active                                           |
+| **G4: Terminality**       | a revocation is never undone by a later record, in either direction of the sync                      | a stale active record applied after a revocation does not clear it, and is refused                                                 |
+| **G5: Fail-closed apply** | a record a peer already holds is not overwritten, and a non-revocation row is never accepted as one  | the same revocation event applied twice is a **no-op** — one row, no state change, **no error** (R11)                              |
+
+**G5 and R11 say the same thing.** An earlier metric read "the same record
+applied twice is **refused** the second time", which contradicted R11's
+no-op: a refusal reports an error, and an idempotent apply must not. The
+observable behaviour is R11's — a duplicate `event_id` leaves one row, changes
+nothing and returns no error — and the goal is restated to match it.
 
 ## Motivation
 
-### 1. The mechanism is right
+> **Corrected in A2.5.** An earlier version of this section quoted a
+> `sync_peers` stub, an `apply_gossip_record` method and four passages from the
+> issuer node's revoke handler. **None of that code is in the tree any more**:
+> the stub and the gossip methods were removed by RFC-0977's Amendment 1, and
+> the handler's documentation was rewritten when the authority check landed.
+> This section now describes the tree as it is. The correction is recorded in
+> §8, and the withdrawn text is not restated.
 
-RFC-0957-A1 specifies it and the substrate implements it: `revoke(cap_root_hash,
-clock)` marks the record revoked and is idempotent; `lookup_active` refuses
-a revoked record; the revocation is **terminal** — there is no un-revoke.
-The issuer node's own handler says so:
+### 1. The mechanism is right, and it is now gated
 
-> "**That is implemented and correct.**"
+RFC-0957-A1 specifies the mechanism and the substrate implements it:
+`revoke` marks the record revoked and is idempotent; `lookup_active` refuses a
+revoked record; the revocation is **terminal** — there is no un-revoke. The
+registry's tables are `APPEND ONLY`, so a revocation row cannot be updated or
+deleted (`crates/octo-ident-storage/migrations/v002__create_revocation_events.sql`).
 
-That part is not in question, and this amendment does not change it.
+**The authority check is implemented too.** `check_authority` at
+`crates/octo-ident-storage/src/holder_registry.rs:257` evaluates Rule R1 — the
+revoker against the holder record's `holder_did`, through
+`identity_dids_equal_checked` — and refuses with
+`RegistryError::AuthorityNotEstablished` when the signer is not the holder
+(`:259`, `:272`) and when the comparison **cannot be made** (`:278`). A
+stranger's revoke is refused in the registry's own tests
+(`crates/octo-ident-storage/src/holder_registry.rs:733` and
+`crates/octo-ident-storage/tests/revocation_proofs.rs:961`).
 
-### 2. The propagation is not there
+So the sentence an earlier draft of this amendment was written against —
+"revocation works, and it is not gated" — **is no longer true of the tree.**
+What remains is narrower and is stated in §3.2: the issuer and delegate
+branches cannot be evaluated with the data the registry holds, so both refuse.
 
-The registry's peer sync is a stub:
+### 2. The propagation is specified, and not composed
 
-```rust
-// crates/octo-ident-storage/src/holder_registry.rs
-fn sync_peers(&self) -> Result<(), RegistryError> {
-    // RFC-0862 sync. CipherOcto-side fan-out is owned by 0959-c / 0862 integration.
-    // 0957-c ships the trait method; concrete impl is a stub that returns Ok.
-    Ok(())
-}
-```
+The fan-out is the row channel: a revocation is a row, the registry's file is
+the synced file, and `revocation_events` is on the sync allowlist. RFC-0977
+specifies the model and its missions have landed.
 
-The comment names "0959-c / 0862 integration" as the owner. **0959-c is
-archived and completed**, and there is no open mission named "the 0862
-integration". So the stub points at a finished mission, and the fan-out it
-describes has no live owner.
+What is **not** there is a composition root. Nothing outside a test constructs
+a sync session and hands it to the registry: `octo-sync` is a dev-dependency of
+`octo-ident-storage`, and the staleness gate's own wiring function has no
+caller in production. So a revocation reaches a peer in the proofs and in no
+deployed path — which is why AC1 below is written as a code criterion and not
+as a documentation one.
 
-The consequence is not a missing convenience. RFC-0957-A1's own design
-goals are unmet:
+### 3. The gossip path is retired, not merely unused
 
-| goal                                  | what it says                                                             | today                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| **G4: Sync convergence**              | "Holder registry gossip converges across N peers in ≤ 30s"               | nothing converges: `sync_peers` returns `Ok` and does nothing |
-| **G5: Cross-node mint verifiability** | "A capability token minted by node A is verifiable by node B after sync" | there is no sync to verify against                            |
+RFC-0977's Amendment 1 removed the gossip methods rather than leaving them
+unwired, and the trait's own documentation records the removal
+(`crates/octo-cap-macaroon/src/holder_registry.rs:29-34`):
 
-### 3. The gossip path cannot carry a _changed_ record — and nothing runs it anyway
-
-The trait's gossip methods apply a record by inserting it:
-
-```rust
-// crates/octo-cap-macaroon/src/holder_registry.rs
-fn apply_gossip_record(&self, bytes: &[u8]) -> Result<(), RegistryError> {
-    let record = HolderRecord::canonical_de(bytes)
-        .map_err(|e| RegistryError::Storage(format!("canonical_de: {e}")))?;
-    self.insert(record)
-}
-```
-
-and `insert` is an insert — it fails on a primary-key collision. A
-revocation is an **update** of the row that is already there, so it is
-exactly the record the apply cannot carry: the peer holds the record, the
-insert collides, and the update is dropped.
-
-Two things about that, and the second is the important one:
-
-- **No production code runs this path.** `apply_gossip_record` and
-  `serialize_for_gossip` are called from the substrate's own cross-node
-  gossip **test**, and from nowhere else. So "the gossip drops the
-  revocation" describes a path that does not run: the live fact is that
-  **no path propagates a revocation at all**.
-- **An update path would be an unauthenticated write.** A `HolderRecord`
-  carries no signature, no issuer and no authority field. If the apply
-  became an update, **any peer could forge a revocation of any capability**
-  and deny it everywhere. The apply needs _authentication_, not merely a
-  narrower shape.
-
-### 4. Nobody has said who may ask for a revocation
-
-The substrate's issuer node has a `CAPABILITY_REVOKE` handler over the
-mesh, and its own documentation is careful about what is missing:
-
-> "**Authorization for the revoke itself is unspecified, not unimplemented.**
-> … **Any caller that reaches this payload kind can revoke any capability
-> this node knows.** The envelope's own signature and TTL are checked
-> upstream in the dispatcher, but nothing ties the signer to the capability
-> being revoked."
+> **`sync_peers` is gone.** The registry's rows travel over the row channel
+> (RFC-0862), not over a gossip fan-out, and a stub that returned `Ok(())`
+> claimed a propagation that did not happen.
 >
-> "**No RFC specifies who may invoke a revoke.** There is no `Revocation`
-> variant in `Caveat` (the enum is `#[non_exhaustive]` and has none), and no
-> discriminator allocated for one."
->
-> "So this is an unspecified security boundary rather than a missing
-> feature, and closing it needs an RFC that allocates the caveat and states
-> the rule. … Until it lands, the honest state is what this doc says:
-> **revocation works, and it is not gated.**"
+> **`serialize_for_gossip` and `apply_gossip_record` are gone.** A plain
+> holder record from a peer carries neither a signature nor an authority, and
+> the channel that carried them is the one that is retired.
 
-That last sentence is the whole of the problem. Revocation works, and it is
-not gated.
+The reasoning that motivated that removal survives and is now a rule here: a
+`HolderRecord` carries no signature, so an apply that accepted a **changed**
+record would be an unauthenticated write, and **any peer could forge a
+revocation of any capability**. Rule R15 keeps the channel to signed revocation
+rows for exactly that reason.
+
+### 4. What is still unsaid
+
+Three things this amendment exists to write down, and none of them is a
+missing mechanism:
+
+1. **Who may revoke** — stated as rules (R1–R4a) rather than as a role
+   sentence, and settled for the branch the registry can evaluate.
+2. **What a peer may say about a revocation it did not author** — attribution,
+   and what happens when the signature does not verify (R7, R8).
+3. **The revocation authority caveat** — a third party revoking on a holder's
+   behalf needs a caveat that does not exist, and its discriminator must be
+   allocated in RFC-0965's table rather than in a code comment (R9, R10).
 
 ## Roles and Authorities
 
@@ -200,17 +230,34 @@ Those are the settlement layer's (RFC-0959).
 >
 > **Rule R2 (the issuer may revoke).** A revoke request MAY carry an
 > authorization whose signer is the **issuer** of the capability — the node
-> that minted it, as recorded in the holder record's `ask_id` chain. The
-> registry MUST accept it.
+> that minted it. The registry MUST accept it **once it can evaluate that
+> the signer is the issuer**; while it cannot, it MUST refuse (R4a).
 >
 > **Rule R3 (a delegate may revoke).** A revoke request MAY carry an
 > authorization under a capability that carries a **revocation authority**
 > (§3.3) naming the `cap_root_hash` being revoked. The registry MUST accept
-> it, and MUST check that the authority's own caveats have not expired.
+> it **once it can evaluate the authority and its caveats**; while it cannot,
+> it MUST refuse (R4a).
 >
 > **Rule R4 (nobody else).** A revoke request that satisfies none of R1, R2
 > or R3 MUST be refused, and the capability MUST remain active. This is the
 > rule that closes the boundary the issuer node's handler documents.
+>
+> **Rule R4a (an unevaluable branch refuses).** A branch the registry cannot
+> evaluate MUST be **refused**, never accepted and never assumed. R2 and R3
+> are normative statements of who _may_ revoke; they are not statements that
+> the registry can check it today. The registry holds no issuer column and no
+> delegation caveats, so **both branches are refused today** — see §3.2, "What
+> the writer can evaluate today". Accepting an unevaluable branch would accept
+> every revoke.
+
+**The consequence is stated rather than hidden.** While R2 and R3 are
+unevaluable, **an issuer cannot revoke a capability it minted, and no delegate
+path exists** — so the incident-response path for a holder whose key is
+compromised is closed. That is an availability cost this amendment accepts
+deliberately, because the alternative is an unauthenticated revoke. It is
+recorded as residual risk in §4 (D3) and it is the reason the missions in §10
+carry the issuer column and the caveat evaluation.
 
 **Which identity is "the holder".** The record's `holder_did` is the
 canonical DID (RFC-0873's identity form). The revoker's `signer_did` is in
@@ -253,11 +300,12 @@ which node revoked the capability, and can check the claim.
 > }
 > ```
 >
-> The record's identity is its **content address**:
->
-> ```text
-> event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))
-> ```
+> The record's identity is its **content address**, and **the record carries
+> no address field**. The address is derived, never stored: a carried address
+> would be a second statement of the same fact, and the two could disagree.
+> The row's **key** is the address — `event_id` is the table's primary key —
+> so the address a peer checks against the derived one is the key it already
+> holds, and no field has to be added to the record to carry it.
 >
 > **Rule R6 (the canonical bytes).** The signature covers the record's
 > **content address**:
@@ -289,33 +337,47 @@ which node revoked the capability, and can check the claim.
 >
 > **Rule R7 (the check).** A peer MUST verify the record's signature under
 > `revoker_pub` before it attributes the revocation. A record whose
-> signature does not verify MUST be applied as an **unattributed**
+> signature does not verify MUST be treated as an **unattributed**
 > revocation — the capability is revoked, and the revoker is not reported —
 > and MUST NOT be used to attribute a revocation to any holder or issuer. A
-> peer MUST NOT re-derive the revoker's authority: Rules R1–R3 are evaluated
+> peer MUST NOT re-derive the revoker's authority: Rules R1–R4a are evaluated
 > by the writer.
 >
-> **The substrate's gate, and how the two answers meet.** RFC-0978's Rule
-> R18 puts the signature check in the substrate's apply path, and the
-> substrate **refuses** a row whose authority does not verify. A row refused
-> there never reaches the registry, so through that gate the capability is
-> not revoked at all — stricter than R7, and the opposite of what the
-> wallet's own specification asks for.
->
-> **The registry's rows therefore do not carry the substrate's `authority`
-> column**, and the registry verifies the record **when it reads the row**:
-> the record is rebuilt from the row, the row's key is checked against the
-> record's content address, and the signature and the DID binding are
-> checked. A row that fails the check keeps the capability revoked and is
-> reported as unattributed — which is R7, exactly.
->
-> The trade-off is stated rather than hidden: a writer that is not the
-> registry can install a row the peer cannot attribute, and the peer refuses
-> the capability rather than serve it. The writer is the authority
-> (RFC-0977 Rule F4), so such a writer is outside the model; and the
-> alternative — a substrate that refuses the row — is worse inside it,
-> because it turns a revocation into a capability that is still active.
->
+> **Where the check happens.** Not at apply. The capability is revoked **iff**
+> a revocation event row exists for it (RFC-0977 Rule F6), and the registry
+> verifies the record **when it reads the row**: the record is rebuilt from the
+> row's own fields, the row's key is checked against the record's content
+> address, and the signature and the DID binding are checked (RFC-0977 Rule F5
+> and Amendment 5). An installed row is a fact the peer holds; a check that
+> came after the install would come too late to prevent the revocation, and R7
+> does not ask it to — it asks only that the **attribution** be withheld.
+
+**The substrate's gate does not reach these rows.** RFC-0978's Rule R18
+verifies the authority of a row that **carries** an `authority` column, and
+RFC-0978 records that "the registry's rows do not carry the `authority` column,
+so this check does not reach them; the registry verifies the record when it
+reads the row instead". The registry's rows therefore never meet R18's refusal,
+and no revocation is dropped by it.
+
+An earlier version of this section described a **divergence**: that through the
+substrate's gate a revocation would be refused outright, leaving the capability
+active, and that this was "stricter than R7". That described a path RFC-0978
+says does not exist for these rows, and the divergence was never reachable. It
+is withdrawn rather than restated, and the version history records the
+withdrawal.
+
+**The trade-off that remains is the writer's authority, and it is stated rather
+than hidden.** Because the peer checks only the signature and never re-derives
+the authority, **any party that can get a row written can revoke any
+capability** — the record's key is chosen by whoever writes the row, and a
+signature over a self-chosen content address verifies. What bounds that is not
+the signature: it is that **only the writer writes rows**, and the writer is
+authenticated by the mission key and applies R1–R4a before it writes (RFC-0977
+Rule F4, and its decision table D1, which records the same residual risk). A
+compromised or malicious writer can therefore revoke anything, and RFC-0977
+accepts that for a registry whose writer is the operator's own node. This
+amendment does not weaken it and does not claim to defend against it.
+
 > **The bytes are pinned by a fixture, and both trees check it.** One signed
 > revocation record is committed as bytes — `tests/fixtures/revocation_tv_0957a2.hex`
 > — and the fixture is checked on both sides: the tree asserts that these
@@ -331,15 +393,26 @@ which node revoked the capability, and can check the claim.
 
 > **Rule R8 (the authority is checked at the writer).** The authority check
 > runs where the fact is authored: the writer MUST NOT write a revocation
-> event that fails R1, R2 or R3. A peer that applies the event MUST verify
-> the signature over the record's canonical bytes, and MUST report the event
-> as unattributed if the signature does not verify.
+> event that fails R1, R2, R3 or R4a. A peer that applies the event MUST
+> verify the signature over the record's **content address** — the digest R6
+> defines, and the message the shared crate actually signs — and MUST report
+> the event as unattributed if the signature does not verify.
 >
-> The authority check is **not** re-derived by the peer, for two reasons the
-> review found: the delegation's caveats may live in a row the peer does not
-> hold, and the check would otherwise require a wall clock — and a wall
-> clock in the apply path breaks the tree's determinism requirements
-> (RFC-0977 §Determinism Requirements).
+> **What is signed, and why the wording matters.** The signed message is the
+> **32-byte content address**, not the record's canonical bytes. R6 states it,
+> and `crates/octo-protocol/src/revocation.rs` implements it: `verify` checks
+> the signature over `self.content_address().as_bytes()`. An implementer who
+> followed an earlier wording of this rule — "the signature over the record's
+> canonical bytes" — would verify the wrong message and **reject every genuine
+> revocation**, and that refusal would look exactly like a forgery. The
+> canonical bytes are the address's _preimage_; they are not what the signature
+> covers.
+>
+> The authority check is **not** re-derived by the peer, for two reasons: the
+> delegation's caveats may live in a row the peer does not hold, and the check
+> would otherwise require a wall clock — and a wall clock in the apply path
+> breaks the tree's determinism requirements (RFC-0977 §Determinism
+> Requirements).
 >
 > **What the writer can evaluate today.** Rule R1 (the holder may revoke) is
 > evaluated: the record's revoker is compared with the holder record's
@@ -379,42 +452,64 @@ behalf, and it is the shape the issuer node's handler already gestures at.
 
 ### 3.4 The apply path
 
-> **Rule R11 (the apply is fail-closed, with one authenticated exception).**
-> The registry MUST treat a duplicate `event_id` as a **no-op**: the row is
-> not written twice, the state is unchanged, and no error is returned. The
-> paths that may add a revocation are the writer's `revoke`, and the
-> application of a revocation event row.
+> **Rule R11 (the apply is idempotent, and only a revocation event adds a
+> revocation).** The registry MUST treat a duplicate `event_id` as a
+> **no-op**: the row is not written twice, the state is unchanged, and **no
+> error is returned**. The only paths that may add a revocation are the
+> writer's `revoke` and the application of a revocation event row; a row that
+> is not a revocation event MUST NOT be applied as one (R15, and §4's A8).
 >
 > **Rule R12 (terminality, both directions).** A revocation is terminal.
-> Applying a record that says a capability is **active** to a peer that
-> holds it as **revoked** MUST be refused, and MUST NOT clear the
-> revocation. Applying an active record to a peer that holds **no** record
-> is refused as today (the primary key collides only if the record is
-> present; a peer without the record does not accept an insert of a record
-> it cannot authenticate).
+> Applying a record that says a capability is **active** to a peer that holds
+> it as **revoked** MUST NOT clear the revocation.
+>
+> A holder record arriving at a peer that holds **no** record for that
+> capability is an ordinary replicated insert, not a refusal: the registry's
+> rows travel over the row channel and a peer that is behind receives them. It
+> cannot clear a revocation, because **the holder row carries no revocation
+> state at all** — a revocation is a row in `revocation_events`, and there is
+> no field on the holder row to clear. An earlier wording of this rule said
+> such an insert "is refused as today (the primary key collides only if the
+> record is present)", which contradicted itself: with no record present there
+> is no collision, and the insert succeeds.
 >
 > **Rule R13 (a sync never clears a revocation).** A start-up sync that
 > pulls a stale copy of a revoked record MUST NOT resurrect it. R12 covers
 > it: the stale record is an active record, and an active record cannot
 > clear a revocation.
+>
+> **Rule R13a (a revocation row is never removed).** `revocation_events` MUST
+> be an **append-only** table, and a replicated `DELETE`, `TRUNCATE` or `DROP`
+> against it MUST be refused — by the substrate, not by the writer's goodwill
+> (RFC-0978's Rule R12, RFC-0977's Rule S8). A revocation that can be deleted
+> is a revocation that can be replayed away. The registry's migrations already
+> declare the table `APPEND ONLY`
+> (`crates/octo-ident-storage/migrations/v002__create_revocation_events.sql`);
+> this rule states the requirement so that a rebuilt schema cannot drop it
+> silently.
 
 ### 3.5 The fan-out
 
-> **Rule R14 (the sync is implemented, or it says it is unowned).**
-> The fan-out is the registry's own **row channel**: a revocation is a row,
-> and the writer's WAL carries it to the peer set. While the row channel is
-> not implemented for the registry's file, the stub MUST say so in a way that
-> cannot be read as done, and **no propagation is claimed**.
+> **Rule R14 (the fan-out is the row channel, and propagation is claimed only
+> when it is composed).** The fan-out is the registry's own **row channel**: a
+> revocation is a row, and the writer's WAL carries it to the peer set. The
+> channel is implemented at the substrate level and the registry's file is the
+> synced file, but **nothing outside a test composes a sync session with the
+> registry**. A node MUST NOT claim propagation unless such a composition root
+> exists and is what the node runs; where it does not, the absence MUST be
+> stated in a way that cannot be read as done, and **no propagation is
+> claimed**. Today none exists, so none is claimed.
 >
 > **Rule R15 (the fan-out carries revocations).** The channel carries
 > revocation event rows — signed and attributable — and never bare holder
-> records, which carry neither a signature nor an authority.
+> records as a way of asserting a revocation, which carry neither a signature
+> nor an authority.
 >
-> **Rule R16 (the wallet node calls the sync it owns).** A node that holds
-> the registry and serves requests against it MUST open the registry's file
-> with the sync **when the row channel is implemented** (R14). Until then it
-> MUST NOT serve authoritative answers (RFC-0977 Rule F7). This rule remains
-> conditional on R14.
+> **Rule R16 (a node that answers must be a node that syncs).** A node that
+> holds the registry and serves requests against it MUST open the registry's
+> file with the sync. A node that cannot sync MUST NOT serve authoritative
+> answers (RFC-0977's Rule F7). This is no longer conditional on the channel
+> being built — it is conditional on the node's own composition.
 
 ### 3.6 System architecture
 
@@ -430,49 +525,40 @@ graph TB
 
 ## 4. Adversary Analysis
 
-**A1 — Forging a revocation.** A peer that holds no capability sends a
-revocation event row revoking someone else's. R7 refuses to attribute it:
-the signature does not verify under `revoker_pub`, and the peer cannot be
-made to assert it.
+> **Converted to the decision table in A2.5.** This section was a prose list
+> (A1–A8, with A8 before A7). BLUEPRINT requires that every design decision
+> with security implications answer five questions — who benefits from
+> breaking it, what it costs them, what they gain, our defense and its cost,
+> and the residual risk — and a decision that cannot answer all five is
+> incomplete. The list answered one of the five. Two of its entries were also
+> **wrong**: A1 claimed a forged revocation fails because "the signature does
+> not verify under `revoker_pub`", which is false for a self-signed record, and
+> A7 claimed an expired delegation is refused by R3, which is never evaluated.
 
-**A2 — Revoking a capability you do not hold.** An attacker sends a
-`CAPABILITY_REVOKE` request for a capability it does not hold. R1 and R8
-refuse it, and the capability stays active — which is the point: the request
-now carries a signed record, and the writer's authority check is a
-precondition of the write.
+### Decision Table
 
-**A3 — Clearing a revocation with a stale copy.** The attacker holds an
-older, active copy of the holder record and replicates it. The holder row
-carries no revocation state, so a stale holder row **cannot** clear a
-revocation: the revocation is a row of its own, and it is never updated or
-deleted.
+| #   | Decision                                                                                             | Who benefits from breaking it                                                        | Cost to them                                                     | What they gain                                                                  | Our defense                                                                                                                                                                     | Cost to legitimate operation                                                                                                                    | Residual risk                                                                                                                                                                           | Acceptable?                                                                                                                 |
+| --- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| D1  | **Only the writer writes a revocation row**; the peer checks the signature, never the authority      | anyone who wants a capability they do not hold denied everywhere                     | they must get a row written — the writer's decision under R1–R4a | a permanent, terminal denial of any capability at every peer                    | the writer authenticates to the peer by the mission key and applies R1–R4a **before** it writes; the peer verifies the signature so it can always name the revoker or refuse to | one writer per registry; the model does not scale to many writers                                                                               | **a compromised or malicious writer can revoke anything.** The signature does not bound this — a self-signed record verifies, because `revoker_pub` is chosen by whoever writes the row | Yes for a registry whose writer is the operator's own node; no for mutually distrusting writers (RFC-0977's Future Work F3) |
+| D2  | **A revocation whose signature does not verify still revokes**, and only the attribution is withheld | an attacker who can get any row written at all                                       | the same as D1 — they must be the writer                         | denial of a capability, without being named as the revoker                      | R7 and R8: the capability is revoked, the revoker is not reported, and an unattributed revocation MUST NOT be used to accuse a holder                                           | a peer cannot distinguish a forged revocation from a genuine one it cannot attribute                                                            | a writer can revoke without being attributable — which is the same trust as D1, not an additional one                                                                                   | Yes, because the dangerous state is a capability that may be revoked, not a revocation that may be forged                   |
+| D3  | **An unevaluable authority branch refuses** (R4a), so R2 and R3 refuse today                         | a holder whose key is compromised, who wants the issuer to revoke on their behalf    | none — they simply cannot use the path                           | nothing; this decision costs them availability, it does not give them an attack | R4a: a branch the registry cannot evaluate MUST refuse; accepting it would accept every revoke                                                                                  | **an issuer cannot revoke a capability it minted, and no delegate path exists** — the incident-response path for a compromised holder is closed | until the issuer column and the caveat evaluation land, a compromised holder's capability cannot be revoked by its issuer                                                               | Yes, deliberately: the alternative is an unauthenticated revoke. Owned by the §10 missions                                  |
+| D4  | **A revocation row is never updated or deleted** (R13a)                                              | anyone holding an older copy, or anyone who can issue a destructive replicated entry | they must get a destructive entry past the substrate             | resurrecting a revoked capability                                               | the table is `APPEND ONLY`; the substrate refuses `DELETE`, `TRUNCATE` and `DROP` (RFC-0978's R12), and R13a states the requirement so a rebuilt schema cannot drop it          | an operator cannot prune the table; growth is unbounded by design                                                                               | a registry that grows without bound — bounded only by D6's limits, which are not yet specified                                                                                          | Yes for correctness; the growth cost is accepted and owned by D6                                                            |
+| D5  | **A duplicate revocation is a no-op** (R11)                                                          | nobody — this is the idempotence case                                                | n/a                                                              | n/a                                                                             | R11: one row, no state change, no error                                                                                                                                         | none                                                                                                                                            | none                                                                                                                                                                                    | Yes                                                                                                                         |
+| D6  | **Nothing bounds the number of revocation rows**                                                     | anyone who can get rows written, or who can make a holder revoke repeatedly          | the cost of writing rows                                         | unbounded growth of a peer's registry, and a denial of service by storage       | **none today.** R11's no-op bounds duplicates of the _same_ `event_id`; nothing bounds distinct events, per-peer rate, or record size                                           | none yet                                                                                                                                        | **unbounded growth and no rate limit.** This amendment does not specify a bound                                                                                                         | **No — an open gap**, owned by the §10 missions. Stated rather than assumed                                                 |
+| D7  | **The writer's clock is trusted for delegation expiry; no clock enters the apply path**              | a delegate whose authority has expired, if the writer's clock is behind              | they need a writer whose clock is skewed                         | a revoke under an expired delegation                                            | R3's expiry check runs at the writer; RFC-0977 keeps every clock out of the apply path and the read predicate                                                                   | a writer with a skewed clock may refuse a valid revoke or accept an expired one                                                                 | clock skew is unbounded unless the writer's tolerance is specified                                                                                                                      | Yes for the apply path; **the writer's skew tolerance is unspecified — an open gap**                                        |
+| D8  | **The revoker's key travels in the record and is never rotated out**                                 | anyone who steals a revoker's key                                                    | key theft                                                        | a fraudulent revocation that verifies and cannot be undone                      | none — terminality means a fraudulent revocation cannot be reversed                                                                                                             | none                                                                                                                                            | **a stolen revoker key revokes forever.** No rotation or revocation-of-a-revocation path is specified                                                                                   | **No — an open gap**, owned by the §10 missions                                                                             |
+| D9  | **A holder row's provenance is not constrained by this amendment**                                   | an attacker who can get a holder row inserted with a `holder_did` of their choosing  | they must get a row written — the writer's authority again       | R1 then authorises them to revoke that capability                               | the writer's authority check is the only bound; this amendment does not specify who may create holder rows                                                                      | none                                                                                                                                            | the same writer trust as D1, reached by a different route                                                                                                                               | Yes, and it is the writer's authority rather than this amendment's rule that carries it                                     |
 
-**A4 — A start-up sync that resurrects a capability.** A node restarts and
-syncs, pulling a stale active copy over its own revoked record. R13
-covers it, and R16's conditional ordering means the sync is only called
-once it is the real one.
+### What the table says that the list did not
 
-**A5 — The same record applied twice.** The peer applies a revocation event
-row it already holds. R11 makes it a no-op — the row is not written twice,
-the state is unchanged, and no error is returned — so the apply stays
-idempotent.
-
-**A6 — A revocation that is authoritative but not attributable.** The
-registry marks a capability revoked on a request whose signer is the
-holder, and the record is not signed. Locally this is fine, but the record
-cannot be propagated: R5 requires the signature, so the channel has nothing
-to send, and the revocation stays local — the exact state this amendment
-exists to end. The record is therefore produced at revoke time, not at sync
-time.
-
-**A8 — A plain holder record arriving from a peer.** The peer receives a
-holder row that carries no signature and no authority. It is refused
-outright: a holder row carries neither a signature nor an authority, so
-there is nothing to attribute and nothing to apply.
-
-**A7 — A delegate whose authority has expired.** A delegation's caveat
-expires; a revoke signed under it arrives late. R3 requires the
-authority's caveats to be checked, so an expired delegation refuses.
+- **D1 is the real defense against forgery, and it is not the signature.** A
+  record's `revoker_pub` is chosen by whoever writes the row, so a self-signed
+  revocation verifies perfectly. What bounds forgery is that only the writer
+  writes rows.
+- **D3 is an availability cost this amendment accepts**, and it is the price of
+  R4a.
+- **D6 and D8 are gaps, not defenses.** They are recorded as open rather than
+  argued away, because a bound nobody has specified is not a bound.
 
 ## 5. Acceptance Criteria
 
@@ -480,28 +566,43 @@ The first three are about propagation and authority, and they are
 **one-sided**: a doc-only change does not satisfy them, because the point
 of this amendment is that a revocation must reach a peer.
 
+**AC1 and AC6 are not in tension, and an earlier draft made them look as if
+they were.** AC6 is not an escape from AC1: it is the criterion that holds
+**while AC1 is unmet**, and it is satisfied by saying plainly that no
+propagation is claimed. A change that satisfies AC6 and leaves AC1 unchecked
+is honest; a change that claims AC1 on the strength of AC6 is not.
+
 - [ ] **AC1 (G1).** **A revocation on node A reaches node B.** After the
       propagation, node B's `lookup_active` refuses the capability, and B
-      holds the revocation event row. B's **holder record** no longer carries
-      the revocation. Measured against RFC-0957-A1 §Design Goals **G4**'s
-      metric — convergence across N peers in ≤ 30s.
+      holds the revocation event row. B's **holder record** carries no
+      revocation state at all. Measured against RFC-0957-A1's **G4** metric —
+      every peer in the configured peer set within ≤ 30s of the writer's
+      commit. **This requires a composition root**, which no deployed path has
+      today (R14).
 - [ ] **AC2 (G2).** **The revocation is attributable.** Node B can say which
-      node revoked the capability, and it can check the claim; a peer cannot
-      forge a revocation of a capability it does not hold.
-- [ ] **AC3 (G3).** **An unauthorized revoke is refused.** A revoke whose
-      signer is neither the holder, nor the issuer, nor a delegate, leaves
-      the capability **active**, and the registry holds no revocation for
-      it.
+      node revoked the capability, and it can check the claim — the signature
+      over the record's **content address** (R6), not over its canonical
+      bytes. A peer cannot forge a revocation of a capability it does not
+      hold **except by being the writer** (D1).
+- [x] **AC3 (G3).** **An unauthorized revoke is refused.** A revoke whose
+      signer is not the holder leaves the capability **active**, and the
+      registry holds no revocation for it. **Met for the holder branch:**
+      `check_authority` refuses with `AuthorityNotEstablished`
+      (`crates/octo-ident-storage/src/holder_registry.rs:257`), and the
+      registry's tests cover it (`:733`,
+      `crates/octo-ident-storage/tests/revocation_proofs.rs:961`). The issuer
+      and delegate branches refuse as unevaluable (R4a) rather than accept.
 - [ ] **AC4 (G4).** **The apply is idempotent, and terminality holds.** The
-      same event applied twice leaves one row, the state unchanged, and no
-      error; a stale holder row does not clear a revocation.
-- [ ] **AC5 (G5).** A plain holder record from a peer is refused; a
-      revocation event whose signature does not verify is applied as an
-      unattributed revocation.
-- [ ] **AC6 (R14, conditional).** _If the fan-out is not implemented in this
-      change:_ the stub says so in a way that cannot be read as done — it
-      names a live owner, or says it is unowned — and **no propagation is
-      claimed**.
+      same event applied twice leaves one row, the state unchanged, and **no
+      error**; a stale holder row does not clear a revocation; a replicated
+      `DELETE` against `revocation_events` is refused (R13a).
+- [ ] **AC5 (G5).** A plain holder record from a peer is never applied **as a
+      revocation**; a revocation event whose signature does not verify is
+      applied as an **unattributed** revocation and is never used to accuse a
+      holder.
+- [x] **AC6 (R14).** No propagation is claimed. **Met:** this amendment states
+      that the row channel is implemented and that **no composition root
+      exists**, and no path claims to deliver a revocation to a peer.
 
 ## 6. What must not happen
 
@@ -523,29 +624,52 @@ authority's discriminator from RFC-0965's reserved range, and records it in
 RFC-0965's table. A second allocation of the same value is a wire
 collision.
 
-## 7. What this amendment does not change
+**Do not sign the canonical bytes.** The signature covers the record's
+**content address** (R6, R8). An implementation that signs or verifies the
+canonical bytes instead rejects every genuine revocation, and the rejection
+is indistinguishable from a forgery.
 
-- **The revocation mechanism.** `revoke` now takes a **signed revocation
-  record**, and the authority check is a precondition of the write.
-  `lookup_active` keeps refusing a revoked record.
-- **The `HolderRecord` schema changes:** the `revoked_at_millis_unix` field
-  is removed, and a revocation is a row in the registry's `revocation_events`
-  table (RFC-0977 Amendment 1). The revocation record is a **separate**
-  type, because a record that carries a revocation must carry a signature,
-  and the holder record does not.
-- **The caveat vocabulary's other variants.** Only one variant is added
-  (§3.3), and the enum stays `#[non_exhaustive]`.
-- **The settlement of a revoked capability.** RFC-0959's business.
+**Do not drop the append-only declaration.** `revocation_events` MUST stay
+`APPEND ONLY` (R13a). A schema rebuilt without it makes a revocation
+deletable, and a deletable revocation is a capability that revives.
+
+## 7. What this amendment changes, and what it leaves alone
+
+> **The heading was wrong.** This section was titled "What this amendment does
+> not change" and then listed two things it changes — `revoke` taking a signed
+> record, and the `HolderRecord` schema. A heading that states a false model
+> is itself the defect; it is corrected here.
+
+**Changes:**
+
+- **`revoke` takes a signed revocation record**, and the authority check is a
+  precondition of the write (R1–R4a).
+- **The `HolderRecord` schema:** the `revoked_at_millis_unix` field is
+  removed, and a revocation is a row in the registry's `revocation_events`
+  table (RFC-0977's Amendment 1). The revocation record is a **separate**
+  type, because a record that carries a revocation must carry a signature and
+  the holder record does not.
+- **The caveat vocabulary:** one variant is added (§3.3) and its discriminator
+  is allocated in RFC-0965's table (R10).
+
+**Leaves alone:**
+
+- **`lookup_active`'s refusal of a revoked record**, and the terminality of a
+  revocation.
+- **The caveat vocabulary's other variants**, and the enum's
+  `#[non_exhaustive]` standing.
+- **The settlement of a revoked capability** — RFC-0959's business.
 
 ## 8. Version History
 
-| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A2.3    | 2026-12-01 | **RFC-0977's Amendment 2 is applied.** The record carries the revoker's **canonical** DID and its **public key** — the signature form of the DID is not stored (RFC-0873 Rule F2) — and its identity is its **content address**: `event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))`. The signature covers the content address, and `record_unsigned` is the record's canonical encoding with the `signature` field **excluded** — not zeroed — so the address is not circular. The canonical encoding is the tree's canonical scheme (RFC-0126 Part 3), and the record no longer derives from borsh. R7 becomes "verify under `revoker_pub`, and an unverifiable record is applied as an **unattributed** revocation; the peer does not re-derive the authority". R8 says the authority check runs **at the writer**, and says why the peer does not re-derive it: a delegation's caveats may live in a row the peer does not hold, and the check would otherwise need a wall clock. R11 makes a duplicate `event_id` a no-op rather than a refusal. R14–R16 name the row channel as the fan-out. **One divergence is recorded**: the substrate's own gate (RFC-0978 Rule R18) refuses a row whose authority does not verify, so through the substrate the unattributed-apply path is unreachable; the substrate is stricter, and the divergence is recorded in `missions/archived/completed/0977a-the-authority.md`. |
-| A2.2    | 2026-11-29 | **The bytes are pinned by a fixture both trees check.** One signed revocation record is committed as bytes (`tests/fixtures/revocation_tv_0957a2.hex`), and both sides check it: the tree asserts that these bytes are what a signed record encodes to, and the substrate asserts that its copy of the fixture is the bytes the shared crate publishes, that a row carrying them is accepted, and that a row carrying a tampered copy is refused. A change to the encoding now breaks both trees at once, and the fixture has to be regenerated on both sides deliberately. This is what makes "one home" a checkable claim rather than an assertion: two encodings would make the substrate refuse a genuine revocation, and the refusal would look exactly like a forgery. No design change to the authority rules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| A2.4    | 2026-12-02 | **RFC-0977's Amendment 5 is applied: the divergence is resolved.** Rule R7's two answers — the registry's "apply it unattributed" and the substrate's "refuse the row" — meet at one place. The registry's rows carry the record's **own fields** rather than the substrate's `authority` column, and the registry verifies them **when it reads the row**: the record is rebuilt from the row, the row's key is checked against the record's content address, and the signature and the DID binding are checked. A row that fails the check keeps the capability revoked and is reported as **unattributed** — which is R7. The substrate's gate is unchanged and is still stricter: a row refused there never reaches the registry, so the capability would not be revoked at the peer at all. The trade-off is stated in the amendment rather than hidden: a writer that is not the registry can install a row the peer cannot attribute, and the peer refuses the capability rather than serve it — and the writer is the authority (RFC-0977 Rule F4), so such a writer is outside the model.                                                                                                                                                                                                                                                                                                                                                      |
-| A2.1    | 2026-11-29 | **The revocation record's canonical encoding gets one home, and the substrate reaches it.** The record moves from `crates/octo-cap-macaroon/src/revocation.rs` to `crates/octo-protocol/src/revocation.rs`, because the **substrate verifies these bytes**: a peer that computed them differently would compute a different content address for the same revocation and refuse it, and that failure looks exactly like a forgery. The holder registry's crate was not an option (it depends on the storage substrate, so a substrate depending on it would close a cycle), and the capability crate was not an option either (it carries the ZK library, and a database has no business inheriting it to check a signature). The substrate depends on `octo-protocol` by git, the way it depends on everything else the two trees share. The record gains a **content address** field, and Rule R6 now zeroes **two** derived slots — the signature and the address — because a derived value cannot live inside its own preimage. Rule R7 gains the second clause (the carried address must match the derived one) and says why the two clauses are not the same check: the carried address is not covered by the signature, it is covered by being derived from the bytes the signature does cover. No design change to the authority rules.                                                                                                          |
-| A2      | 2026-11-27 | Initial draft of this amendment: the authority rules (R1–R4), the revocation record (R5–R8), the delegation caveat (R9–R10), the apply and terminality rules (R11–R13), and the fan-out rules (R14–R16).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A2.5    | 2026-12-05 | **Round 1 of the adversarial review is complete and its findings are applied.** Three independent lenses reviewed this amendment against the tree; the round's record is §11. **Two findings withdrew text rather than amending it.** (1) The Motivation quoted a `sync_peers` stub, an `apply_gossip_record` method and four passages from the issuer node's revoke handler; none of that code is in the tree — RFC-0977's Amendment 1 removed the first two and the handler was rewritten when the authority check landed — so §1–§4 were rewritten against the code as it is. (2) The "divergence" with the substrate's gate was withdrawn: RFC-0978 records that its Rule R18 "does not reach" these rows, because they carry no `authority` column, so the path this amendment described as stricter was never reachable. **Fixes:** R2/R3 no longer say MUST accept while being unevaluable — R4a makes an unevaluable branch refuse, and the availability cost is stated; R8 verifies the signature over the **content address**, not the canonical bytes, which is what the shared crate signs; R7 says the check runs when the row is **read**, not at apply; R11's title matches its no-op and G5's metric was restated to match it; R12's self-contradicting parenthetical is replaced; R13a states the append-only requirement; R14/R16 are reworded around the missing composition root; §4 became the five-question decision table BLUEPRINT requires, and its two wrong entries (A1, A7) are gone; §7's heading no longer contradicts its contents; §Dependencies lists the RFCs the body cites, makes RFC-0965 required and amended, and names the data-sync 0862 rather than the writer-election one; §5 separates AC1 from AC6 and records AC3 and AC6 as met; the Status header and this table are brought into line. **Two gaps are recorded as open rather than argued away:** nothing bounds revocation-row growth (D6), and a stolen revoker key revokes forever (D8). |
+| A2.4    | 2026-12-02 | **RFC-0977's Amendment 5 is applied: the divergence is resolved.** Rule R7's two answers — the registry's "apply it unattributed" and the substrate's "refuse the row" — meet at one place. The registry's rows carry the record's **own fields** rather than the substrate's `authority` column, and the registry verifies them **when it reads the row**: the record is rebuilt from the row, the row's key is checked against the record's content address, and the signature and the DID binding are checked. A row that fails the check keeps the capability revoked and is reported as **unattributed** — which is R7. The substrate's gate is unchanged and is still stricter: a row refused there never reaches the registry, so the capability would not be revoked at the peer at all. The trade-off is stated in the amendment rather than hidden: a writer that is not the registry can install a row the peer cannot attribute, and the peer refuses the capability rather than serve it — and the writer is the authority (RFC-0977 Rule F4), so such a writer is outside the model.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A2.3    | 2026-12-01 | **RFC-0977's Amendment 2 is applied.** The record carries the revoker's **canonical** DID and its **public key** — the signature form of the DID is not stored (RFC-0873 Rule F2) — and its identity is its **content address**: `event_id = BLAKE3(BLAKE3_REVOCATION_EVENT_DOMAIN ‖ canonical_ser(record_unsigned))`. The signature covers the content address, and `record_unsigned` is the record's canonical encoding with the `signature` field **excluded** — not zeroed — so the address is not circular. The canonical encoding is the tree's canonical scheme (RFC-0126 Part 3), and the record no longer derives from borsh. R7 becomes "verify under `revoker_pub`, and an unverifiable record is applied as an **unattributed** revocation; the peer does not re-derive the authority". R8 says the authority check runs **at the writer**, and says why the peer does not re-derive it: a delegation's caveats may live in a row the peer does not hold, and the check would otherwise need a wall clock. R11 makes a duplicate `event_id` a no-op rather than a refusal. R14–R16 name the row channel as the fan-out. **One divergence is recorded**: the substrate's own gate (RFC-0978 Rule R18) refuses a row whose authority does not verify, so through the substrate the unattributed-apply path is unreachable; the substrate is stricter, and the divergence is recorded in `missions/archived/completed/0977a-the-authority.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| A2.2    | 2026-11-29 | **The bytes are pinned by a fixture both trees check.** One signed revocation record is committed as bytes (`tests/fixtures/revocation_tv_0957a2.hex`), and both sides check it: the tree asserts that these bytes are what a signed record encodes to, and the substrate asserts that its copy of the fixture is the bytes the shared crate publishes, that a row carrying them is accepted, and that a row carrying a tampered copy is refused. A change to the encoding now breaks both trees at once, and the fixture has to be regenerated on both sides deliberately. This is what makes "one home" a checkable claim rather than an assertion: two encodings would make the substrate refuse a genuine revocation, and the refusal would look exactly like a forgery. No design change to the authority rules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A2.1    | 2026-11-29 | **The revocation record's canonical encoding gets one home, and the substrate reaches it.** The record moves from `crates/octo-cap-macaroon/src/revocation.rs` to `crates/octo-protocol/src/revocation.rs`, because the **substrate verifies these bytes**: a peer that computed them differently would compute a different content address for the same revocation and refuse it, and that failure looks exactly like a forgery. The holder registry's crate was not an option (it depends on the storage substrate, so a substrate depending on it would close a cycle), and the capability crate was not an option either (it carries the ZK library, and a database has no business inheriting it to check a signature). The substrate depends on `octo-protocol` by git, the way it depends on everything else the two trees share. The record gains a **content address** field, and Rule R6 now zeroes **two** derived slots — the signature and the address — because a derived value cannot live inside its own preimage. Rule R7 gains the second clause (the carried address must match the derived one) and says why the two clauses are not the same check: the carried address is not covered by the signature, it is covered by being derived from the bytes the signature does cover. No design change to the authority rules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| A2      | 2026-11-27 | Initial draft of this amendment: the authority rules (R1–R4), the revocation record (R5–R8), the delegation caveat (R9–R10), the apply and terminality rules (R11–R13), and the fan-out rules (R14–R16).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## 9. The ask this answers
 
@@ -553,12 +677,12 @@ The wallet's specification `a-revocation-must-reach-the-peers` (version
 3.0, itself corrected by an adversarial review) made three asks and one
 warning:
 
-| the wallet's ask                                                                                   | this amendment                                                                                                                    |
-| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| implement the peer sync, or say that it is unowned                                                 | **Rule R14** — implemented and measured against G4, or the stub says plainly that it is unowned and **no propagation is claimed** |
-| say who may invoke a revoke                                                                        | **Rules R1–R4** — the holder, the issuer, or a delegate; nobody else                                                              |
-| make a revocation travel as an authenticated fact                                                  | **Rules R5–R8** — a signed `RevocationRecord`, attributable and checkable                                                         |
-| _warning:_ do not make the apply an unconditional upsert, and do not let a sync clear a revocation | **Rules R11–R13** — the apply stays fail-closed, and terminality holds in both directions of the sync                             |
+| the wallet's ask                                                                                   | this amendment                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| implement the peer sync, or say that it is unowned                                                 | **Rule R14** — the row channel is the route, and no propagation is claimed until a composition root exists       |
+| say who may invoke a revoke                                                                        | **Rules R1–R4a** — the holder, the issuer, or a delegate; nobody else, and an unevaluable branch refuses         |
+| make a revocation travel as an authenticated fact                                                  | **Rules R5–R8** — a signed `RevocationRecord`, attributable and checkable                                        |
+| _warning:_ do not make the apply an unconditional upsert, and do not let a sync clear a revocation | **Rules R11–R13a** — the apply is idempotent, terminality holds in both directions, and the table is append-only |
 
 The wallet's review had found that "gossip must carry an update" would be
 an **unauthenticated write**, because a `HolderRecord` carries no
@@ -569,16 +693,143 @@ accepts that type and refuses everything else (Rule R11).
 ## 10. Promotion Path
 
 **Condition 1 — the RFC review.** This amendment changes a security
-boundary in the direction of _more_ restriction (R4 refuses what is
-accepted today), and it adds a wire type. It needs a multi-round
+boundary in the direction of _more_ restriction (R4a refuses what would
+otherwise be accepted), and it adds a wire type. It needs a multi-round
 adversarial review of its own before acceptance.
 
-**Condition 2 — the missions.** Acceptance creates missions for: the
-authority check in the revoke handler and the registry; the
-`RevocationRecord` type and its canonical encoding; the apply path with
-terminality; the fan-out against RFC-0957-A1 G4's metric; and the
-discriminator allocation in RFC-0965.
+> **Round 1 is complete** and its findings are applied (§11). Round 2 must
+> verify the fixes and scan for what they introduced; the round is not closed
+> until a round returns no CRITICAL or HIGH finding. **Acceptance remains a
+> maintainer decision** — this document does not accept itself.
+
+**Condition 2 — the missions.** Acceptance creates missions for: the issuer
+column and the delegation-caveat evaluation that R2 and R3 need (D3); the
+composition root that AC1 requires; the growth bound and the revoker-key
+rotation path that D6 and D8 record as open; and the discriminator
+allocation in RFC-0965's table.
 
 **Condition 3 — the wallet.** The wallet revokes in the registry and keeps
 no list of its own, so nothing changes on the wallet's side. What changes
 is that the wallet's revocation becomes a fact the wallet's peers can see.
+
+## 11. Adversarial Review Record
+
+**Round 1 — 2026-12-05 — three independent lenses** against this document
+and the tree: internal consistency, code fidelity, and security/authority.
+The round's verdict was **FAIL**. Findings and dispositions:
+
+| ID               | Severity | Finding                                                                                               | Disposition                                                                                                                                                 |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-R1-code-1      | CRITICAL | The quoted `sync_peers` stub is not in the tree; it survives only in unmerged worktrees               | **Withdrawn.** §1–§4 rewritten against the code as it is                                                                                                    |
+| F-R1-code-2      | CRITICAL | The quoted `apply_gossip_record` / `serialize_for_gossip` are gone (RFC-0977's Amendment 1)           | **Withdrawn.** Replaced by the trait's own record of the removal                                                                                            |
+| F-R1-code-3      | HIGH     | The four revoke-handler quotations are absent; the handler now says the boundary is closed            | **Withdrawn.** The premise "revocation works, and it is not gated" is no longer true                                                                        |
+| F-R1-code-5      | HIGH     | The authority rule **is** written down and implemented — `check_authority`, `AuthorityNotEstablished` | **Fixed.** Status, Summary and §1 corrected                                                                                                                 |
+| F-R1-1 / code-8  | CRITICAL | R6 signs the content address; R8 said "over the record's canonical bytes"                             | **Fixed.** R8 and §6 state the signed message; an implementer following the old wording would reject every genuine revocation                               |
+| F-R1-2           | CRITICAL | R2/R3 say MUST accept while being unevaluable                                                         | **Fixed.** R4a: an unevaluable branch refuses; the availability cost is D3                                                                                  |
+| F-R1-3           | CRITICAL | The A2.1 row describes a carried address field and two zeroed slots the record does not have          | **Recorded.** The record carries no address field; the row's **key** is the address. A2.5 states the correction rather than rewriting the A2.1 row          |
+| F-R1-6 / code-6  | HIGH     | The "divergence" with RFC-0978's R18 describes an unreachable path                                    | **Withdrawn.** RFC-0978 records that R18 does not reach these rows                                                                                          |
+| F-R1-4 / code-9  | HIGH     | §Dependencies said no discriminator is allocated; R10 allocates `0x1A`                                | **Fixed.** RFC-0965 is required and amended                                                                                                                 |
+| F-R1-5           | HIGH     | G5's metric said "refused"; R11 says no-op                                                            | **Fixed.** G5 restated to R11's behaviour                                                                                                                   |
+| F-R1-7 / F-R1-8  | HIGH     | Dependencies named the writer-election 0862 and omitted RFCs the body cites                           | **Fixed.** Titles named; RFC-0977, RFC-0978, RFC-0873, RFC-0126 and RFC-0965 listed                                                                         |
+| F-R1-9 / sec-7   | HIGH     | §4 was prose, not the five-question decision table; A8 preceded A7                                    | **Fixed.** §4 is a decision table; the list is gone                                                                                                         |
+| F-R1-10          | HIGH     | Required sections missing                                                                             | **Fixed** for Compatibility, Implicit Assumptions Audit, Security Considerations, Test Vectors and Related RFCs; the rest are named as not applicable below |
+| F-R1-11          | HIGH     | AC1 and AC6 appeared to contradict each other                                                         | **Fixed.** AC6 is the criterion that holds while AC1 is unmet                                                                                               |
+| F-R1-12          | MEDIUM   | Version History non-monotonic; Status said A2.3 while A2.4 existed                                    | **Fixed.** Reordered; Status and the table agree at A2.5                                                                                                    |
+| F-R1-13          | MEDIUM   | §7's heading contradicted its own contents                                                            | **Fixed.** Retitled, and split into changes and what is left alone                                                                                          |
+| F-R1-14 / code-7 | MEDIUM   | R12's parenthetical contradicted itself                                                               | **Fixed.** R12 restated                                                                                                                                     |
+| F-R1-15          | MEDIUM   | R11's title promised an exception it never stated                                                     | **Fixed.** Retitled                                                                                                                                         |
+| F-R1-16          | MEDIUM   | This document's G4/G5 collide with RFC-0957-A1's G4/G5; G2's metric contradicted R6                   | **Fixed.** A1's goals are always written out; G2's metric names the content address                                                                         |
+| F-R1-sec-1       | CRITICAL | A self-signed revocation verifies, so A1's stated mitigation was false                                | **Fixed as a correction, not a defense.** D1 states the real bound — only the writer writes rows — and records the residual risk                            |
+| F-R1-sec-2       | HIGH     | The divergence could be a silent-loss switch                                                          | **Withdrawn** with the divergence itself                                                                                                                    |
+| F-R1-sec-3       | HIGH     | No adversary entry for the unevaluable-authority writer                                               | **Fixed.** D3                                                                                                                                               |
+| F-R1-sec-4       | HIGH     | A replicated delete could resurrect a capability                                                      | **Fixed.** The table is `APPEND ONLY` and R13a states the requirement; the enforcement is the substrate's, not the writer's                                 |
+| F-R1-sec-5       | MEDIUM   | Nothing bounds revocation-row growth                                                                  | **Recorded as an open gap.** D6                                                                                                                             |
+| F-R1-sec-6       | MEDIUM   | The writer's clock is trusted for delegation expiry, with no skew tolerance                           | **Recorded as an open gap.** D7                                                                                                                             |
+| F-R1-sec-8       | LOW      | A stolen revoker key revokes forever                                                                  | **Recorded as an open gap.** D8                                                                                                                             |
+| F-R1-sec-9       | LOW      | Holder-row provenance is unconstrained by this amendment                                              | **Recorded.** D9 — it is the writer's authority that carries it                                                                                             |
+
+**Two findings were verified as already defended in code** and were closed by
+naming the defense rather than by changing it: a replicated delete against
+`revocation_events` is refused because the table is declared `APPEND ONLY`
+(`crates/octo-ident-storage/migrations/v002__create_revocation_events.sql`),
+and the authority check this amendment specifies is already implemented for
+the holder branch.
+
+**Not verified:** the substrate repository's own assertions about the fixture
+and RFC-0978's fork behaviour, which are not in this tree.
+
+## 12. Compatibility
+
+The tree is **pre-production**: there is no deployment, no testnet, no
+generated or stored DID, and nothing in the tree holds an identity a
+deployment depends on. Nothing is owed a compatibility guarantee.
+
+- **Break cleanly.** `revoke` takes a signed revocation record, and the
+  `HolderRecord`'s `revoked_at_millis_unix` field is **removed** in the same
+  change that adds `revocation_events`. There is no window, no dual-write
+  period and no deprecation schedule for a fleet that does not exist.
+- **Keep the wire discipline.** The revocation is a row whose key is a content
+  address, so a peer that has never seen a revocation and one that has agree
+  on its key without talking to each other. A change to the canonical encoding
+  changes every address, which is why the encoding is pinned by a fixture both
+  trees check — a change breaks both deliberately rather than silently.
+- **Forward-engineering, not obligation.** When a deployment exists and the
+  record's shape must change under a fleet, the shape change gets a **new
+  kind id** and the rollout is chosen then, by the RFC that introduces it. This
+  amendment specifies no window because there is nothing to roll out to.
+
+## 13. Implicit Assumptions Audit
+
+| Assumption                                                          | Where it is relied on                       | If it is false                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------- |
+| The writer is authenticated to the peer by the mission key          | D1, D9, R8                                  | any peer can write a revocation row and revoke anything                    |
+| Only the writer writes rows in the registry's synced file           | D1, D9                                      | the signature is no defence at all: a self-signed record verifies          |
+| `revocation_events` stays `APPEND ONLY`                             | R13a, D4                                    | a replicated delete resurrects a revoked capability                        |
+| `identity_dids_equal_checked` can compare the two DIDs it is given  | R1                                          | the comparison refuses rather than answering `false` — which is the intent |
+| The record's canonical encoding is the one both trees compute       | R6, the fixture                             | a peer computes a different address and refuses a genuine revocation       |
+| The peer's clock is not needed for any apply or read decision       | R7, R8, RFC-0977's determinism requirements | the apply stops being deterministic across peers                           |
+| The writer's clock is good enough to evaluate a delegation's expiry | R3, D7                                      | an expired delegation is accepted, or a live one refused                   |
+
+## 14. Security Considerations
+
+- **Consensus attacks:** none — no operation here is consensus-critical.
+- **Economic exploits:** a revocation denies a capability, and the settlement
+  of a revoked capability is RFC-0959's business, not this amendment's.
+- **Proof forgery:** the revocation record's signature covers its content
+  address; forging one requires writing a row, which is the writer's authority
+  (D1).
+- **Replay attacks:** a replayed revocation is a no-op (R11). The content
+  address makes a replay recognisable without a clock.
+- **Determinism violations:** no wall clock enters the apply path or the read
+  predicate. `revoked_at_millis_unix` is informational and orders nothing.
+- **Denial of service:** **unbounded** — nothing bounds the number of
+  revocation rows, the per-peer rate, or the record size (D6). Stated as an
+  open gap rather than assumed away.
+
+## 15. Test Vectors
+
+- **TV-0957-A2-1 — the fixture.** One signed revocation record is committed as
+  bytes at `tests/fixtures/revocation_tv_0957a2.hex`, and both trees check it:
+  this tree asserts the bytes are what a signed record encodes to, and the
+  substrate asserts its copy is the bytes the shared crate publishes, that a
+  row carrying them is accepted, and that a tampered copy is refused.
+- **TV-0957-A2-2 — a stranger's revoke is refused.**
+  `crates/octo-ident-storage/tests/revocation_proofs.rs:961` and
+  `crates/octo-ident-storage/src/holder_registry.rs:733`.
+- **TV-0957-A2-3 — a duplicate apply is a no-op.** Implemented at
+  `crates/octo-ident-storage/src/holder_registry.rs:490-506`.
+- **Not yet written:** a vector for the append-only refusal of a replicated
+  delete (R13a), and one for attribution withheld on a non-verifying signature
+  (R7). Both belong to the missions in §10.
+
+## 16. Related RFCs
+
+- RFC-0957-A1 — the holder registry this amends.
+- RFC-0977 — the propagation model; this amendment is one side of its
+  Amendments 1, 2 and 5.
+- RFC-0978 — the replicated apply contract; R18 and R12.
+- RFC-0862 — Stoolap Data Sync Protocol; the row channel.
+- RFC-0873 — DID string forms; F2 and F4.
+- RFC-0965 — the capability extension format; amended by R10.
+- RFC-0126 — the canonical encoding scheme.
+- RFC-0959 — the settlement of a revoked capability, out of scope here.

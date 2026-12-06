@@ -19,6 +19,13 @@ Open. Created by RFC-0957-A2's **Condition 2** when that RFC was accepted on
 2026-12-06. This is not a defect found in review; it is work the accepted
 amendment names as owed.
 
+**Its sibling dependency has landed (2026-12-06).** The `RevocationAuthority`
+caveat and its `0x1A` discriminator exist, AC12 is checked, and that mission is
+closed and archived. **What is left here is the evaluator for a variant that
+already ships**, plus the issuer column — and the variant's shipping without an
+evaluator is what makes this mission's ordering safe: `CaveatRefusal::EvaluatorNotFound`
+refuses it fail-closed in the meantime.
+
 ## The gap
 
 RFC-0957-A2's R2 lets an **issuer** revoke a capability it minted, and R3 lets a
@@ -79,11 +86,13 @@ must not discover the answer by breaking a fixture.
 mission must use the millisecond caveat and say which of the two it is reading —
 and D7's question about where the clock may live applies to whichever it chooses.
 
-**The caveat this mission evaluates is created by a sibling mission.**
-`RevocationAuthority` and its `0x1A` discriminator belong to
-`the-delegate-caveat-and-its-discriminator-are-not-written`, which also records
-that shipping the variant without an evaluator fails closed. This mission depends
-on that one landing first.
+**The caveat this mission evaluates was created by a sibling mission, and it has
+landed.** `RevocationAuthority` and its `0x1A` discriminator were owned by
+`the-delegate-caveat-and-its-discriminator`, now closed and archived under that
+name; its former slug is recorded in `missions/slug-redirects.md`. That mission
+also recorded that shipping the variant without an evaluator fails closed, which
+is the property this mission's work will replace with a real evaluation. **This
+mission no longer waits on it.**
 
 1. Add the **issuer** column the registry needs to evaluate R2, and state what
    it holds and who may write it. D9 records that holder-row provenance is not
@@ -91,9 +100,9 @@ on that one landing first.
    same scrutiny: an attacker who can insert a holder row with an issuer of their
    choosing would be authorised by R2 to revoke that capability.
 2. Implement **caveat evaluation** for R3 against the `RevocationAuthority`
-   caveat that mission `the-delegate-caveat-and-its-discriminator-are-not-written`
-   creates. That mission owns the variant and its discriminator; this one owns
-   evaluating it.
+   caveat that mission `the-delegate-caveat-and-its-discriminator` created.
+   That mission owned the variant and its discriminator, and is closed; this one
+   owns evaluating it.
 3. Decide what R4a does once R2 and R3 are evaluable. R4a's refusal is a
    consequence of unevaluability, not a permanent design choice, and the rule
    must say which branch it still refuses and why.

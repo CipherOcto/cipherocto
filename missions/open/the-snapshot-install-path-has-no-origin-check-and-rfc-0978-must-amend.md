@@ -16,7 +16,11 @@ metadata:
 ## Status
 
 Open. Created 2026-12-06 from RFC-0957-A2's AC10 scoping, when the snapshot
-route's exposure turned out to be demonstrable rather than arguable. **The
+route's exposure turned out to be demonstrable rather than arguable. **This
+mission owns the decisions the sibling mission
+`the-snapshot-route-to-a-revocation-row-is-uncovered` records as its items 4 and
+5** — what a peer-bound install must refuse, and how a set is authenticated — so
+that one gap has one owner; the sibling keeps the evidence. **The
 exposure is latent, not live**: no code outside tests installs a snapshot, so no
 capability can be denied by this route today. **The actionable finding is the
 ordering — the install path must gain an origin check before snapshot catch-up is

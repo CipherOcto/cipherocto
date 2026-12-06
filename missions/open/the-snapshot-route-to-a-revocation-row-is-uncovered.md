@@ -251,10 +251,17 @@ than assumed either way, and closing it is item 5.
    refuse.** The WAL path's `apply_wal_entry_from` refuses by default with
    `PeerBindingUnsupported`; the snapshot path needs the same shape, and what it
    must refuse is a question for RFC-0978, not for this crate.
+   **OWNED BY THE SIBLING MISSION**
+   `the-snapshot-install-path-has-no-origin-check-and-rfc-0978-must-amend`, which
+   was created from this finding and carries the decision, the RFC-0978 amendment
+   and the ordering rule. **This mission keeps the evidence; it does not own the
+   decision**, so the work is not done twice.
 5. **NEW, and more urgent: decide how a snapshot set is AUTHENTICATED.** Item 4
    binds a set to a peer; this asks how a reader knows the bytes are the
    writer's at all. The WAL path has R15's keyed integrity check. The snapshot
    path has an unkeyed CRC32, which is a checksum and not a MAC.
+   **Also owned by the sibling mission**, which is where the authentication
+   design, the `writer_epoch` question and the ordering constraint are stated.
 
 ## Acceptance
 
@@ -264,7 +271,8 @@ than assumed either way, and closing it is item 5.
 - A snapshot can neither remove nor shadow a revocation row the reader already
   holds. **MET** — demonstrated on the real DDL, `APPEND ONLY` included.
 - A snapshot set is authenticated as the writer's. **NOT MET** — the check is an
-  unkeyed CRC32, and a set from a foreign mission installs.
+  unkeyed CRC32, and a set from a foreign mission installs. **Owned by the
+  sibling mission**, whose acceptance states it as the refusal it must produce.
 - D12 is discharged, or re-recorded with the remaining exposure stated.
 - AC10 is checked.
 
@@ -274,3 +282,7 @@ than assumed either way, and closing it is item 5.
 - RFC-0978 — R12 (the append-only refusal) and R13 (the snapshot install path)
 - `crates/octo-ident-storage/tests/revocation_proofs.rs` — the blocked vector under
   `TODO(mission 0977b)`
+- The sibling mission
+  `the-snapshot-install-path-has-no-origin-check-and-rfc-0978-must-amend` — **the
+  owner of this mission's items 4 and 5**, created from the finding recorded in
+  §"The install path has NO origin authentication" above

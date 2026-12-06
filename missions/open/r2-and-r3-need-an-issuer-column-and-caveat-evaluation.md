@@ -31,7 +31,59 @@ The cost is recorded as **D3**: R1 is left as the only revoke path, so a stolen
 **holder** key is a permanent registry-wide weapon with no compensating issuer
 path. That is the same exposure as D8, reached from the other side.
 
-## What this mission must do
+## Scoped against the tree — what adding the issuer column actually entails
+
+`HolderRecord` (`crates/octo-cap-macaroon/src/holder_record.rs:31-74`) has
+`cap_root_hash`, `kind`, `holder_did`, `holder_pub`, `audience_did`,
+`caveats_canonical`, `ask_id`, `mint_at_millis_unix` and `ttl_millis_unix` — and
+**no issuer field**. The `holder_registry` table
+(`crates/octo-ident-storage/migrations/v001__create_holder_registry.sql:32-42`)
+has the same nine columns and **no issuer column**. The premise is confirmed:
+nothing in the registry names who minted a capability, and `cap_root_hash` is a
+hash of the credential, so the issuer is not recoverable from it. A new column is
+required; it cannot be derived.
+
+Four things follow that the RFC does not say:
+
+**1. The issuer must be captured at mint time, which makes this a mint-path
+change and not only a schema change.** Nothing writes an issuer today, so the
+path that inserts a holder row must start supplying one. That path's provenance is
+exactly what D9 records as unconstrained — an attacker who can insert a holder row
+with an `issuer_did` of their choosing would be authorised by R2 to revoke that
+capability. **The issuer column therefore widens D9's exposure rather than
+narrowing it, and D9 has to be re-examined in the same change.** An issuer column
+written on trust is worse than no issuer column, because it manufactures
+authority that R1 does not check.
+
+**2. `holder_registry` is declared `APPEND ONLY`, so the column cannot be added
+casually.** The table carries `) APPEND ONLY;` at
+`v001__create_holder_registry.sql:42`, and RFC-0978's R12 makes an append-only
+table refuse a replicated `DELETE`, `TRUNCATE` and `DROP`. This mission must say
+how the new shape is reached — whether a local migration may rebuild the table,
+and what the replicated path does with a shape change — rather than assuming an
+`ALTER TABLE ADD COLUMN` is available. The tree is pre-production, so the answer
+is a clean break, but the migration mechanism still has to be stated.
+
+**3. Adding a field to `HolderRecord` changes its serialization.** The struct
+derives `Serialize`/`Deserialize`, and the `holder_pub` comment
+(`holder_record.rs:47-53`) records that field types were once changed precisely
+because they altered the gossip bytes. This mission must state whether the
+`HolderRecord` encoding is on any wire or fixture, and if it is, whether the
+change is a clean break under BLUEPRINT §Compatibility or needs a new shape. It
+must not discover the answer by breaking a fixture.
+
+**4. There are two expiry caveats, and R3 needs the right one.**
+`HolderRecord::ttl_millis_unix` documents that it "MUST match the credential's
+`Caveat::BeforeMillis(u64)` caveat", while the `Caveat` enum also carries
+`Before(UnixTimeSecs)`. R3's `expires_at_unix_ms` is millisecond-based, so this
+mission must use the millisecond caveat and say which of the two it is reading —
+and D7's question about where the clock may live applies to whichever it chooses.
+
+**The caveat this mission evaluates is created by a sibling mission.**
+`RevocationAuthority` and its `0x1A` discriminator belong to
+`the-delegate-caveat-and-its-discriminator-are-not-written`, which also records
+that shipping the variant without an evaluator fails closed. This mission depends
+on that one landing first.
 
 1. Add the **issuer** column the registry needs to evaluate R2, and state what
    it holds and who may write it. D9 records that holder-row provenance is not

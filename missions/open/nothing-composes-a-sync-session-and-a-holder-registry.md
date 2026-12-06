@@ -83,6 +83,36 @@ Three decisions sit behind the one call, and none is a mission-level choice:
 - The advertisement record is persisted, so a restart does not deny every
   capability verification until the node hears from the writer again.
 
+## Relationship to `the-revocation-row-channel-has-no-composition-root`
+
+**This mission and `the-revocation-row-channel-has-no-composition-root` name the
+same missing thing: one composition root that opens the registry's file with the
+sync.** They were written a day apart from different directions — this one from
+mission `0977c`'s freshness gate, that one from RFC-0957-A2's Condition 2 — and
+neither referenced the other. The overlap is exact at the seam both name:
+`octo-sync` is a dev-dependency of `octo-ident-storage`, nothing constructs the
+session outside a test, and RFC-0977's Rule F7 is violated by every node that
+answers.
+
+**They are two views of one root, not two roots.** This mission's emphasis is the
+**freshness source** — `for_session`, the persisted advertisement path, and the
+fail-open default that is right for a node that replicates nothing and wrong for
+a node that does. The other mission's emphasis is **revocation delivery** — AC1
+measured against RFC-0957-A1's G4 window, and R16 becoming enforceable. A single
+composition root satisfies both, and **landing two roots is the failure mode**:
+each would carry its own idea of which node kinds replicate, and the second
+would silently reopen the fail-open decision the first had settled.
+
+**Whoever lands first owns both.** If this mission lands, it must also satisfy
+the other mission's acceptance criteria — a revocation committed on node A
+reaches node B within the G4 window, B's holder record carries no revocation
+state, and a node that cannot sync refuses authoritative answers — and the other
+mission should then record that its criteria are met by that root rather than
+build a second. If the other mission lands first, the same applies in reverse:
+this mission's criteria about the advertisement path and the fail-open rule must
+be discharged there. **Neither mission is complete on its own terms while the
+other's criteria are unchecked.**
+
 ## Why this is filed rather than attempted
 
 Wiring it means choosing a crate to own both halves, which is a Layer C

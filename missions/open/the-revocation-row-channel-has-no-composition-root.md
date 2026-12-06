@@ -62,6 +62,35 @@ root appeared, and the requirement has to survive its own discharge.
 - A node that cannot sync refuses to serve authoritative answers.
 - AC1 and AC7 are both checked, with the measurement recorded.
 
+## Relationship to `nothing-composes-a-sync-session-and-a-holder-registry`
+
+**This mission and `nothing-composes-a-sync-session-and-a-holder-registry` name
+the same missing thing: one composition root that opens the registry's file with
+the sync.** They were written a day apart from different directions — that one
+from mission `0977c`'s freshness gate on 2026-12-05, this one from RFC-0957-A2's
+Condition 2 on 2026-12-06 — and neither referenced the other. The overlap is
+exact at the seam both name: `octo-sync` is a dev-dependency of
+`octo-ident-storage` (`crates/octo-ident-storage/Cargo.toml:72`, under
+`[dev-dependencies]` which starts at `:65`), nothing constructs the session
+outside a test, and RFC-0977's Rule F7 is violated by every node that answers.
+
+**They are two views of one root, not two roots.** This mission's emphasis is
+**revocation delivery** — AC1 measured against RFC-0957-A1's G4 window, and R16
+becoming enforceable. That mission's emphasis is the **freshness source** —
+`for_session`, the persisted advertisement path, and the fail-open default that
+is right for a node that replicates nothing and wrong for a node that does. A
+single composition root satisfies both, and **landing two roots is the failure
+mode**: each would carry its own idea of which node kinds replicate, and the
+second would silently reopen the fail-open decision the first had settled.
+
+**Whoever lands first owns both.** If this mission lands, it must also discharge
+that mission's criteria — the advertisement record is persisted so a restart does
+not deny every capability verification, and the fail-open rule is stated at the
+composition root rather than in prose — and that mission should then record that
+its criteria are met by this root rather than build a second. If it lands first,
+the same applies in reverse. **Neither mission is complete on its own terms
+while the other's criteria are unchecked.**
+
 ## References
 
 - RFC-0957-A2 §3.5 (R14, R16), §4 (D11), §5 (AC1, AC6, AC7), §10 Condition 2

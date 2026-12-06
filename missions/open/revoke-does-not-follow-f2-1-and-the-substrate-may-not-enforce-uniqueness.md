@@ -115,7 +115,18 @@ withdraws any claim that the constraint is enforced.
    a conflict-tolerant insert the parser may reject.
 3. If it **is** enforced, make the second revoke reuse the first row's timestamp
    and signature so the write is byte-identical, per F2.1.
-4. Either way, stop recognising a duplicate by matching the error **text**.
+4. ~~Either way, stop recognising a duplicate by matching the error **text**.~~
+   **DONE 2026-12-06.** `revoke()` now matches
+   `octo_storage_core::stoolap::Error::UniqueConstraint { index, .. }` **by
+   variant and by index name** (`UNIQUE_REVOCATION_INDEX`), instead of scanning
+   the formatted message for `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey`. The
+   text match swallowed a violation of **any** uniqueness constraint as a
+   successful no-op; the variant match makes the no-op mean what it says.
+   **A primary-key collision is deliberately NOT treated as a no-op**, because
+   `event_id` is the content address and a PK collision would mean the same
+   revocation was written twice under one key — the defect R11 is about, and
+   the one case that must not be masked. All 22 `revocation_proofs` vectors
+   still pass, including `tv_0977_7`.
 5. Re-state D6's per-capability half and R11's demonstrated-behaviour claim
    against the answer.
 

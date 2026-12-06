@@ -81,6 +81,15 @@ const INSERT_REVOCATION_SQL: &str = "INSERT INTO revocation_events \
       revoked_at_millis_unix, signature) \
      VALUES (?, ?, ?, ?, ?, ?)";
 
+/// The unique index that enforces one revocation per capability.
+///
+/// Declared by `migrations/v002__create_revocation_events.sql` as
+/// `CREATE UNIQUE INDEX idx_unique_revocation_cap ON revocation_events(cap_root_hash)`.
+/// `revoke()` matches a collision on **this** index by name, so a violation of
+/// any other constraint surfaces as an error instead of being swallowed as a
+/// successful no-op.
+const UNIQUE_REVOCATION_INDEX: &str = "idx_unique_revocation_cap";
+
 /// Parameter tuple for `INSERT_REVOCATION_SQL` (6 columns).
 type RevocationParams = (Vec<u8>, Vec<u8>, String, Vec<u8>, i64, Vec<u8>);
 
@@ -489,21 +498,32 @@ impl HolderRegistry for StoolapHolderRegistry {
         );
         match self.db.execute(INSERT_REVOCATION_SQL, params) {
             Ok(_) => Ok(()),
-            Err(e) => {
-                // A duplicate key is a **no-op**, not an error: the same
-                // revocation written twice leaves one row, the state
-                // unchanged, and no error (Rule R11).
-                let msg = format!("{e}");
-                if msg.contains("UNIQUE")
-                    || msg.contains("unique")
-                    || msg.contains("PRIMARY")
-                    || msg.contains("PrimaryKey")
-                {
-                    Ok(())
-                } else {
-                    Err(RegistryError::Storage(format!("revoke: {msg}")))
-                }
+            // The per-capability bound fired: `UNIQUE(cap_root_hash)` refused a
+            // second revocation of the same capability. The substrate reports it
+            // as a **structured** `UniqueConstraint` naming the index, so it is
+            // matched by variant and by index name — never by scanning the
+            // error's text.
+            //
+            // This used to match `UNIQUE` / `unique` / `PRIMARY` / `PrimaryKey`
+            // in the formatted message, which swallowed a violation of **any**
+            // uniqueness constraint the same way: a constraint on another column
+            // or another index would have been reported to the caller as a
+            // successful no-op. Matching the variant and the index is what makes
+            // the no-op mean what it says.
+            //
+            // **A primary-key collision is deliberately NOT treated as a no-op.**
+            // `event_id` is the content address, so a PK collision would mean the
+            // same revocation was written twice under one key — which
+            // `tests/substrate_uniqueness_behaviour.rs` shows the substrate does
+            // not currently enforce through this path, and which is exactly the
+            // defect RFC-0957-A2's R11 is about. Masking it would hide the one
+            // case that must be seen.
+            Err(octo_storage_core::stoolap::Error::UniqueConstraint { index, .. })
+                if index == UNIQUE_REVOCATION_INDEX =>
+            {
+                Ok(())
             }
+            Err(e) => Err(RegistryError::Storage(format!("revoke: {e}"))),
         }
     }
 

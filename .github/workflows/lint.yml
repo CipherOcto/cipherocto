@@ -114,7 +114,21 @@ jobs:
           fi
 
       - name: Run Prettier
-        run: prettier --check . || true
+        # Not a gate, and the backlog is now **measured**: 384 files, on run
+        # 47590682585. That is not a number to clear by reformatting the tree in
+        # one commit — the list includes RFCs, workflow files, JSON fixtures and
+        # checked-in skill files, and reformatting them is a change with its own
+        # review. It is a number to baseline. See mission
+        # `the-lint-jobs-prettier-step-swallows-384-files`.
+        #
+        # What changed is that the outcome is written into the job summary, so a
+        # reader sees the state instead of a green step.
+        run: |
+          if prettier --check .; then
+            echo "prettier: clean" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "prettier: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # RFC specification lints.
       #
@@ -354,6 +368,9 @@ jobs:
         run: python3 scripts/lint-sync-allowlist.py
 
       - name: Run Python format checks
+        # Neither of these has a measured backlog. They are left as they are
+        # rather than changed for symmetry: a step that reports an outcome it
+        # has never produced is the same defect in a new shape.
         run: |
           black --check . || true
           flake8 . || true

@@ -393,7 +393,14 @@ fn elect_dao(
         return Err(CoordinatorError::NoCandidates);
     }
     let tally = count_ballots(eligible_ballots);
-    // Stake-weighted tally: sum of stake per candidate.
+    // Per-candidate **ballot counts**, restricted to candidates that hold stake.
+    //
+    // This is not a stake-weighted tally, and it cannot be one from these
+    // inputs: `StakeEntry` is keyed by candidate, so the voter's stake — the
+    // weight a stake-weighted vote would need — is not present anywhere in
+    // `elect_coordinator`'s arguments. An earlier comment here called this
+    // "sum of stake per candidate", which described a value this expression
+    // does not compute.
     let mut weighted: Vec<(CoordinatorId, u64)> = stakes
         .iter()
         .map(|s| {
@@ -406,7 +413,10 @@ fn elect_dao(
             (s.coordinator, weight)
         })
         .collect();
-    // Sort by (stake, lex) for determinism.
+    // Sort by (ballot count, lex) for determinism. Stake does not participate,
+    // so `.first()` below is the candidate with the most **ballots** among
+    // those that hold stake — which need not be the top-stake candidate. An
+    // earlier comment here said the sort was by stake.
     weighted.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
     let absolute_majority = total_stake / 2 + 1;
@@ -414,8 +424,24 @@ fn elect_dao(
     let election_id = compute_election_id(&mission_id, election_epoch, 0x00);
 
     // Majority winner?
-    if let Some((winner, stake_weight)) = weighted.first() {
-        if *stake_weight >= absolute_majority {
+    //
+    // **This comparison mixes units, and the defect is unresolved.** The left
+    // side is a ballot count and the right side is half the total stake, so the
+    // test fires when a candidate's ballots reach `total_stake / 2 + 1` — and
+    // nothing in this function enforces `DAO_STAKE_THRESHOLD`, so the caller's
+    // stakes are taken verbatim and a large election reaches it. When it fires
+    // it elects the ballot-count leader, which the RFC's own table says should
+    // not change the winner.
+    //
+    // Which rule this branch is meant to implement is a governance question —
+    // RFC-0855p-b's authority scope says a vote is weighted by stake, while its
+    // election table says top-stake wins either way — and no canonical vector
+    // reaches this branch. See mission
+    // `elect-dao-compares-a-ballot-count-against-a-stake-total`. The behaviour
+    // is left exactly as it was; what changed is that it no longer claims to be
+    // something it is not.
+    if let Some((winner, ballot_count)) = weighted.first() {
+        if *ballot_count >= absolute_majority {
             return Ok(ElectionTally {
                 election_id,
                 scope: mission_scope(&mission_id),
@@ -424,7 +450,7 @@ fn elect_dao(
                 governance_model: GovernanceModel::Dao.discriminant(),
                 ballots: ballots_to_vec(eligible_ballots),
                 winner: *winner,
-                votes_received: *stake_weight,
+                votes_received: *ballot_count,
                 votes_total,
             });
         }

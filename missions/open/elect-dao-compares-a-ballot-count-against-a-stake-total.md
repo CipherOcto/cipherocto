@@ -19,6 +19,21 @@ Open. Found while preparing to build a reputation-weighted election on the
 coordinator substrate, on the question of what an existing weighted election
 actually weights.
 
+**Partly landed (2026-12-05): the false comments are corrected, the behaviour is
+not.** `elect_dao` no longer claims that `weighted` is a stake-weighted tally,
+that its sort is by stake, or that the value it tests against a stake threshold
+is a stake weight — it is named `ballot_count` and the sort comment says
+ballots. The branch itself is **unchanged**, and the unit mismatch is now
+described at the site rather than only here. Item 1 below is a governance
+decision and was not made.
+
+**One acceptance criterion was already met and the mission implied otherwise.**
+`votes_received` and `votes_total` are **ballot counts on both DAO return
+paths** — the majority path returns the leader's ballot count against
+`total_ballots`, and the fallback path looks the winner's count up the same way.
+They are in the same unit already; what is missing is a test that says so. The
+defect is the branch **condition**, not the reported units.
+
 ## The finding
 
 `elect_dao` in `crates/octo-coordinator-types/src/election.rs` decides an

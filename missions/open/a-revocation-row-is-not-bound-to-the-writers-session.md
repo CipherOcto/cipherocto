@@ -62,14 +62,24 @@ already applied for that epoch**". A relaying peer therefore cannot inject
 _new_ content under another peer's epoch — it can only re-send what the reader
 already holds.
 
-The exposure is the other half: RFC-0978's own closure note (`:2318`) says
-"**The peer that first delivers a writer's entries is the one that establishes
-it**". An establishing peer can install arbitrary entries as that writer's
-facts, because R24 checks only that the delivering peer owns the epoch. **So the
-threat is not "any mission member able to relay for a writer"; it is "any
-mission member able to reach the reader first".** That is a sharper statement,
-and it changes what an amendment has to prevent: not relay forgery, but a
-non-writer establishing a writer's epoch.
+The exposure is the other half: **the peer that first delivers a writer's
+entries is the one that establishes it**. `octo-sync/src/session.rs` states
+exactly that, and the binding is **enforced rather than merely required** —
+`tv_0978_30_an_entry_from_another_peer_is_refused` refuses an entry from a peer
+that did not establish the writer, and
+`tv_0978_31_a_relay_of_the_same_entry_is_allowed` shows a relay of the same
+content is not a forgery. An establishing peer can install arbitrary entries as
+that writer's facts, because R24 checks only that the delivering peer owns the
+epoch. **So the threat is not "any mission member able to relay for a writer";
+it is "any mission member able to reach the reader first".** That is a sharper
+statement, and it changes what an amendment has to prevent: not relay forgery,
+but a non-writer establishing a writer's epoch.
+
+**An earlier version of this finding attributed that sentence to RFC-0978's
+closure note at `:2318`, and that line holds no such sentence** — line 2318 of
+that file is inside the R6 row of its landed-requirements table. The claim
+stands on `session.rs` and on the two executed vectors, and the attribution is
+corrected so nobody re-cites a line that does not say it.
 
 **3. RFC-0862's key scope is not merely unsettled — one of its two statements is
 false, and the contradiction is checkable.** `:303` gives the derivation

@@ -1001,6 +1001,67 @@ fn tv_0977_7_the_same_revocation_written_twice_is_one_row() {
     assert_eq!(writer.event_row_count(), 1, "one row");
 }
 
+/// **A second, different revocation of the same capability is a conflict, not
+/// a no-op.**
+///
+/// The unique index `idx_unique_revocation_cap` bounds one row per
+/// `cap_root_hash`, so the substrate refuses the second write either way. What
+/// differs is what the registry *reports*:
+///
+/// * the **same** record written twice is idempotent — Rule R11, one row, no
+///   error (proved by TV-0977-7 above);
+/// * a **different** record for the same capability is "a violation rather than
+///   a no-op" (RFC-0977 Rule F2.1), and RFC-0978 Rule R9 requires **key
+///   conflict** among the distinguishable causes the error surface carries.
+///
+/// Before the read-back, this arm returned `Ok(())` for both, so a violation
+/// was reported to the caller as a success. That is the defect F2.1 names, and
+/// it is invisible from the row count — which is why this proof asserts on the
+/// returned error and not on the table.
+#[test]
+fn a_different_revocation_of_the_same_capability_is_a_key_conflict() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
+    let holder = holder_with_canonical_did(12);
+    writer
+        .registry
+        .insert(holder.clone())
+        .expect("the holder row is written");
+
+    // The first revocation lands.
+    let first = signed_revocation(&holder, 12, NOW_MILLIS);
+    writer
+        .registry
+        .revoke(&first)
+        .expect("the first revocation is written");
+
+    // The same authority, over the same capability, at a **different** instant.
+    // The authority check passes and the record checks out; only the content
+    // address differs, so this is the case the no-op must not swallow.
+    let second = signed_revocation(&holder, 12, NOW_MILLIS + 1_000);
+    assert_ne!(
+        first.content_address(),
+        second.content_address(),
+        "the fixture must actually differ, or this proof proves nothing"
+    );
+    let refused = writer.registry.revoke(&second);
+    assert!(
+        matches!(refused, Err(RegistryError::RevocationKeyConflict(_))),
+        "a different revocation of the same capability is a key conflict, got: {refused:?}"
+    );
+
+    // The conflict wrote nothing: the first row is the only row, and the
+    // capability is still revoked.
+    assert_eq!(writer.event_row_count(), 1, "the conflict wrote no row");
+    assert!(
+        writer
+            .registry
+            .is_revoked(&holder.cap_root_hash)
+            .expect("the writer answers"),
+        "the capability is still revoked"
+    );
+}
+
 // ── TV-0977-8: the drift proof ──────────────────────────────────────────────
 
 /// **TV-0977-8.** A peer whose schema does not match aborts the apply with

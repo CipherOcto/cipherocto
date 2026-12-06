@@ -521,7 +521,56 @@ impl HolderRegistry for StoolapHolderRegistry {
             Err(octo_storage_core::stoolap::Error::UniqueConstraint { index, .. })
                 if index == UNIQUE_REVOCATION_INDEX =>
             {
-                Ok(())
+                // The per-capability bound fired. **Two very different things
+                // reach here, and R9 requires them told apart.**
+                //
+                // * **The same revocation applied twice.** The record is the
+                //   same, so its content address is the same `event_id` the row
+                //   already holds. RFC-0977's Rule R11 makes this a no-op: one
+                //   row, state unchanged, no error.
+                //
+                // * **A different revocation of the same capability.** RFC-0977's
+                //   Rule F2.1 calls this "a **violation** rather than a no-op",
+                //   and RFC-0978's Rule R9 requires **key conflict** among the
+                //   distinguishable causes the error surface MUST carry.
+                //
+                // Returning `Ok(())` for both — which is what this arm did
+                // before — reports a violation as a success, and that is the
+                // defect F2.1 names. So the existing row's `event_id` is read
+                // back and compared: equal means idempotent, different means
+                // conflict.
+                let existing = self
+                    .db
+                    .query(
+                        "SELECT event_id FROM revocation_events WHERE cap_root_hash = ?",
+                        (event.cap_root_hash.to_vec(),),
+                    )
+                    .map_err(|e| RegistryError::Storage(format!("revoke conflict read: {e}")))?;
+                let existing_id = existing
+                    .into_iter()
+                    .next()
+                    .and_then(std::result::Result::ok)
+                    .and_then(|row| row.get::<Vec<u8>>(0).ok());
+
+                match existing_id {
+                    Some(id) if id == event.event_id.as_bytes().to_vec() => Ok(()),
+                    Some(id) => Err(RegistryError::RevocationKeyConflict(format!(
+                        "a revocation with a different event_id already holds this \
+                         capability ({} bytes, first byte {:#04x}); the record offered \
+                         a different content address",
+                        id.len(),
+                        id.first().copied().unwrap_or_default()
+                    ))),
+                    // The index refused a row that a read cannot find, so the
+                    // two disagree. That is not a no-op and not a conflict — it
+                    // is a state the substrate should not be in, and it must
+                    // surface rather than be guessed at.
+                    None => Err(RegistryError::Storage(
+                        "revoke: the unique index refused the row, but no row for \
+                         this capability can be read back"
+                            .to_owned(),
+                    )),
+                }
             }
             Err(e) => Err(RegistryError::Storage(format!("revoke: {e}"))),
         }

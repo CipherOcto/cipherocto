@@ -16,8 +16,10 @@ metadata:
 ## Status
 
 Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
-2026-12-06. **The substrate question must be settled before any fix is chosen** —
-the right fix depends on an answer this tree cannot give.
+2026-12-06. **The substrate question had to be settled before any fix was
+chosen** — and it has been, by executing against the pinned engine rather than
+by reading it. Two of the three halves of the divergence are now closed; the
+**reuse** half is still open and is what keeps this mission open.
 
 ## The gap
 
@@ -29,11 +31,13 @@ row's `revoked_at_millis_unix` and its signature so the second write is
 would carry a different wall clock, hash to a different address, and collide with
 the uniqueness constraint as a **violation** rather than a no-op".
 
-**The code does neither.** `crates/octo-ident-storage/src/holder_registry.rs:490-506`
-takes the record from the caller, never reads an existing row to reuse its
-timestamp or signature, issues a plain `INSERT`, and swallows any error whose text
-contains `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey` — which hides a violation of
-**any** uniqueness constraint the same way.
+**The code did neither.** `revoke()` in
+`crates/octo-ident-storage/src/holder_registry.rs` took the record from the
+caller, never read an existing row to reuse its timestamp or signature, issued a
+plain `INSERT`, and swallowed any error whose text contained
+`UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey` — which hid a violation of **any**
+uniqueness constraint the same way. The text match and the silence are both
+fixed; see §The no-op and the violation are now told apart.
 
 ## The substrate question is SETTLED (2026-12-06) — it was answerable here all along
 
@@ -114,7 +118,11 @@ withdraws any claim that the constraint is enforced.
    cannot produce a second row — a select-then-write like `octo-reputation`'s, not
    a conflict-tolerant insert the parser may reject.
 3. If it **is** enforced, make the second revoke reuse the first row's timestamp
-   and signature so the write is byte-identical, per F2.1.
+   and signature so the write is byte-identical, per F2.1. **STILL OPEN.** The
+   reuse is the half this mission has not done. The conflict-tolerant insert
+   F2.1 mandates still cannot be written either, because `ON CONFLICT` does not
+   parse on the pinned engine; `ON DUPLICATE KEY UPDATE` does, and select-then-
+   write is the other form available.
 4. ~~Either way, stop recognising a duplicate by matching the error **text**.~~
    **DONE 2026-12-06.** `revoke()` now matches
    `octo_storage_core::stoolap::Error::UniqueConstraint { index, .. }` **by
@@ -128,7 +136,39 @@ withdraws any claim that the constraint is enforced.
    the one case that must not be masked. All 22 `revocation_proofs` vectors
    still pass, including `tv_0977_7`.
 5. Re-state D6's per-capability half and R11's demonstrated-behaviour claim
-   against the answer.
+   against the answer. **STILL OPEN**, and it is a text change in an Accepted
+   RFC, so it belongs with the RFC's own amendment rather than here.
+
+## The no-op and the violation are now told apart (2026-12-06)
+
+**The reporting half of R11a is implemented at the writer.** On a unique-index
+collision, `revoke()` reads the existing row's `event_id` back and compares it
+with the one being written:
+
+- **Equal** — the byte-identical replay that F2.1's reuse is meant to produce.
+  One row, state unchanged, **no error** (R11). Proved by `tv_0977_7`.
+- **Different** — a second revocation with a different content address. Returned
+  as the new `RegistryError::RevocationKeyConflict`, and **no row is written**.
+  Proved by `a_different_revocation_of_the_same_capability_is_a_key_conflict`.
+
+**This implements R11a rather than amending it.** R11a already says: "R11a's
+no-op applies to the byte-identical replay that F2.1's reuse produces; **it does
+not license silence about a conflicting row**", and it names **key conflict** as
+a cause the error surface MUST carry, per RFC-0978's Rule R9. The variant is
+separate from `Storage` precisely so a caller does not have to parse a string to
+tell the two apart.
+
+**The new proof was mutation-checked.** With the conflict arm weakened back to
+the pre-fix `Ok(())`, the proof fails with `got: Ok(())`; with the arm restored
+it passes. A gate that cannot fail is not a gate, and this one can.
+
+**One consequence is recorded now, because it decides where the proof must
+live.** If the **reuse** half (item 3) is implemented, a second revoke becomes
+byte-identical to the first and reaches the **no-op** arm, so the writer's
+conflict arm stops being reachable — and the conflict cause must then be carried
+by the **peer apply path**, which is where R11a locates it ("at a peer, a key
+conflict is reported, not silent"). Otherwise implementing the reuse would
+quietly turn this proof into a gate that cannot fail.
 
 ## Acceptance
 
@@ -138,6 +178,11 @@ withdraws any claim that the constraint is enforced.
   refusal as a no-op by matching error text, and must not report success for a
   write that did not happen.
 - A duplicate `event_id` leaves one row, the state unchanged, and no error.
+  **MET** — `tv_0977_7`, and the equal-arm of the read-back.
+- A **different** revocation of the same capability is reported as a key
+  conflict, writes no row, and leaves the first row standing. **MET** —
+  `a_different_revocation_of_the_same_capability_is_a_key_conflict`, which is
+  mutation-checked.
 - No code path recognises a duplicate by matching error text.
 - AC8 and TV-0957-A2-3 are checked.
 - D6's per-capability half is restated against the settled answer.
@@ -146,7 +191,8 @@ withdraws any claim that the constraint is enforced.
 
 - RFC-0957-A2 §3.4 (R11, R11a), §4 (D5, D6), §5 (AC8), §13, §15
 - RFC-0977 — Rule F2.1, and the `UNIQUE(cap_root_hash)` requirement
-- `crates/octo-ident-storage/src/holder_registry.rs:490-506` — the error-text match
+- `crates/octo-ident-storage/src/holder_registry.rs` — `revoke()`, the
+  unique-index arm, and the read-back that tells the two collisions apart
 - `crates/octo-ident-storage/migrations/v002__create_revocation_events.sql` — the
   unique index whose enforcement is in question
 - The sibling mission

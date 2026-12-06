@@ -68,6 +68,20 @@ pub enum RegistryError {
     /// was written (RFC-0957-A2 Rule R4).
     #[error("the revoker is not authorized to revoke this capability: {0}")]
     AuthorityNotEstablished(String),
+    /// A **second, different** revocation for a capability that already holds
+    /// one. The first row stands; this one is refused.
+    ///
+    /// RFC-0977's Rule F2.1 calls a colliding second revoke "a **violation**
+    /// rather than a no-op", and RFC-0978's Rule R9 requires **key conflict**
+    /// among the distinguishable causes the error surface MUST carry. Returning
+    /// `Ok(())` here would report a violation as a success, so it is a variant
+    /// of its own rather than a `Storage` string a caller has to parse.
+    ///
+    /// This is NOT the idempotent case: re-applying the **same** record writes
+    /// byte-identical bytes and is a no-op (Rule R11). The two are told apart
+    /// by comparing the existing row's `event_id` with the one being written.
+    #[error("a different revocation already exists for this capability: {0}")]
+    RevocationKeyConflict(String),
 }
 
 /// An answer from [`HolderRegistry::lookup_active`]: the record, **and how much
@@ -189,14 +203,26 @@ pub trait HolderRegistry: Send + Sync {
     /// and leaves the capability active (RFC-0957-A2 Rule R8, RFC-0977
     /// Amendment 2).
     ///
-    /// The write is idempotent: the event's primary key is the content
-    /// address of the record's unsigned bytes, so the same revocation written
-    /// twice is one row and the second write is a no-op (Rule R11).
+    /// The write is idempotent **for the same record**: the event's primary
+    /// key is the content address of the record's unsigned bytes, so the same
+    /// revocation written twice is one row and the second write is a no-op
+    /// (Rule R11).
+    ///
+    /// It is **not** idempotent across different records. A capability holds at
+    /// most one revocation row, so a **second, different** revocation for a
+    /// capability that already has one is refused as a key conflict rather
+    /// than reported as a success — RFC-0977's Rule F2.1 calls it "a
+    /// **violation** rather than a no-op", and RFC-0978's Rule R9 requires key
+    /// conflict among the distinguishable causes. The first row stands.
     ///
     /// # Errors
     /// Returns `RegistryError::RevocationInvalid` when the record does not
     /// check out, and `RegistryError::AuthorityNotEstablished` when the
     /// revoker is not authorized. Neither writes a row.
+    ///
+    /// Returns `RegistryError::RevocationKeyConflict` when a **different**
+    /// revocation already holds this capability. The existing row is
+    /// unchanged and no row is written.
     fn revoke(&self, record: &RevocationRecord) -> Result<(), RegistryError>;
 
     /// Whether a revocation event exists for this capability.

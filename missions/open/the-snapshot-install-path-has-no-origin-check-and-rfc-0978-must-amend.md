@@ -58,6 +58,13 @@ The WAL path, on the same engine and the same trait, does say so:
 
 **There is no `install_snapshot_from`.**
 
+> **Superseded 2026-12-06 — `install_snapshot_from(peer, set)` now exists on the
+> trait, with a refusing default, and TV-0978-32 executes the refusal against the
+> pinned adapter.** This mission's own Status block says so; the sentence above
+> was left standing in §The gap and contradicted it. What remains true is
+> narrower: **the pinned adapter does not implement the bound form**, so a set
+> from a peer is still installable through the peer-less `install_snapshot`.
+
 ## What is demonstrated
 
 By `crates/octo-storage-core/tests/snapshot_install_has_no_origin_authentication.rs`
@@ -151,9 +158,11 @@ they did not.**
    than a field the caller supplies, and what the reader does when a set names an
    epoch it never established.
 4. **Amend RFC-0978** with whatever 1 to 3 settle, and re-state RFC-0957-A2's
-   R18 and AC10 against it. **Done (2026-12-06):** RFC-0978 is at v1.4.0 with
-   R31, TV-0978-32 and a ledger row; RFC-0957-A2 is at A2.37 and AC10's reason
-   is now one sentence.
+   R18 and AC10 against it. **Done (2026-12-06):** RFC-0978 carries R31,
+   TV-0978-32 and a ledger row, and RFC-0957-A2's AC10 states its reason in one
+   sentence. **No version is pinned here on purpose** — a version pin in prose
+   goes stale the moment the RFC moves, and this mission's Status block already
+   records what landed.
 5. **Decide the ordering rule.** If snapshot catch-up is wired before this lands,
    the gap becomes live. That ordering constraint should be stated where the
    catch-up work will read it.

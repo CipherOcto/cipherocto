@@ -23,6 +23,17 @@ construction, as this mission first recorded — the install path has no
 peer-binding counterpart to `apply_wal_entry_from`. **So R18 needs implementing
 on the verification side**, which is the opposite of the earlier conclusion.
 
+**SUPERSEDED 2026-12-06 — the trait-surface half of that is now closed, and the
+remaining exposure is the pinned adapter's.** RFC-0978's **R31** requires a
+peer-bound install whose default refuses, and `install_snapshot_from(peer, set)`
+is on `DatabaseSyncAdapter` with a refusing default; **TV-0978-32** executes that
+refusal against the pinned adapter while the same set installs through the
+peer-less form. **The requirement exists and is executed.** What is still missing
+is the **substrate's implementation of the bound form**: the pinned adapter does
+not override it, so a set from a peer is still installable through
+`install_snapshot`. **That is owed to the fork, not to this tree**, and it is why
+AC10 stays unchecked for its fork limb.
+
 Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
 2026-12-06. AC10 is unchecked and depends on this.
 
@@ -100,6 +111,14 @@ binds a snapshot set to the peer that supplied it, and the set's `writer_epoch`
 field is data the caller supplies rather than a fact the reader establishes.
 Every call site in the tree passes a set and nothing else.
 
+> **Superseded 2026-12-06 — `install_snapshot_from(peer, set)` now exists, with a
+> refusing default, and TV-0978-32 executes the refusal.** The finding above is
+> kept as the record of what was true when it was written. The peer-less
+> `install_snapshot(set)` is unchanged and still takes no peer, and the pinned
+> adapter still does not implement the bound form — so a set from a peer remains
+> installable through the peer-less form, and `writer_epoch` remains a field the
+> caller supplies.
+
 **So a snapshot install is a route to a revocation row that skips the
 apply-time checks entirely**, which is exactly the exposure D12 names. R18's
 verification half is **not** vacuous, and it is **not** satisfied by
@@ -124,6 +143,15 @@ TV-0977-10 says outright that "a vector that says _blocked_ when it is met is as
 false as one that passes for the wrong reason" — and TV-0977-9 is a vector that
 says blocked about a thing that is now met, while being unable to fail either
 way.
+
+> **Fixed 2026-12-06 — TV-0977-9 is no longer that vector.** It now asserts that
+> the live reader's refusal is **not** the trait's `SnapshotInstallUnsupported`
+> default and that the reason comes from the substrate's own install, so an
+> adapter without an install path would fail it. Both halves are properties of
+> the substrate's answer rather than of a literal the test defines. **Its
+> mutation claim — "delete the override and it does" — is not checkable from this
+> tree**, because the override lives in the pinned fork's adapter; what is
+> checkable is that the asserted reasons are the engine's, and they are.
 
 ## What this changes about the mission
 
@@ -266,8 +294,12 @@ than assumed either way, and closing it is item 5.
 ## Acceptance
 
 - A revocation row arriving by snapshot passes exactly the checks a WAL-tail row
-  passes. **NOT MET** — the install path has no peer binding, so it skips the
-  apply-time checks a WAL-tail row passes.
+  passes. **NOT MET, and the reason has moved (2026-12-06).** The requirement now
+  exists — R31, with a peer-bound trait method whose default refuses and
+  TV-0978-32 executing the refusal — but the **pinned adapter does not implement
+  the bound form**, so a set from a peer is still installable through the
+  peer-less `install_snapshot` and still skips the apply-time checks. Owed to the
+  fork.
 - A snapshot can neither remove nor shadow a revocation row the reader already
   holds. **MET** — demonstrated on the real DDL, `APPEND ONLY` included.
 - A snapshot set is authenticated as the writer's. **NOT MET** — the check is an

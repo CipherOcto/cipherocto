@@ -35,6 +35,49 @@ timestamp or signature, issues a plain `INSERT`, and swallows any error whose te
 contains `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey` — which hides a violation of
 **any** uniqueness constraint the same way.
 
+## The substrate question is SETTLED (2026-12-06) — it was answerable here all along
+
+**The mission's premise that "this tree cannot give the answer" was wrong.** The
+Stoolap fork's source is not in this tree, but the engine is a **pinned
+dependency** (`stoolap = { git = "https://github.com/CipherOcto/stoolap", branch =
+"feat/blockchain-sql" }`, workspace-wide), so it is compiled and run by this
+tree's tests. The answer comes from **executing** against it, not from reading
+it. `crates/octo-ident-storage/tests/substrate_uniqueness_behaviour.rs` now pins
+all three facts against the real `revocation_events` DDL.
+
+Engine pin at the time of writing: `stoolap v0.3.2`,
+`CipherOcto/stoolap@feat/blockchain-sql#a8f1fd74`.
+
+**1. A PRIMARY KEY collision is NOT reported, and writes a second row.**
+`execute` returns `Ok(1)` and the table holds two rows. This confirms
+`octo-reputation`'s comment exactly, and it is the more serious of the two
+findings: **RFC-0957-A2's R11 — "a duplicate `event_id` is a no-op" — is not
+what the code does**, and neither is AC4's idempotence half nor TV-0957-A2-3.
+
+**2. A UNIQUE INDEX collision IS reported, as a structured error.**
+`Err(UniqueConstraint { index: "idx_unique_revocation_cap", column:
+"cap_root_hash", value: ... })`. **So R11a's one-row-per-capability bound IS
+enforced by the substrate**, which withdraws the doubt D6, R11a and AC8 all
+recorded: the per-capability half is a real bound, not a requirement the
+substrate may not meet. The error is also matchable **by variant**, and names
+the index that refused — which is what `holder_registry`'s error-text matching
+should have used instead of scanning for `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey`.
+
+**3. `ON CONFLICT` does not parse.** The parser answers `expected DUPLICATE
+after ON, got 'CONFLICT'`. **The conflict-tolerant form RFC-0977's Rule F2.1
+mandates cannot be written at all.** MySQL's `ON DUPLICATE KEY UPDATE` does
+parse, which is the form a fix has available.
+
+**What this means for the guarantee, stated precisely.** A genuine duplicate
+revocation — the same record, so the same `event_id` **and** the same
+`cap_root_hash` — is still refused, because the unique index on `cap_root_hash`
+catches it. So the **outcome** R11a wants holds, but **through a different
+constraint than R11 names**. That difference is not cosmetic: a row whose
+`event_id` is not the content address of the record it carries is _unattributed_
+by `attribution()`'s `address_matches()` check, and such rows are not
+deduplicated by either constraint. R11 should say what actually enforces
+idempotence.
+
 ## The substrate question, which comes first
 
 Two in-tree comments put both halves of R11a in doubt:
@@ -62,10 +105,11 @@ withdraws any claim that the constraint is enforced.
 
 ## What this mission must do
 
-1. **Settle the substrate's behaviour** for `revocation_events`: whether
-   `execute` returns `Err` on a uniqueness collision and with what text, and
-   whether `ON CONFLICT DO NOTHING` parses. This is the precondition; AC8 records
-   it as a test that must exist.
+1. ~~**Settle the substrate's behaviour**~~ — **DONE 2026-12-06**, by
+   `tests/substrate_uniqueness_behaviour.rs`. `execute` does **not** report a PK
+   collision and writes a second row; it **does** report a unique-index collision
+   as a structured `UniqueConstraint` naming the index; and `ON CONFLICT` does
+   not parse. See the section above.
 2. If the constraint is **not** enforced, make `revoke()` write in a way that
    cannot produce a second row — a select-then-write like `octo-reputation`'s, not
    a conflict-tolerant insert the parser may reject.
@@ -78,8 +122,10 @@ withdraws any claim that the constraint is enforced.
 ## Acceptance
 
 - A test demonstrates that a second revoke of the same capability leaves **one**
-  row. Until that test exists, the per-capability bound D6 relies on is
-  unconfirmed.
+  row. **The substrate half is now confirmed**: the unique index refuses the
+  second row. What remains is the writer's half — `revoke()` must not treat that
+  refusal as a no-op by matching error text, and must not report success for a
+  write that did not happen.
 - A duplicate `event_id` leaves one row, the state unchanged, and no error.
 - No code path recognises a duplicate by matching error text.
 - AC8 and TV-0957-A2-3 are checked.

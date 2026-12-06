@@ -28,14 +28,20 @@ limit, and RFC-0957-A1's G1 metric — convergence within 30 seconds — stops b
 falsifiable while growth is unbounded, because a peer that cannot keep up cannot
 be distinguished from a peer that is not converging.
 
-The per-capability half is **also unconfirmed**, which is why this mission must
-read the sibling mission
-`revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness`
-before it bounds anything: R11a requires at most one row per capability, but
-in-tree evidence says the substrate's `execute` may never return `Err` on a
-collision. If that holds, a single capability can be flooded too, and a bound
-that assumes the per-capability half is enforced would be a bound on the wrong
-thing.
+The per-capability half is **CONFIRMED as of 2026-12-06**, and this mission no
+longer needs to wait on the sibling mission to bound anything. The sibling's
+substrate probe (`crates/octo-ident-storage/tests/substrate_uniqueness_behaviour.rs`,
+run against the real DDL on the pinned engine) established that the unique index
+on `cap_root_hash` **does** refuse a second row, with a structured
+`UniqueConstraint` error naming the index. **So one row per capability is
+substrate-enforced, and a single capability cannot be flooded.**
+
+What that probe also found is the opposite problem on the _other_ key: a
+**PRIMARY KEY collision on `event_id` is not reported at all** and writes a
+second row. That does not reopen the per-capability bound — the unique index
+still holds it — but it means RFC-0957-A2's R11 is not enforced by anything, and
+a row whose `event_id` is not its record's content address is deduplicated by
+neither constraint.
 
 **D8 — key rotation.** The revoker's public key travels in the record and is
 never rotated out. Terminality means a fraudulent revocation cannot be reversed,

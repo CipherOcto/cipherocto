@@ -74,10 +74,38 @@ report an outcome neither has produced — the defect in a new costume.
 3. Measure `black --check .` and `flake8 .` the same way, and decide their
    shape from the numbers.
 
+## The Python steps, measured (2026-12-05, same run)
+
+Item 3 is answered as a measurement, and the numbers are larger than the
+prettier one:
+
+| Step     | Result                                              |
+| -------- | --------------------------------------------------- |
+| `black`  | **52 files would be reformatted**, 8 left unchanged |
+| `flake8` | **1577 findings**                                   |
+
+**And `black`'s own result is not trustworthy on this runner.** It printed, before
+checking anything:
+
+```
+Warning: Python 3.11 cannot parse code formatted for Python 3.15. To fix this:
+run Black with Python 3.15, set --target-version to py311, or use --fast to
+skip the safety check. Black's safety check verifies equivalence by parsing the
+AST, which fails when the running Python is older than the target version.
+```
+
+So the step runs a formatter whose equivalence check cannot run, on a Python
+older than the version the code is formatted for. The 52 files are what it
+reports, and whether they are what a correctly-configured `black` would report
+is unknown. What the tree's Python target actually is — 3.11, 3.15, or
+something else — is a decision this mission does not make.
+
 ## Acceptance criteria
 
 - A newly added file that is not prettier-clean fails CI.
 - The 384 existing files do not fail CI, by baseline or by having been
   reformatted deliberately.
 - `black` and `flake8` have measured backlogs written down, and their steps are
-  decided from those numbers rather than from symmetry.
+  decided from those numbers rather than from symmetry. **Measured: 52 files and
+  1577 findings.** The `black` target-version question is resolved before its
+  number is treated as authoritative.

@@ -19,22 +19,29 @@
 //! | an unbroken hold of some writer         | `Unknown`        | it cannot tell whether it is behind — see below                      |
 //! | the substrate cannot answer             | `Unknown`        | a node that cannot state what it holds may not claim authority       |
 //!
-//! **`Unknown` is the honest answer for a replicating node today, and it is not
-//! a bug.** Two things are missing, and both are outside this mission:
+//! **`Unknown` is the honest answer for a replicating node that holds no
+//! advertisement, and it is not a bug.** Both halves of the comparison have
+//! landed, and this paragraph is the record of what they changed:
 //!
-//! - The advertisement is not in the writer's number space. The summary's
-//!   watermark is this node's own file-LSN counter and a relay's chunk `to_lsn`
-//!   is the relay's own cut, so comparing them can make a behind node look level.
-//!   Until the writer advertises its own writer-LSN, there is nothing to compare
-//!   against.
-//! - Contiguity is not observable. `held_writer_state` answers
-//!   `is_contiguous && opening_is_attested`, and nothing in the tree ever attests
-//!   an opening, so a caught-up reader reports `holds_state == false` forever.
-//!   Reading it as a torn-state signal would refuse every ordinary node.
+//! - **The advertisement is in the writer's number space (landed).** R29 made
+//!   the advertisement the **named writer's own** position in that writer's own
+//!   space: a relay serves with the tip flag false, the empty-hold echo says
+//!   false, and a node that is not a writer advertises nothing. The summary's
+//!   watermark is no longer this node's file-LSN counter and a relay's chunk
+//!   `to_lsn` is no longer the relay's own cut. What remains true is narrower:
+//!   a node holding **no** admissible advertisement for a writer still cannot
+//!   compare, and answers `Unknown` rather than claiming authority.
+//! - **Contiguity is observable (landed).** `held_writer_is_contiguous` answers
+//!   the reader's hold alone — `None` for a writer it holds nothing of,
+//!   `Some(false)` for a torn hold — so a torn hold is no longer read off
+//!   `holds_state`, which is `is_contiguous && opening_is_attested` and is false
+//!   at every ordinary node until an opening is attested. Reading `holds_state`
+//!   as a torn signal would still refuse every ordinary node.
 //!
-//! So the first cut lands the **mechanism and the seam** — the verdict travels on
-//! the answer, and a caller cannot receive a record without it — and refuses to
-//! claim a comparison it cannot make.
+//! So the first cut's **mechanism and the seam** now carry a comparison that
+//! discriminates: an unbroken hold at or above the advertised watermark answers
+//! `Authoritative`, one below it answers `Stale`, and an expired advertisement
+//! answers `Unknown` rather than `NeverSeen`.
 //!
 //! # What the comparison can say, and what it still cannot
 //!

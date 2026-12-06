@@ -32,7 +32,7 @@ peer that knows it is behind, and a peer that says so instead of answering.
 none is blocked on the substrate. C1, C2, C3 and C4 are closed; the advertisement
 record is persisted and expires; the two compared numbers are distinct types.
 What is left is **outside** this mission and filed as two missions of its own:
-the composition root that would make a production node consult the gate at all,
+the composition root that would make a node consult the gate at all,
 and the summary MAC that binds the mission rather than the sender. The paragraphs
 that follow are the record of how the design got here and read as history.
 
@@ -98,7 +98,7 @@ behind node. `the_staleness_gate_survives_a_restart` proves the verdict outlives
 process. **TV-0977-10 is executed**, because its stated reason — "the registry has no
 watermark to compare" — stopped being true.
 
-**Nothing constructs the source in production**, and the reason is no longer C4 —
+**No code outside tests constructs the source**, and the reason is no longer C4 —
 which has **landed** on both sides. The remaining reason is that **no crate in the
 tree can compose a session and a registry**: `octo-network` owns the session and
 does not depend on `octo-ident-storage`, and `octo-ident-storage` has `octo-sync`
@@ -211,9 +211,12 @@ review:
   that does not decode is **refused** rather than read as empty. A restarted node
   keeps its verdict, which `the_staleness_gate_survives_a_restart` proves over a
   real adapter and a real registry file.
-  **Still owed:** an advertisement does not **expire**, so a watermark recorded
-  once is trusted for as long as the node runs; and the freshness source is still
-  not constructed in production — see the wiring note below.
+  **Still owed:** the freshness source is still not constructed by any code
+  outside tests — see the wiring note below. **Expiry is no longer owed**: an
+  advertisement now expires, `with_advertisements_expiring` answers `Unknown`
+  for one past the caller's maximum age, and `AdvertisementStore::get_live`
+  will not hand back an older one — which this mission's own checked criterion
+  records as landed (2026-12-05).
 - **C3 — contiguity must be observable.** `held_writer_state` exposes
   `is_contiguous && opening_is_attested`; the gate needs `is_contiguous` alone, and
   `holds_state` must not be used as a torn signal.
@@ -323,7 +326,7 @@ Missions that build on this one:
 - **The wiring.** A freshness-source trait beside the verdict type, injected into
   `StoolapHolderRegistry` at construction and implemented on the `octo-sync` side.
   The registry stays ignorant of sync; `octo-sync` is currently only a
-  dev-dependency of `octo-ident-storage`, and no production registry has an adapter.
+  dev-dependency of `octo-ident-storage`, and no registry outside tests has an adapter.
 - **The proof.** The gate is stated as a rule, so it is proved as one: a peer that is
   behind is marked; a peer that is level answers.
 
@@ -440,7 +443,7 @@ Every acceptance criterion has landed, and none is blocked on the substrate.
 What remains is outside this mission:
 
 - **The composition root.** Nothing in the tree builds a session and a registry
-  together, so no production node constructs a freshness source and the gate
+  together, so no code outside tests constructs a freshness source and the gate
   fails **open**. That is a Layer C / RFC-level decision and is filed as its own
   mission — `nothing-composes-a-sync-session-and-a-holder-registry` — rather
   than smuggled into this one.
@@ -521,7 +524,7 @@ and why this mission now has blocking dependencies it did not have.
 **One owed question is answered, and the audit was re-run (2026-12-05).** There
 are no fail-open callers of `lookup_active` today. Every call site in the tree:
 
-- the wallet's capability verification is the **only** production caller, and it
+- the wallet's capability verification is the **only** caller outside tests, and it
   reads through `authoritative_record()`, so a non-authoritative verdict resolves
   as not-active rather than as active;
 - the issuer-node's call sites are inside `#[cfg(test)] mod tests`;

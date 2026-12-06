@@ -54,7 +54,7 @@
 //!
 //! # Modules
 //!
-//! - [`adapter`] — the [`DatabaseSyncAdapter`] trait (11 methods: 7 RFC-0862 ops + 1 RFC-0978 writer-LSN accessor + 1 backpressure + 2 auxiliary)
+//! - [`adapter`] — the [`DatabaseSyncAdapter`] trait (22 methods: 13 required and 9 with defaults — a backpressure no-op and eight refusals, so an adapter that cannot answer says so rather than letting a caller read an unanswered question as a clean one)
 //! - [`config`] — [`SyncConfig`] and [`SyncRole`]
 //! - [`envelope`] — the 13 envelope types and [`EnvelopeKind`] discriminator
 //! - [`error`] — the internal [`SyncError`] enum and the wire-level [`WireError`] enum

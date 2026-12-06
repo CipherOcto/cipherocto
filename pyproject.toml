@@ -13,6 +13,29 @@ dependencies = []
 features = ["pyo3/extension-module"]
 module-name = "quota_router"
 
+# Black's target, pinned to the floor this package already declares.
+#
+# Without `target-version`, black infers its targets from
+# `requires-python = ">=3.12"`, which is a **range**: every version from 3.12
+# up to the newest black supports. Black's safety check then needs a running
+# interpreter that can parse the newest of them, so on the Lint job's Python
+# 3.11 it printed "Python 3.11 cannot parse code formatted for Python 3.15"
+# and could not verify its own output for any file — which is why the file
+# count it reported was not authoritative.
+#
+# Pinning the target to `py312` makes the newest target the one a 3.12
+# interpreter can parse, so the check runs and the number means something. It
+# can also change the output, so the count must be re-measured rather than
+# carried over.
+#
+# Nothing in the tree's own Python needs a version newer than 3.12;
+# `scripts/verify_canonical_blobs.py` needs 3.13 for `hashlib.blake3` and
+# refuses with an explicit message on anything older, so it does not move the
+# package floor.
+[tool.black]
+target-version = ["py312"]
+line-length = 88
+
 # Mypy configuration for the workspace.
 #
 # - `ignore_missing_imports = true`: the native extension

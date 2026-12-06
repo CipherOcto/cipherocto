@@ -97,8 +97,32 @@ AST, which fails when the running Python is older than the target version.
 So the step runs a formatter whose equivalence check cannot run, on a Python
 older than the version the code is formatted for. The 52 files are what it
 reports, and whether they are what a correctly-configured `black` would report
-is unknown. What the tree's Python target actually is — 3.11, 3.15, or
-something else — is a decision this mission does not make.
+is unknown.
+
+### Resolved: the target is `py312`
+
+The open question above is answered, and the answer is the floor the package
+already declares. `pyproject.toml` and `python/pyproject.toml` both say
+`requires-python = ">=3.12"`; nothing in the tree's own Python needs anything
+newer. Without `target-version`, black infers a **range** from
+`requires-python` — every version from 3.12 up to the newest it supports — so
+its safety check needs an interpreter that can parse the newest of them, which
+is why 3.11 could not run it.
+
+So the root `pyproject.toml` now carries:
+
+```
+[tool.black]
+target-version = ["py312"]
+line-length = 88
+```
+
+and the Lint job, `ci.yml` and `rust.yml` run Python 3.12 instead of 3.11.
+
+**This does not make the 52 an authoritative number.** Pinning the target can
+change what black would emit, so the count has to be re-measured on a runner
+where the safety check actually runs. Until that re-measurement lands, 52 is
+what an unverified formatter reported.
 
 ## Acceptance criteria
 
@@ -107,5 +131,6 @@ something else — is a decision this mission does not make.
   reformatted deliberately.
 - `black` and `flake8` have measured backlogs written down, and their steps are
   decided from those numbers rather than from symmetry. **Measured: 52 files and
-  1577 findings.** The `black` target-version question is resolved before its
-  number is treated as authoritative.
+  1577 findings.** The `black` target-version question is resolved — `py312` —
+  and the 52 must be **re-measured** under it before it is treated as
+  authoritative.

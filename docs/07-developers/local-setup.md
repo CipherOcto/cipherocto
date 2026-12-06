@@ -60,11 +60,11 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
 # Install dependencies
-brew install node@18 python@3.11 git rust
+brew install node@18 python@3.12 git rust
 
 # Add to PATH (add to ~/.zshrc or ~/.bash_profile)
 export PATH="/opt/homebrew/opt/node@18/bin:$PATH"
-export PATH="/opt/homebrew/opt/python@3.11/bin:$PATH"
+export PATH="/opt/homebrew/opt/python@3.12/bin:$PATH"
 ```
 
 #### Windows (WSL2)

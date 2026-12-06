@@ -35,7 +35,7 @@ jobs:
     strategy:
       matrix:
         node-version: [20]
-        python-version: [3.11]
+        python-version: [3.12]
         rust: [stable]
 
     steps:

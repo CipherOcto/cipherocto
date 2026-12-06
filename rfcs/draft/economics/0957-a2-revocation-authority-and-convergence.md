@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (2026-12-05, A2.9).** Amendment to RFC-0957-A1 (the holder registry).
+**Draft (2026-12-05, A2.10).** Amendment to RFC-0957-A1 (the holder registry).
 The revocation record's canonical encoding has one home, in
 `crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is
 applied: the record carries the revoker's canonical DID and public key, its
@@ -22,16 +22,17 @@ and the substrate's own code says so". **The code no longer says that**: the
 check exists and a stranger's revoke is refused. The correction is in §1 and
 §8.
 
-**Rounds 1 to 5 of this amendment's adversarial review are complete and their
-findings are applied**; the record is in §11. **All five rounds are recorded as
+**Rounds 1 to 6 of this amendment's adversarial review are complete and their
+findings are applied**; the record is in §11. **All six rounds are recorded as
 FAIL**, and each round's fix for the previous round's finding was
 itself found wanting: round 2's CRITICAL is that a bound this amendment claimed
 is not one the substrate provides, round 3's is that round 2's R11a contradicted
 RFC-0977's Rule F2.1 while fixing a smaller finding, and round 4's is that the
 per-capability bound may not be enforced at all, and round 5's is that round 4's
-withdrawal of that bound did not reach three places still asserting it. Rounds 4
-and 5 each had lenses returning zero CRITICAL and zero HIGH, and each is recorded
-as FAIL on findings raised in review of those results. **Round 6 must return no CRITICAL
+withdrawal of that bound did not reach three places still asserting it, and round
+6's is that round 5 left two of its own finding's three named locations unfixed.
+Rounds 4 and 5 each had lenses returning zero CRITICAL and zero HIGH, and each is
+recorded as FAIL on findings raised in review of those results. **Round 7 must return no CRITICAL
 or HIGH, and must make no edits, before the loop closes.** This amendment is not
 ready for acceptance on the strength of its review record alone.
 
@@ -121,8 +122,11 @@ title as well as the number.
 **G5 and R11 say the same thing.** An earlier metric read "the same record
 applied twice is **refused** the second time", which contradicted R11's
 no-op: a refusal reports an error, and an idempotent apply must not. The
-observable behaviour is R11's — a duplicate `event_id` leaves one row, changes
-nothing and returns no error — and the goal is restated to match it.
+**required** behaviour is R11's — a duplicate `event_id` leaves one row, changes
+nothing and returns no error — and the goal is restated to match it. Whether the
+tree currently exhibits that behaviour is a separate question, and R11 records
+that it may not: the no-op is reached only if a duplicate insert returns an
+error the writer can recognise.
 
 ## Motivation
 
@@ -137,10 +141,13 @@ nothing and returns no error — and the goal is restated to match it.
 ### 1. The mechanism is right, and it is now gated
 
 RFC-0957-A1 specifies the mechanism and the substrate implements it:
-`revoke` marks the record revoked and is idempotent; `lookup_active` refuses a
+`revoke` marks the record revoked and is written to be idempotent;
+`lookup_active` refuses a
 revoked record; the revocation is **terminal** — there is no un-revoke. The
 registry's tables are `APPEND ONLY`, so a revocation row cannot be updated or
 deleted (`crates/octo-ident-storage/migrations/v002__create_revocation_events.sql`).
+Whether that idempotence actually holds at runtime is the open question R11
+records, not a property this section asserts.
 
 **The authority check is implemented too.** `check_authority` at
 `crates/octo-ident-storage/src/holder_registry.rs:257` evaluates Rule R1 — the
@@ -529,9 +536,12 @@ NOTHING`). F2.1 states why: without the reuse, "the second revoke would
 > writer's `revoke()` (`crates/octo-ident-storage/src/holder_registry.rs:490-506`)
 > does not reuse the first row's timestamp or signature, and it does not issue
 > a conflict-tolerant insert: it pattern-matches the error **text** for
-> `UNIQUE`/`unique`/`PRIMARY` and returns `Ok(())`. That makes a second revoke
-> a silent no-op by swallowing, and it swallows a violation of **any other**
-> uniqueness constraint the same way. An earlier version of this rule described
+> `UNIQUE`/`unique`/`PRIMARY` and returns `Ok(())`. **That is written to make a
+> second revoke a silent no-op by swallowing, and to swallow a violation of any
+> other uniqueness constraint the same way — but whether it ever runs is the
+> open question the next paragraph records.** If the substrate's `execute`
+> never returns `Err` on a collision, this branch is unreachable and a second
+> revoke writes a second row instead. An earlier version of this rule described
 > that swallow as the rule — "no row, no state change, **no error**" — which
 > made the amendment weaker than the Accepted RFC it implements and blessed a
 > non-compliant path. The rule is F2.1's; the code's divergence from it is an
@@ -787,7 +797,12 @@ is honest; a change that claims AC1 on the strength of AC6 is not.
 - [ ] **AC4 (G4).** **The apply is idempotent, and terminality holds.** The
       same event applied twice leaves one row, the state unchanged, and **no
       error**; a stale holder row does not clear a revocation; a replicated
-      `DELETE` against `revocation_events` is refused (R13a).
+      `DELETE` against `revocation_events` is refused (R13a). **The idempotence
+      half is a requirement, not a demonstrated property:** R11 records that it
+      is reached only if the insert of a duplicate `event_id` returns an error
+      the writer can recognise, and the in-tree evidence R11a cites says it may
+      not — so this criterion is unmet, and unmet for a reason the tree cannot
+      settle.
 - [ ] **AC5 (G5).** A plain holder record from a peer is never applied **as a
       revocation**; a revocation event whose signature does not verify is
       applied as an **unattributed** revocation and is never used to accuse a
@@ -913,6 +928,7 @@ deletable, and a deletable revocation is a capability that revives.
 
 | Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A2.10   | 2026-12-05 | **Round 6 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked whether any sentence still asserts, implies, or depends on a claim rounds 4 and 5 withdrew, and answered section by section across the whole document — the first round to state a verdict for **every** section rather than only the ones a fix had touched. The lens returned **FAIL** on one HIGH: **R11a's own body still asserted the withdrawn claim** in the indicative, "That makes a second revoke a silent no-op by swallowing", two paragraphs above the same rule's "the swallow this rule describes never fires, and a second revoke writes a second row". The sentence now says the code is **written to** make a second revoke a silent no-op, and that whether it ever runs is the open question the next paragraph records. Two LOW fixes: §13's row says the no-op **would** hide a violation **if it fires at all**, and Design Goals says the **required** behaviour rather than the observable one. **Two further findings were raised in review rather than by the lens, completing round 5's F-R5-X-1** — that finding named G5, AC4 **and** TV-3, and only R11 and TV-3 were fixed. **G5's metric and AC4 now state that the idempotence half is a requirement and not a demonstrated property**, and that AC4 is unmet for a reason the tree cannot settle; §1 no longer says `revoke` "is idempotent" as a runtime fact but that it is **written to be** idempotent. **Round 7 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | A2.9    | 2026-12-05 | **Round 5 of the adversarial review is complete and its findings are applied.** Both lenses returned **FAIL**, and both independently confirmed that the two in-tree citations round 4 added are **accurate and not overstated**. What did not hold was the withdrawal's **reach**: round 4 withdrew the per-capability bound in D6, R11a and AC8 and left it asserted as fact in three other places — a withdrawal applied to four locations out of seven is not a withdrawal. **Fixed:** §14's "Denial of service" bullet no longer says "at most one row per capability" as present fact and now says unbounded across capabilities **and possibly within one**; §4's **D4** row no longer claims growth is "bounded per capability by R11a", which had put it one row above the D6 that denies it — the same D4/D6 contradiction round 2 raised as F-R2-5; §13's assumptions row now says **neither half is established**. **A fourth HIGH was raised here rather than by either lens:** R11's duplicate-`event_id` no-op rests on the **same** substrate behaviour R11a doubts, and TV-0957-A2-3 asserted it as "Implemented at" — so if `execute` never returns `Err` on a collision, a duplicate `event_id` is written as a second row and G5, AC4 and TV-3 all describe behaviour the code does not have. **R11 now records the shared dependency and states that what is withdrawn is the claim that it is demonstrated, not the requirement; TV-3 no longer claims implementation.** §3.2's R5 field comment says R11a _requires_ one row per capability rather than stating it in the indicative, and D5 and §14's replay bullet say the swallow _would_ hide violations _if it fires at all_. **Round 6 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | A2.8    | 2026-12-05 | **Round 4 of the adversarial review is complete and its findings are applied.** Two lenses verified the round-3 fixes and attacked the material round 3 changed, and **both returned PASS — zero CRITICAL and zero HIGH**: R11a no longer contradicts RFC-0977's F2.1, and its peer-side report does not contradict RFC-0978's R4, R5, R6 or R9, because R4's no-op exception is narrow (unless its content is already installed) and a re-dated second revoke has different content, so R4 requires refusal and report. **The round is nevertheless recorded as FAIL, on two findings raised in review of those results.** (1) **R9 and R10 had no acceptance criterion** — round 3 raised exactly that defect to HIGH for R11a, R17, R18 and R19 and left the two oldest rules uncovered by the same standard; **AC12** now covers them and records that it is not blocked by any substrate gap. (2) **The per-capability bound may not be a bound:** in-tree comments record that `execute` returns `Ok(1)` on a successful INSERT and never `Err` even when the PK collides, and that the parser rejects the `ON CONFLICT` form F2.1 mandates — so if the first holds for `revocation_events`, the swallow never fires, a second revoke writes a second row, `UNIQUE(cap_root_hash)` is not enforced through this path, and D6's "one row per capability" is false. **The claim is withdrawn rather than asserted around:** R11a records both facts and withdraws any assertion that the constraint is enforced, D6 states the per-capability half is unconfirmed, AC8 gains the test that must exist first, and the Condition 2a mission must settle the substrate's behaviour before choosing a fix. **Fixes:** the Status header no longer says "Rounds 1 and 2"; RFC-0978's R9 and R19, which round 3 made load-bearing, are named in Dependencies and in the Related RFCs; Condition 2a's D1/R17 mission names **RFC-0862 as well as RFC-0978**, because D1 claims ownership against both and the key-scope ambiguity is RFC-0862's; R11a says the key-conflict cause is named for the surface R9 requires rather than claimed to be RFC-0978's own case. **Round 5 must return no CRITICAL or HIGH, and must make no edits, before the loop closes** — a round that edits cannot also be the round that verifies, and round 3 is the reason. |
 | A2.7    | 2026-12-05 | **Round 3 of the adversarial review is complete and its findings are applied.** Two lenses verified the round-2 fixes and attacked the five rules round 2 added; the round returned **FAIL** with two HIGH from the fix-verification lens and three HIGH from the new-issue lens. **The round-2 fix for F-R2-6 was itself wrong:** round 2 closed "the apply swallows any uniqueness violation" by writing R11a, and R11a as written blessed the swallow instead of forbidding it. R11a contradicted RFC-0977's **Rule F2.1**, which requires the second revoke to **reuse** the first row's `revoked_at_millis_unix` and signature so the write is byte-identical, with a conflict-tolerant insert, and which calls a colliding second revoke "a **violation** rather than a no-op"; R11a's blanket "no error" also contradicted RFC-0978's **Rule R9**, which requires **key conflict** among the distinguishable causes the error surface MUST carry. **R11a is restated to F2.1's mechanism**, the writer's divergence from it is recorded as an open gap (AC8), and a conflicting row reaching a peer MUST be reported as a key conflict. **R17 is scoped to what it actually is:** meeting it requires an **amendment to RFC-0978**, because RFC-0978 states that "No new secret material is minted" and its Rule R19 binds an epoch to the **establishing peer**, which under relay is not the writer. **Three gaps claimed mission ownership §10 never granted** — D1/R17, D12 and the R11a divergence — so **Condition 2a** now creates the four missions, including R19's missing sink, trigger and bound. **§3.2 still asserted the bound round 2's CRITICAL withdrew**, and is rewritten to state the partial bound and name the relay exposure. **AC8 (R11a), AC9 (R17), AC10 (R18) and AC11 (R19) are added**, each recording that it is unmet today; previously the four rules had no acceptance criterion at all. §13 gains the four assumptions D2, D3, D5 and D11 rely on, so the A2.6 claim that it audits every decision is now true, and its unbounded-growth row is marked **not** currently guaranteed. §10 records rounds 1–3 complete and all FAIL. **Round 4 must return no CRITICAL or HIGH before the round closes.**                                                                                                      |
@@ -950,12 +966,12 @@ boundary in the direction of _more_ restriction (R4a refuses what would
 otherwise be accepted), and it adds a wire type. It needs a multi-round
 adversarial review of its own before acceptance.
 
-> **Rounds 1 to 5 are complete** and their findings are applied (§11).
-> **All five rounds are recorded as FAIL.** Rounds 1–3 failed on their lenses'
+> **Rounds 1 to 6 are complete** and their findings are applied (§11).
+> **All six rounds are recorded as FAIL.** Rounds 1–3 failed on their lenses'
 > findings; round 4's two lenses both returned PASS with zero CRITICAL and zero
 > HIGH, and the round is recorded as FAIL on two findings raised in review of
 > those results. The round is not closed until a round returns no CRITICAL or
-> HIGH finding **and makes no edits**, so **a round 6 is still required** —
+> HIGH finding **and makes no edits**, so **a round 7 is still required** —
 > round 3 is the reason, since round 2's fix looked right to round 2.
 > **Acceptance remains a maintainer decision** — this document does not accept
 > itself, and no round of this loop accepts it.
@@ -1153,6 +1169,32 @@ questions with the claims withdrawn — not as established defects.
 **Round 6 must return no CRITICAL or HIGH, and must make no edits, before the
 round closes.**
 
+### Round 6 — 2026-12-05 — one exhaustive lens
+
+Round 6 asked one question and answered it section by section across all 1266
+lines: **does any sentence still assert, imply, or depend on a claim that
+rounds 4 and 5 withdrew?** The lens returned **FAIL** on one HIGH, and its
+audit table is the useful artefact — it is the first round to state a verdict
+for every section rather than only the ones a fix had touched.
+
+| ID     | Severity | Finding                                                                                                                                                                                                                                                                                                                                          | Disposition                                                                                                                                                                        |
+| ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-R6-1 | HIGH     | **R11a's own body still asserted the withdrawn claim.** "That makes a second revoke a silent no-op by swallowing, and it swallows a violation of **any other** uniqueness constraint the same way" — the indicative, two paragraphs above the same rule's "the swallow this rule describes never fires, and a second revoke writes a second row" | **Fixed.** The sentence now says the code is **written to** make a second revoke a silent no-op, and that **whether it ever runs is the open question the next paragraph records** |
+| F-R6-2 | LOW      | §13's row still read "the no-op **hides** a violation of some **other** constraint the same way" — the wording round 5 corrected in D5 and §14 and did not reach here                                                                                                                                                                            | **Fixed.** It now says **would** hide, **if it fires at all**                                                                                                                      |
+| F-R6-3 | LOW      | Design Goals still read "The **observable behaviour** is R11's — a duplicate `event_id` leaves one row, changes nothing and returns no error"                                                                                                                                                                                                    | **Fixed.** It now says the **required** behaviour, and points at R11 for whether the tree exhibits it                                                                              |
+
+**Three further findings were raised here rather than by the lens**, completing
+round 5's F-R5-X-1, which named G5, AC4 **and** TV-3 but fixed only R11 and
+TV-3:
+
+| ID       | Severity | Finding                                                                                                                                                                 | Disposition                                                                                                                                                                                   |
+| -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F-R6-X-1 | HIGH     | **G5's metric and AC4 still stated the no-op as the behaviour**, with no acknowledgement of the doubt round 5 recorded — the two halves of F-R5-X-1 that were left open | **Fixed.** AC4 now states the idempotence half is a requirement, not a demonstrated property, and that it is unmet for a reason the tree cannot settle; G5's metric is annotated the same way |
+| F-R6-X-2 | MEDIUM   | §1 still read "`revoke` marks the record revoked and **is idempotent**", asserting at runtime what R11 records as open                                                  | **Fixed.** It now says `revoke` is **written to be** idempotent, and that whether it holds at runtime is R11's open question                                                                  |
+
+**Round 7 must return no CRITICAL or HIGH, and must make no edits, before the
+round closes.**
+
 ## 12. Compatibility
 
 The tree is **pre-production**: there is no deployment, no testnet, no
@@ -1195,7 +1237,7 @@ deployment depends on. Nothing is owed a compatibility guarantee.
 | Revocation rows cannot be grown without bound                                                          | D6, and G1's convergence metric             | a peer's registry grows without limit, and G1's ≤ 30s metric stops being falsifiable. **This assumption is not currently guaranteed** — D6 records it as an open gap, and **neither half is established**: the per-capability half is R11a's _requirement_, not a bound the substrate is known to enforce (AC8) |
 | A peer can tell an unattributed row from an ordinary one                                               | D2, R7, R19                                 | the reporting obligation has nothing to report on, and a forged revocation is served as an ordinary one                                                                                                                                                                                                         |
 | The registry can tell an unevaluable authority branch from an authorized one                           | D3, R4a                                     | R4a refuses an authorized revoke, or accepts an unauthorized one — the refusal is the design, so the distinction carries the whole rule                                                                                                                                                                         |
-| The apply's no-op is reached through `UNIQUE(cap_root_hash)`, not by swallowing an unrelated violation | D5, R11, R11a, AC8                          | the no-op hides a violation of some **other** constraint the same way, and the uniqueness bound D6 relies on is not the bound that is enforced (`crates/octo-ident-storage/src/holder_registry.rs:488-506`)                                                                                                     |
+| The apply's no-op is reached through `UNIQUE(cap_root_hash)`, not by swallowing an unrelated violation | D5, R11, R11a, AC8                          | the no-op **would** hide a violation of some **other** constraint the same way — **if it fires at all**, which R11a records as open — and the uniqueness bound D6 relies on is not a bound the substrate is known to enforce (`crates/octo-ident-storage/src/holder_registry.rs:490-506`)                       |
 | A node can tell whether it opened the registry's file with the sync                                    | D11, R16, AC7                               | a node that cannot tell serves authoritative answers without the sync, and R16 is unenforceable rather than merely unmet                                                                                                                                                                                        |
 
 ## 14. Security Considerations

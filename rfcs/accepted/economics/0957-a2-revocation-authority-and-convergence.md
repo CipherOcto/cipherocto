@@ -826,7 +826,13 @@ graph TB
   framing; that difference is the whole of the remaining exposure and is stated
   rather than assumed either way. The WAL path is defended against this by R15's
   keyed integrity check and by `apply_wal_entry_from`'s peer binding. **The
-  snapshot path has neither, and there is no `install_snapshot_from`.**
+  snapshot path has neither, and there is no `install_snapshot_from`.** **The
+  consequence half is already pinned separately**: TV-0977-5 proves a revocation
+  row whose signature does not verify keeps the capability revoked and withholds
+  only the attribution, and it does not care how the row arrived. **So the two
+  halves meet** — a party that is not the writer can install a row, and such a row
+  revokes the capability and names nobody. The exposure is a route to a permanent,
+  unattributable denial, not a route without a consequence.
 
 ## 5. Acceptance Criteria
 

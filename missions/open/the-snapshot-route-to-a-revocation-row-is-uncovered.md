@@ -196,6 +196,15 @@ the capability. Under F5 and D2 the capability is revoked even when the signatur
 does not verify — only the attribution is withheld — so the victim is not even
 named as the revoker, and has no way to remove the row.
 
+**The consequence half is already pinned, so route and consequence are both
+established.** `revocation_proofs.rs`'s **TV-0977-5** proves that a revocation row
+whose signature does not verify **keeps the capability revoked and withholds only
+the attribution**, and that test does not care how the row arrived. **So the two
+halves meet: this file shows a party that is not the writer can install a row,
+and TV-0977-5 shows such a row revokes the capability and names nobody.** The
+exposure is a route to a permanent, unattributable denial — not a route without a
+consequence.
+
 **What is NOT demonstrated, and is the remaining exposure.** A _forged_ segment —
 bytes rewritten and CRC32 recomputed — is not shown to install; that needs the
 fork's segment framing. The claim here is narrower and sufficient: **the path has

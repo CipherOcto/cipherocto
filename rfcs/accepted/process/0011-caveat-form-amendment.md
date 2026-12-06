@@ -3,7 +3,7 @@
 | Field      | Value                                                        |
 | ---------- | ------------------------------------------------------------ |
 | Status     | Accepted (2026-10-03)                                        |
-| Version    | v1.0                                                         |
+| Version    | v1.2                                                         |
 | Layer      | B (`octo-cap-macaroon`, RFC-driven, additive)                |
 | Parent RFC | RFC-0011 §Caveat Catalog                                     |
 | Companion  | `missions/claimed/0011-caveat-form-amendment.md` (paired)    |
@@ -31,10 +31,11 @@ freeze discipline for every change in this amendment, including the
 
 ## Version History
 
-| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v1.1    | 2026-12-06 | **A new hex-rendering arm landed, and it landed conformant rather than as a deviation.** `Caveat::RevocationAuthority` (RFC-0957-A2 §3.3 R9) renders its `cap_root_hash` through `hex::encode`, so it joins the set this amendment governs: `HEX_RENDERING_ARMS` in `tv_cf_hex_arm_acceptance.rs` gains it, `arms()` gains a case with `canonical_round_trips: true`, and `legacy_cases` in `tv_cf_24` gains the 32-element array form. All five vectors stay green with no arm changing sides. **No clause of this amendment is amended and no existing wire form changes** — the arm is new, so nothing that already exists decodes differently. The recording obligation the vectors impose is met here rather than left implicit. |
-| v1.0    | 2026-10-03 | Accepted. All four implementation phases landed; six adversarial review rounds plus two correction passes reached a dry closure; 23 `tv_cf_*` vectors green under default features, 3 more under `hex-ids`, plus the inverted guide vector.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1.2    | 2026-12-06 | **The envelope discriminator this amendment called unsettled is settled, and the header's Version field was one behind its own history.** The text said `payment.rs:49,75` claims `0x1A` for `PaymentCaveat` "so the allocation is blocked pending a maintainer ruling", and pointed at the mission by its former slug. **The ruling is made**: RFC-0871's Phase 5 names the `0x1A`-`0xCF` range and no byte, so the `payment.rs` claim was an inference the cited RFC does not support; RFC-0957-A2's R10 governs, RFC-0965's table records `0x1A`, and both comments are corrected. The mission is closed and archived under `the-delegate-caveat-and-its-discriminator`. **No clause of this amendment changes** — the arm was independent of the decision, because this crate's canonical form emits string type tags and no discriminator byte. |
+| v1.1    | 2026-12-06 | **A new hex-rendering arm landed, and it landed conformant rather than as a deviation.** `Caveat::RevocationAuthority` (RFC-0957-A2 §3.3 R9) renders its `cap_root_hash` through `hex::encode`, so it joins the set this amendment governs: `HEX_RENDERING_ARMS` in `tv_cf_hex_arm_acceptance.rs` gains it, `arms()` gains a case with `canonical_round_trips: true`, and `legacy_cases` in `tv_cf_24` gains the 32-element array form. All five vectors stay green with no arm changing sides. **No clause of this amendment is amended and no existing wire form changes** — the arm is new, so nothing that already exists decodes differently. The recording obligation the vectors impose is met here rather than left implicit.                                                                                                                |
+| v1.0    | 2026-10-03 | Accepted. All four implementation phases landed; six adversarial review rounds plus two correction passes reached a dry closure; 23 `tv_cf_*` vectors green under default features, 3 more under `hex-ids`, plus the inverted guide vector.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Per `docs/BLUEPRINT.md` §Adversarial Review Process, the final review summary
 belongs in this section. Rounds 1 through 4 each found real defects and are
@@ -619,12 +620,18 @@ it does not change the encoding of any caveat that already does. `caveat_body_ha
 feeds the capability id, so a capability carrying a `RevocationAuthority` caveat
 has an id that depends on this shape — but no pre-existing capability's id moves.
 
-**The envelope discriminator for this arm is NOT settled**, and that is
-deliberate. RFC-0957-A2's R10 allocates `0x1A`, but `payment.rs:49,75` already
-claims `0x1A` for `PaymentCaveat`, so the allocation is blocked pending a
-maintainer ruling. This crate's canonical form emits string type tags and no
-discriminator byte, so the arm is independent of that decision. See mission
-`the-delegate-caveat-and-its-discriminator-are-not-written`.
+**The envelope discriminator for this arm was contested, and the contest is
+settled (2026-12-06).** RFC-0957-A2's R10 allocates `0x1A`; `payment.rs:49,75`
+claimed the byte for `PaymentCaveat`, and that claim was an inference the cited
+RFC does not support — RFC-0871's Phase 5 names the `0x1A`-`0xCF` **range** and
+no byte. **A2's R10 governs, RFC-0965's table records `0x1A`, and both
+`payment.rs` comments are corrected.** `PaymentCaveat` has no allocated byte,
+which RFC-0965 records as a gap rather than closing. **This crate's canonical
+form emits string type tags and no discriminator byte, so the arm was
+independent of that decision either way.** The mission that owned it —
+`the-delegate-caveat-and-its-discriminator`, formerly
+`the-delegate-caveat-and-its-discriminator-are-not-written` — is closed and
+archived, and the rename is in `missions/slug-redirects.md`.
 
 ## Acceptance Criteria
 

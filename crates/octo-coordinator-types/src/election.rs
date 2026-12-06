@@ -125,6 +125,19 @@ impl GovernanceModel {
 /// Per RFC-0855p-b §Election Algorithm-275, DAO candidates compete on
 /// accumulated `octo_stake`. Stake is determined out-of-band (governance
 /// snapshot) and passed as a sorted slice for determinism.
+///
+/// **Whether a coordinator may appear more than once is not stated**, by this
+/// type or by RFC-0855p-b, and `elect_dao` currently behaves as if the rows
+/// were independent: `total_stake` sums every row, so a repeated coordinator's
+/// stake is counted twice, and the per-candidate vector gets one row per stake
+/// row rather than one per candidate. So the same input can produce a
+/// different majority threshold, and a different `weighted` ordering, than the
+/// same stakes with the repeats merged.
+///
+/// Whether repeats are malformed input to refuse, or additive rows to sum, is a
+/// contract question with an election outcome attached and it is not decided
+/// here. See mission
+/// `elect-dao-compares-a-ballot-count-against-a-stake-total`.
 #[derive(
     Clone,
     Copy,

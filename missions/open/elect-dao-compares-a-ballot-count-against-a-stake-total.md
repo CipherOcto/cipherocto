@@ -186,6 +186,16 @@ is unpinned in both directions.
    is hoped for.
 5. Reconcile the RFC table, the `GovernanceModel::Dao` doc comment, and the
    code, so all three describe one election.
+6. **Decide whether a coordinator may appear more than once in `stakes`.**
+   Neither `StakeEntry`'s doc nor RFC-0855p-b says, and `elect_dao` behaves as
+   if the rows were independent: `total_stake` sums every row, so a repeated
+   coordinator's stake counts twice and raises the majority threshold, and the
+   per-candidate vector gets one row per stake row. Merging the repeats would
+   give a different threshold and a different ordering from the same stakes.
+   Whether repeats are malformed input to refuse, or additive rows to sum, has
+   an election outcome attached, so it is a contract decision rather than a
+   tidy-up. `StakeEntry`'s doc now states what the code does, so the ambiguity
+   is visible at the type rather than only here.
 
 ## Acceptance criteria
 

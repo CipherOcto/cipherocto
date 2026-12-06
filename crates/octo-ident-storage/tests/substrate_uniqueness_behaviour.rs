@@ -40,7 +40,7 @@ const DDL: &str = "
 CREATE TABLE revocation_events (
     event_id             BLOB PRIMARY KEY,
     cap_root_hash        BLOB NOT NULL,
-    revoked_by_did       TEXT NOT NULL,
+    revoked_by_did       TEXT NOT NULL CHECK (length(revoked_by_did) <= 54),
     revoker_pub          BLOB NOT NULL,
     revoked_at_millis_unix INTEGER NOT NULL,
     signature            BLOB NOT NULL

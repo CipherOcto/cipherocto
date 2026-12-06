@@ -14,10 +14,27 @@
 -- so the writer reuses the first event row's timestamp and signature and the
 -- second row is byte-identical to the first (RFC-0977 §Algorithms, step 5).
 
+-- **The revoker's DID is length-bounded, and the bound is measured, not
+-- guessed.** A canonical DID is `did:octo:z<base58btc(blake3(..))>`: ten
+-- characters of prefix and at most 44 of base58, so 54 is the ceiling. The
+-- measured range over 20 000 derived keys is 53..54 characters, and a gate in
+-- the registry's tests re-derives and asserts it. The writer cannot produce a
+-- longer DID at all — `RevocationRecord::check` refuses a record whose DID is
+-- not the one its key derives — so this bound denies nothing a legitimate
+-- revocation carries. It exists for the rows this crate does not author: a
+-- snapshot segment, or a handle that reaches past the composition root.
+--
+-- **The BLOB columns are deliberately NOT bounded here.** The pinned substrate
+-- cannot express a byte-length bound on a BLOB: `length()` on a 32-byte BLOB
+-- returns 41, and `octet_length()` does not exist, so a `CHECK` on those
+-- columns would refuse every legitimate row. Their sizes are fixed by the
+-- Rust types that write them, and that is recorded rather than papered over
+-- with a constraint whose meaning was never measured.
 CREATE TABLE revocation_events (
     event_id             BLOB PRIMARY KEY,        -- 32 bytes; the content address
     cap_root_hash        BLOB NOT NULL,           -- 32 bytes; the capability
-    revoked_by_did       TEXT NOT NULL,           -- the revoker's canonical DID
+    revoked_by_did       TEXT NOT NULL            -- the revoker's canonical DID
+                          CHECK (length(revoked_by_did) <= 54),
     revoker_pub          BLOB NOT NULL,           -- 32 bytes; the verifying key
     revoked_at_millis_unix INTEGER NOT NULL,      -- informational; orders nothing
     signature            BLOB NOT NULL            -- 64 bytes; over the content address

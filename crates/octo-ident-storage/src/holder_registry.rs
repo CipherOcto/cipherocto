@@ -1696,6 +1696,71 @@ mod tests {
         );
     }
 
+    /// The revoker's DID is length-bounded at the substrate, and the bound is
+    /// above every DID a legitimate revocation can carry.
+    ///
+    /// The bound in `v002` is 54 characters. A canonical DID is ten characters
+    /// of prefix and at most 44 of base58, so 54 is the ceiling — and the writer
+    /// cannot produce anything else, because `RevocationRecord::check` refuses a
+    /// record whose DID is not the one its key derives.
+    #[test]
+    fn no_canonical_revoker_did_exceeds_the_substrate_bound() {
+        const BOUND: usize = 54;
+        let mut longest = 0usize;
+        for seed in 0..20_000u32 {
+            let mut key = [0u8; 32];
+            key[..4].copy_from_slice(&seed.to_le_bytes());
+            let did = canonical_did_from_key(&key);
+            longest = longest.max(did.as_str().len());
+        }
+        assert!(
+            longest <= BOUND,
+            "a canonical DID of {longest} characters would be refused by the schema's bound of {BOUND}"
+        );
+        assert!(
+            longest >= BOUND - 1,
+            "the bound should be tight: the longest observed DID was {longest}"
+        );
+    }
+
+    /// A row whose revoker DID is longer than the bound is **refused by the
+    /// substrate**, so it is never stored — the per-row size bound holds for
+    /// rows this crate did not author, not only for the writer's own.
+    #[test]
+    fn the_substrate_refuses_a_revoker_did_longer_than_the_bound() {
+        let r = reg();
+        let refused = r.db.execute(
+            INSERT_REVOCATION_SQL,
+            (
+                vec![0xEE; 32],
+                [0xE1; 32].to_vec(),
+                "d".repeat(55),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        );
+        assert!(
+            refused.is_err(),
+            "a 55-character revoker DID must be refused by the schema's bound"
+        );
+
+        // And the row at the bound is accepted, so the bound denies nothing a
+        // legitimate revocation carries.
+        r.db.execute(
+            INSERT_REVOCATION_SQL,
+            (
+                vec![0xEF; 32],
+                [0xE2; 32].to_vec(),
+                "d".repeat(54),
+                vec![0x11; 32],
+                1_700_000_000_500_i64,
+                vec![0xAB; 64],
+            ),
+        )
+        .expect("a 54-character revoker DID is within the bound");
+    }
+
     /// The sweep handle classifies the same rows through the **same** channel,
     /// so an observer that outlives the registry cannot become a second reading
     /// of what this node holds.

@@ -74,6 +74,22 @@ denial-of-revocation, and which side wins is a policy question — not something
 this mission can settle by picking a number. A bound that is not stated together
 with what it denies is not a bound, it is a guess.
 
+### DECIDED 2026-12-06 — no admission cap on distinct capabilities
+
+**The cap is rejected, and the reason is that it cannot be un-wound.** The table
+is `APPEND ONLY` and a revocation is terminal, so a cap that has been reached
+stays reached forever. An attacker who can get revocations written — which D8
+says a stolen revoker key can do, permanently — fills the table, and from then
+on **every genuine revocation is denied**, with no way to recover. The cap would
+convert an unbounded-storage problem into a permanent denial-of-revocation: a
+strictly worse failure, and an irreversible one.
+
+**What the decision denies:** the operator gets no storage guarantee. Rows
+remain unbounded, and that is recorded here as an open exposure rather than
+closed by a number that would have made the failure mode worse. What bounds
+growth in practice is the mint budget upstream — a revocation is only useful
+for a capability that exists — and that budget is not this mission's to set.
+
 **This mission's bound is no longer on the critical path of the report sink
 (2026-12-06).** Mission `an-unattributed-revocation-has-no-report-sink` needed a
 bound on **reports**, and it landed one that does not depend on this mission's:
@@ -111,11 +127,48 @@ permanently attributed, or verification gains a lookup and RFC-0977's
 determinism guarantee changes. Both halves are real, and the second is a
 breaking change to an Accepted RFC's determinism table.
 
+### DECIDED 2026-12-06 — record size is bounded, and the bound is measured
+
+**A per-row size bound exists, and it holds for rows this crate did not author.**
+Every field a revocation row carries is fixed-size by the Rust types that write
+it — `event_id` and `cap_root_hash` and `revoker_pub` are `[u8; 32]`, the
+signature is 64 bytes — and the one field that could vary, `revoked_by_did`, is
+pinned by `RevocationRecord::check`, which refuses a record whose DID is not the
+one its key derives. A canonical DID is ten characters of prefix and at most 44
+of base58; **the measured range over 20 000 derived keys is 53..54 characters**,
+and `v002` now declares `CHECK (length(revoked_by_did) <= 54)`, so the bound is
+enforced by the substrate on **every** row rather than only on the writer's own.
+
+**The BLOB columns are deliberately not constrained, and the reason was measured
+rather than assumed.** The pinned substrate cannot express a byte-length bound
+on a BLOB: `length()` on a 32-byte BLOB returns **41**, and `octet_length()` does
+not exist, so a `CHECK` on those columns would refuse every legitimate row. The
+bound therefore lives where it can be measured — the Rust types and the DID
+constraint — and the limitation is recorded in the migration's own comment.
+
+**`ALTER TABLE ... ADD CONSTRAINT` does not parse in the pinned fork** (the
+parser rejects both the named and the unnamed form), so the constraint had to be
+declared in `v002`'s `CREATE TABLE`. The tree is pre-production and no database
+has ever been created from that migration, so this is a clean break and not a
+compatibility window; the two test fixtures that copy the DDL verbatim were
+updated with it, because a fixture that claims to be the real table must stay
+the real table.
+
+### DECIDED 2026-12-06 — a per-peer rate limit is an RFC change, not a mission's
+
+A rate is a quantity **per unit of time**, and RFC-0977 classifies the apply
+path as determinism class A — a pure function of the row, with no clock, no
+lookup and no network. An apply-time rate limit would put a clock in that path
+and reclassify it out of A. **This is the same shape as D8's key rotation**: the
+mechanism is available and the cost is a breaking change to an Accepted RFC's
+determinism table, so it is not this mission's to make.
+
 ## What this mission must do
 
-1. Specify a **growth bound**: what bounds the number of distinct capabilities
-   revoked, the per-peer rate, and the record size. State the bound as a
-   requirement with a test, not as an assumption.
+1. ~~Specify a **growth bound**~~ — **settled 2026-12-06, in three parts:** the
+   record size is bounded and enforced (above, with two gates); the distinct-
+   capability cap is **rejected** with its reason and what the rejection denies;
+   and the per-peer rate is an RFC-level change, recorded rather than promised.
 2. Specify a **revoker-key rotation** path, and state what happens to revocations
    already written under a retired key. Terminality forbids removing them, so the
    answer must distinguish a fraudulent row from a genuine one, or accept that it
@@ -129,7 +182,12 @@ breaking change to an Accepted RFC's determinism table.
 - A growth bound exists, is enforced, and has a test that fails without it.
   **It must be an admission bound**, because `APPEND ONLY` plus RFC-0978's R12
   forbids every retention mechanism, and it must state what it denies when it
-  refuses a revocation.
+  refuses a revocation. **Partly met 2026-12-06:** the per-row size bound exists,
+  is enforced by the substrate and is mutation-checked
+  (`the_substrate_refuses_a_revoker_did_longer_than_the_bound`, with
+  `no_canonical_revoker_did_exceeds_the_substrate_bound` pinning the constant
+  above every canonical DID). **The distinct-capability cap is deliberately not
+  implemented**, for the reason recorded above; the exposure stays open.
 - A revoker key can be rotated, and the document states what happens to rows
   written under the retired key. **Scoped: rotation cannot invalidate rows
   already written, because verification uses the key in the row and never looks

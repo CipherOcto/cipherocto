@@ -15,7 +15,14 @@ metadata:
 
 ## Status
 
-Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
+Open, but **the mission's premise is stale and its central question is now
+answered** (2026-12-06). See "Scoped against the tree" below: the snapshot route
+**exists**, it is **proven**, and **neither half of R18 needs implementing** —
+the substrate already satisfies the shadow half and read-time verification
+already satisfies the other. What remains is a proof against
+`revocation_events` specifically, and a separate anomaly the probes surfaced.
+
+Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
 2026-12-06. AC10 is unchecked and depends on this.
 
 ## The gap
@@ -46,6 +53,74 @@ may add nothing beyond R7 and R8. Its **shadow** half may duplicate what
 RFC-0978 already forbids. This mission should settle both rather than assume
 either — if the verification half adds nothing, R18 should be restated rather
 than implemented for its own sake.
+
+## Scoped against the tree — the route exists, and R18 may add nothing
+
+**1. The route is not missing. `install_snapshot` is public and proven.**
+`octo_sync::adapter::DatabaseSyncAdapter` exposes `regenerate_snapshot`,
+`read_snapshot_segment` and `install_snapshot`, and
+`crates/octo-storage-core/tests/replicated_apply_compliance.rs`'s **TV-0978-12**
+installs a snapshot into a live reader and asserts the watermark becomes the
+snapshot's cut. **It passes.** So the blocked reason carried by
+`revocation_proofs.rs`'s TV-0977-9 — "the reader has no public path that
+installs a snapshot segment into a live reader and advances its watermark to the
+snapshot's cut" — **is false of the tree as it stands.**
+
+**2. A snapshot set shares ONE cut, and a mixed set is refused.** Segments
+generated at different cuts cannot be combined: the substrate answers
+`SchemaDrift { reason: "the segment's cut is 4 and the set's cut is 6; the
+tables of one snapshot set share one cut" }`. So a partial or stitched set
+cannot be used to assemble a state the writer never published. That closes an
+attack the mission did not name.
+
+**3. An older snapshot install does NOT remove a row the reader holds.**
+`crates/octo-storage-core/tests/snapshot_install_cannot_shadow_a_held_row.rs`
+installs a newer set and then re-installs the older one. The install **succeeds**
+and reports the older cut, and **the row from the later cut is still held**. The
+install is a **merge, not a replace**. **So R18's shadow half is already
+satisfied by the substrate**, and a revocation row a snapshot could remove — a
+capability that revives — is not reachable by this route.
+
+**4. R18's verification half adds nothing, which confirms the mission's own
+suspicion.** Verification is at **read** time (R7, R8): `is_revoked` reads the
+row and `attribution()` checks it, and neither knows how the row arrived. A
+snapshot-installed row is therefore verified identically to a WAL-tail row **by
+construction**. There is no separate arrival-time check to add.
+
+**Taken together: R18 may not need implementing at all.** Both halves hold
+already — one by the substrate, one by construction. The mission's third item
+("restate R18 if it adds nothing") is therefore the live one, and R18 should be
+restated rather than implemented for its own sake.
+
+**5. The advertised cut REGRESSES, and that is a real anomaly.** After
+re-installing the older set, the reader holds a row from cut 6 while advertising
+cut 4. No row is lost, so R18's shadow half still holds — but a reader that
+under-reports its own position is a distinct defect, and it is pinned by a test
+rather than left to be found later.
+
+**6. TV-0977-9 cannot fail, and that is the worse problem.** Its body is
+`assert!(reason.contains("R13"), ...)` where `reason` is a string literal the
+test itself defines. It asserts a property of its own constant. The same file's
+TV-0977-10 says outright that "a vector that says _blocked_ when it is met is as
+false as one that passes for the wrong reason" — and TV-0977-9 is a vector that
+says blocked about a thing that is now met, while being unable to fail either
+way.
+
+## What this changes about the mission
+
+The three items below were written against the belief that the route was
+missing. Item 1 is **already satisfied by the substrate** and needs no work.
+Item 2's extension of R13a to a snapshot-borne `INSERT` is now **unnecessary**,
+because the route cannot remove or shadow a held row and cannot be stitched
+across cuts. Item 3 is the live question and its answer is leaning towards
+"restate R18".
+
+**AC10 is not checked, and should not be yet.** Both halves are demonstrated on
+a plain text-keyed table, not on `revocation_events`, which is `APPEND ONLY` —
+a property that should only make the shadow half safer, but "should" is not a
+proof. The honest position is that AC10's two halves are now **demonstrable**
+rather than blocked, and the remaining work is the same proof against the real
+table.
 
 ## What this mission must do
 

@@ -16,8 +16,38 @@ metadata:
 
 ## Status
 
+**Closed (2026-12-06) — the composition root has landed** in
+`crates/octo-network/src/sync/composition.rs`, which is the one root this
+mission and `nothing-composes-a-sync-session-and-a-holder-registry` both named.
+That mission's criteria are discharged by the same root, as the relationship
+section requires of whoever lands first.
+
 Open. Created by RFC-0957-A2's **Condition 2** when that RFC was accepted on
 2026-12-06. AC1 and AC7 are both unchecked and both depend on this.
+
+**What landed against the three items.**
+
+1. **The composition root.** `open_replicating_registry` opens the registry's
+   file with the sync, builds the session, and attaches the freshness source;
+   the row channel is the session's, and the gates compose two nodes through it.
+2. **A node that cannot sync refuses authoritative answers.**
+   `open_unsynced_registry` builds a registry answering `Unknown`, so
+   `authoritative_record()` yields nothing. **R16 is enforceable** — and the
+   remaining exposure is named: a caller that bypasses the root, such as the
+   wallet node's injected registry, still answers `Authoritative`.
+3. **AC1's measurement is made at the mechanism's level and not beyond it.**
+   `a_revocation_on_one_node_reaches_the_other_through_the_composed_root`
+   measures the delivery inside the thirty-second window over two in-process
+   nodes. **The configured-peer-set measurement is not made**, and an unmeasured
+   metric is `null`, never `0`.
+
+**A defect this work found and fixed.** The first composed delivery failed:
+`SyncSessionManager::apply_wal_tail` treated a permanently inapplicable entry —
+the writer's node-local tracker rows, which R30 requires the reader to consume —
+as a batch-stopping failure, so nothing behind them could be delivered. The
+session now consumes the entry and continues. **Without this, the composition
+root would have landed and revocation delivery would still have been
+impossible.**
 
 ## The gap
 
@@ -103,12 +133,17 @@ be discharged by wiring alone.
 
 ## Acceptance
 
-- A revocation committed on node A reaches node B, and B's `lookup_active`
-  refuses the capability, within the G4 window.
-- B holds the revocation event row, and B's **holder record** carries no
-  revocation state at all.
-- A node that cannot sync refuses to serve authoritative answers.
-- AC1 and AC7 are both checked, with the measurement recorded.
+- [x] A revocation committed on node A reaches node B, and B's `lookup_active`
+      refuses the capability, within the G4 window — **over two composed nodes
+      in one process**, which is the mechanism's latency and not a configured
+      peer set.
+- [x] B holds the revocation event row, and B's **holder record** carries no
+      revocation state at all.
+- [x] A node that cannot sync refuses to serve authoritative answers.
+- [ ] AC1 and AC7 are both checked, with the measurement recorded. **AC7 is
+      checked; AC1 is not**, and the reason is the measurement half alone: the
+      configured-peer-set delivery is unmeasured, and an unmeasured metric is
+      `null`, never `0`.
 
 ## Relationship to `nothing-composes-a-sync-session-and-a-holder-registry`
 

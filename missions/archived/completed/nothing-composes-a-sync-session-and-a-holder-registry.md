@@ -1,6 +1,6 @@
 ---
 name: nothing-composes-a-sync-session-and-a-holder-registry
-description: "The staleness gate is built, proved end to end over a real adapter and a real registry file, and wired by a single call — and no binary in the tree makes that call. Every SyncSessionManager::new in crates/ sits inside a cfg(test) module, octo-ident-storage has octo-sync only as a dev-dependency, and the wallet node takes its HolderRegistry by injection. A registry built without a freshness source answers Authoritative, so the gate fails open on every production path."
+description: "The staleness gate is built, proved end to end over a real adapter and a real registry file, and wired by a single call — and no binary in the tree makes that call. Every SyncSessionManager::new in crates/ sits inside a cfg(test) module, octo-ident-storage has octo-sync only as a dev-dependency, and the wallet node takes its HolderRegistry by injection. A registry built without a freshness source answers Authoritative, so the gate fails open on every production path. LANDED 2026-12-06: the composition root is crates/octo-network/src/sync/composition.rs, and its criteria are discharged there together with the sibling mission's."
 metadata:
   node_type: mission
   type: implementation
@@ -15,8 +15,49 @@ metadata:
 
 ## Status
 
-Open. Recorded while closing mission `0977c`, whose gate is complete as a
-mechanism and inert in production for this one reason.
+**Closed (2026-12-06) — the composition root has landed**, in
+`crates/octo-network/src/sync/composition.rs`, and it discharges this mission's
+criteria **and** the sibling mission's, as the relationship section requires of
+whoever lands first.
+
+Recorded while closing mission `0977c`, whose gate is complete as a mechanism
+and was inert for this one reason.
+
+**What landed.**
+
+- **The crate is `octo-network`**, as item 1 had already resolved. It gains two
+  downward edges — `octo-ident-storage` and `octo-storage-core` — both
+  layer-legal, both commented in the manifest with the reason.
+- **The wiring cannot be forgotten.** `open_replicating_registry` opens the
+  registry's file **with** the sync, builds the session over the adapter that
+  open hands back, and attaches `octo_sync::freshness::for_session(&session)`.
+  There is no variant that takes a registry and leaves the source out.
+- **The data directory is decided at the root**: the advertisement record lives
+  at `<octo_home>/network/sync-advertisement-record.bin`, the same
+  `<octo_home>/network/` convention `mon::local_gateway_identity` already uses.
+  A caller that names its own record is **refused** — two locations for a node's
+  memory is two roots.
+- **The fail-open rule is stated in code, not prose.** `open_unsynced_registry`
+  is the constructor for a node that cannot sync, and its registry answers
+  `Unknown` and therefore never yields an authoritative record.
+- **Gates** in `crates/octo-network/tests/composition_root.rs`: a reader behind
+  the writer's advertised tip answers `Stale` (mutation-checked — dropping the
+  source turns it into `Unknown` and fails), the record is persisted and read
+  back across a restart, a record that does not decode refuses the node, a
+  second record location is refused, and a node that cannot sync never answers
+  authoritatively.
+
+**A defect the composition exposed and this work fixed.**
+`SyncSessionManager::apply_wal_tail` treated a **permanently inapplicable**
+entry as a batch-stopping failure, so the writer's node-local tracker rows —
+which R30 requires the reader to consume — blocked every entry behind them. A
+revocation could not be delivered at all through a composed node. The session
+now consumes such an entry and continues, which is what R27 and R30 require.
+
+**What this does not claim.** No deployed node calls the root yet: the gates
+compose two in-process nodes, and the sibling mission's G4 measurement is
+therefore a mechanism latency over two nodes in one process, not a measurement
+of a configured peer set.
 
 ## The finding
 

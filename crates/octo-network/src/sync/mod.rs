@@ -19,6 +19,7 @@
 //!          └── DGP GossipObject (object_type = 0x0008)
 //! ```
 
+pub mod composition;
 pub mod dgp_integration;
 
 use octo_sync::dgp_bridge::{DgpSyncBridge, GossipSnapshotFragment, SyncHandler};

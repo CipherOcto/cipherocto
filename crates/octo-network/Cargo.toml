@@ -89,6 +89,18 @@ rand = "0.9"
 
 # Stoolap Data Sync (RFC-0862) — leaf workspace dependency
 octo-sync = { path = "../../octo-sync" }
+# The composition root (mission `the-revocation-row-channel-has-no-composition-root`).
+# This crate already owns the session half and already depends on `octo-sync`, and
+# its own manifest records that it sits above `octo-ident` and `octo-sync` — neither
+# of which can depend on this crate. Adding the registry below it is therefore a
+# **downward** edge and layer-legal (C → B), and it is the one edge the composition
+# needs: no crate in the tree depended on both halves before this.
+octo-ident-storage = { path = "../octo-ident-storage" }
+# The substrate newtype the registry is opened over. The composition opens the
+# registry's file **with the sync**, which is what hands back the database and the
+# adapter together; `octo-ident-storage` takes the newtype, not the fork's own
+# type, so this crate never declares a direct `stoolap` dependency.
+octo-storage-core = { path = "../octo-storage-core" }
 parking_lot = "0.12"
 # Mission 0855p-b / 0968 Phase 4 — federation substrate
 octo-reputation = { path = "../octo-reputation" }
@@ -116,6 +128,16 @@ octo-governance-core = { path = "../octo-governance-core" }
 serde_json = "1.0"
 tokio = { version = "1.35", features = ["sync", "rt-multi-thread", "macros"] }
 octo-sync = { path = "../../octo-sync", features = ["test-util"] }
+# The composition root's gates need a node's own directory: the record it
+# persists, the file it opens, and the restart that reads the record back.
+tempfile = "3"
+# The verdict the composed registry answers with. `octo-protocol` is where
+# `Staleness` and `FreshnessSource` live, and the gates assert the verdict, so
+# the test names the type rather than matching on a debug string.
+octo-protocol = { path = "../octo-protocol" }
+# The registry trait the composed node answers through, and the records the
+# end-to-end delivery proof writes: a holder record and a signed revocation.
+octo-cap-macaroon = { path = "../octo-cap-macaroon" }
 octo-determin = { git = "https://github.com/CipherOcto/cipherocto", branch = "next" }
 # Mission 0855p-b / 0968 Phase 4 — 2-node mesh integration test
 octo-adapter-p2p = { path = "../octo-adapter-p2p" }

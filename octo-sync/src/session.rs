@@ -350,7 +350,26 @@ impl SyncSessionManager {
             // the substrate is where that window is.
             //
             // See RFC-0978 §The requirements, R19 and R24.
-            self.adapter.apply_wal_entry_from(&peer_id, entry)?;
+            match self.adapter.apply_wal_entry_from(&peer_id, entry) {
+                Ok(()) => {}
+                // An entry the reader can **never** apply is not a failure of
+                // the batch: the substrate records the position as permanently
+                // inapplicable and consumes it, so the writer's run is not held
+                // open over it (R27, and R30 for a node-local table). Stopping
+                // the batch here would be the opposite of what those rules
+                // require — a writer whose registry carries its own node-local
+                // tracker rows could never deliver anything behind them.
+                //
+                // The entry is remembered as consumed, so a re-sent chunk does
+                // not ask the substrate to answer the same question again.
+                //
+                // See RFC-0978 §The requirements, R27 and R30.
+                Err(SyncError::EntryInapplicable { .. }) => {
+                    cache.insert(envelope_id, 0);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
             cache.insert(envelope_id, 0); // timestamp not critical for dedup
             applied += 1;
             // The peer that **establishes** a writer is the one that first

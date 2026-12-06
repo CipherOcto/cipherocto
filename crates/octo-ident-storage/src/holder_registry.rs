@@ -157,6 +157,29 @@ fn execute_insert_tx(
         .map_err(classify_insert_err)
 }
 
+/// The freshness source of a node that **cannot sync**.
+///
+/// It answers [`Staleness::Unknown`] always, so the registry built on it never
+/// yields an authoritative record. That is RFC-0957-A2's R16 made enforceable:
+/// a node that cannot sync MUST NOT serve authoritative answers, and before this
+/// existed the only way to build a registry that does not sync was a constructor
+/// that answers `Authoritative` — the fail-open default that is right for a node
+/// replicating nothing and wrong for a node that should be replicating and
+/// cannot.
+///
+/// `Unknown` and not `NeverSeen`: `NeverSeen` says this node holds no writer and
+/// has nothing to be behind, which is a claim about a node that replicates
+/// nothing. A node that cannot sync does not know what it is missing, and
+/// `Unknown` is the verdict that says so.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoSyncFreshness;
+
+impl FreshnessSource for NoSyncFreshness {
+    fn staleness(&self) -> Staleness {
+        Staleness::Unknown
+    }
+}
+
 /// Stoolap-backed registry implementation.
 pub struct StoolapHolderRegistry {
     db: octo_storage_core::Database,
@@ -240,6 +263,54 @@ impl StoolapHolderRegistry {
     pub fn with_freshness(mut self, freshness: std::sync::Arc<dyn FreshnessSource>) -> Self {
         self.freshness = Some(freshness);
         self
+    }
+
+    /// Open a caller-supplied database **with** the registry's schema applied
+    /// and a freshness source attached.
+    ///
+    /// This is the constructor a composition root uses. The composition root
+    /// opens the registry's file **with the sync** — which is what supplies the
+    /// database — and this constructor is what applies the schema to that
+    /// database. `from_database_with_freshness` deliberately does not apply it,
+    /// because it wraps a database whose schema the caller has already applied;
+    /// a caller that opens a file itself would otherwise have to reach into the
+    /// migration catalog to finish the job.
+    ///
+    /// See RFC-0957-A2's R16 and mission
+    /// `the-revocation-row-channel-has-no-composition-root`.
+    pub fn open_database_with_freshness(
+        db: octo_storage_core::Database,
+        freshness: std::sync::Arc<dyn FreshnessSource>,
+    ) -> Result<Self, RegistryError> {
+        apply_pending(&db).map_err(|e| RegistryError::Storage(format!("apply_pending: {e}")))?;
+        Ok(Self {
+            db,
+            freshness: Some(freshness),
+        })
+    }
+
+    /// Open a caller-supplied database for a node that **cannot sync**, with the
+    /// registry's schema applied.
+    ///
+    /// The registry answers [`Staleness::Unknown`] and therefore never yields an
+    /// authoritative record. This is RFC-0957-A2's R16 made enforceable: a node
+    /// that holds the registry and serves requests against it MUST open the
+    /// file with the sync, and a node that cannot sync MUST NOT serve
+    /// authoritative answers. A registry built by `open_file` answers
+    /// `Authoritative` — which is right for a node that replicates nothing and
+    /// serves only itself, and wrong for a node that is supposed to replicate
+    /// and cannot. **The composition root is the only place that knows which
+    /// kind of node it is building**, so this constructor is the one a
+    /// composition root calls for the second kind.
+    ///
+    /// See RFC-0957-A2's R16 and mission
+    /// `the-revocation-row-channel-has-no-composition-root`.
+    pub fn open_database_unsynced(db: octo_storage_core::Database) -> Result<Self, RegistryError> {
+        apply_pending(&db).map_err(|e| RegistryError::Storage(format!("apply_pending: {e}")))?;
+        Ok(Self {
+            db,
+            freshness: Some(std::sync::Arc::new(NoSyncFreshness)),
+        })
     }
 
     /// The verdict this registry will attach to its answers right now.

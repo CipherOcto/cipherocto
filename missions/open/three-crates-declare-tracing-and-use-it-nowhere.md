@@ -248,3 +248,46 @@ two classes have different owners and different fixes. The residual risk is the
 re-export class, which no count can see, so the honest position is that 108 is a
 **defect count for the non-optional class** and 12 is a **half-implemented
 feature count**, with re-exports as the named unknown.
+
+## An unused dependency can be the fossil of a capability a doc still claims
+
+Two of the 14 single-file crates were read in full rather than counted, and one
+of them turned the finding into something sharper than a manifest defect. The
+other is the control that says the check is measuring correctly.
+
+**The control: `octo-registry`.** It has 63 lines in a single `src/lib.rs` and
+six unreferenced declarations — `serde`, `serde_json`, `sha2`, `thiserror`,
+`tokio` and `tracing`. Its source does use `anyhow::Result`, `sled::Db` and
+`uuid::Uuid`, and **none of those three appears among its findings**. So the
+check distinguishes a used dependency from an unused one inside a small crate,
+which is the property that makes the rest of the numbers worth reading. Its own
+doc says "In full implementation, this becomes blockchain state".
+
+**The finding: `octo-adapter-wechat`, the crate this mission was filed for.**
+Its module doc states, in its first paragraph:
+
+> Uses access_token authentication with AES-256-CBC message encryption.
+
+And the crate **has no AES code**. Verified four ways rather than inferred from
+the dependency list:
+
+- the identifiers `aes` and `ecb` occur **zero** times in the crate's source, so
+  the two declared cipher dependencies are unreferenced;
+- the configuration still carries `encoding_aes_key: Option<String>`, and both
+  places that construct a config set it to `None`;
+- the adapter's own capability report answers `supports_encryption: false`;
+- the crate is otherwise real code — it uses `async_trait`, `base64`,
+  `parking_lot`, `serde` and `octo_network` — so this is not a stub.
+
+**So the two unused cipher dependencies are the residue of an encryption path
+that was never implemented, and the module doc still advertises it.** That is a
+doc stating a false model, which this tree treats as a defect in its own right,
+and it is a different finding from the one this mission was filed for: the
+dependency is not vestigial by accident, it is the fossil of a capability the
+documentation claims.
+
+**What this mission records and does not do.** Whether the doc should stop
+claiming AES-256-CBC or the encryption should be implemented is a maintainer's
+decision, and this mission's standing rule is that it records rather than
+removes. What it can state is that the check found it, and that a manifest-only
+reading of "unused dependency" would have missed why.

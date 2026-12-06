@@ -1119,25 +1119,35 @@ fn tv_0977_7_the_same_revocation_written_twice_is_one_row() {
     assert_eq!(writer.event_row_count(), 1, "one row");
 }
 
-/// **A second, different revocation of the same capability is a conflict, not
-/// a no-op.**
+/// **A second revoke of the same capability reuses the first row, and is a
+/// no-op** (RFC-0977 Rule F2.1).
 ///
-/// The unique index `idx_unique_revocation_cap` bounds one row per
-/// `cap_root_hash`, so the substrate refuses the second write either way. What
-/// differs is what the registry *reports*:
+/// F2.1 requires that a second revoke of the same capability **reuse** the
+/// first event row's `revoked_at_millis_unix` and its signature, so the second
+/// write is byte-identical and the duplicate insert is a no-op rather than a
+/// violation. The fixture revokes twice at **different instants**, so the two
+/// records the caller signs are genuinely different: without the reuse the
+/// second write would carry a different wall clock, hash to a different
+/// address, and collide with `UNIQUE(cap_root_hash)` as a violation.
 ///
-/// * the **same** record written twice is idempotent — Rule R11, one row, no
-///   error (proved by TV-0977-7 above);
-/// * a **different** record for the same capability is "a violation rather than
-///   a no-op" (RFC-0977 Rule F2.1), and RFC-0978 Rule R9 requires **key
-///   conflict** among the distinguishable causes the error surface carries.
+/// **The proof asserts on the stored row, not only on the return value.** The
+/// row must still carry the **first** revocation's timestamp and the **first**
+/// record's content address. A second row would be caught by the count, but a
+/// write that was refused and reported as a success would not be — which is why
+/// the return value is asserted as well, and why this gate fails when the reuse
+/// is removed: without it `revoke()` writes the caller's own record, the
+/// substrate refuses it, and the read-back reports a key conflict.
 ///
-/// Before the read-back, this arm returned `Ok(())` for both, so a violation
-/// was reported to the caller as a success. That is the defect F2.1 names, and
-/// it is invisible from the row count — which is why this proof asserts on the
-/// returned error and not on the table.
+/// **What this replaced.** The gate here used to assert that a second,
+/// different revocation of the same capability is a `RevocationKeyConflict`.
+/// That is the model **before** F2.1's reuse: with the reuse implemented, a
+/// second revoke of the same capability is a no-op by rule, so the writer's
+/// conflict arm is no longer reachable through `revoke()` — it needs a row this
+/// method did not write. The arm stays as a reported cause rather than being
+/// deleted, and the peer-side cause it belongs to is owned by the mission
+/// `a-peer-can-hold-two-revocation-rows-for-one-capability`.
 #[test]
-fn a_different_revocation_of_the_same_capability_is_a_key_conflict() {
+fn a_second_revoke_of_the_same_capability_reuses_the_first_row() {
     let dir = tempfile::tempdir().expect("the temp dir is made");
     let writer = Node::open(&dir.path().join("writer"), WRITER_NODE_ID);
     let holder = holder_with_canonical_did(12);
@@ -1146,37 +1156,131 @@ fn a_different_revocation_of_the_same_capability_is_a_key_conflict() {
         .insert(holder.clone())
         .expect("the holder row is written");
 
-    // The first revocation lands.
     let first = signed_revocation(&holder, 12, NOW_MILLIS);
     writer
         .registry
         .revoke(&first)
         .expect("the first revocation is written");
 
-    // The same authority, over the same capability, at a **different** instant.
-    // The authority check passes and the record checks out; only the content
-    // address differs, so this is the case the no-op must not swallow.
+    // The same authority, over the same capability, a second later: the record
+    // the caller signs is a different one, and its content address differs.
     let second = signed_revocation(&holder, 12, NOW_MILLIS + 1_000);
     assert_ne!(
         first.content_address(),
         second.content_address(),
         "the fixture must actually differ, or this proof proves nothing"
     );
-    let refused = writer.registry.revoke(&second);
+    writer
+        .registry
+        .revoke(&second)
+        .expect("the second revoke is a no-op, not a violation and not a conflict");
+
+    assert_eq!(writer.event_row_count(), 1, "one row");
+
+    let rows = writer
+        .db
+        .query(
+            "SELECT event_id, revoked_at_millis_unix FROM revocation_events WHERE cap_root_hash = ?",
+            (holder.cap_root_hash.to_vec(),),
+        )
+        .expect("the event table is readable");
+    let row = rows
+        .into_iter()
+        .next()
+        .expect("the row is there")
+        .expect("the row is readable");
+    let event_id = row.get::<Vec<u8>>(0).expect("the event_id reads");
+    let at = row.get::<i64>(1).expect("the timestamp reads");
+
+    assert_eq!(
+        event_id,
+        first.content_address().as_bytes().to_vec(),
+        "the stored row is the FIRST revocation's content address: the second \
+         revoke reused it rather than writing its own"
+    );
+    assert_eq!(
+        at,
+        i64::try_from(NOW_MILLIS).expect("the fixture timestamp fits"),
+        "the stored row still carries the FIRST revocation's timestamp: F2.1's reuse"
+    );
+}
+
+/// **A peer holds two revocation rows for one capability, and the apply says
+/// nothing.**
+///
+/// This pins today's behaviour, and it is a defect rather than a property. Two
+/// writers revoke the same capability at different instants, so the two event
+/// rows differ in `event_id` — the primary key — and agree on `cap_root_hash`,
+/// which `idx_unique_revocation_cap` declares UNIQUE. The writer refuses the
+/// second write; **the peer's replicated apply installs it**, because the apply
+/// enforces a primary-key conflict and not a unique-index one. The peer then
+/// holds two rows for one capability and no cause is reported.
+///
+/// **The capability stays revoked**, so no capability is revived by this: the
+/// read predicate is presence-only (RFC-0977 Rule F6). What breaks is the
+/// per-capability bound and the attribution, which reads one of the two rows.
+/// The mission `a-peer-can-hold-two-revocation-rows-for-one-capability` owns
+/// the fix, which is the substrate's; this gate is here so that the day the
+/// substrate enforces the index, it fails and says so.
+#[test]
+fn a_peer_holds_two_revocation_rows_for_one_capability_when_two_writers_revoke() {
+    let dir = tempfile::tempdir().expect("the temp dir is made");
+    let writer_a = Node::open(&dir.path().join("a"), WRITER_NODE_ID);
+    let writer_b = Node::open(&dir.path().join("b"), [9u8; 32]);
+    let peer = Node::open(&dir.path().join("peer"), PEER_NODE_ID);
+
+    let holder = holder_with_canonical_did(12);
+    writer_a
+        .registry
+        .insert(holder.clone())
+        .expect("writer A holds the holder row");
+    writer_b
+        .registry
+        .insert(holder.clone())
+        .expect("writer B holds the holder row");
+
+    let first = signed_revocation(&holder, 12, NOW_MILLIS);
+    writer_a.registry.revoke(&first).expect("writer A revokes");
+    let second = signed_revocation(&holder, 12, NOW_MILLIS + 1_000);
+    writer_b.registry.revoke(&second).expect("writer B revokes");
+
+    peer.apply_all(&writer_a.served_entries());
+    assert_eq!(peer.event_row_count(), 1, "the peer holds A's revocation");
+
+    // B's log is applied entry by entry. Two kinds of refusal are expected and
+    // are not this defect: the tracker entries, which are node-local and
+    // refused by design, and B's **holder** row, which collides with A's on the
+    // primary key and is refused as not orderable. What must not happen — and
+    // does — is a refusal naming `revocation_events`: the conflicting
+    // revocation row is installed with no cause reported.
+    let mut other_refusals = Vec::new();
+    for entry in writer_b.served_entries() {
+        if let Err(error) = peer.adapter.apply_wal_entry(&entry) {
+            if !is_the_tracker_refusal(&error) {
+                other_refusals.push(format!("{error:?}"));
+            }
+        }
+    }
     assert!(
-        matches!(refused, Err(RegistryError::RevocationKeyConflict(_))),
-        "a different revocation of the same capability is a key conflict, got: {refused:?}"
+        !other_refusals
+            .iter()
+            .any(|refusal| refusal.contains("revocation_events")),
+        "the substrate reported a cause for the conflicting revocation row, so \
+         the per-capability bound is enforced on the apply path and this gate is \
+         out of date: {other_refusals:?}"
     );
 
-    // The conflict wrote nothing: the first row is the only row, and the
-    // capability is still revoked.
-    assert_eq!(writer.event_row_count(), 1, "the conflict wrote no row");
+    assert_eq!(
+        peer.event_row_count(),
+        2,
+        "the peer holds TWO revocation rows for one capability: the unique index \
+         is not enforced on the replicated apply path"
+    );
     assert!(
-        writer
-            .registry
+        peer.registry
             .is_revoked(&holder.cap_root_hash)
-            .expect("the writer answers"),
-        "the capability is still revoked"
+            .expect("the peer answers"),
+        "the capability is revoked at the peer: the defect does not revive it"
     );
 }
 

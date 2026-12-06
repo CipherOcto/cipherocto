@@ -90,6 +90,15 @@ const INSERT_REVOCATION_SQL: &str = "INSERT INTO revocation_events \
 /// successful no-op.
 const UNIQUE_REVOCATION_INDEX: &str = "idx_unique_revocation_cap";
 
+/// Read the row a capability already has, in the INSERT's column order.
+///
+/// `revoke()` reads it to **reuse** the first revocation's timestamp and
+/// signature (RFC-0977 Rule F2.1), so a second revoke of the same capability
+/// writes the first row's bytes and the duplicate insert is a no-op.
+const SELECT_REVOCATION_BY_CAP_SQL: &str = "SELECT event_id, cap_root_hash, revoked_by_did, \
+     revoker_pub, revoked_at_millis_unix, signature \
+     FROM revocation_events WHERE cap_root_hash = ?";
+
 /// Parameter tuple for `INSERT_REVOCATION_SQL` (6 columns).
 type RevocationParams = (Vec<u8>, Vec<u8>, String, Vec<u8>, i64, Vec<u8>);
 
@@ -111,16 +120,19 @@ fn insert_params(record: &HolderRecord) -> InsertParams {
 /// Map a Stoolap `execute` error to the canonical `RegistryError`
 /// taxonomy. `AlreadyExists` on UNIQUE/PK collisions; `Storage` for
 /// everything else.
+///
+/// The match is on the error's **variant**, never on its formatted text. The
+/// text match this replaces (`UNIQUE` / `unique` / `PRIMARY` / `PrimaryKey`)
+/// classified any error whose message happened to contain one of those words
+/// as `AlreadyExists` — an error from another constraint, or a message that
+/// merely mentions a key, was reported as "this already exists".
 fn classify_insert_err(e: octo_storage_core::stoolap::Error) -> RegistryError {
-    let msg = format!("{e}");
-    if msg.contains("UNIQUE")
-        || msg.contains("unique")
-        || msg.contains("PRIMARY")
-        || msg.contains("PrimaryKey")
-    {
-        RegistryError::AlreadyExists
-    } else {
-        RegistryError::Storage(msg)
+    match e {
+        octo_storage_core::stoolap::Error::UniqueConstraint { .. }
+        | octo_storage_core::stoolap::Error::PrimaryKeyConstraint { .. } => {
+            RegistryError::AlreadyExists
+        }
+        other => RegistryError::Storage(format!("{other}")),
     }
 }
 
@@ -349,6 +361,53 @@ impl StoolapHolderRegistry {
     }
 }
 
+/// The row this capability already has, as the parameters that would write
+/// it again — **RFC-0977 Rule F2.1's reuse**.
+///
+/// `None` means no row exists for the capability, and the caller's own
+/// record is written. `Some` means a row does, and the caller writes **that
+/// row's bytes**: the first revocation's `revoked_at_millis_unix` and its
+/// signature, so the second write is byte-identical and the duplicate
+/// insert is a no-op rather than a violation.
+///
+/// A read that fails is an error and not an absence: treating an unreadable
+/// row as "no row" would let the caller's own record collide with the
+/// uniqueness constraint as a violation, which is the outcome F2.1 exists
+/// to prevent.
+fn existing_revocation(
+    db: &octo_storage_core::Database,
+    cap_root_hash: &[u8; 32],
+) -> Result<Option<RevocationParams>, RegistryError> {
+    let rows = db
+        .query(SELECT_REVOCATION_BY_CAP_SQL, (cap_root_hash.to_vec(),))
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read: {e}")))?;
+
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let row = row.map_err(|e| RegistryError::Storage(format!("revoke reuse read: {e}")))?;
+
+    let event_id = row
+        .get::<Vec<u8>>(0)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read event_id: {e}")))?;
+    let cap = row
+        .get::<Vec<u8>>(1)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read cap: {e}")))?;
+    let did = row
+        .get::<String>(2)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read did: {e}")))?;
+    let pub_key = row
+        .get::<Vec<u8>>(3)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read pub: {e}")))?;
+    let at = row
+        .get::<i64>(4)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read at: {e}")))?;
+    let signature = row
+        .get::<Vec<u8>>(5)
+        .map_err(|e| RegistryError::Storage(format!("revoke reuse read sig: {e}")))?;
+    Ok(Some((event_id, cap, did, pub_key, at, signature)))
+}
+
 impl HolderRegistry for StoolapHolderRegistry {
     fn lookup(&self, cap_root_hash: &[u8; 32]) -> Result<Option<HolderRecord>, RegistryError> {
         let rows = self
@@ -485,18 +544,34 @@ impl HolderRegistry for StoolapHolderRegistry {
         //    the capability active.
         self.check_authority(record)?;
 
-        // 3. The row. Its key is the content address, so the same revocation
-        //    written twice is one row (Rule R11).
-        let event = RevocationEvent::from_record(record);
-        let params: RevocationParams = (
-            event.event_id.as_bytes().to_vec(),
-            event.cap_root_hash.to_vec(),
-            event.revoked_by_did.clone(),
-            event.revoker_pub.clone(),
-            event.revoked_at_millis_unix as i64,
-            event.signature.clone(),
-        );
-        match self.db.execute(INSERT_REVOCATION_SQL, params) {
+        // 3. **The reuse** (RFC-0977 Rule F2.1). A second revoke of the same
+        //    capability MUST reuse the first event row's
+        //    `revoked_at_millis_unix` and its signature, so the second write is
+        //    byte-identical to the first and the duplicate insert is a no-op
+        //    rather than a violation. Without the reuse the second revoke would
+        //    carry a different wall clock, hash to a different address, and
+        //    collide with the uniqueness constraint as a **violation**.
+        //
+        //    So the row that is written is the row that is already there, when
+        //    there is one. The authority check above has already passed on the
+        //    caller's own record, and reusing the stored bytes cannot widen
+        //    anything: the write that follows can only reproduce a row the
+        //    registry already holds.
+        let params: RevocationParams =
+            if let Some(existing) = existing_revocation(&self.db, &record.cap_root_hash)? {
+                existing
+            } else {
+                let event = RevocationEvent::from_record(record);
+                (
+                    event.event_id.as_bytes().to_vec(),
+                    event.cap_root_hash.to_vec(),
+                    event.revoked_by_did.clone(),
+                    event.revoker_pub.clone(),
+                    event.revoked_at_millis_unix as i64,
+                    event.signature.clone(),
+                )
+            };
+        match self.db.execute(INSERT_REVOCATION_SQL, params.clone()) {
             Ok(_) => Ok(()),
             // The per-capability bound fired: `UNIQUE(cap_root_hash)` refused a
             // second revocation of the same capability. The substrate reports it
@@ -521,29 +596,27 @@ impl HolderRegistry for StoolapHolderRegistry {
             Err(octo_storage_core::stoolap::Error::UniqueConstraint { index, .. })
                 if index == UNIQUE_REVOCATION_INDEX =>
             {
-                // The per-capability bound fired. **Two very different things
-                // reach here, and R9 requires them told apart.**
+                // The per-capability bound fired, and the read-back tells what
+                // the row already there is.
                 //
-                // * **The same revocation applied twice.** The record is the
-                //   same, so its content address is the same `event_id` the row
-                //   already holds. RFC-0977's Rule R11 makes this a no-op: one
-                //   row, state unchanged, no error.
+                // * **The reuse made the write byte-identical** — which is the
+                //   normal path now that F2.1's reuse is implemented: the row
+                //   already holds the `event_id` this call wrote, so RFC-0977's
+                //   Rule R11 makes it a no-op. One row, state unchanged, no
+                //   error.
                 //
-                // * **A different revocation of the same capability.** RFC-0977's
-                //   Rule F2.1 calls this "a **violation** rather than a no-op",
-                //   and RFC-0978's Rule R9 requires **key conflict** among the
-                //   distinguishable causes the error surface MUST carry.
-                //
-                // Returning `Ok(())` for both — which is what this arm did
-                // before — reports a violation as a success, and that is the
-                // defect F2.1 names. So the existing row's `event_id` is read
-                // back and compared: equal means idempotent, different means
-                // conflict.
+                // * **The row there is a different one.** The reuse reads the
+                //   stored row and writes it back, so this cannot come from a
+                //   second `revoke()` of the same capability — it needs a row
+                //   this method did not write (a concurrent writer, or a row
+                //   that arrived by another path), and RFC-0978's Rule R9
+                //   requires **key conflict** among the distinguishable causes
+                //   the error surface carries. It is reported, never swallowed.
                 let existing = self
                     .db
                     .query(
                         "SELECT event_id FROM revocation_events WHERE cap_root_hash = ?",
-                        (event.cap_root_hash.to_vec(),),
+                        (params.1.clone(),),
                     )
                     .map_err(|e| RegistryError::Storage(format!("revoke conflict read: {e}")))?;
                 let existing_id = existing
@@ -553,7 +626,7 @@ impl HolderRegistry for StoolapHolderRegistry {
                     .and_then(|row| row.get::<Vec<u8>>(0).ok());
 
                 match existing_id {
-                    Some(id) if id == event.event_id.as_bytes().to_vec() => Ok(()),
+                    Some(id) if id == params.0 => Ok(()),
                     Some(id) => Err(RegistryError::RevocationKeyConflict(format!(
                         "a revocation with a different event_id already holds this \
                          capability ({} bytes, first byte {:#04x}); the record offered \

@@ -1,6 +1,6 @@
 ---
 name: revoke-does-not-follow-f2-1-and-on-conflict-does-not-parse
-description: "RFC-0957-A2's R11a follows RFC-0977's Rule F2.1, and the writer's revoke() still does not: it reuses nothing, so a second revoke of the same capability is not byte-identical. The substrate question this mission was created to settle is settled by execution — a unique-index collision is reported as a structured UniqueConstraint, so one row per capability IS enforced — and the error-text match that swallowed any uniqueness violation is closed. The conflict-tolerant insert F2.1 mandates cannot be written at all, because ON CONFLICT does not parse on the pinned engine. What remains is the reuse, and the decision that goes with it. Created by RFC-0957-A2's Condition 2a."
+description: "RFC-0957-A2's R11a follows RFC-0977's Rule F2.1. The reuse is now implemented: a second revoke of the same capability writes the first row's bytes, so the write is byte-identical and the duplicate insert is a no-op. The error-text match that swallowed any uniqueness violation is closed at the writer and at the holder insert paths alike. What remains is the insert form F2.1 names — ON CONFLICT DO NOTHING does not parse on the pinned engine, and the same outcome is reached by the reuse plus a variant-matched refusal — and the peer-side key conflict, which the substrate does not report at all and which the sibling mission owns. Created by RFC-0957-A2's Condition 2a."
 metadata:
   node_type: mission
   type: implementation
@@ -18,8 +18,11 @@ metadata:
 Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
 2026-12-06. **The substrate question had to be settled before any fix was
 chosen** — and it has been, by executing against the pinned engine rather than
-by reading it. Two of the three halves of the divergence are now closed; the
-**reuse** half is still open and is what keeps this mission open.
+by reading it. **The reuse landed on 2026-12-06**, and with it the mission's reason to
+exist. What keeps it open is narrower: the insert form F2.1 names cannot be
+written on the pinned engine, and the peer-side key conflict the reuse moved
+out of the writer is not reported by the substrate at all — that half is owned
+by `a-peer-can-hold-two-revocation-rows-for-one-capability`.
 
 **The mission was renamed 2026-12-06**, from
 `revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness`. The
@@ -133,13 +136,19 @@ withdraws any claim that the constraint is enforced.
    constraint **is** enforced, so the select-then-write this item proposed is not
    needed for correctness.
 3. If it **is** enforced, make the second revoke reuse the first row's timestamp
-   and signature so the write is byte-identical, per F2.1. **STILL OPEN.** The
-   reuse is the half this mission has not done. The conflict-tolerant insert
-   F2.1 mandates still cannot be written either, because `ON CONFLICT` does not
-   parse on the pinned engine; `ON DUPLICATE KEY UPDATE` does, and select-then-
-   write is the other form available.
+   and signature so the write is byte-identical, per F2.1. **DONE 2026-12-06.**
+   `revoke()` reads the row the capability already has and writes **that row's
+   bytes** when there is one, so the second write carries the first revocation's
+   `revoked_at_millis_unix`, its signature and its content address. The proof is
+   `a_second_revoke_of_the_same_capability_reuses_the_first_row`, which asserts on
+   the **stored** row and not only on the return value, and which is
+   mutation-checked: with the reuse removed it fails with the key conflict.
+   **The insert form F2.1 names is still not written**: `ON CONFLICT DO NOTHING`
+   does not parse on the pinned engine, so the same outcome is reached by the
+   reuse plus a variant-matched refusal.
 4. ~~Either way, stop recognising a duplicate by matching the error **text**.~~
-   **DONE 2026-12-06.** `revoke()` now matches
+   **DONE 2026-12-06, and the item's own claim was false when it was written.**
+   `revoke()` now matches
    `octo_storage_core::stoolap::Error::UniqueConstraint { index, .. }` **by
    variant and by index name** (`UNIQUE_REVOCATION_INDEX`), instead of scanning
    the formatted message for `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey`. The
@@ -149,7 +158,13 @@ withdraws any claim that the constraint is enforced.
    `event_id` is the content address and a PK collision would mean the same
    revocation was written twice under one key — the defect R11 is about, and
    the one case that must not be masked. The `revocation_proofs` vectors pass,
-   including `tv_0977_7` (25 today).
+   including `tv_0977_7`. **The same defect was still live on the holder insert
+   paths**: `classify_insert_err` scanned the formatted message for
+   `UNIQUE` / `unique` / `PRIMARY` / `PrimaryKey` and classified any error
+   containing one of those words as `AlreadyExists`. It now matches
+   `Error::UniqueConstraint` and `Error::PrimaryKeyConstraint` **by variant**.
+   So the acceptance bullet below — "no code path recognises a duplicate by
+   matching error text" — was **untrue when it was ticked**, and is true now.
 5. ~~Re-state D6's per-capability half and R11's demonstrated-behaviour claim
    against the answer.~~ **DONE 2026-12-06**, in RFC-0957-A2's A2.20. R11's
    **stated mechanism** is withdrawn and its **requirement** is not: the PK
@@ -184,34 +199,43 @@ tell the two apart.
 the pre-fix `Ok(())`, the proof fails with `got: Ok(())`; with the arm restored
 it passes. A gate that cannot fail is not a gate, and this one can.
 
-**One consequence is recorded now, because it decides where the proof must
-live.** If the **reuse** half (item 3) is implemented, a second revoke becomes
-byte-identical to the first and reaches the **no-op** arm, so the writer's
-conflict arm stops being reachable — and the conflict cause must then be carried
-by the **peer apply path**, which is where R11a locates it ("at a peer, a key
-conflict is reported, not silent"). Otherwise implementing the reuse would
-quietly turn this proof into a gate that cannot fail.
+**That consequence has now happened, and it went further than this section
+predicted.** With the reuse implemented, a second revoke of the same capability
+is byte-identical and reaches the no-op arm, so the writer's conflict arm is no
+longer reachable through `revoke()` — it needs a row this method did not write.
+**The gate that asserted the writer conflict was therefore rewritten, not
+deleted**: it is now `a_second_revoke_of_the_same_capability_reuses_the_first_row`,
+and it is mutation-checked. **And the peer side turned out to be worse than
+"the cause must move there"**: the substrate does not report a unique-index
+conflict on the apply path at all, so a peer installs a second revocation row
+for one capability in silence. That is owned by
+`a-peer-can-hold-two-revocation-rows-for-one-capability`.
 
 ## Acceptance
 
 - A test demonstrates that a second revoke of the same capability leaves **one**
-  row. **The substrate half is confirmed**: the unique index refuses the second
-  row. **The writer's reporting half is closed**: it matches the variant and the
-  index name, and reports a conflicting row as `RevocationKeyConflict` rather
-  than as a success. **What remains is F2.1's reuse** — `revoke()` still reuses
-  nothing.
+  row. **MET 2026-12-06** — `a_second_revoke_of_the_same_capability_reuses_the_first_row`
+  asserts one row, no error, and that the stored row still carries the **first**
+  revocation's content address and timestamp. **The substrate half is confirmed
+  at the writer** — the unique index refuses a second row — and **false at a peer**,
+  which the sibling mission owns.
 - A duplicate `event_id` leaves one row, the state unchanged, and no error.
   **MET** — `tv_0977_7`, and the equal-arm of the read-back.
 - A **different** revocation of the same capability is reported as a key
-  conflict, writes no row, and leaves the first row standing. **MET** —
-  `a_different_revocation_of_the_same_capability_is_a_key_conflict`, which is
-  mutation-checked.
-- No code path recognises a duplicate by matching error text. **MET** —
-  `revoke()` matches `Error::UniqueConstraint` by variant and by index name, and
-  no path scans the formatted message.
+  conflict, writes no row, and leaves the first row standing. **SUPERSEDED at
+  the writer, and unmet at a peer.** With the reuse, a second revoke of the same
+  capability is a no-op by rule, so the writer's conflict arm needs a row this
+  method did not write and is retained as a reported cause rather than deleted.
+  At a peer the substrate installs the second row in silence — see
+  `a-peer-can-hold-two-revocation-rows-for-one-capability`.
+- No code path recognises a duplicate by matching error text. **MET as of
+  2026-12-06, and it was not met before** — `classify_insert_err`, used by both
+  holder insert paths, still scanned the formatted message. It now matches the
+  structured variants.
 - TV-0957-A2-3 is executed — one row, state unchanged, no error, by `tv_0977_7`
-  and `tv_0977_2`. **AC8 stays unchecked** until the reuse lands, and the
-  decision recorded in §The no-op and the violation are now told apart is taken.
+  and `tv_0977_2`. **MET.** **AC8 stays unchecked** for two reasons that are now
+  both sharper: the insert form F2.1 names cannot be written on the pinned
+  engine, and the peer-side key conflict is not reported at all.
 - D6's per-capability half is restated against the settled answer. **MET** —
   RFC-0957-A2's D6 row, AC13 and §14 (A2.20, A2.24).
 

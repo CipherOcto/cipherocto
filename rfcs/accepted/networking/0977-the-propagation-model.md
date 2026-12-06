@@ -1,6 +1,6 @@
 # RFC-0977 (Networking): The Propagation Model — the row carries the state and the authority
 
-> **Status:** **Accepted (v0.7, amended to v0.20)** (promoted 2026-11-29). This document states how a fact
+> **Status:** **Accepted (v0.7, amended to v0.21)** (promoted 2026-11-29). This document states how a fact
 > crosses a node boundary in the holder registry, and what the receiving node believes
 > when it arrives. It specifies the model, not the wiring; the wiring lands with the
 > missions named in §Implementation Phases.
@@ -21,7 +21,7 @@
 
 ## Status
 
-**Accepted (v0.20) — 2026-12-06.**
+**Accepted (v0.21) — 2026-12-06.**
 
 **v0.15 re-cuts three of Amendment 2's rows, because RFC-0957-A2 reached
 Accepted.** The amendment set was written against A2 as it stood before A2's own
@@ -422,6 +422,25 @@ signature, so the second write is byte-identical to the first; the insert MUST b
 conflict-tolerant (`INSERT … ON CONFLICT DO NOTHING`). Without this rule the second
 revoke would carry a different wall clock, hash to a different address, and collide
 with the uniqueness constraint as a **violation** rather than a no-op.
+
+> **The insert form is unavailable on the pinned engine, and the outcome is reached
+> another way (v0.21).** `ON CONFLICT` does not parse — the engine answers `expected
+DUPLICATE after ON, got 'CONFLICT'` — so the form this rule names **cannot be
+> written**. The outcome the rule exists for is reached instead by the **reuse plus a
+> variant-matched refusal**: the writer reads the row the capability already has and
+> writes that row's bytes, the substrate refuses the duplicate with a structured
+> `UniqueConstraint` naming `idx_unique_revocation_cap`, and the writer matches that
+> variant and index name rather than scanning the error's text. The rule's **purpose**
+> — a second revoke is a no-op and never a violation — is met; its **named form** is
+> not, and this note is the record of that rather than a quiet substitution.
+>
+> **The bound is writer-side.** `UNIQUE (cap_root_hash)` is enforced when the writer
+> writes through `execute`. It is **not** enforced on the replicated apply path: the
+> apply resolves a primary-key conflict and does not consult a unique index, so a peer
+> installs a second event row for a capability it already holds, with no cause
+> reported. No capability is revived — the read predicate is presence-only (Rule F6) —
+> but the per-capability bound, the attribution read and the peer-side key conflict are
+> unmet. Mission `a-peer-can-hold-two-revocation-rows-for-one-capability` owns it.
 
 The content address is what makes the write idempotent and the replay harmless: the
 same revocation written twice has the same key, and a duplicate insert is a no-op.
@@ -1522,6 +1541,7 @@ to.
 | 0.18 | 2026-12-06 | **Four version rows were in the wrong table, and this RFC repeated the contract's stale count.** The rows for v0.14, v0.15, v0.16 and v0.17 had been appended to **Appendix B's** comparison table instead of §Version History, so the history ended at v0.13, `lint_status_vh_sync.sh` reported this document out of sync, and the version-order lint could not see the disorder at all — a table bounded by the first non-pipe line is a table that stops where the stray rows begin. The rows are moved, in ascending order, and their text is unchanged. **The count is corrected too:** four live sites said RFC-0978 is at v1.1.1 with twenty-eight requirements landed. RFC-0978 is at **v1.3.1**: the contract holds **thirty** requirements, every one of R1–R28 and R30 is landed, and **R29's fork limb is outstanding**, its tree limb being landed. The vector count of thirty-one is unchanged — the file holds TV-0978-01 through TV-0978-31. |
 | 0.19 | 2026-12-06 | **v0.18 repeated a stale claim about R29, and this row corrects it.** v0.18 said RFC-0978's R29 has its tree limb landed and its **fork limb outstanding**, and four live sites here repeated it. The fork limb is **landed**: the pinned engine's `src/sync_adapter.rs` implements `own_writer`, and the tree's own `a_node_level_with_the_writers_own_tip_answers_authoritative` passes against it. Mission `0977c` had recorded the fork limb as landed on 2026-12-04, so the RFC was the wrong document. RFC-0978 is at v1.3.5 with every one of its thirty requirements landed, and the v0.18 row above is superseded rather than rewritten |
 | 0.20 | 2026-12-06 | **Rule S10's note and Phase 4 still said the advertisement record is in memory and that the staleness gate is owed, and both are half true.** The mechanism has landed: `AdvertisementStore` keeps the writer's advertised watermark and records only an admissible advertisement, `SyncConfig::with_advertisement_path` persists it with an atomic write and a refusing decode, `HeldStateFreshness::with_advertisements` compares an unbroken hold against it, and `the_staleness_gate_survives_a_restart` proves a restarted node keeps its verdict. **What is owed is the wiring**: `freshness::for_session` has no caller outside tests, so a registry built without a freshness source answers `Authoritative` and the gate fails open. Both sites now say which half is which |
+| 0.21 | 2026-12-06 | **Rule F2.1 named an insert form the pinned engine cannot parse, and rested on a bound that holds only at the writer.** `ON CONFLICT DO NOTHING` answers `expected DUPLICATE after ON, got 'CONFLICT'`, so the form cannot be written; the outcome is reached by the reuse — implemented at the writer on 2026-12-06 — plus a variant-matched refusal, and the rule now says so instead of naming a form no implementation can use. And `UNIQUE (cap_root_hash)` is enforced when the writer writes through `execute` and **not** on the replicated apply path, which resolves a primary-key conflict and does not consult a unique index: a peer installs a second event row for a capability it already holds, with no cause reported. No capability is revived, because the read predicate is presence-only, and the mission `a-peer-can-hold-two-revocation-rows-for-one-capability` owns the rest |
 
 ## Related RFCs
 

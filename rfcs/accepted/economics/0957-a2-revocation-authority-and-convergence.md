@@ -839,8 +839,8 @@ graph TB
   Every `install_snapshot` call site in the tree is a **test**: the proofs in
   `octo-storage-core` and `octo-ident-storage`, and the `MockAdapter` in
   `octo-sync/src/test_util.rs`, which is gated on
-  `#[cfg(any(test, feature = "test-util"))]`. **No production code installs a
-  snapshot**, which is consistent with this RFC's own standing record that no
+  `#[cfg(any(test, feature = "test-util"))]`. **No code outside tests installs
+  a snapshot**, which is consistent with this RFC's own standing record that no
   composition root wires the row channel. So no capability can be denied by this
   route **today**; what is established is that the route, when someone wires
   catch-up, will be unauthenticated unless the install path is changed first.

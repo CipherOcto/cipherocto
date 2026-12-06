@@ -17,7 +17,7 @@ metadata:
 
 Open. Created 2026-12-06 from RFC-0957-A2's AC10 scoping, when the snapshot
 route's exposure turned out to be demonstrable rather than arguable. **The
-exposure is latent, not live**: no production code installs a snapshot, so no
+exposure is latent, not live**: no code outside tests installs a snapshot, so no
 capability can be denied by this route today. **The actionable finding is the
 ordering — the install path must gain an origin check before snapshot catch-up is
 wired, not after.**
@@ -89,6 +89,36 @@ sufficient: **the path has no origin authentication, and its only integrity chec
 is one an adversary can satisfy.** The difference between "not demonstrated" and
 "not possible" is the whole of the remaining exposure, and it is stated rather
 than assumed either way.
+
+## A doc that described the WAL path as CRC-verified (corrected 2026-12-06)
+
+While checking which apply paths are wired in production, `octo-sync/src/slash.rs`
+turned out to state three false things about the WAL route — and to state them
+about the **strong** path, which is the dangerous direction to be wrong in.
+
+`crc32_of_entry` and `verify_wal_crc32` are called by **nothing** except their
+own unit tests. Their doc said they were "the verification helper that the
+`apply_wal_entry` adapter implementations call BEFORE handing the entry bytes to
+the engine", that the check is a CRC32, and that a mismatch means "the peer is
+slashed per `SyncSlash::from_sync_error`".
+
+**All three are false, and the tree's own code already knew it.**
+`session.rs` says the entry's check "is cryptographic, so it says more than a CRC
+ever could". And every caller of `from_sync_error` is inside a `#[cfg(test)]`
+module — `crates/octo-network/src/dc/slash_bridge.rs` has no production call —
+while the session propagates an apply failure with `?` rather than slashing. **So
+no code outside tests slashes a peer for a corrupted entry today.**
+
+The docs are corrected. **The helpers are retained, not deleted**: whether an
+unused helper should be removed is a maintainer's decision, not a side effect of
+correcting its doc. The slashing question is real and open — whether a corrupted
+entry should carry an economic consequence belongs to RFC-0978's economics.
+
+**Why this belongs here.** A doc that describes the WAL route as CRC-protected
+invites exactly the wrong reading of both routes: it makes the strong path look
+like the weak one, and the weak one — the snapshot install, which really is
+CRC32-only — look no worse. **The two routes differ in kind, and the tree said
+they did not.**
 
 ## What this mission must do
 

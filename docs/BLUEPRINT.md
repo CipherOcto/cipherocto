@@ -707,6 +707,22 @@ What an RFC **must** do instead:
   question. Answering it before the deployment exists buys nothing, and it shapes the
   design around a problem the tree does not have.
 
+**Terminology.** There is no **production code** in this tree, and an RFC, a mission
+or a code comment MUST NOT describe anything here as "production code", "the
+production path" or "in production". The tree is **pre-production**, so the phrase
+names something that does not exist. Say **pre-production**, or name what is
+actually meant:
+
+- Calling this tree's code production code is an error. "No production code calls
+  this" means "no code outside `#[cfg(test)]` calls this" — write that, because the
+  first phrasing implies a fleet and the second is a fact about the tree.
+- A contrast between shipped code and test code is usually reaching for the same
+  thing. Do **not** rewrite it to "no pre-production implementation", which says
+  nothing: everything here is pre-production.
+- **"The production scenario" is not covered by this rule** and keeps its meaning —
+  the deployment that does not exist yet, which forward-engineering guidance is
+  written against. It is a design target, not a description of this tree.
+
 ## Test Vectors
 
 Canonical test cases for verification.

@@ -173,27 +173,53 @@ impl SyncSlash {
     }
 }
 
-/// Compute a CRC32 over a WAL entry payload (mission 0862m AC item 2).
+/// Compute a CRC32 over a WAL entry payload.
 ///
-/// This is the verification helper that the `apply_wal_entry` adapter
-/// implementations call BEFORE handing the entry bytes to the engine.
-/// The CRC32 is computed over the entire entry (header + body) using
-/// the IEEE polynomial (`crc32fast::IEEE_TABLE`-backed).
+/// **Nothing calls this on the apply path, and nothing should.** This doc used
+/// to say it was "the verification helper that the `apply_wal_entry` adapter
+/// implementations call BEFORE handing the entry bytes to the engine". **No
+/// adapter calls it** — the only callers in the tree are this module's own
+/// unit tests — and the apply path's real verification is the substrate's
+/// **keyed MAC** over the entry, not a checksum.
 ///
-/// Callers compare the returned hash to a header field that the
-/// emitter populated. On mismatch the entry is rejected with
-/// `SyncError::CorruptedWalEntry` and the peer is slashed per
-/// `SyncSlash::from_sync_error`.
+/// A CRC32 detects corruption and not forgery, because anyone can compute one.
+/// The session says so itself, in `session.rs`: the entry's check "is
+/// cryptographic, so it says more than a CRC ever could about an entry whose
+/// header was changed on the way".
+///
+/// **What the apply path actually does.** The substrate seals each entry under
+/// the integrity key and the reader verifies it against **its own** key: the
+/// same entry bytes sealed under a foreign key are refused with
+/// `CorruptedWalEntry` **before** the payload is decoded, while the same bytes
+/// under the reader's key pass the MAC and fail only at decode. Pinned by
+/// `tv_0978_11b_an_entry_sealed_under_a_foreign_key_is_refused_by_the_mac` in
+/// `crates/octo-storage-core/tests/replicated_apply_compliance.rs`.
+///
+/// **This matters because the snapshot path has no such check.** It is
+/// CRC32-only, with no key, no peer and no origin — see
+/// `snapshot_install_has_no_origin_authentication.rs`. A doc that describes the
+/// WAL path as CRC-verified invites exactly the wrong reading of both routes.
+///
+/// **Retained, not removed.** Whether an unused helper should be deleted is a
+/// maintainer's decision, not a side effect of correcting its doc.
 pub fn crc32_of_entry(entry: &[u8]) -> u32 {
     crc32fast::hash(entry)
 }
 
-/// Verify a WAL entry's CRC32 against an expected value. Returns
-/// `Ok(())` on match, `Err(SyncError::CorruptedWalEntry)` on mismatch.
-/// The actual CRC32 verification at each adapter site is performed
-/// by calling this function once per inbound `apply_wal_entry`; the
-/// adapter impl is responsible for slicing the expected CRC32 out of
-/// the entry's header format.
+/// Verify a WAL entry's CRC32 against an expected value.
+///
+/// **Unused on the apply path**, for the reasons `crc32_of_entry` records. The
+/// `CorruptedWalEntry` an apply actually returns comes from the substrate's
+/// keyed MAC, not from here.
+///
+/// **The slashing claim this doc used to make was also false.** It said a
+/// mismatching entry means "the peer is slashed per
+/// `SyncSlash::from_sync_error`". Every caller of `from_sync_error` in the tree
+/// is inside a `#[cfg(test)]` module — `crates/octo-network/src/dc/slash_bridge.rs`
+/// has no call outside `#[cfg(test)]` — and the sync session propagates an apply
+/// failure with `?` rather than slashing. **So no code outside tests slashes a
+/// peer for a corrupted entry today.** Whether it should is a question for RFC-0978's
+/// economics, not something this helper's doc may assert.
 pub fn verify_wal_crc32(entry: &[u8], expected_crc32: u32) -> Result<(), SyncError> {
     let actual = crc32_of_entry(entry);
     if actual == expected_crc32 {

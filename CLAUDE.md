@@ -192,6 +192,27 @@ and nothing is owed a compatibility guarantee.
   exercise: the production scenario should be a solved problem when it arrives, and
   the design should not preclude it.
 
+**Terminology: there is no "production code" in this tree.** Do not describe
+anything here as "production code", "the production path", or "in production".
+The tree is pre-production, so the phrase names something that does not exist,
+and it quietly implies a deployment whose absence the rest of this section depends
+on. Say **pre-production**, or name what you actually mean.
+
+Two senses are easy to confuse, and only one of them is an error:
+
+- **Calling this tree's code production code — an error.** "No production code
+  installs a snapshot" should be "no code outside tests installs a snapshot". The
+  second is a fact about the tree; the first implies a fleet.
+- **Contrasting shipped code with test code — say what you mean.** "Has no
+  production implementation" is usually reaching for "nothing outside
+  `#[cfg(test)]` implements it". Write that. Do **not** mechanically rewrite it
+  to "no pre-production implementation", which says nothing: everything here is
+  pre-production.
+
+**"The production scenario" stays, and keeps its meaning** — the deployment that
+does not exist yet, which forward-engineering is written against. It is a design
+target, not a description of this tree, and the two are not the same claim.
+
 The house rule is `docs/BLUEPRINT.md` §Compatibility and §Consistency Checklist
 ("Clean breaks"). RFC-0975's round-2 compatibility window was **withdrawn** under it
 — see that RFC's v0.4 version history row.

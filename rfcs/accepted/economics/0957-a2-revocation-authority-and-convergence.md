@@ -834,7 +834,18 @@ graph TB
   byte-tampering did not settle. The snapshot install path takes no key, no peer
   and no origin. **That makes this a gap in the install path rather than a
   limitation of the substrate**, and closing it is a question for RFC-0978 and
-  not for the engine. **What is not demonstrated is a
+  not for the engine.
+- **The exposure is LATENT, not live, and the severity must be read that way.**
+  Every `install_snapshot` call site in the tree is a **test**: the proofs in
+  `octo-storage-core` and `octo-ident-storage`, and the `MockAdapter` in
+  `octo-sync/src/test_util.rs`, which is gated on
+  `#[cfg(any(test, feature = "test-util"))]`. **No production code installs a
+  snapshot**, which is consistent with this RFC's own standing record that no
+  composition root wires the row channel. So no capability can be denied by this
+  route **today**; what is established is that the route, when someone wires
+  catch-up, will be unauthenticated unless the install path is changed first.
+  **That ordering is the actionable finding: the install path must gain an origin
+  check before snapshot catch-up is wired, not after.** **What is not demonstrated is a
   forged segment with a recomputed CRC32**, which needs the fork's segment
   framing; that difference is the whole of the remaining exposure and is stated
   rather than assumed either way. The WAL path is defended against this by R15's

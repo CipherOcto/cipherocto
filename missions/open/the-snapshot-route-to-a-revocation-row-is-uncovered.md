@@ -209,6 +209,17 @@ which also settles something TV-0978-11's byte-tampering could not: the check is
 not a limitation of the substrate** — the snapshot path takes no key, no peer and
 no origin, while the WAL path takes all three.
 
+**The exposure is LATENT, not live — and the ordering is the finding.** Every
+`install_snapshot` call site in the tree is a **test**: the proofs in
+`octo-storage-core` and `octo-ident-storage`, and the `MockAdapter` in
+`octo-sync/src/test_util.rs`, which is gated on
+`#[cfg(any(test, feature = "test-util"))]`. **No production code installs a
+snapshot**, consistent with the standing record that no composition root wires
+the row channel. So no capability can be denied by this route today. **What is
+actionable is the ordering: the install path must gain an origin check before
+snapshot catch-up is wired, not after** — wiring it first would make the gap
+live, and the gap is one an adversary can satisfy.
+
 **The consequence half is already pinned, so route and consequence are both
 established.** `revocation_proofs.rs`'s **TV-0977-5** proves that a revocation row
 whose signature does not verify **keeps the capability revoked and withholds only

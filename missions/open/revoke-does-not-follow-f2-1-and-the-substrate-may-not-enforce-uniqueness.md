@@ -1,0 +1,97 @@
+---
+name: revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness
+description: "RFC-0957-A2's R11a follows RFC-0977's Rule F2.1, but the writer's revoke() does not: it reuses nothing and pattern-matches the error text, swallowing a violation of any uniqueness constraint. Worse, in-tree comments record that the substrate's execute returns Ok(1) on a successful INSERT and never Err even when the PK collides, and that its parser rejects the ON CONFLICT form F2.1 mandates — so the swallow may never fire and a second revoke may write a second row. This mission settles the substrate's behaviour first, then fixes revoke(). Created by RFC-0957-A2's Condition 2a."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-06T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0957-A2
+    - RFC-0977
+---
+
+# Mission `revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness` v1.0
+
+## Status
+
+Open. Created by RFC-0957-A2's **Condition 2a** when that RFC was accepted on
+2026-12-06. **The substrate question must be settled before any fix is chosen** —
+the right fix depends on an answer this tree cannot give.
+
+## The gap
+
+RFC-0957-A2's R11a requires that a capability hold at most one revocation event
+row, by RFC-0977's Rule F2.1 mechanism: the writer **reuses** the first event
+row's `revoked_at_millis_unix` and its signature so the second write is
+**byte-identical** and carries the same content address, and the insert is
+**conflict-tolerant**. F2.1 states why — without the reuse, "the second revoke
+would carry a different wall clock, hash to a different address, and collide with
+the uniqueness constraint as a **violation** rather than a no-op".
+
+**The code does neither.** `crates/octo-ident-storage/src/holder_registry.rs:490-506`
+takes the record from the caller, never reads an existing row to reuse its
+timestamp or signature, issues a plain `INSERT`, and swallows any error whose text
+contains `UNIQUE`/`unique`/`PRIMARY`/`PrimaryKey` — which hides a violation of
+**any** uniqueness constraint the same way.
+
+## The substrate question, which comes first
+
+Two in-tree comments put both halves of R11a in doubt:
+
+- `crates/octo-adapter-whatsapp/src/store.rs:1431-1434` records that Stoolap's
+  parser "only accepts MySQL-style `ON DUPLICATE KEY UPDATE`" and **rejects** the
+  `ON CONFLICT (…)` form with `expected DUPLICATE after ON, got 'CONFLICT'`. The
+  conflict-tolerant form F2.1 mandates may not be parseable at all.
+- `crates/octo-reputation/src/store/stoolap.rs:380-384` records that `execute`
+  **"returns `Ok(1)` on a successful INSERT — never `Err`, even when the PK
+  collides"**, and gives that as the reason that crate upserts by
+  select-then-INSERT-or-UPDATE.
+
+**If the second fact holds for `revocation_events`, the swallow never fires and a
+second revoke writes a second row** — which would mean `UNIQUE(cap_root_hash)` is
+not enforced through this path at all, that D6's "one row per capability" bound
+is not a bound, and that AC8 describes the wrong defect. R11 and R11a both rest
+on the same behaviour, so a duplicate `event_id` would be written as a second row
+too, and G5, AC4 and TV-0957-A2-3 would all describe behaviour the code does not
+have.
+
+Neither fact is established: the Stoolap fork is not in this tree, and both
+comments describe **other** tables. RFC-0957-A2 records the question as open and
+withdraws any claim that the constraint is enforced.
+
+## What this mission must do
+
+1. **Settle the substrate's behaviour** for `revocation_events`: whether
+   `execute` returns `Err` on a uniqueness collision and with what text, and
+   whether `ON CONFLICT DO NOTHING` parses. This is the precondition; AC8 records
+   it as a test that must exist.
+2. If the constraint is **not** enforced, make `revoke()` write in a way that
+   cannot produce a second row — a select-then-write like `octo-reputation`'s, not
+   a conflict-tolerant insert the parser may reject.
+3. If it **is** enforced, make the second revoke reuse the first row's timestamp
+   and signature so the write is byte-identical, per F2.1.
+4. Either way, stop recognising a duplicate by matching the error **text**.
+5. Re-state D6's per-capability half and R11's demonstrated-behaviour claim
+   against the answer.
+
+## Acceptance
+
+- A test demonstrates that a second revoke of the same capability leaves **one**
+  row. Until that test exists, the per-capability bound D6 relies on is
+  unconfirmed.
+- A duplicate `event_id` leaves one row, the state unchanged, and no error.
+- No code path recognises a duplicate by matching error text.
+- AC8 and TV-0957-A2-3 are checked.
+- D6's per-capability half is restated against the settled answer.
+
+## References
+
+- RFC-0957-A2 §3.4 (R11, R11a), §4 (D5, D6), §5 (AC8), §13, §15
+- RFC-0977 — Rule F2.1, and the `UNIQUE(cap_root_hash)` requirement
+- `crates/octo-ident-storage/src/holder_registry.rs:490-506` — the error-text match
+- `crates/octo-ident-storage/migrations/v002__create_revocation_events.sql` — the
+  unique index whose enforcement is in question
+- The sibling mission
+  `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`
+  reads this mission's answer before bounding growth

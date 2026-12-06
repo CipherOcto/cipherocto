@@ -2,20 +2,30 @@
 
 ## Status
 
-**Draft (2026-12-05, A2.12).** Amendment to RFC-0957-A1 (the holder registry).
-The revocation record's canonical encoding has one home, in
+**Accepted (2026-12-06, A2.13).** Amendment to RFC-0957-A1 (the holder
+registry). The revocation record's canonical encoding has one home, in
 `crates/octo-protocol`, and the substrate reaches it. RFC-0977's Amendment 2 is
 applied: the record carries the revoker's canonical DID and public key, its
 identity is its content address, and the signature covers that address.
 
-**Why it is still a draft.** The **authority** rule is now partly implemented —
-`check_authority` evaluates R1 and refuses R2 and R3 — and the **propagation**
-model is specified by RFC-0977 and proven in its missions. What this amendment
-still owes is the written rule for the branches the registry cannot evaluate,
-the caveat a delegate needs, the attribution a peer may withhold, and the
-bounds (growth, clock, key rotation) its own adversary analysis now names. A
-revocation that no peer can check is not a ledger fact, and a revoke that any
-caller may invoke is not an authority.
+**What acceptance does and does not mean here.** The **authority** rule is
+partly implemented — `check_authority` evaluates R1 and refuses R2 and R3 — and
+the **propagation** model is specified by RFC-0977 and proven in its missions.
+What this amendment still owes is the written rule for the branches the registry
+cannot evaluate, the caveat a delegate needs, the attribution a peer may
+withhold, and the bounds (growth, clock, key rotation) its own adversary
+analysis names. A revocation that no peer can check is not a ledger fact, and a
+revoke that any caller may invoke is not an authority.
+
+**Acceptance is not a claim that those gaps are closed.** It is a decision that
+the rules are settled enough to build against, with the gaps recorded as open
+and owned: D1 with D10 and R17 (a row is not bound to the writer's session, and
+closing it needs an amendment to RFC-0978 and RFC-0862), D6 (nothing bounds
+growth), D8 (a stolen revoker key revokes forever), D12 (the snapshot route),
+and the R11 and R11a enforcement question the substrate may not answer. Every
+one is named in §10's Conditions 2 and 2a, and each has an acceptance criterion
+that is **unchecked**. This document does not claim the work is done; it claims
+the work is specified, and says plainly what is left.
 
 An earlier status line said the authority rule was "not written down anywhere,
 and the substrate's own code says so". **The code no longer says that**: the
@@ -34,8 +44,8 @@ withdrawal of that bound did not reach three places still asserting it, and roun
 and round 7's is that each round's fix reached the places the previous round had
 named and missed one more. Rounds 4 and 5 each had lenses returning zero CRITICAL
 and zero HIGH, and each is recorded as FAIL on findings raised in review of those
-results. **The loop closed at round 8.** This amendment is not
-ready for acceptance on the strength of its review record alone.
+results. **The loop closed at round 8**, which is the review condition §10 sets —
+not a statement that the amendment is finished.
 
 **Origin of the ask.** The specification that prompted this amendment is
 the wallet's — `a-revocation-must-reach-the-peers` in the wallet
@@ -931,6 +941,7 @@ deletable, and a deletable revocation is a capability that revives.
 
 | Version | Date       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A2.13   | 2026-12-06 | **Promoted to Accepted, and the file moved to `rfcs/accepted/economics/`.** Condition 1 is met: round 8 of the adversarial review returned zero CRITICAL and zero HIGH with no edits, so the loop closed on the terms §10 sets. **The review loop did not accept this document and could not** — it establishes only that the amendment no longer claims a bound the substrate may not provide, and that its open gaps are recorded rather than argued away. Acceptance is a separate maintainer decision, and §Status states plainly what it does and does not mean: the rules are settled enough to build against, **not** that the gaps are closed. Every open gap keeps an **unchecked** acceptance criterion — D1 with D10 and R17 (AC9), D6 (AC8's prerequisite), D8, D12 (AC10), R19's missing sink (AC11), and R9 and R10 (AC12) — and each is owned by a mission in Conditions 2 and 2a. **Promoting A2 made RFC-0977's Amendment 2 live**, because that RFC declared the whole amendment void unless A2 reached Accepted; RFC-0977's v0.15 re-cuts three of its rows, one of which mandated verification over the canonical bytes and would have rejected every genuine revocation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | A2.12   | 2026-12-05 | **Round 8 of the adversarial review returned PASS — zero CRITICAL, zero HIGH, no edits — and the loop closes.** One exhaustive lens asked a third time whether any sentence still asserts, implies, or depends on a withdrawn claim, and audited every section by **mood** rather than by keyword. Round 7's full sweep held at every named location, and no surviving sentence was found. The lens also checked the one schema claim against the migration — `CREATE UNIQUE INDEX idx_unique_revocation_cap ON revocation_events(cap_root_hash)` — so "the schema declares" is a true statement about the DDL and not a false one about enforcement. Six borderline sentences were read and adjudicated as **not** findings, each because requirement framing sits within its own paragraph or row: R11's title defined by the MUST in its body, AC4's title, D5's decision cell whose own defence column says the bound is stated and not enforced, §3.2's field comment conditioned two lines later, R11's necessary-condition statement, and §9's prose describing the amendment's specified apply path rather than substrate behaviour. **The only text added after round 8 is the round-8 record, this row, and the review-state sentences in the Status header and Condition 1 — none of which asserts, implies, or depends on any claim round 8 audited.** A round that verifies a document, and the record of that verification, are different things; the loop closes on the former. **Acceptance remains a maintainer decision and nothing in this loop performs it.** What the loop establishes is narrower: the amendment no longer claims a bound the substrate may not provide, and its open gaps — D1 with D10 and R17, D6, D8, D12, and the R11 and R11a enforcement question — are recorded as open rather than argued away.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | A2.11   | 2026-12-05 | **Round 7 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked the same question round 6 asked, after round 6's fixes, and audited every section by **mood** rather than by keyword — an indicative assertion and a requirement can share every word. It returned **FAIL** on one HIGH: **AC8 still asserted the withdrawn claim**, "so it swallows a violation of any uniqueness constraint the same way" — the identical wording and mood round 6 graded HIGH as F-R6-1, two sections away from R11a, which now says the opposite. AC8 says the code is **written to** swallow, and that whether the branch ever runs is R11a's open question. Two MEDIUM fixes: §9's answer table says the apply is **required** to be idempotent, and §14's replay bullet says both no-ops are **required to be**, closing by saying whether either holds at runtime is unverified. **The pattern is now the finding:** rounds 4 to 7 each found a surviving instance, and each round's fix reached the places the previous round had named and missed one more. Fixing instances is the wrong method for a defect that is a property of the document's mood, so round 7's fixes were applied as a **full sweep** of every carrier phrase rather than as a response to the reported line — including two the lens did not report: G5's metric cell now reads **must be** a no-op and **required, not demonstrated**, and TV-0957-A2-3's title no longer asserts the no-op it exists to test. Every remaining occurrence was read and adjudicated: R11's rule body is a MUST and stands, D5, D6, §13's row, AC4 and §3.2's field comment carry the conditional, and §8 and §11 quote the old wording as history. **Round 8 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | A2.10   | 2026-12-05 | **Round 6 of the adversarial review is complete and its findings are applied.** One exhaustive lens asked whether any sentence still asserts, implies, or depends on a claim rounds 4 and 5 withdrew, and answered section by section across the whole document — the first round to state a verdict for **every** section rather than only the ones a fix had touched. The lens returned **FAIL** on one HIGH: **R11a's own body still asserted the withdrawn claim** in the indicative, "That makes a second revoke a silent no-op by swallowing", two paragraphs above the same rule's "the swallow this rule describes never fires, and a second revoke writes a second row". The sentence now says the code is **written to** make a second revoke a silent no-op, and that whether it ever runs is the open question the next paragraph records. Two LOW fixes: §13's row says the no-op **would** hide a violation **if it fires at all**, and Design Goals says the **required** behaviour rather than the observable one. **Two further findings were raised in review rather than by the lens, completing round 5's F-R5-X-1** — that finding named G5, AC4 **and** TV-3, and only R11 and TV-3 were fixed. **G5's metric and AC4 now state that the idempotence half is a requirement and not a demonstrated property**, and that AC4 is unmet for a reason the tree cannot settle; §1 no longer says `revoke` "is idempotent" as a runtime fact but that it is **written to be** idempotent. **Round 7 must return no CRITICAL or HIGH, and must make no edits, before the loop closes.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -979,8 +990,13 @@ adversarial review of its own before acceptance.
 > those results. The round is not closed until a round returns no CRITICAL or
 > HIGH finding **and makes no edits**, and **round 8 met both** —
 > round 3 is the reason, since round 2's fix looked right to round 2.
-> **Acceptance remains a maintainer decision** — this document does not accept
-> itself, and no round of this loop accepts it.
+>
+> **Condition 1 is met, and the document is Accepted.** The review loop closed
+> without accepting anything: what it establishes is that the amendment no
+> longer claims a bound the substrate may not provide, and that its open gaps
+> are recorded rather than argued away. Acceptance is a separate decision, made
+> by the maintainer, and it means the rules are settled enough to build
+> against — **not** that the gaps are closed.
 
 **Condition 2 — the missions.** Acceptance creates missions for: the issuer
 column and the delegation-caveat evaluation that R2 and R3 need (D3); the
@@ -1004,6 +1020,29 @@ nobody has specified, so the claims are now backed by missions here:
 **Condition 3 — the wallet.** The wallet revokes in the registry and keeps
 no list of its own, so nothing changes on the wallet's side. What changes
 is that the wallet's revocation becomes a fact the wallet's peers can see.
+
+### The missions Conditions 2 and 2a created
+
+Created on acceptance, 2026-12-06, in `missions/open/`. The nine items the two
+conditions name resolve to **eight missions**, because Condition 2's
+"discriminator allocation in RFC-0965's table" and Condition 2a's R9/R10 row are
+the same work.
+
+| Mission                                                                     | Covers                                                             | Criterion it unblocks              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------- |
+| `r2-and-r3-need-an-issuer-column-and-caveat-evaluation`                     | Condition 2 (D3), and D7's clock question                          | AC3's issuer and delegate branches |
+| `the-revocation-row-channel-has-no-composition-root`                        | Condition 2 (AC1), and D11                                         | AC1, AC7                           |
+| `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever` | Condition 2 (D6, D8)                                               | —                                  |
+| `the-delegate-caveat-and-its-discriminator-are-not-written`                 | Condition 2's discriminator item **and** Condition 2a's R9/R10 row | AC12                               |
+| `a-revocation-row-is-not-bound-to-the-writers-session`                      | Condition 2a (D1, D10, R17)                                        | AC9                                |
+| `the-snapshot-route-to-a-revocation-row-is-uncovered`                       | Condition 2a (D12, R18)                                            | AC10                               |
+| `revoke-does-not-follow-f2-1-and-the-substrate-may-not-enforce-uniqueness`  | Condition 2a (R11a), and R11's shared dependency                   | AC8, TV-0957-A2-3                  |
+| `an-unattributed-revocation-has-no-report-sink`                             | Condition 2a (R19)                                                 | AC11                               |
+
+**Every acceptance criterion except AC3 and AC6 remains unchecked, and each one
+names the mission that unblocks it.** That is the state this amendment records:
+the rules are settled, the work is not done, and the document says which is
+which.
 
 ## 11. Adversarial Review Record
 

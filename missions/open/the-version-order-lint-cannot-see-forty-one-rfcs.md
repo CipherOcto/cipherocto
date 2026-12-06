@@ -48,7 +48,7 @@ reported: there is no counter for unparseable tables, and no finding.
 41 of the 204 RFCs carrying a Version History parse to fewer than two rows:
 
 - 16 parse **zero** rows, including
-  `rfcs/draft/economics/0957-a2-revocation-authority-and-convergence.md`,
+  `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md`,
   `rfcs/accepted/economics/0955-r1-reputation-anchoring.md`,
   `rfcs/accepted/economics/0912-stoolap-for-update-row-locking.md`,
   `rfcs/accepted/process/0002-agent-manifest.md` and

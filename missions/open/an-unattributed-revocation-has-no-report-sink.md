@@ -32,12 +32,14 @@ the remaining defence, and it is not optional.
 **But R19 names no destination, does not say whether the report fires per read or
 once per row, and bounds nothing.** Three gaps follow:
 
-- **Every caller of `revocation_event` discards the attribution.**
-  `crates/octo-ident-storage/src/holder_registry.rs:511` is `is_revoked`, which
-  calls `revocation_event` and keeps only `.is_some()` — so the attribution is
-  computed and thrown away on the hot path, and the signature verification behind
-  it runs on every revocation check for nothing. The only other caller in the tree
-  is a test (`crates/octo-ident-storage/tests/revocation_proofs.rs:920`). The two
+- **No caller of `revocation_event` exists outside tests, so the attribution is
+  never computed outside tests.** `is_revoked` no longer calls it — it answers
+  from **presence alone**, as RFC-0977's Rule F6 requires — and every remaining
+  call site in the tree is a test
+  (`crates/octo-ident-storage/tests/revocation_proofs.rs` and
+  `tests/read_predicate_and_attribution_are_separate.rs`). **So R19's report has
+  no possible trigger today, and not merely no destination**: nothing outside a
+  test ever learns that a row is unattributed. The two
   other `revocation_event` implementations in the tree
   (`crates/quota-router-core/src/ingress/capability_verifier.rs:261` and
   `crates/quota-router-core/src/ingress/authenticator.rs:463`) are **test doubles
@@ -52,13 +54,13 @@ once per row, and bounds nothing.** Three gaps follow:
 is one.** AC11 records that the sink, the trigger and the bound are part of the
 criterion, not an implementation detail.
 
-**The discarded attribution is also a cost question, not only a reporting gap.**
-Because `is_revoked` computes the attribution and drops it, every revocation
-check pays for rebuilding the record and verifying the signature. This mission
-should say whether the report path reuses that computation or whether the two
-should be separated — an attribution that is computed, discarded, and then
-recomputed to report is wasted work on the path that decides whether a capability
-is live.
+**The cost question this paragraph asked is settled, and its premise is
+withdrawn.** `is_revoked` no longer computes an attribution, so no revocation
+check pays for a discarded verification. What the mission must say instead is the
+opposite of what this paragraph assumed: because the read predicate and the
+attribution path are deliberately separate, **the report path cannot reuse a
+computation the serve path no longer performs**. Reporting an unattributed row
+means making a **new** call to `revocation_event`, on a path chosen for it.
 
 ## Scoped against the tree — the cost is on the serve path, and the answer type has no room for it
 
@@ -78,16 +80,17 @@ both sides so a future "simplification" back into `revocation_event` fails.
 **This removes the cost finding; it does not discharge R19**, which still needs
 a destination, a trigger and a bound.
 
-**1a. The discarded attribution was paid on the SERVE path, not only on a check
-(the finding as first recorded).**
-The mission says `is_revoked` "keeps only `.is_some()`". True, and the
-consequence is larger than stated: `lookup_active`
-(`crates/octo-ident-storage/src/holder_registry.rs:397-425`) answers revocation
-by calling `is_revoked` at `:412`, and `is_revoked` at `:530` calls
-`revocation_event`. **So every capability lookup that hits a revoked capability
-rebuilds the record, checks the row's key against its content address, and
-verifies the Ed25519 signature — then discards all of it.** The cost is not on a
-diagnostic path; it is on the path that decides whether a capability is live.
+**1a. SUPERSEDED by item 1 — the finding as first recorded, in the past tense.**
+`lookup_active` (`crates/octo-ident-storage/src/holder_registry.rs:397-425`)
+answers revocation by calling `is_revoked` at `:412`, and `is_revoked` **used to**
+call `revocation_event` — so every capability lookup that hit a revoked
+capability rebuilt the record, checked the row's key against its content address,
+and verified the Ed25519 signature, then discarded all of it. The cost was on the
+path that decides whether a capability is live, not on a diagnostic path.
+**None of that is true of the tree today**, and the line reference this finding
+gave (`:530`) no longer names the call it described: `is_revoked` is now at
+`:579` and answers from presence alone. The finding is kept because the
+correction is the record; it is not a live item.
 
 **2. `LookupAnswer` has no field to carry the attribution, so R19's "MUST NOT
 serve the capability as though the revocation were ordinary" cannot be expressed
@@ -118,12 +121,14 @@ dropping reports. **So this mission's bound and
 admission bound are one decision with two consumers**, and the trigger question
 (per read, once per row, or once per row per epoch) is downstream of it.
 
-**5. The cheapest correct shape, which the cost finding points at.** If the report
-fires once per row rather than per read, the attribution should be computed
-**once, when the row is first seen**, and the per-read path should read the
-verdict rather than recompute it. That removes the signature verification from
-the hot path entirely — it becomes a one-off cost per row — and it makes the
-trigger self-enforcing. But a stored verdict is state, and a stored verdict is
+**5. The cheapest correct shape, and the reason it is no longer a
+hot-path argument.** If the report fires once per row rather than per read, the
+attribution should be computed **once, when the row is first seen**, and the
+per-read path should read the verdict rather than recompute it. That makes the
+trigger self-enforcing. **It no longer removes a signature verification from the
+hot path, because the hot path does not verify**: `is_revoked` answers from
+presence alone. So the argument for caching is the trigger and the bound, not
+the cost. But a stored verdict is state, and a stored verdict is
 exactly what makes a "the reader's own record says so" claim checkable, which is
 the property RFC-0978's R24 reasoning relies on elsewhere. **So the design
 question is not only where the report goes but whether a verdict is cached, and
@@ -133,6 +138,9 @@ a cached verdict needs an invalidation rule.**
 
 1. Specify the report's **destination** — what the operator reads, and through
    what channel.
+   1a. Specify the **call site**: what calls `revocation_event` and acts on an
+   `Unattributed` answer. **Nothing outside a test does today**, so the report
+   needs a path that exists before it can have a destination.
 2. Specify the **trigger**: per read, once per row, or once per row per epoch.
 3. Specify the **bound**, in total and not only per row, so an attacker who can
    get rows written cannot make a peer's report channel grow without limit. This
@@ -143,6 +151,8 @@ a cached verdict needs an invalidation rule.**
 
 ## Acceptance
 
+- **A path outside tests calls `revocation_event` and reports an `Unattributed`
+  row** — the trigger exists, and not only the sink.
 - An unattributed revocation reaches the operator through a named channel.
 - The trigger is specified and matches the implementation.
 - The report channel is bounded in total, and a test shows it cannot grow without

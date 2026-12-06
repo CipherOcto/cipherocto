@@ -60,9 +60,11 @@ The step still does not fail the job, and it now writes `prettier: clean` or
 `prettier: FAILED (see the step log)` into the job summary, so the state is
 visible to a reader instead of being discarded.
 
-The `black` and `flake8` steps in the same job were **left alone**. Their
-backlogs are unmeasured, and giving them the same summary-reporting shape would
-report an outcome neither has produced — the defect in a new costume.
+The `black` and `flake8` steps in the same job were **left alone at the time**.
+Their backlogs were unmeasured, and giving them the same summary-reporting shape
+would have reported an outcome neither had produced — the defect in a new
+costume. Both are now measured, and both now report; see the re-measurement
+below.
 
 ## Scope
 
@@ -124,6 +126,25 @@ change what black would emit, so the count has to be re-measured on a runner
 where the safety check actually runs. Until that re-measurement lands, 52 is
 what an unverified formatter reported.
 
+### Re-measured under the pin (2026-12-06, run 47595262008)
+
+**52 files would be reformatted, 8 files would be left unchanged** — the same
+count, and this time the check ran. The log carries no
+`cannot parse code formatted for` warning and no safety-check complaint, on
+Python 3.12.16. Both runs used black 26.10.1, so the interpreter and the pin
+are the only variables that changed, and neither moved the number.
+
+`flake8` is unchanged at **1577 findings**, with an identical per-code
+distribution (E501 887, E231 281, F405 94, E127 94, F541 52, E302 32, F401 27,
+E701 27, W292 18, E402 14, E203 10, F841 9) — expected, since no flake8
+configuration was touched.
+
+`prettier` is unchanged at **384 files**.
+
+Both Python steps now write their outcome into the job summary, which is the
+shape they were earlier denied: a step that reports an outcome it has never
+produced is the defect in a new costume, and both have now produced one.
+
 ## Acceptance criteria
 
 - A newly added file that is not prettier-clean fails CI.
@@ -131,6 +152,6 @@ what an unverified formatter reported.
   reformatted deliberately.
 - `black` and `flake8` have measured backlogs written down, and their steps are
   decided from those numbers rather than from symmetry. **Measured: 52 files and
-  1577 findings.** The `black` target-version question is resolved — `py312` —
-  and the 52 must be **re-measured** under it before it is treated as
-  authoritative.
+  1577 findings,** re-measured under `target-version = py312` on Python 3.12
+  with the safety check running. Both steps now report their outcome into the
+  job summary; neither gates.

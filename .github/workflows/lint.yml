@@ -22,9 +22,9 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      # The clippy step below builds the whole workspace with every feature, so
-      # this job needs the cache the other Rust workflows already use. Without
-      # it every run pays a cold all-features build.
+      # The clippy step below builds the whole workspace, so this job needs the
+      # cache the other Rust workflows already use. Without it every run pays a
+      # cold workspace build.
       - uses: Swatinem/rust-cache@v2
 
       - name: Setup Node
@@ -49,13 +49,14 @@ jobs:
 
       # GitHub Actions workflow lint (audit §8 R11).
       #
-      # Deliberately the ONLY step in this job without a `|| true` suffix. The
-      # prettier, black and flake8 steps all swallow their exit code, so a
-      # failure in any of them is invisible — that is a separate finding (R9),
-      # raised and left for the owner, and it is the reason this step is called
-      # out rather than following the local convention. The clippy step below
-      # also swallows its outcome, for a reason now written in it: its backlog
-      # is unmeasured.
+      # Deliberately the ONLY step in this job that is unconditionally gating
+      # besides the lints below. The prettier, black and flake8 steps all carry
+      # measured backlogs (384 files, 52 files and 1577 findings), so each
+      # reports its outcome into the job summary instead of failing the job —
+      # that is a separate finding (R9), raised and left for the owner, and it
+      # is the reason this step is called out rather than following the local
+      # convention. Clippy is no longer in that group: its backlog measured
+      # zero, so it gates.
       #
       # Running actionlint found four real defects in workflows that read
       # correctly and did not do what they said, including a `github.before`
@@ -97,21 +98,18 @@ jobs:
         # Default features and every target is the form that can compile, so it
         # is the form that can be measured.
         #
-        # Still not a gate, and the reason is stated rather than hidden: the
-        # backlog in **this** form is unmeasured. Removing the swallow on an
-        # unmeasured backlog would turn Lint red on findings nobody has seen.
-        # The outcome is written into the job summary so a reader sees a failure
-        # instead of a green step, and the remaining work — read that
-        # measurement, baseline it, then drop the swallow — is filed as mission
-        # `the-lint-jobs-clippy-step-has-never-run-clippy`.
+        # **This step now GATES.** It did not before, for a stated reason: the
+        # backlog in this form was unmeasured, and removing the swallow on an
+        # unmeasured backlog would have turned Lint red on findings nobody had
+        # seen. The backlog is now measured — run 47595262008, `Finished` in
+        # 3m 04s with **zero** warnings and zero errors across the workspace —
+        # so there is nothing to baseline and a new finding fails CI.
+        #
+        # That measurement covers default features only. Feature-gated code is
+        # still unlinted, because the all-features form cannot compile; see
+        # mission `the-lint-jobs-clippy-step-has-never-run-clippy`.
         run: |
-          if [ -f Cargo.toml ]; then
-            if cargo clippy --all-targets -- -D warnings; then
-              echo "clippy: clean" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "clippy: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
+          if [ -f Cargo.toml ]; then cargo clippy --all-targets -- -D warnings; fi
 
       - name: Run Prettier
         # Not a gate, and the backlog is now **measured**: 384 files, on run
@@ -368,9 +366,25 @@ jobs:
         run: python3 scripts/lint-sync-allowlist.py
 
       - name: Run Python format checks
-        # Neither of these has a measured backlog. They are left as they are
-        # rather than changed for symmetry: a step that reports an outcome it
-        # has never produced is the same defect in a new shape.
+        # Both backlogs are now measured, so both report their outcome into the
+        # job summary rather than discarding it: `black` at 52 files and
+        # `flake8` at 1577 findings, on run 47595262008. Neither gates, because
+        # neither number is a reformat to fold into an unrelated change.
+        #
+        # `black`'s target is pinned to `py312` in the root `pyproject.toml`. It
+        # was not before, and that mattered: black infers a **range** from
+        # `requires-python`, so its AST equivalence check needed an interpreter
+        # that could parse the newest version it supports, and on this job's
+        # Python 3.11 it printed that it could not parse code formatted for 3.15
+        # and verified nothing. On 3.12 with the pin, the check runs.
         run: |
-          black --check . || true
-          flake8 . || true
+          if black --check .; then
+            echo "black: clean" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "black: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if flake8 .; then
+            echo "flake8: clean" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "flake8: FAILED (see the step log)" >> "$GITHUB_STEP_SUMMARY"
+          fi

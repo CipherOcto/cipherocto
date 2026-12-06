@@ -14,8 +14,9 @@ metadata:
 
 ## Status
 
-Open. Measured on the Lint run for `7039e7f3` (run `47569309106`), whose clippy
-step is the subject of this finding.
+Open, with the step itself resolved. Measured on the Lint run for `7039e7f3`
+(run `47569309106`), whose clippy step is the subject of this finding; the
+backlog in the form the step now uses was measured on run `47595262008`.
 
 ## The finding
 
@@ -61,10 +62,11 @@ chain. The Lint job was the one that did not.
 `lint.yml` now runs `bash scripts/ci/install-system-deps.sh` before clippy, so
 the step can compile the workspace and reach the linter.
 
-The step **still does not fail the job**, and that is now written in the step
-rather than left as a bare `|| true`: it writes `clippy: clean` or
-`clippy: FAILED (see the step log)` into the job summary, so a reader sees the
-outcome instead of a green step.
+At the time of that change the step still did not fail the job, and the reason
+was written in the step rather than left as a bare `|| true`: it wrote
+`clippy: clean` or `clippy: FAILED (see the step log)` into the job summary, so
+a reader saw the outcome instead of a green step. **That is no longer the state**
+— see the measurement below; the step gates.
 
 ## The measurement (2026-12-05, run 47590682585)
 
@@ -88,48 +90,69 @@ Lint permanently red for a reason no amount of fixing clippy findings could
 clear.
 
 The step now lints **default features and every target**, which is the form that
-can compile and therefore the form that can be measured. The backlog in that
-form is still unmeasured — that is the next thing this mission owes.
+can compile and therefore the form that can be measured.
+
+## The backlog, measured (2026-12-06, run 47595262008)
+
+**Zero findings.** The step compiled the whole workspace and finished:
+
+```
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 3m 04s
+```
+
+with no `warning:` and no `error:` line anywhere in its output. That is the
+measurement this mission owed, and it is the answer to scope item 1.
+
+So the step no longer swallows its outcome. There is nothing to baseline, and a
+gate that cannot fail is not a gate — `cargo clippy --all-targets -- -D
+warnings` now runs plainly and **fails the Lint job on a new finding**.
+
+What this measurement does **not** cover is feature-gated code, and that limit
+is stated in the step rather than left to inference: default features are the
+only form that compiles, so `live-whatsapp` and every other gated target is
+still unlinted.
 
 ## Why the swallow-on-failure was not removed in the same change
 
-Removing it would turn the Lint job red on a backlog **nobody has measured**.
-That would block every pull request in the tree on findings that have never been
-seen, and the honest state is that the size of that backlog is unknown — not
-zero.
+Removing it would have turned the Lint job red on a backlog **nobody had
+measured**. That would have blocked every pull request in the tree on findings
+that had never been seen, and the honest state was that the size of that backlog
+was unknown — not zero.
 
 The tree's own pattern for this is the two RFC lints in the same file: baselined,
 so an existing backlog does not block the gate, and non-zero on anything new.
 
+**This is now moot, and the reasoning is kept because it is the reason the step
+was left non-gating for as long as it was.** Once the backlog measured zero,
+there was nothing to baseline and the swallow came out.
+
 ## Scope
 
-1. Read the clippy step's output on the first run after the system-deps fix, and
-   **measure** the backlog: how many findings, in which crates, and how many are
-   real against how many are the `--all-features` combinations that the tree
-   excludes on purpose.
-2. Decide the gate's shape from that measurement. Either the backlog is small
-   enough to fix outright, or it is baselined the way the RFC lints are.
-3. Drop the swallow-on-failure, so a **new** finding fails CI.
+1. ~~Read the clippy step's output on the first run after the system-deps fix,
+   and **measure** the backlog.~~ **Done.** `--all-features` cannot compile the
+   workspace at all, so there was no backlog to measure in it; in the
+   default-features form the step now uses, the backlog is **zero**.
+2. ~~Decide the gate's shape from that measurement.~~ **Done.** A zero backlog
+   needs no baseline.
+3. ~~Drop the swallow-on-failure, so a **new** finding fails CI.~~ **Done.**
 
-**Item 1 is partly done, and what it found changed the step.** The
-`--all-features` form cannot compile the workspace at all, so there is no
-backlog to measure in it — see the measurement above. The step now lints default
-features and every target, and the backlog in **that** form is what item 1 still
-owes.
-
-**A separate question this raises, and does not answer.** `--all-features` is
-the only form that would compile the feature-gated code — the
+**A separate question this raises, and still does not answer.** `--all-features`
+is the only form that would compile the feature-gated code — the
 `live-whatsapp` tests, for one — and it is unavailable for the whole workspace
 because one crate's feature union is deliberately unbuildable. Whether the tree
 wants a per-crate all-features lint for the crates whose unions do compile is a
-gate-design decision, and it is not made here.
+gate-design decision, and it is not made here. It is now the only thing this
+mission still owes.
 
 ## Acceptance criteria
 
-- The clippy step reaches the linter and its result is visible in the job
-  summary.
-- The backlog is measured and written down, with the number of findings.
-- A new clippy finding fails CI, and the existing backlog does not.
+- ~~The clippy step reaches the linter and its result is visible in the job
+  summary.~~ **Met** — it reaches the linter, and its result now fails the job
+  rather than being written into a summary nobody reads.
+- ~~The backlog is measured and written down, with the number of findings.~~
+  **Met: zero.**
+- ~~A new clippy finding fails CI, and the existing backlog does not.~~ **Met** —
+  there is no existing backlog, so the step gates outright.
 
 ## Why this matters beyond the one step
 

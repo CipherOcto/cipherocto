@@ -1761,6 +1761,59 @@ mod tests {
         .expect("a 54-character revoker DID is within the bound");
     }
 
+    /// An RFC-0979 operational key **cannot** author a revocation for its
+    /// identity, so operational-key rotation cannot reach revocation today.
+    ///
+    /// This is the constraint that makes D8 an RFC-level question rather than a
+    /// missing feature. `RevocationRecord::check` requires the record's DID to be
+    /// the one its own key derives, so the signing key must be the key that
+    /// derives the identity's canonical DID — the **root** key, which RFC-0979
+    /// keeps cold and which cannot rotate without moving the DID. No operational
+    /// purpose for revocation is allocated (`EnvelopeSign` and `KeyAgreement`
+    /// only), and an operational key's DID is a different identity, so even an
+    /// allocated purpose would not satisfy the check as it stands.
+    #[test]
+    fn an_operational_key_cannot_author_a_revocation_for_its_identity() {
+        use octo_ident::operational_key::{derive_operational_key, OperationalPurpose};
+
+        let root = SigningKey::from_bytes(&[0x77; 32]);
+        let root_pub = root.verifying_key().to_bytes();
+        let identity_did = canonical_did_from_key(&root_pub);
+
+        // RFC-0979 derives the operational key from the root's **private** key.
+        let operational_seed =
+            derive_operational_key(&root.to_bytes(), 1, OperationalPurpose::EnvelopeSign)
+                .expect("the derivation succeeds");
+        let operational = SigningKey::from_bytes(&operational_seed);
+        let operational_pub = operational.verifying_key().to_bytes();
+
+        // The record names the identity and is correctly signed by the
+        // operational key over its own content address.
+        let mut record = RevocationRecord {
+            cap_root_hash: [0x51; 32],
+            revoked_by_did: identity_did.clone(),
+            revoker_pub: operational_pub,
+            revoked_at_millis_unix: 1_700_000_000_500,
+            signature: Ed25519SignatureBytes([0u8; 64]),
+        };
+        let address = record.content_address();
+        record.signature =
+            Ed25519SignatureBytes::from_signature(&operational.sign(address.as_bytes()));
+
+        assert!(
+            record.check().is_err(),
+            "a revocation signed by an operational key must not check out against the identity's DID"
+        );
+
+        // And naming the operational key's own DID would make it a **different**
+        // identity's revocation, not this identity's.
+        assert_ne!(
+            canonical_did_from_key(&operational_pub).as_str(),
+            identity_did.as_str(),
+            "an operational key derives its own DID, so it cannot revoke for the identity"
+        );
+    }
+
     /// The sweep handle classifies the same rows through the **same** channel,
     /// so an observer that outlives the registry cannot become a second reading
     /// of what this node holds.

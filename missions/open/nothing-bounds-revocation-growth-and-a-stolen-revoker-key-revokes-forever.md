@@ -127,6 +127,55 @@ permanently attributed, or verification gains a lookup and RFC-0977's
 determinism guarantee changes. Both halves are real, and the second is a
 breaking change to an Accepted RFC's determinism table.
 
+### SCOPED 2026-12-06 — a rotation mechanism exists in the tree, and revocation cannot reach it
+
+Three facts, each verified by reading the code and by an executable gate, sharpen
+D8 from "there is no rotation path" to something more useful.
+
+**1. The tree already has a rotation mechanism — for the keys that sign
+envelopes.** RFC-0979's operational keys derive from the root's private key per
+`(epoch, purpose)`, the DID does not move when they rotate, and R3's retired-epoch
+discipline already has a home: **the identity's DID document retains a retired
+epoch as a verification method with a `revoked_at`, and the method's id names the
+epoch it was derived under** (`operational:envelope-sign:{epoch}`). The
+dispatcher's `check_key_binding` already refuses a **revoked** verification
+method, a key that is not in the document, and an identity with no document. So
+"a retired key stops being honoured" is not a mechanism this tree lacks.
+
+**2. Revocation cannot use it, and the reason is structural rather than an
+omission.** `RevocationRecord::check` requires the record's DID to be the one its
+own key derives, so **the signing key must be the key that derives the identity's
+canonical DID — the root key**, which RFC-0979 keeps cold and which cannot rotate
+without moving the DID. No operational purpose for revocation is allocated
+(`EnvelopeSign` and `KeyAgreement` only), and an operational key derives **its own**
+DID, so even an allocated purpose would not satisfy the check as it stands. The
+gate `an_operational_key_cannot_author_a_revocation_for_its_identity` proves both
+halves: a record naming the identity and signed by an operational key does not
+check out, and the operational key's DID is not the identity's.
+
+**3. So the two options are narrower than "no rotation path", and the second one
+is cheaper than it looks.**
+
+- **Option A — verification stays a pure function of the row.** RFC-0977's class A
+  is untouched. A stolen key's revocations stay permanently valid and permanently
+  attributed, and the only recovery is a **new identity**, which forfeits the
+  reputation anchored to the old DID. Nothing is implemented.
+- **Option B — the attribution path consults the identity's key history.** The
+  semantics do not need a new mechanism: **a revocation whose signing key is a
+  retired method becomes `Unattributed { reason: "the signing key is retired" }`**
+  — the revocation stands, no revoker is named, and RFC-0957-A2's R19 report fires.
+  Terminality is preserved (nothing is resurrected, no row is removed), and the
+  machinery that carries it is the machinery this session built. **What changes is
+  RFC-0977's determinism table**: the attribution path gains a lookup into the DID
+  document, so it leaves class A.
+
+**What Option B would still need, so the decision is not mistaken for a plan:**
+an allocated operational purpose for revocation; a change to
+`RevocationRecord`'s binding rule so a record may name the identity while signing
+with an operational key; a key-history source the attribution path can read; and
+an RFC amendment to RFC-0977's determinism table. **None of that is a mission's to
+decide, and no code should be written against it until the RFC does.**
+
 ### DECIDED 2026-12-06 — record size is bounded, and the bound is measured
 
 **A per-row size bound exists, and it holds for rows this crate did not author.**
@@ -169,10 +218,14 @@ determinism table, so it is not this mission's to make.
    record size is bounded and enforced (above, with two gates); the distinct-
    capability cap is **rejected** with its reason and what the rejection denies;
    and the per-peer rate is an RFC-level change, recorded rather than promised.
-2. Specify a **revoker-key rotation** path, and state what happens to revocations
-   already written under a retired key. Terminality forbids removing them, so the
-   answer must distinguish a fraudulent row from a genuine one, or accept that it
-   cannot.
+2. ~~Specify a **revoker-key rotation** path~~ — **scoped 2026-12-06, and it is
+   an RFC decision rather than a mission's.** The tree already has a rotation
+   mechanism for envelope-signing keys (RFC-0979's operational keys, with retired
+   epochs retained in the DID document and the dispatcher refusing a revoked
+   method), and revocation structurally cannot use it: the record's DID must be
+   derived from the key it carries, which makes the revoker the **root** key. The
+   two options and what Option B would need are stated above. **No code is to be
+   written against Option B until an RFC makes the decision.**
 3. **Discharged 2026-12-06.** D6's per-capability half is re-stated here and in
    RFC-0957-A2's D6 row, AC13 and §14: the bound is substrate-enforced, and what
    remains of D6 is growth **across** capabilities.

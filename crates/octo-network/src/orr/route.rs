@@ -20,11 +20,21 @@
 //!
 //! ```text
 //! DOT_OVERHEAD      = 282 bytes
-//! ONION_OVERHEAD(H) = 320 + 370 * H                              -- everything but the payload
+//! ONION_OVERHEAD(H) = 320 + 542 * H                              -- everything but the payload
 //!
 //! MAX_PLAINTEXT(route) = min over the route's hops i of
 //!                        ( carrier_max_payload(i) - DOT_OVERHEAD - ONION_OVERHEAD(H) )
 //! ```
+//!
+//! The per-hop term is **542**, not the 370 this module carried before F19. F19
+//! (§Per-Hop Outer Headers) makes each relay hop's inner plaintext additionally
+//! carry the **next hop's** 172-byte outer header, and the exit's carry the
+//! destination's, so an `H`-hop route carries `H` more headers than the pre-F19
+//! shape. `onion_overhead` below derives both terms from the byte constants in
+//! [`super::types`] rather than restating them, so the two cannot drift apart
+//! again — which is exactly what happened: [`super::types::max_envelope_len`]
+//! was updated for F19 and this function was not, so route selection admitted
+//! carriers whose real envelope exceeds their ceiling.
 //!
 //! Five carriers are **always excluded** from onion routes, because their
 //! ceilings are below the threshold at every permitted hop count: Twitter,
@@ -36,7 +46,9 @@ use std::collections::BTreeSet;
 
 use crate::dot::domain::PlatformType;
 
-use super::types::{TransportVector, MAX_HOP_COUNT, MIN_HOP_COUNT};
+use super::types::{
+    TransportVector, MAX_HOP_COUNT, MIN_HOP_COUNT, ONION_FIXED_OVERHEAD, ONION_PER_HOP_OVERHEAD,
+};
 
 /// The DOT envelope's overhead in bytes: the serialised RFC-0850
 /// `DeterministicEnvelope` without its payload.
@@ -44,8 +56,14 @@ pub const DOT_OVERHEAD: usize = 282;
 
 /// The onion's overhead in bytes, for a route of `hop_count` hops: everything
 /// except the payload.
+///
+/// Both terms come from [`super::types`] rather than being restated here. They
+/// were restated once, and the two copies drifted: this function kept the
+/// pre-F19 `370` per-hop term after [`super::types::max_envelope_len`] had
+/// moved to `542`, so route selection admitted carriers whose real envelope
+/// exceeds their ceiling.
 pub const fn onion_overhead(hop_count: u16) -> usize {
-    320 + 370 * hop_count as usize
+    ONION_FIXED_OVERHEAD + ONION_PER_HOP_OVERHEAD * hop_count as usize
 }
 
 /// The largest finite byte ceiling among the carriers: Matrix's 65536.
@@ -107,7 +125,7 @@ pub fn is_always_excluded(platform: PlatformType) -> bool {
 ///
 /// §2.7.7's rule, with the threshold that depends on the route's own hop
 /// count: "a carrier whose ceiling is ≤ `DOT_OVERHEAD +
-/// ONION_OVERHEAD(H) = 282 + (320 + 370 * H)` bytes cannot carry an `H`-hop
+/// ONION_OVERHEAD(H) = 282 + (320 + 542 * H)` bytes cannot carry an `H`-hop
 /// onion **with any payload**, and such a transport **MUST be excluded from
 /// onion routes by route selection".
 ///
@@ -154,9 +172,9 @@ pub fn max_plaintext(carriers: &[PlatformType], hop_count: u16) -> i64 {
         // largest value a *finite* carrier (Matrix) permits, and it already
         // has the overhead subtracted from it. Subtracting the overhead a
         // second time understates the bound by the overhead, and §3.4's
-        // 68816-byte envelope — the arithmetic maximum at the maximum route
+        // 70192-byte envelope — the arithmetic maximum at the maximum route
         // — then comes out unconstructible, which §3.4 says it is not: "the
-        // 68816-byte envelope is constructible after all" on a route whose
+        // 70192-byte envelope is constructible after all" on a route whose
         // hops are all unbounded.
         None => crate::orr::types::MAX_PAYLOAD as i64,
         Some(value) => value,

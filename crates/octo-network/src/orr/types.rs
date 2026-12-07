@@ -44,6 +44,26 @@ pub const MIN_HOP_COUNT: u16 = 2;
 pub const MAX_HOP_COUNT: u16 = 8;
 /// The protocol's maximum payload, in bytes.
 pub const MAX_PAYLOAD: usize = 65536;
+/// An AEAD authentication tag's size in bytes.
+pub const AEAD_TAG_LEN: usize = 16;
+
+/// The onion's fixed overhead, independent of hop count: the source's outer
+/// header, the destination descriptor's fixed part, and the descriptor's tag.
+///
+/// `172 + 132 + 16 = 320`.
+pub const ONION_FIXED_OVERHEAD: usize =
+    OUTER_HEADER_LEN + DESTINATION_DESCRIPTOR_FIXED_LEN + AEAD_TAG_LEN;
+
+/// The onion's per-hop overhead: the hop record, its blob's tag, and — since
+/// F19 — the next hop's outer header travelling inside this hop's blob.
+///
+/// `354 + 16 + 172 = 542`. Pre-F19 this term was `354 + 16 = 370`.
+///
+/// This is the single source for the per-hop term. [`super::route::onion_overhead`]
+/// derives the carrier-ceiling arithmetic from it, because the two were
+/// previously written out separately and drifted: `max_envelope_len` below was
+/// updated for F19 and the route-selection arithmetic was not.
+pub const ONION_PER_HOP_OVERHEAD: usize = HOP_RECORD_LEN + AEAD_TAG_LEN + OUTER_HEADER_LEN;
 
 /// The largest envelope a route of `hop_count` hops can have, in bytes.
 ///
@@ -51,21 +71,22 @@ pub const MAX_PAYLOAD: usize = 65536;
 /// `320 + 370 * hop_count + payload_length`:
 ///
 /// - `320` = the 172-byte outer header + the 132-byte destination descriptor's
-///   fixed part + its 16-byte AEAD tag.
+///   fixed part + its 16-byte AEAD tag ([`ONION_FIXED_OVERHEAD`]).
 /// - `370` per hop = the 354-byte hop record + that hop's 16-byte blob tag.
 ///
 /// Under F19 each relay hop's inner plaintext additionally carries the **next
 /// hop's** 172-byte outer header, and the exit's carries the destination's —
 /// `hop_count` more headers in total, since headers `1..hop_count-1` travel
 /// inside blobs and the destination's travels in the exit's. So the per-hop
-/// term becomes `370 + 172 = 542`:
+/// term becomes `370 + 172 = 542` ([`ONION_PER_HOP_OVERHEAD`]):
 ///
 /// ```text
 /// 320 + 542 * hop_count + payload_length
 /// ```
 ///
-/// At the maximum route of 8 hops and the maximum payload that is **74304**
-/// bytes.
+/// At the maximum route of 8 hops and the maximum payload that is **70192**
+/// bytes. (An earlier revision of this comment said 74304, which no
+/// combination of these terms produces.)
 ///
 /// This is the bound a peer applies to an envelope it receives, **before any
 /// decryption**: §3.4 says "a relay MUST reject an envelope whose declared
@@ -74,7 +95,7 @@ pub const MAX_PAYLOAD: usize = 65536;
 /// keeps a peer's work proportional to the protocol's own maximum rather than
 /// to anything the peer controls.
 pub const fn max_envelope_len(hop_count: u16) -> usize {
-    320 + 542 * hop_count as usize + MAX_PAYLOAD
+    ONION_FIXED_OVERHEAD + ONION_PER_HOP_OVERHEAD * hop_count as usize + MAX_PAYLOAD
 }
 
 /// The **per-hop** layered route root (RFC-0858 §Per-Hop Outer Headers, F19):

@@ -914,14 +914,16 @@ async fn scenario10_onion_routed_delivery_3_hops() {
 
     let built = onion::construct(&plan).expect("the source constructs the onion");
     assert_eq!(built.route.hop_count, 3);
-    // 320 + 370 * 3 + 13
-    assert_eq!(built.envelope.len(), 1443);
+    // 320 + 542 * 3 + 13 — the per-hop term is 542 under F19, not the
+    // pre-F19 370. See `types::ONION_PER_HOP_OVERHEAD`.
+    assert_eq!(built.envelope.len(), 1959);
 
-    // Each relay opens exactly one layer and forwards
-    // `outer_header || record[i+1] || blob[i+1]` (§2.7.5).
-    let header = &built.envelope[..172];
+    // Each relay opens exactly one layer and forwards its decrypted inner
+    // layer **verbatim** (§Per-Hop Outer Headers, F19). That layer already
+    // begins with the next hop's own outer header, so the relay prepends
+    // nothing: the 172 bytes a relay used to prepend now travel inside the
+    // layer it forwards.
     let mut current = built.envelope.clone();
-    let mut forwarded = Vec::new();
     let relay_secrets = [
         entry_secret.to_bytes(),
         middle_secret.to_bytes(),
@@ -939,10 +941,7 @@ async fn scenario10_onion_routed_delivery_3_hops() {
         .expect("the relay opens its layer");
         // No relay learns the payload.
         assert_ne!(peeled.plaintext, payload);
-        forwarded.clear();
-        forwarded.extend_from_slice(header);
-        forwarded.extend_from_slice(&peeled.plaintext);
-        current = forwarded.clone();
+        current = peeled.plaintext.clone();
     }
 
     // The destination alone recovers the payload.
@@ -950,7 +949,14 @@ async fn scenario10_onion_routed_delivery_3_hops() {
     let opened = onion::open_destination(&current, &destination_secret.to_bytes(), &mut duplicates)
         .expect("the destination opens the destination layer");
     assert_eq!(opened.payload, payload);
-    assert_eq!(opened.route_id, built.route.route_id);
+    // F19: the destination reads its own per-hop `(route_id, message_id)` from
+    // the header the exit forwarded, so the id it opens under is NOT the
+    // canonical one. Asserting equality here pinned the pre-F19 model, in
+    // which every hop carried the same route id.
+    assert_ne!(
+        opened.route_id, built.route.route_id,
+        "the destination's route id must be per-hop"
+    );
 
     // An empty hop list is an error.
     let empty = SourcePlan {

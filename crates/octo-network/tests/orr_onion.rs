@@ -31,7 +31,7 @@ use octo_network::orr::session::{self, RelayReplayState};
 use octo_network::orr::types::{
     self, DestinationDescriptor, DiversityScores, HopRecord, NextHopInstructions, OnionRoute,
     OuterHeader, RouteCommitment, TransportVector, HOP_RECORD_LEN, INSTRUCTION_BLOCK_LEN,
-    OUTER_HEADER_LEN, PROTOCOL_VERSION,
+    MAX_HOP_COUNT, MAX_PAYLOAD, MIN_HOP_COUNT, OUTER_HEADER_LEN, PROTOCOL_VERSION,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -791,21 +791,52 @@ fn vector_12_the_merkle_shape_for_other_hop_counts() {
 
 #[test]
 fn vector_13_the_carrier_ceiling_and_the_maximum_plaintext() {
-    assert_eq!(658, route::max_plaintext(&[PlatformType::Discord], 2));
-    assert_eq!(288, route::max_plaintext(&[PlatformType::Discord], 3));
-    assert_eq!(-1562, route::max_plaintext(&[PlatformType::Discord], 8));
-    assert_eq!(2754, route::max_plaintext(&[PlatformType::Telegram], 2));
-    assert_eq!(2384, route::max_plaintext(&[PlatformType::Telegram], 3));
-    assert_eq!(534, route::max_plaintext(&[PlatformType::Telegram], 8));
-    assert_eq!(64194, route::max_plaintext(&[PlatformType::Matrix], 2));
-    assert_eq!(63824, route::max_plaintext(&[PlatformType::Matrix], 3));
-    assert_eq!(61974, route::max_plaintext(&[PlatformType::Matrix], 8));
-    assert_eq!(38658, route::max_plaintext(&[PlatformType::Slack], 2));
-    assert_eq!(38288, route::max_plaintext(&[PlatformType::Slack], 3));
-    assert_eq!(36438, route::max_plaintext(&[PlatformType::Slack], 8));
-    assert_eq!(64193, route::max_plaintext(&[PlatformType::Udp], 2));
-    assert_eq!(63823, route::max_plaintext(&[PlatformType::Udp], 3));
-    assert_eq!(61973, route::max_plaintext(&[PlatformType::Udp], 8));
+    // `MAX_PLAINTEXT = carrier_max_payload - DOT_OVERHEAD - ONION_OVERHEAD(H)`
+    // with `ONION_OVERHEAD(H) = 320 + 542 * H` under F19, so the threshold is
+    // `602 + 542 * H`: 1686 at H=2, 2228 at H=3, 4938 at H=8.
+    //
+    // These values were pinned at the pre-F19 `320 + 370 * H` while
+    // `types::max_envelope_len` had already moved to 542. Route selection
+    // therefore admitted carriers whose real envelope exceeds their ceiling —
+    // Discord at three hops and Telegram at seven and eight.
+    assert_eq!(314, route::max_plaintext(&[PlatformType::Discord], 2));
+    assert_eq!(-228, route::max_plaintext(&[PlatformType::Discord], 3));
+    assert_eq!(-2938, route::max_plaintext(&[PlatformType::Discord], 8));
+    assert_eq!(2410, route::max_plaintext(&[PlatformType::Telegram], 2));
+    assert_eq!(1868, route::max_plaintext(&[PlatformType::Telegram], 3));
+    assert_eq!(-842, route::max_plaintext(&[PlatformType::Telegram], 8));
+    assert_eq!(63850, route::max_plaintext(&[PlatformType::Matrix], 2));
+    assert_eq!(63308, route::max_plaintext(&[PlatformType::Matrix], 3));
+    assert_eq!(60598, route::max_plaintext(&[PlatformType::Matrix], 8));
+    assert_eq!(38314, route::max_plaintext(&[PlatformType::Slack], 2));
+    assert_eq!(37772, route::max_plaintext(&[PlatformType::Slack], 3));
+    assert_eq!(35062, route::max_plaintext(&[PlatformType::Slack], 8));
+    assert_eq!(63849, route::max_plaintext(&[PlatformType::Udp], 2));
+    assert_eq!(63307, route::max_plaintext(&[PlatformType::Udp], 3));
+    assert_eq!(60597, route::max_plaintext(&[PlatformType::Udp], 8));
+}
+
+/// The carrier-ceiling arithmetic and the pre-decryption size bound must agree
+/// on the per-hop term.
+///
+/// Both describe the same envelope, so `max_envelope_len(H)` and
+/// `onion_overhead(H) + MAX_PAYLOAD` are the same number by construction. They
+/// were written out separately and drifted: F19 updated `max_envelope_len` to
+/// a 542-byte per-hop term while `onion_overhead` kept the pre-F19 370, so
+/// route selection admitted carriers whose real envelope exceeds their ceiling
+/// — Discord at three hops, Telegram at seven and eight.
+///
+/// Both terms now derive from `types::ONION_PER_HOP_OVERHEAD`, and this test is
+/// what keeps them from being written out separately again.
+#[test]
+fn the_ceiling_arithmetic_and_the_size_bound_agree() {
+    for hop_count in MIN_HOP_COUNT..=MAX_HOP_COUNT {
+        assert_eq!(
+            types::max_envelope_len(hop_count),
+            route::onion_overhead(hop_count) + MAX_PAYLOAD,
+            "hop_count {hop_count}"
+        );
+    }
 }
 
 // --------------------------------------------------- the peel, end to end
@@ -1836,10 +1867,18 @@ fn the_route_admits_no_hop_count_outside_the_bound() {
 #[test]
 fn the_excluded_carrier_rule_follows_the_hop_count() {
     // Discord's ceiling is 2000 bytes. The threshold is
-    // `282 + (320 + 370 x H)`, so Discord is admissible at three hops
-    // (1712) and excluded from four hops (2082).
-    assert!(!route::is_excluded_at(PlatformType::Discord, 3));
-    assert!(route::is_excluded_at(PlatformType::Discord, 4));
+    // `282 + (320 + 542 x H)`, so Discord is admissible at two hops (1686)
+    // and excluded from three hops (2228).
+    //
+    // Under the pre-F19 `370` term the boundary sat at four hops, which let
+    // route selection pick Discord for a three-hop route whose real envelope
+    // is 2228 bytes against a 2000-byte ceiling.
+    assert!(!route::is_excluded_at(PlatformType::Discord, 2));
+    assert!(route::is_excluded_at(PlatformType::Discord, 3));
+    // Telegram's ceiling is 4096: admissible at six hops (3854), excluded at
+    // seven (4396). The pre-F19 term admitted it at every permitted hop count.
+    assert!(!route::is_excluded_at(PlatformType::Telegram, 6));
+    assert!(route::is_excluded_at(PlatformType::Telegram, 7));
     // The five always-excluded carriers are excluded at every hop count.
     for hop_count in 1..=8u16 {
         assert!(route::is_excluded_at(PlatformType::Twitter, hop_count));

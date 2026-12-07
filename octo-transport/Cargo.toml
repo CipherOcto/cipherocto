@@ -20,3 +20,31 @@ tracing = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+# This crate is a leaf workspace (the root manifest lists it under `exclude`),
+# so it resolves the `octo-*` git dependencies on its own and does NOT inherit
+# the root manifest's patch table. Without the patch below, `octo-determin`
+# resolves to whatever commit is cached from `branch = "next"` — at `30d1e00`
+# that is `borsh = "=1.5.0"`, while `octo-coordinator-types` in this tree pins
+# `borsh = "=1.6.0"`, and the crate cannot be built at all:
+#
+#   error: failed to select a version for `borsh`
+#     ... required by package `octo-determin v0.1.0 (...#30d1e00)`
+#     previously selected package `borsh v1.6.0`
+#
+# That left `octo-transport` — which owns `PlatformAdapterPoller::dispatch_one`
+# and the transport discovery — unbuildable and untestable on `next`, so no
+# change to it could be verified. The local `determin/` already pins
+# `borsh = "=1.6.0"`; this patch points the leaf workspace at that copy so the
+# two agree, exactly as the root manifest does.
+[patch."https://github.com/CipherOcto/cipherocto"]
+octo-determin = { path = "../determin" }
+# `octo-sync` and `octo-protocol` — same reason, and the failure they prevent is
+# worse than a version conflict. Without these, `octo-storage-core` sees TWO
+# copies of `octo_sync::adapter::DatabaseSyncAdapter` and fails to compile
+# outright. With two copies of `octo-protocol` the fork and the tree would
+# disagree on one encoding, and the substrate would refuse a genuine revocation
+# in a way that looks exactly like a forgery. One copy each, as the root
+# manifest requires.
+octo-sync = { path = "../octo-sync" }
+octo-protocol = { path = "../crates/octo-protocol" }

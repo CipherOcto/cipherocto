@@ -284,6 +284,16 @@ fn name_to_transport_type(name: &str) -> u16 {
         "lark" => PlatformType::Lark as u16,
         "qq" => PlatformType::QQ as u16,
         "quic" => PlatformType::Quic as u16,
+        // F23: `PlatformType::Tcp` (0x0016) and `PlatformType::Udp` (0x0017)
+        // exist, `name()` returns "tcp"/"udp", and the adapters identify
+        // themselves with those strings — but neither had an arm here, so a TCP
+        // or UDP sender's advertisement was published with transport type
+        // `0xFFFF` and `peers_with_transport` could never match it. A gateway
+        // reachable only over TCP or UDP was therefore undiscoverable, and
+        // silently so: the advertisement was well-formed, it just carried the
+        // "unknown" discriminant.
+        "tcp" => PlatformType::Tcp as u16,
+        "udp" => PlatformType::Udp as u16,
         _ => 0xFFFF, // unknown
     }
 }
@@ -432,6 +442,38 @@ mod tests {
             PlatformType::NativeP2P as u16
         );
         assert_eq!(name_to_transport_type("unknown"), 0xFFFF);
+    }
+
+    /// Every `PlatformType` variant's `name()` must map back to its own
+    /// discriminant. This is the guard that would have caught F23: `Tcp` and
+    /// `Udp` existed in the enum and in `name()`, but had no arm here, so they
+    /// published `0xFFFF` and were undiscoverable.
+    ///
+    /// The variant set is derived from `from_u16` rather than hardcoded, so a
+    /// new variant added to the enum is covered without editing this test — a
+    /// hand-maintained list is exactly how the two missing arms survived.
+    #[test]
+    fn every_platform_type_name_maps_back_to_its_own_discriminant() {
+        let mut checked = 0usize;
+        for raw in 0x0001u16..=0x00FFu16 {
+            let Some(platform) = PlatformType::from_u16(raw) else {
+                continue;
+            };
+            checked += 1;
+            assert_eq!(
+                name_to_transport_type(platform.name()),
+                platform as u16,
+                "{:?} publishes its name {:?} but name_to_transport_type maps it to \
+                 something else, so a gateway advertising over it is undiscoverable",
+                platform,
+                platform.name()
+            );
+        }
+        assert!(
+            checked >= 23,
+            "this guard examined only {checked} platform types — from_u16 no longer \
+             covers the variants it used to, so the sweep is vacuous"
+        );
     }
 
     #[test]

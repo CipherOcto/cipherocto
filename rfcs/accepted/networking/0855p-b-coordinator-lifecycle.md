@@ -909,13 +909,14 @@ Slashing is integrated as a state (`Demoting`) rather than a one-shot event beca
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.4     | 2026-12-07 | R-Registry: the `GovernanceModel` enum, `StakeEntry`, `DAO_STAKE_THRESHOLD` and the three hand-written election branches are removed in favour of an open `GovernanceModelId` + `GovernancePolicy` registry. DAO becomes a stake-weighted vote and loses the top-stake fallback; Federated stops calling a ballot-count majority Byzantine FT; `GovernanceModelNotImplemented` becomes an unregistered-id refusal; the election surface takes a `ScopeId`; `election_id` covers the scope kind. See §R-Registry.                                     |
-| 1.3     | 2026-12-05 | R-Scope: `ElectionTally` gains a `scope: ScopeId` field, so a tally records the seat it was elected for. See §R-Scope.                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| 1.2     | 2026-06-17 | R16 R1 fix: §B "Slash Offense Codes" table extended with codes 0x000C-0x0012 (0x000C-0x000D reserved [NOT slash reasons; sub-DC delegation], 0x000E-0x0011 from 0850p-family sister RFCs, 0x0012 `CrossPlatformWitnessCollusion` from 0855p-c §9b); description text updated with the new canonical mapping; narrative updated to say "0x0013-0xFFFF reserved" instead of "0x000C-0xFFFF reserved".                                                                                                                                                  |
-| 1.1     | 2026-06-16 | Patch: added §"Genesis State Machine" subsection (3-state machine `GenesisDesignated → GenesisSelfAttest → GenesisActive`) to fix v1.0's "stateless creator" gap. Mission Creator role entry updated to reference new state machine. Test Vector TV-6 added. Future Work F1 updated to point to RFC-0855p-c (DomainCoordinator). Deferred vs Unspecified Rule compliance (R10-batch): §Future Work F2-F5 each now have inline spec subsections + tracked mission paths in `missions/open/0855p-b-f{2,3,4,5}-*.md`. F1 already points to RFC-0855p-c. |
-| 1.0     | 2026-06-15 | Initial draft — fills RFC-0855 §16.3 → §11 forward-reference gap; defines `CoordinatorLifecycle`, `CoordinatorRecord`, per-governance-model election, handover, slashing, liveness check                                                                                                                                                                                                                                                                                                                                                             |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.5     | 2026-12-07 | R-Clock: the epoch source becomes a registry and the nullifier's scope a parameter. `ClockId` is an open `u16` with three canonical ids and an extension namespace; `EpochSource` is the extension point and **MUST refuse rather than return a value it cannot stand behind**; a reading is an **interval, not an integer**; capabilities are a claim the registry checks through three gates that can each fail (consistency, requirements, monotonicity fence); `byzantine_tolerance_bps: None` is a substantive absence of claim rather than a placeholder; no PBTS clock and no attested beacon ship, because registering either would be an unwired path claiming to work. The nullifier's scope becomes a `ScopeId` **parameter** so domain-scoped and network-scoped are both reachable, and `nullifier_checked` refuses a scope mismatch and a zero epoch because without that the epoch fence protects nothing. See §R-Clock. |
+| 1.4     | 2026-12-07 | R-Registry: the `GovernanceModel` enum, `StakeEntry`, `DAO_STAKE_THRESHOLD` and the three hand-written election branches are removed in favour of an open `GovernanceModelId` + `GovernancePolicy` registry. DAO becomes a stake-weighted vote and loses the top-stake fallback; Federated stops calling a ballot-count majority Byzantine FT; `GovernanceModelNotImplemented` becomes an unregistered-id refusal; the election surface takes a `ScopeId`; `election_id` covers the scope kind. See §R-Registry.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 1.3     | 2026-12-05 | R-Scope: `ElectionTally` gains a `scope: ScopeId` field, so a tally records the seat it was elected for. See §R-Scope.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.2     | 2026-06-17 | R16 R1 fix: §B "Slash Offense Codes" table extended with codes 0x000C-0x0012 (0x000C-0x000D reserved [NOT slash reasons; sub-DC delegation], 0x000E-0x0011 from 0850p-family sister RFCs, 0x0012 `CrossPlatformWitnessCollusion` from 0855p-c §9b); description text updated with the new canonical mapping; narrative updated to say "0x0013-0xFFFF reserved" instead of "0x000C-0xFFFF reserved".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.1     | 2026-06-16 | Patch: added §"Genesis State Machine" subsection (3-state machine `GenesisDesignated → GenesisSelfAttest → GenesisActive`) to fix v1.0's "stateless creator" gap. Mission Creator role entry updated to reference new state machine. Test Vector TV-6 added. Future Work F1 updated to point to RFC-0855p-c (DomainCoordinator). Deferred vs Unspecified Rule compliance (R10-batch): §Future Work F2-F5 each now have inline spec subsections + tracked mission paths in `missions/open/0855p-b-f{2,3,4,5}-*.md`. F1 already points to RFC-0855p-c.                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.0     | 2026-06-15 | Initial draft — fills RFC-0855 §16.3 → §11 forward-reference gap; defines `CoordinatorLifecycle`, `CoordinatorRecord`, per-governance-model election, handover, slashing, liveness check                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## R-Scope: `ElectionTally` records its scope
 
@@ -1146,3 +1147,128 @@ not. It is not a mechanical edit: `octo-governance-core` derives serde only whil
 `ElectionTally` is Borsh, and `octo-network/src/mon/quadratic.rs` is a third
 election path that matches **exhaustively** on the closed enum. See mission
 `governance-model-enums-diverge-from-rfc-0855`.
+
+## R-Clock: the epoch source becomes a registry, and the nullifier's scope a parameter
+
+**Added in v1.5.** This specifies the clock toolbox that §R-Registry's
+governance registry made possible, and the nullifier derivation whose scope was
+previously unchosen. The tree is pre-production, so this is a clean break with no
+compatibility window.
+
+### Why a registry and not a protocol
+
+The clock study surveyed BFT Time, Proof of History, PBTS and TrueTime, and the
+global-proposer analysis then established that **PBTS is not a clock**: it is a
+modification of Tendermint's consensus whose guarantees are stated in the
+proposer's voting power. So "adopt PBTS" is not a clock decision — it is a
+decision to have a consensus. The right shape for the epoch is therefore not
+"pick the best clock" but "make the clock a choice", because which clock a scope
+needs depends on what the scope is for: a nullifier set needs **agreement**, a
+capture shelf-life needs a **real-time relation**, and a per-shard write fence
+needs only a **monotone term**.
+
+This is the same discipline §R-Registry applied to governance: the **id** is a
+frozen wire discriminant, the **behaviour** is volatile and third-party
+extensible, and `#[non_exhaustive]` would not have solved it because nobody
+outside the crate could register anything.
+
+### Rules
+
+**R-Clock-1.** The epoch source is a registry, not a protocol choice.
+`ClockId` is an open `u16` newtype. The canonical ids are `FIXED = 0x0001`,
+`COUNTER = 0x0002` and `BOUNDED_LOCAL = 0x0003`. `0x0004..=0x00FF` is reserved
+and the registry **refuses** to hold a source at a reserved id;
+`0x0100..=0xFFFF` is the extension namespace. A new clock is an allocation, not
+a central edit.
+
+**R-Clock-2.** `EpochSource` is the extension point. It declares `id()`, its
+`capabilities()`, and produces a reading with
+`read(scope) -> Result<EpochReading, ClockError>`. **A source MUST refuse rather
+than return a value it cannot stand behind** — `ClockError::SourceRefused`
+exists for exactly that, and a source that returns a number it cannot justify is
+the defect this rule prevents.
+
+**R-Clock-3.** **A reading is an interval, not an integer.** `EpochReading`
+carries `epoch: u64` and `real_time: Option<TimeBounds>`, where `TimeBounds` is
+the `[earliest_ms, latest_ms]` window the epoch could correspond to. This is
+TrueTime's transferable lesson: a source that cannot say how wrong it might be
+is a source whose output cannot be bounded. The uncertainty is a **value**, not
+an assumption, so a consumer can decide whether the width is acceptable for its
+use. A consumer MUST NOT treat `epoch` alone as a real-time statement.
+
+**R-Clock-4.** Capabilities are a **claim**, and the registry checks the claim
+against both the reading and the caller. `ClockCapabilities` declares
+`real_time: RealTimeRelation`, `monotonic`, `byzantine_tolerance_bps:
+Option<u32>` and `requires: Requirements`. Three gates, **each of which can
+fail**:
+
+1. **Consistency** — a reading carrying real-time bounds from a source declaring
+   `RealTimeRelation::None` is refused, and a source declaring `Bounded` that
+   returns no bounds is refused. The bounds' width MUST fit the declared
+   precision.
+2. **Requirements** — `Requirements` names what a source needs
+   (`local_clock`, `ntp_sync`, `validator_set`, `consensus`) and the caller's
+   `Provided` says what the node has. A source whose requirements are unmet
+   refuses. This is what makes "PBTS needs a consensus" **enforceable** rather
+   than aspirational.
+3. **Monotonicity** — the registry keeps a per-`(clock, scope)` high-water mark
+   and refuses a reading that goes backwards. This is the consumer-side epoch
+   fence the clock study found missing everywhere in the tree. `reset_fence` is
+   the only way to clear it, and it is explicit.
+
+**R-Clock-5.** `byzantine_tolerance_bps: None` means the source makes **no**
+Byzantine fault-tolerance claim. Every built-in is `None`. A consumer that needs
+a BFT claim MUST check the field rather than assume one — an unmeasured metric
+is `null`, never `0`.
+
+**R-Clock-6.** `ClockRegistry::with_builtins()` registers `FixedClock` and
+`CounterClock` only. `BoundedLocalClock` is **not** registered, because it needs
+a caller-supplied time function; it takes its precision as a caller parameter
+and **declares** it rather than inventing a number. **No measured inter-node
+skew exists in this tree**, so `PRECISION` is unspecified here.
+
+**R-Clock-7.** **No PBTS clock and no attested beacon are shipped.** The
+`Requirements::validator_set` and `Requirements::consensus` variants exist and
+the extension namespace is open, so both are reachable — but registering either
+as a built-in would be an unwired path claiming to work. An attested beacon is
+additionally a source whose operator can refuse to advance it, which is a
+censorship surface, and one whose signature this substrate would have to verify
+or explicitly not verify.
+
+**R-Clock-8.** **The nullifier's scope is a parameter, not a decision.** A
+nullifier is derived over a `ScopeId` under the label
+`cipherocto/nullifier/v1`. The requirement is narrower than the clock study's
+"network-wide": **the epoch MUST be agreed by every relay that can accept the
+credential the nullifier belongs to**, and which relays those are is decided by
+the credential's scope. `ScopeKind::DOMAIN` — the epoch need only be agreed
+inside one domain — is the smallest design satisfying all four ORR uses;
+a `NETWORK` kind in the extension namespace requires network-wide agreement,
+which is what a global proposer would exist to provide. **Both are reachable and
+neither is hardcoded**, because choosing between them is a governance decision
+about what a rate window means.
+
+**R-Clock-9.** **A nullifier's scope and its epoch's scope MUST match.**
+`nullifier_checked` refuses a mismatch with `NullifierError::ScopeMismatch`, and
+refuses a zero epoch with `NullifierError::ZeroEpoch`. Without this the epoch
+fence protects nothing: a credential spent under a domain-scoped epoch is not
+scoped to that domain, and a relay in another domain cannot recognise it as
+spent.
+
+**R-Clock-10.** The nullifier is **a function, not a Layer A primitive** — a
+labelled BLAKE3 derivation over a per-token secret, the same shape `replay_key`,
+`message_id` and `hop_route_id` already use. The primitive genuinely missing for
+anonymous credentials is the **blind signature**, which is a separate concern
+from this derivation and is not specified here.
+
+### What this does not do
+
+- **No clock is wired into a consumer.** `RouteRotator::should_rotate` and every
+  other consumer still take an epoch as a parameter. This is a substrate, and
+  the substrate having no consumer is the honest state, not a gap to paper over.
+- **No epoch producer exists.** RFC-0850 §5.1 calls the overlay sequence's
+  `epoch` field "Network epoch (consensus-derived)", and RFC-0850 does not
+  specify the consensus that derives it. Nothing in this tree produces one:
+  `block_height` and `chain_block_height` are consumed as parameters and
+  observed as values, never produced.
+- **No global consensus.** `Requirements::Consensus` exists; nothing satisfies
+  it.

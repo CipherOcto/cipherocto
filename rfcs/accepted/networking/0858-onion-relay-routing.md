@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.106.0
+version: 1.107.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -597,11 +597,11 @@ epoch rotates". Nothing said where the epoch's **value** comes from, how long an
 of §Error Handling happens. They are:
 
 - **The epoch's value** is the **network's epoch number**, a monotonically increasing u64 that
-  the network advances on a fixed schedule. Its source of truth is the network's epoch table
-  (RFC-0850 §5, the logical clock), and a source MUST use the network's current epoch, not a
-  locally invented one. A source that cannot learn the network's epoch MUST NOT construct a
-  route: a route whose `route_epoch` is not the network's would be invalid from the moment it
-  is built.
+  the network advances on a fixed schedule. Its source of truth is the epoch source the
+  deployment supplies (RFC-0850 §R-Epoch: this RFC specifies no epoch table and no producer),
+  and a source MUST use the network's current epoch, not a locally invented one. A source that
+  cannot learn the network's epoch MUST NOT construct a route, and MUST NOT default to epoch
+  zero — a route whose `route_epoch` is not the network's would be invalid from the moment it is built.
 - **An epoch's duration** is a network parameter and is **not** specified by this RFC, **beyond
   the minimum in §Operational Requirements** (at least **1 hour**). (Corrected in v1.5.0:
   v1.4.9 said here that the RFC specified nothing about the epoch's duration, while the
@@ -4051,11 +4051,11 @@ rule **whose age is derived from a value the envelope carries** (§Operational R
 prohibition's reason is that the withdrawn predicate read the envelope's `freshness_witness`, which
 an outsider chooses, so the age was attacker-controlled state — the same defect that killed the
 mark. **Narrowed in v1.103.0**, because as written it forbade every age rule, including one whose
-age the attacker cannot choose: the **network's current epoch** (RFC-0850 §5's logical clock, which
-the source's own `RouteExpired` check already reads). A relay MAY bucket its replay cache by the
-epoch in which an entry **arrived** — the relay's own view of the network epoch, never the
-envelope's `route_epoch` field, which is attacker-supplied — and MAY drop a bucket once the epoch
-has advanced past its retention. What such a floor buys is **not** a harder replay: it expires a
+age the attacker cannot choose: the **network's current epoch** (the deployment's epoch source, which
+the source's own `RouteExpired` check already reads — and which RFC-0850 §R-Epoch states is an input
+no protocol constant). A relay MAY bucket its replay cache by the epoch in which an entry
+**arrived** — the relay's own view of the network epoch, never the envelope's `route_epoch` field,
+which is attacker-supplied — and MAY drop a bucket once the epoch has advanced past its retention.
 capture, so an envelope captured longer ago than the retention is no longer a live weapon. It does
 **not** raise the cost of displacing an entry, and §F21 states the trade in full. A relay MUST NOT
 read a **wall clock** for any such rule (§Determinism Requirements), and MUST NOT keep per-route
@@ -4296,12 +4296,12 @@ envelope stream**: two relays holding the same envelopes in the same order reach
 cache state, and two relays with different histories do not, because the cache holds entries
 for every route the relay has seen. Where a relay additionally drops a bucket by the **network's
 current epoch** (§10.2's narrowed rule, v1.103.0), the eviction is deterministic given that epoch as
-well: the epoch is a **network-agreed value** (RFC-0850 §5), not a clock the relay reads, so two
-relays holding the same envelopes in the same order and agreeing on the epoch reach the same cache
-state. **An epoch-bucketed eviction is Class A in the same sense the rest of the eviction is** — a
-comparison against a network value, with no IO and no local time. A **wall-clock** floor is not, and
-remains forbidden. The _verdicts_ on an envelope agree regardless, and the
-replay defence **is** the cache: it is the whole of what a relay keeps (§10.2).
+well: the epoch is a **network-agreed value** where the deployment supplies an agreeing source (RFC-0850
+§R-Epoch), not a clock the relay reads, so two relays holding the same envelopes in the same order
+and agreeing on the epoch reach the same cache state. **An epoch-bucketed eviction is Class A in the
+same sense the rest of the eviction is** — a comparison against a network value, with no IO and no
+local time. A **wall-clock** floor is not, and remains forbidden. The _verdicts_ on an envelope agree
+regardless, and the replay defence **is** the cache: it is the whole of what a relay keeps (§10.2).
 
 **RFC-0008 execution class.** The derivations (route id, tree, keys, nonces, MAC) are
 **Class A**: pure, deterministic, no IO, no clock. The AEAD operations (ChaCha20-Poly1305) and
@@ -15379,6 +15379,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.104.0 | 2026-12-07 | **F21's shape is corrected, and the epoch gap is stated as the decision it actually is.** v1.103.0 published F21 with `overflow` and `admission_cost` as **central enums**, which is the shape this project's own extension discipline calls upgrade-hostile: a closed enum makes every new admission policy a core edit plus a cross-crate review, so a third party could not extend the relay's admission behaviour at all — the opposite of a network whose purpose is to be a base others build on. **The knobs are now the normative contract and the policies are registered implementations**, resolved by an `AdmissionPolicyId` through a registry exactly as `octo_ident::AlgorithmRegistry` resolves an `AlgorithmId`; a policy is a crate that registers at startup, and `evict_oldest`, `probabilistic_drop(p)` and `refuse` are three implementations the RFC expects rather than three variants the type privileges. **A cost class is added so the invariants become checkable**: a policy declares `Free`, `RateLimited` or `Priced`, and the registry **refuses to register** a combination that violates the rule that a refusing policy requires a non-zero admission cost — which turns that rule from a review comment into something a third-party policy cannot bypass, on the precedent of `ZkSupport::None`, where an unavailable capability is a claim the code enforces rather than a placeholder. **A policy MUST also declare what it does not protect against**, as a field rather than in prose. **Knob ownership is assigned in three tiers**, because the assignment is a security decision: network (epoch length, credential rate, stake, packet size, cover-rate floor — all nodes must agree or the flood goes where it is cheapest), domain (mix delay, path length, oracle mode, overflow policy — the trilemma trade belongs to whoever owns the traffic), and source (only ever more privacy, never less). Two consequences bind: a relay MUST NOT unilaterally select a refusing policy, and a source MUST NOT select a policy weaker than its domain requires. **Heterogeneity's cost is stated**: if only some relays implement a strong policy the anonymity set is only those relays, and an adversary can run the strong policy to attract privacy-sensitive traffic — so policies MUST be advertised, a domain MUST be able to declare a minimum policy that route construction refuses to downgrade below, and `min_trust_score` is the existing lever against populating that set with Sybils. **The epoch gap is sharpened**: nothing produces an epoch **and nothing produces a chain head either** — `quota-router-sm-engine` takes `block_height` as a parameter and raises `FutureBlock` against a head it is given, and `octo-reputation`'s `chain_block_height` is `Option<u64>`, `None` at submission, so it is **observed, not produced**. An epoch producer is therefore not a wiring task but an architectural decision about **who is the clock**, and it blocks epoch-scoped nullifier sets, credential rate windows, pseudonym rotation and the capture shelf-life property alike. **No code change, no envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.105.0 | 2026-12-07 | **F19's size arithmetic is published, and the carrier ceiling that was computed from the old arithmetic is corrected.** F19 moves the next hop's 172-byte outer header inside the layer a relay forwards, so an `H`-hop route carries `H` more headers than the pre-F19 shape and the per-hop term becomes `370 + 172 = 542`. v1.101.0 recorded that `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`, and **the rest of the document was never updated**: §2.7.5's derivation, §2.7.7's carrier-exclusion rule, the published thresholds, the summary table, the amplification bound, the cover-traffic length formula and the performance targets all still said `320 + 370 * H`. **That was not a stale comment.** §2.7.7's rule is a MUST — a carrier whose ceiling cannot carry an `H`-hop onion MUST be excluded by route selection — and the implementation computed it from the pre-F19 term, so route selection admitted carriers whose real envelope exceeds their ceiling: **Discord at three hops**, whose real envelope is 2228 bytes against a 2000-byte ceiling, and **Telegram at seven and eight**. The published thresholds move from **1342 to 1686** bytes at `H = 2` and from **3562 to 4938** at `H = 8`; Matrix's `MAX_PLAINTEXT` at `H = 8` moves from **61974 to 60598**; the arithmetic maximum moves from **68816 to 70192**; and the smallest conforming envelope moves from **1060 to 1404**, which changes the performance sections' "factor of more than sixty" to **just under fifty**. §2.7.5's blob recursion is republished with the per-hop header inside it. **The two terms are now derived from the byte constants rather than restated**, and a test asserts the ceiling arithmetic and the pre-decryption size bound agree at every permitted hop count — writing them out separately is what caused the drift. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.106.0 | 2026-12-07 | **Vector 13's published table is corrected, and its negative-cell claim with it.** v1.105.0 corrected the size arithmetic and the carrier-exclusion rule but left the Test Vectors section's own table at the pre-F19 figures, so the RFC still published a `MAX_PLAINTEXT` table the implementation no longer produces. All nine cells move: Discord `658 / 288 / -1562` becomes `314 / -228 / -2938`, Telegram `2754 / 2384 / 534` becomes `2410 / 1868 / -842`, and Matrix `64194 / 63824 / 61974` becomes `63850 / 63308 / 60598`. Slack's and UDP's cells in the prose move with them, and the thresholds in that section move from 1342 to **1686** at `H = 2`. **The table's headline claim changes from one negative cell to three.** Discord is now inadmissible at `H = 3` as well as `H = 8`, and Telegram becomes inadmissible at `H = 8` for the first time — the pre-F19 per-hop term was small enough that Telegram's 4096-byte ceiling stayed admissible at every permitted hop count, which is precisely the admission §2.7.7's MUST forbids. Two stale comments in the code are corrected with it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.107.0 | 2026-12-07 | **The epoch source is named as a deployment input, and two citations that resolved to nothing are corrected.** This RFC cites "the network's current epoch (RFC-0850 §5)" in at least five normative places, and two asserted what the cited document does not provide: that §5 holds an **epoch table**, and that the epoch is a **network-agreed value**. RFC-0850 §5.1 calls the epoch "consensus-derived", names no consensus, and the tree has no producer — `block_height` and `chain_block_height` are consumed as parameters and observed as values, never emitted. A citation that resolves to a term with no referent is an unauditable control. **The rules are not weakened**: a source still MUST use the network's epoch, MUST NOT construct a route when it cannot learn it, and MUST NOT default to epoch zero. What changes is that the source is stated to be a **deployment input**, with RFC-0850 §R-Epoch naming the absent producer and RFC-0855p-b §R-Clock specifying the registry that makes the choice governable. The new section states plainly that **no implementation of this tree can satisfy the epoch-dependent MUSTs today** — a dependency, not a defect in the rules. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16058,3 +16059,47 @@ Item 13 is not closed. An epoch floor is **specifiable but not buildable**: noth
 produces an RFC-0850 epoch, and every consumer takes `current_epoch` as a caller-supplied parameter.
 `peer_quota` is likewise unimplementable while `peel` receives no peer. F21 carries the policy
 design and says so explicitly.
+
+## The epoch source is a deployment input, not a protocol constant
+
+**Added in v1.107.0.** This RFC cites "the network's current epoch (RFC-0850
+§5)" in at least five normative places, and two of them asserted something the
+cited document does not provide: that RFC-0850 §5 holds an **epoch table** and
+that the epoch is a **network-agreed value**. RFC-0850 §5.1 declares the overlay
+sequence's `epoch` to be "consensus-derived", names no consensus, and the tree
+has no producer — `block_height` and `chain_block_height` are consumed as
+parameters and observed as values, never emitted. A citation that resolves to a
+term with no referent is an unauditable control, so the claims are corrected in
+place and the dependency is stated here.
+
+**What this RFC requires, unchanged.** The rules themselves are correct and are
+not weakened: a source MUST use the network's current epoch rather than a locally
+invented one, MUST NOT construct a route when it cannot learn the network's
+epoch, and MUST NOT default to epoch zero — `0` is a valid epoch at genesis, so
+defaulting would silently construct routes that are invalid on arrival. The
+relay's narrowed age rule (v1.103.0) still permits bucketing the replay cache by
+the epoch an entry arrived in, because that age is one the attacker cannot
+choose.
+
+**What changes.** The epoch's **source** is a deployment input. RFC-0850
+§R-Epoch states that it specifies no epoch table and no producer, and RFC-0855p-b
+§R-Clock specifies the registry shape that makes the selection a governance
+choice rather than a protocol constant — an open `ClockId`, an `EpochSource`
+trait whose sources declare their capabilities honestly, and three gates
+(consistency, requirements, monotonicity fence) that can each fail. A clock that
+needs a validator set or a consensus **refuses** on a node that declares it has
+neither, which is what makes "this epoch source needs a consensus" enforceable
+rather than aspirational.
+
+**What an implementer must conclude today.** **No implementation of this tree can
+satisfy this RFC's epoch-dependent MUSTs**, because nothing produces the epoch.
+That is a stated dependency rather than a defect in the rules: the rules say what
+a correct implementation does, and the substrate they depend on does not exist
+yet. A deployment that supplies an epoch source — a chain height, an agreed
+timestamp, or an attested beacon — satisfies them, and the registry is shaped to
+accept whichever is chosen without a protocol change.
+
+**No PBTS clock and no attested beacon ship**, and neither is claimed to. An
+attested beacon is additionally a source whose operator can refuse to advance it,
+which is a censorship surface, and one whose signature the substrate would have to
+verify or explicitly not verify.

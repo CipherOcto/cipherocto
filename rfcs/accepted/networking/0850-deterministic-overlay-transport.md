@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.7.3
+version: 1.8.0
 created: 2026-05-25
 updated: 2026-11-25
 authors:
@@ -1608,6 +1608,7 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.7.1   | 2026-11-25 | **Amendment — the Version History is put back in order, the Status block's version pin is corrected, and a stale version-pinned cross-reference is unpinned.** The table read 1.0.0 through 1.5.0 and then 1.7.0 before 1.6.0, so the row a reader reached last was not the newest revision; the rows are re-ordered by version and the record itself is unchanged. The Status block pinned "Accepted (v1.5.0)" while the document was v1.7.0, and now pins the current revision. The 1.4.0 row's "RFC-0858 as it now stands (v1.9.0)" is replaced by "RFC-0858 as it stood when this revision was made": the pin named a revision this document has long since passed, and a version pin does not belong in a cross-reference in a changelog. **The statements that row corrected were re-verified against RFC-0858 in the ORR review's round 82 and still hold** — the outer header still carries the `route_id`, the `hop_count` and the `protocol_version` in the cleartext (§2.7.1), the layered route root is still source-local (§2.6), and the hop agreement is still ephemeral-static (§3.3). **No envelope field, size or platform identifier changed.**                                                                                                                                                                                                                                     |
 | 1.7.2   | 2026-11-25 | **Amendment — the platform table's Bluetooth ceiling is corrected to 244 bytes.** The table said **512 bytes**, while §8.5's Carrier-Specific Fragmentation table has said **244 bytes** for BLE since the table was written, and the two tables give the **same** value for every other carrier they share — Telegram 4096, Discord 2000, Matrix 65536, Nostr 65536, Signal 65536, IRC 512, Slack 40000, WhatsApp 65536, Webhook Unlimited, WebRTC 65536, QUIC Unlimited and LoRa 256 — so the two tables state the same quantity, and the platform table's BLE value was the wrong one. **244 bytes is correct**: it is BLE's usable payload per advertisement, and §8.5's fragmentation strategy for BLE is "Multi-advertisement reassembly", which is only coherent if a single advertisement carries at most 244 bytes. The discrepancy was found by RFC-0858's §2.7.7 while it was sizing a carrier ceiling, and RFC-0858 resolved it **in RFC-0858** — by a rule reading "this RFC uses §8.5's values where the two tables disagree" — which a **DOT** implementer, reading this document and no other, could not see. That rule is withdrawn in RFC-0858. The same value was copied into `docs/architecture/octo-network-architecture.md` §15.1 and is corrected there too. **No envelope field, size, identifier or wire format changed** — this is a correction to a declared carrier limit. |
 | 1.7.3   | 2026-11-26 | **Ratification — the amendments RFC-0858's adversarial review loop made to this RFC are ratified.** The ratified revisions are **v1.4.0** (the onion-hop fields in §8.7.3, corrected against RFC-0858 as it stood), **v1.5.0** (the per-route onion stream withdrawn everywhere, not only in §8.7.3), **v1.6.0** (the §Related Use Cases links resolved), **v1.7.0** (the platform table's two unnamed columns named, so that the table renders), **v1.7.1** (the Version History put back in order, the Status block's version pin corrected, and three stale version-pinned cross-references unpinned) and **v1.7.2** (the platform table's Bluetooth ceiling corrected to **244 bytes**, against §8.5's own value — the one ratified amendment that changes a published number, and it corrects the table to the value this RFC already published elsewhere). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format, and the platform table's Bluetooth ceiling is the ratified one. The Status block's version pin moves from v1.7.1 to v1.7.3, closing a drift the ratification surfaced                                                                                                                                                                                                     |
+| 1.8.0   | 2026-12-07 | **R-Epoch — the overlay epoch's producer is named as absent.** §5.1 calls the epoch "consensus-derived" and §5.3 forbids consensus ordering depending on NTP, platform timestamps or the local clock, but this RFC never says what consensus derives it and the tree has no producer. RFC-0858 rests at least five normative rules on "the network's current epoch (RFC-0850 §5)", so the citation resolved to a term with no referent. `block_height` and `chain_block_height` are consumed as parameters and observed as values, never produced — so this is an architectural decision about **who is the clock**, not a wiring task. The epoch is stated to be an **input a deployment supplies**, a locally invented one is prohibited because §5.3 binds the derivation as well as the ordering, and an absent producer is a **refusal rather than epoch zero** — `0` is a valid epoch at genesis, so defaulting to it would silently construct routes that are invalid on arrival. See §R-Epoch.                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Related RFCs
 
@@ -1627,3 +1628,49 @@ Logical timestamps provide deterministic ordering independent of physical time.
 - [Agent Marketplace](../../../docs/use-cases/agent-marketplace.md)
 - [Hybrid AI-Blockchain Runtime](../../../docs/use-cases/hybrid-ai-blockchain-runtime.md)
 - [Privacy-Preserving Query Routing](../../../docs/use-cases/privacy-preserving-query-routing.md)
+
+## R-Epoch: this RFC does not specify the overlay epoch's producer
+
+**Added in v1.8.0.** §5.1 declares the overlay sequence's `epoch` field to be a
+"Network epoch (consensus-derived)", and §5.3 requires that consensus ordering
+remain independent of NTP, platform timestamps, the local system clock and
+timezone differences. **This RFC never says what consensus derives the epoch, and
+the tree has no producer for it.** RFC-0858 rests at least five normative rules
+on "the network's current epoch (RFC-0850 §5)" — including a MUST that a source
+which cannot learn the network's epoch MUST NOT construct a route — so a reader
+following the citation arrives here and finds a term with no referent.
+
+### What is actually true
+
+- **`block_height` and `chain_block_height` are consumed, not produced.** The
+  state-machine engine takes `block_height` as a parameter and raises
+  `FutureBlock` against a head it is given; the reputation anchor's
+  `chain_block_height` is `Option<u64>`, `None` at submission. Both are
+  **observed**, and nothing in this tree emits them.
+- **No epoch producer, and no chain head producer, exists.** This is not a
+  wiring task. It is an architectural decision about **who is the clock**.
+
+### Rules
+
+**R-Epoch-1.** The overlay `epoch` is an **input a deployment supplies**, not a
+value this RFC derives. An implementation MUST NOT invent one locally and MUST
+NOT derive one from a physical clock: §5.3's independence requirement binds the
+derivation as well as the ordering, so a locally invented epoch would be exactly
+the prohibited dependence.
+
+**R-Epoch-2.** This RFC specifies **no** epoch source, and **no** consensus from
+which one could be derived. A deployment selects a source; RFC-0855p-b §R-Clock
+specifies the registry shape that makes the selection a governance choice rather
+than a protocol constant, and the sources a deployment may register are its own.
+
+**R-Epoch-3.** A consumer MUST treat the absence of an epoch producer as a
+**refusal**, not as epoch zero. `0` is a valid epoch — it is the value at
+genesis — so an implementation that defaults to `0` when it cannot learn the
+network's epoch silently constructs routes that are invalid from the moment they
+are built. The refusal is the correct behaviour, and it is what RFC-0858's
+source-side rule already requires.
+
+**R-Epoch-4.** Until a producer exists, **no implementation of this tree can
+satisfy RFC-0858's epoch-dependent MUSTs**. That is stated here rather than left
+for a reader to discover: the rules are correct, and the substrate they depend on
+does not exist yet.

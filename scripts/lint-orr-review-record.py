@@ -82,7 +82,30 @@ def _rfc_rel() -> Path:
 
 
 RFC_REL = _rfc_rel()
-MISSION_REL = Path("missions/deferred/0858b-layered-onion-cryptographic-remediation.md")
+
+MISSION_NAME = "0858b-layered-onion-cryptographic-remediation.md"
+# The mission moves as it is claimed and completed. A hardcoded directory
+# made this check silently vanish: the path did not resolve, the linter
+# warned and skipped the mission's round table, and still reported PASS.
+# A check that cannot fail is not a check.
+MISSION_DIRS = (
+    "missions/open",
+    "missions/claimed",
+    "missions/deferred",
+    "missions/archived/completed",
+)
+
+
+def _mission_rel() -> Path:
+    """Resolve the mission across its lifecycle directories."""
+    for directory in MISSION_DIRS:
+        candidate = Path(directory) / MISSION_NAME
+        if (REPO_ROOT / candidate).exists():
+            return candidate
+    return Path(MISSION_DIRS[0]) / MISSION_NAME
+
+
+MISSION_REL = _mission_rel()
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
@@ -485,7 +508,16 @@ def main() -> int:
     if mission_path.exists():
         lint_mission(mission_path, read_lines(mission_path), findings, stated)
     else:
-        print(f"WARN: {MISSION_REL} not found; the mission's round table was not checked")
+        # Not a warning: the mission's round table is one of the three
+        # places this linter cross-checks each round's total. If it cannot
+        # be read, the record is unchecked, and reporting PASS would be a
+        # claim the linter did not earn.
+        print(
+            f"FAIL: {MISSION_REL} not found in any of {', '.join(MISSION_DIRS)}; "
+            "the mission's round table was not checked, so this run proves nothing "
+            "about it"
+        )
+        return 1
 
     for finding in findings:
         print(f"FINDING: {finding}")

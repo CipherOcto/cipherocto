@@ -15,8 +15,12 @@ metadata:
 
 ## Status
 
-Open. Found by the round-3 independent closure lens, recorded as R-1 in
-`docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`.
+Closed in implementation. Found by the round-3 independent closure lens, recorded
+as R-1 in `docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`.
+
+The mission stays in `missions/open/` rather than moving to `missions/archived/`
+because that move is a human's per `docs/BLUEPRINT.md`; the acceptance criteria
+below are all met and mutation-checked.
 
 ## The finding
 
@@ -62,21 +66,51 @@ not, so there is a live unauthenticated inbound path now.
   under-matching again, and that floor is mutation-checked.
 - `dispatch_one` does not derive `sender_id` from an unverified field.
 
+## A third defect the broadened guard found
+
+Widening the discovery rule was not only a fix for the two adapters named above.
+It made a third adapter visible for the first time, and that one had a defect of
+its own: `octo-adapter-telegram` verified **only** when an operator had
+configured `verifying_key`, so a default deployment authenticated nothing — and
+when it did verify, it verified against the _operator's_ key rather than the
+envelope's own `source_peer`. Any chat participant could therefore forge a frame
+by signing with a key they control and naming someone else's peer.
+
+Both halves are closed. Verification is now unconditional and against
+`env.source_peer`; the configured key survives as a **pin** that narrows which
+peers the adapter accepts, not as the verification key. The adapter's own guard
+(`m15_the_telegram_adapter_is_a_documented_opt_out`, now
+`m15_the_telegram_adapter_verifies_unconditionally`) previously asserted the
+opt-in shape as recorded state, with a message instructing that it be dropped
+once verification became unconditional; it now pins the closed shape instead, so
+re-introducing either half fails it.
+
 ## Acceptance criteria
 
-- [ ] AC1 — `octo-adapter-whatsapp::canonicalize` verifies, and a test proves a
-      forged signature is refused.
-- [ ] AC2 — `octo-adapter-telegram-mtproto::canonicalize` verifies, with the
-      same test.
-- [ ] AC3 — `adapter_canonicalize_files()` matches every `crates/octo-adapter-*/src`
-      file defining `fn canonicalize`, whatever its name, and a test proves the
-      two adapters are in the discovered set.
-- [ ] AC4 — the guard's file-count floor is mutation-checked: deleting a
-      `canonicalize` from the discovery rule makes the guard fail.
-- [ ] AC5 — `dispatch_one` does not set `sender_id` from an unverified
-      `source_peer`.
-- [ ] AC6 — a full sweep records the measured number of adapters that canonicalize
-      and the number that verify, so the two can never silently diverge again.
+- [x] AC1 — `octo-adapter-whatsapp::canonicalize` verifies, and a test proves a
+      forged signature is refused. (`canonicalize_refuses_a_forged_signature`,
+      mutation-checked: disabling the `verify` call fails it.)
+- [x] AC2 — `octo-adapter-telegram-mtproto::canonicalize` verifies, with the
+      same test (`canonicalize_refuses_a_forged_signature`, plus the
+      `canonicalize_accepts_a_self_signed_envelope` negative control).
+- [x] AC3 — `adapter_canonicalize_files()` matches every `crates/octo-adapter-*/src`
+      file defining `fn canonicalize`, whatever its name, and
+      `adapter_canonicalize_files_reaches_beyond_lib_rs` proves the three
+      `src/adapter.rs` adapters are in the discovered set and that broadening did
+      not drop the `lib.rs` ones.
+- [x] AC4 — the guard's floor is mutation-checked: restoring the `lib.rs`-only
+      discovery rule fails **three** guards
+      (`adapter_canonicalize_files_reaches_beyond_lib_rs`,
+      `m15_every_adapter_canonicalize_verifies_the_envelope`,
+      `every_adapter_naming_a_concrete_algorithm_declares_the_assumption`).
+- [x] AC5 — `dispatch_one` no longer derives `sender_id` from an unverified
+      field: every `canonicalize` in the tree verifies, and `dispatch_one` now
+      names the guard that holds that rather than asserting the property. A
+      local re-verification was rejected as a duplicate gate over the same bytes.
+- [x] AC6 — the sweep is recorded in the guards themselves rather than in prose
+      that can drift: **25** adapter files canonicalize, **25** verify, and
+      **27** call sites name a concrete algorithm. Both counts are asserted
+      floors, so the two cannot silently diverge again.
 
 ## Out of scope
 

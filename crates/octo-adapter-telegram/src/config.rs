@@ -59,8 +59,12 @@ pub struct TelegramConfig {
     /// Optional: feature gates
     #[serde(default)]
     pub features: TelegramFeatures,
-    /// Ed25519 verifying key for envelope signature verification (R7 CRYPTO-C3).
-    /// Base64-encoded 32-byte public key.
+    /// Optional pin on the peer this adapter accepts (R7 CRYPTO-C3).
+    /// Base64-encoded 32-byte Ed25519 public key. `canonicalize` always
+    /// verifies an inbound envelope against its own `source_peer`; setting
+    /// this additionally refuses envelopes whose `source_peer` is not this
+    /// key. It is not the verification key and never was a safe substitute
+    /// for one.
     #[serde(default)]
     pub verifying_key: Option<String>,
 }

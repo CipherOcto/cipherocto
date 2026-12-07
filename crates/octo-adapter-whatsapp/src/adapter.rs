@@ -3150,12 +3150,36 @@ impl PlatformAdapter for WhatsAppWebAdapter {
             }
         };
 
-        DeterministicEnvelope::from_wire_bytes(&wire_bytes).map_err(|e| {
+        let env = DeterministicEnvelope::from_wire_bytes(&wire_bytes).map_err(|e| {
             PlatformAdapterError::ApiError {
                 code: 400,
                 message: format!("canonicalize failed: {e}"),
             }
-        })
+        })?;
+
+        // M-15: parsing alone accepts a structurally valid frame carrying a
+        // forged signature or a mismatched `envelope_id`, so decoding is not
+        // authentication. Every other adapter in the tree verifies here; this
+        // one did not, and `PlatformAdapterPoller::dispatch_one` then set
+        // `sender_id` from the unverified `source_peer` and handed the payload
+        // to every registered receiver.
+        //
+        // The envelope's own claimed peer is the key. There is no registry at
+        // this call site to say which algorithm that key speaks — binding a
+        // real per-peer algorithm is CD-6's work, so Ed25519 is named
+        // explicitly and the assumption is stated rather than left implicit.
+        env.verify(&octo_algo_ed25519::ed25519_algorithm_id(), &env.source_peer)
+            .map_err(|e| {
+                // Collapse every verification failure to one 401 so the error
+                // text cannot be used as an oracle for which check failed.
+                tracing::debug!(error = %e, "canonicalize: envelope verification failed");
+                PlatformAdapterError::ApiError {
+                    code: 401,
+                    message: "envelope verification failed".into(),
+                }
+            })?;
+
+        Ok(env)
     }
 
     fn capabilities(&self) -> CapabilityReport {
@@ -4530,20 +4554,116 @@ mod tests {
         // The length check must pass. The downstream behavior is
         // opaque (could be Ok for a well-formed envelope, or an
         // ApiError from signature verification for an all-zeros
-        // payload) — neither outcome is this test's concern.
+        // payload) — neither outcome is this test's concern. Since
+        // M-15 made `canonicalize` verify, an all-zeros frame is
+        // refused with 401 rather than 400, so 401 is a downstream
+        // failure too and must not be mistaken for a length rejection.
         match adapter.canonicalize(&raw) {
             Ok(_) => { /* length check passed, downstream succeeded */ }
-            Err(PlatformAdapterError::ApiError { code: 400, message }) => {
+            Err(PlatformAdapterError::ApiError { code, message }) => {
                 assert!(
                     !message.contains("Invalid wire envelope length"),
                     "282-byte payload must pass the length check; \
                      downstream signature failure is acceptable. got: {message}"
                 );
+                assert!(
+                    code == 400 || code == 401,
+                    "expected a downstream 400 or 401, got {code}: {message}"
+                );
             }
             Err(other) => panic!(
-                "expected Ok or ApiError 400 from a downstream check (NOT length), got {other:?}"
+                "expected Ok or an ApiError from a downstream check (NOT length), got {other:?}"
             ),
         }
+    }
+
+    /// M-15 (AC1): `canonicalize` must verify the envelope against its own
+    /// `source_peer`, not merely decode it. Before this, a structurally valid
+    /// frame carrying a forged signature canonicalized to `Ok`, and
+    /// `PlatformAdapterPoller::dispatch_one` then set `sender_id` from the
+    /// unverified `source_peer` and handed the payload to every receiver.
+    #[test]
+    fn canonicalize_refuses_a_forged_signature() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let adapter = offline_adapter();
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let mut envelope = DeterministicEnvelope {
+            version: 1,
+            network_id: 42,
+            message_type: 0,
+            envelope_id: [0u8; 32],
+            mission_id: [0u8; 32],
+            // Names a peer the signer does not hold the key for.
+            source_peer: [9u8; 32],
+            origin_gateway: [3u8; 32],
+            logical_timestamp: 100,
+            ttl_hops: 5,
+            payload_hash: [4u8; 32],
+            route_trace_root: [5u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        };
+        envelope.envelope_id = envelope.derive_envelope_id();
+        let signing_bytes = envelope.to_signing_bytes();
+        envelope.signature = signing_key.sign(&signing_bytes).to_bytes();
+
+        let raw = RawPlatformMessage {
+            platform_id: "test".into(),
+            payload: envelope.to_wire_bytes(),
+            metadata: [("dot_mode".to_string(), "native".into())]
+                .into_iter()
+                .collect(),
+        };
+        match adapter.canonicalize(&raw) {
+            Err(PlatformAdapterError::ApiError { code, .. }) => {
+                assert_eq!(code, 401, "a forged signature must give 401, got {code}");
+            }
+            other => panic!("expected ApiError(401) for a forged signature, got {other:?}"),
+        }
+    }
+
+    /// M-15 (AC1, positive half): an envelope that genuinely verifies under its
+    /// own `source_peer` still canonicalizes. Verification must not have
+    /// replaced the decode path.
+    #[test]
+    fn canonicalize_accepts_a_self_signed_envelope() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let adapter = offline_adapter();
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let mut envelope = DeterministicEnvelope {
+            version: 1,
+            network_id: 42,
+            message_type: 0,
+            envelope_id: [0u8; 32],
+            mission_id: [0u8; 32],
+            source_peer: signing_key.verifying_key().to_bytes(),
+            origin_gateway: [3u8; 32],
+            logical_timestamp: 100,
+            ttl_hops: 5,
+            payload_hash: [4u8; 32],
+            route_trace_root: [5u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        };
+        envelope.envelope_id = envelope.derive_envelope_id();
+        let signing_bytes = envelope.to_signing_bytes();
+        envelope.signature = signing_key.sign(&signing_bytes).to_bytes();
+
+        let raw = RawPlatformMessage {
+            platform_id: "test".into(),
+            payload: envelope.to_wire_bytes(),
+            metadata: [("dot_mode".to_string(), "native".into())]
+                .into_iter()
+                .collect(),
+        };
+        let result = adapter.canonicalize(&raw);
+        assert!(
+            result.is_ok(),
+            "a self-signed envelope must canonicalize: {:?}",
+            result.err()
+        );
     }
 
     /// R12-M2 fix: the `delivery_failed` sentinel (pushed by the

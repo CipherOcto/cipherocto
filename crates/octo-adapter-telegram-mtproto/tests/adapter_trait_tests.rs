@@ -239,11 +239,35 @@ async fn test_receive_messages_filters_by_domain_and_self() {
 // =============================================================================
 
 /// Verify canonicalize round-trip.
+///
+/// The envelope is signed with the key it names as `source_peer`: since
+/// `canonicalize` verifies, an unsigned `DeterministicEnvelope::default()`
+/// no longer round-trips, and should not.
 #[tokio::test]
 async fn test_canonicalize_round_trip() {
+    use ed25519_dalek::{Signer, SigningKey};
     use octo_network::dot::envelope::DeterministicEnvelope;
     let adapter = adapter();
-    let envelope = DeterministicEnvelope::default();
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let mut envelope = DeterministicEnvelope {
+        version: 1,
+        network_id: 42,
+        message_type: 0,
+        envelope_id: [0u8; 32],
+        mission_id: [0u8; 32],
+        source_peer: signing_key.verifying_key().to_bytes(),
+        origin_gateway: [3u8; 32],
+        logical_timestamp: 100,
+        ttl_hops: 5,
+        payload_hash: [4u8; 32],
+        route_trace_root: [5u8; 32],
+        flags: 0,
+        signature: [0u8; 64],
+    };
+    envelope.envelope_id = envelope.derive_envelope_id();
+    let signing_bytes = envelope.to_signing_bytes();
+    envelope.signature = signing_key.sign(&signing_bytes).to_bytes();
+
     let wire = envelope.to_wire_bytes();
     let encoded = octo_adapter_telegram_mtproto::envelope::wire_encode(&envelope).unwrap();
     let raw = octo_network::dot::adapters::RawPlatformMessage {

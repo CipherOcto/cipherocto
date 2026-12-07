@@ -1247,19 +1247,30 @@ fn m17_keystore_import_does_not_read_file_supplied_kdf_params() {
 
 // ── M-15: every adapter `canonicalize` must verify, not just parse ─────────
 
-/// Collect every workspace adapter whose `canonicalize` impl lives in
-/// `src/lib.rs`.
+/// Collect every workspace adapter file whose source defines `fn canonicalize(`.
 ///
-/// RULE: a canonicalization surface is any `octo-adapter-*` crate that defines
-/// `fn canonicalize(`. Discovered from the filesystem rather than a hardcoded
-/// list — the audit named 4 adapters for M-15 and there are 22, so a hand-
-/// maintained manifest would have hidden 18 of them.
+/// RULE: a canonicalization surface is any `octo-adapter-*` crate source file
+/// that defines `fn canonicalize(`. Discovered from the filesystem rather than
+/// a hardcoded list — the audit named 4 adapters for M-15 and there are 22, so
+/// a hand-maintained manifest would have hidden 18 of them.
+///
+/// **The file name is deliberately not part of the rule.** This used to keep
+/// only files named `lib.rs`, which silently under-matched: three adapters
+/// (`whatsapp`, `telegram`, `telegram-mtproto`) keep their `canonicalize` in
+/// `src/adapter.rs`, so the guard that exists to prove every adapter verifies
+/// could not see any of them — and two of those three verified nothing at all.
+/// A discovery rule that under-matches, asserted against a count that hides
+/// it, is the same failure as the guard that was once edited to accommodate a
+/// half-finished migration and went green over fourteen crates that did not
+/// compile. Measured after the fix: **25 files**.
 fn adapter_canonicalize_files() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = walk_rs(&workspace_root().join("crates"))
         .into_iter()
         .filter(|p| {
-            p.to_string_lossy().contains("/octo-adapter-")
-                && p.file_name().is_some_and(|f| f == "lib.rs")
+            let path = p.to_string_lossy();
+            path.contains("/octo-adapter-")
+                && path.contains("/src/")
+                && p.extension().is_some_and(|e| e == "rs")
                 && std::fs::read_to_string(p)
                     .map(|s| s.contains("fn canonicalize("))
                     .unwrap_or(false)
@@ -1269,10 +1280,47 @@ fn adapter_canonicalize_files() -> Vec<PathBuf> {
     found
 }
 
+/// The two adapters whose `canonicalize` lived in `src/adapter.rs` and were
+/// invisible to the `lib.rs`-only discovery rule, plus the third that was
+/// visible in principle but had never been reached by this guard at all.
+///
+/// This is AC3 of the mission: the discovery rule is asserted on the specific
+/// files it once missed, not only on an aggregate count. A count floor alone
+/// cannot distinguish "the rule matches every adapter" from "the rule matches
+/// 25 files for the wrong reason".
+#[test]
+fn adapter_canonicalize_files_reaches_beyond_lib_rs() {
+    let files = adapter_canonicalize_files();
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    for required in [
+        "octo-adapter-whatsapp/src/adapter.rs",
+        "octo-adapter-telegram-mtproto/src/adapter.rs",
+        "octo-adapter-telegram/src/adapter.rs",
+    ] {
+        assert!(
+            names.iter().any(|n| n.ends_with(required)),
+            "M-15: the discovery rule no longer matches {required}. It defines \
+             `fn canonicalize` in a file not named lib.rs, which is exactly the \
+             shape the lib.rs-only rule could not see. Discovered: {names:?}"
+        );
+    }
+    // And the rule must still reach the lib.rs adapters — broadening must not
+    // have replaced the old rule rather than extending it.
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with("octo-adapter-p2p/src/lib.rs")),
+        "M-15: the lib.rs adapters dropped out of the discovery set: {names:?}"
+    );
+}
+
 /// Every adapter that names a concrete algorithm at its call site must say
 /// why, and name the owner.
 ///
-/// Measured: all 24 adapter call sites pass `ed25519_algorithm_id()`
+/// Measured: all 27 adapter call sites pass `ed25519_algorithm_id()`
 /// explicitly, and none passed anything else. That is a **known and
 /// documented** limitation — the adapters have no peer registry yet, so they
 /// cannot know which algorithm a peer's key speaks, and binding a per-peer
@@ -1286,7 +1334,7 @@ fn adapter_canonicalize_files() -> Vec<PathBuf> {
 ///
 /// This pins the declaration, not the algorithm. CD-6 replacing the hardcoded
 /// id is the fix; until then every site states the assumption out loud, so a
-/// reader (or a grep) can find all 24 of them and none is a surprise.
+/// reader (or a grep) can find all 27 of them and none is a surprise.
 ///
 /// The floor is measured, not invented: a guard that stops matching because
 /// the discovery rule changed would otherwise pass vacuously.
@@ -1294,8 +1342,8 @@ fn adapter_canonicalize_files() -> Vec<PathBuf> {
 fn every_adapter_naming_a_concrete_algorithm_declares_the_assumption() {
     let files = adapter_canonicalize_files();
     assert!(
-        files.len() >= 20,
-        "this guard examined {} adapter files, expected 20 or more",
+        files.len() >= 25,
+        "this guard examined {} adapter files, expected 25 or more",
         files.len()
     );
 
@@ -1337,13 +1385,14 @@ fn every_adapter_naming_a_concrete_algorithm_declares_the_assumption() {
          note in octo-adapter-p2p already does. Undeclared: {undeclared:?}"
     );
 
-    // 24 measured across 20 adapters today. When CD-6 lands and these become
-    // real per-peer lookups this fails loudly, which is the point: the debt
-    // being paid should be visible, not silently absorbed.
+    // 27 measured across 25 adapters today, after the three `src/adapter.rs`
+    // surfaces became visible to the discovery rule. When CD-6 lands and these
+    // become real per-peer lookups this fails loudly, which is the point: the
+    // debt being paid should be visible, not silently absorbed.
     assert!(
-        sites >= 24,
+        sites >= 27,
         "the adapter sweep found only {sites} sites naming a concrete algorithm, \
-         against a measured 24. If this fires the discovery rule changed."
+         against a measured 27. If this fires the discovery rule changed."
     );
 }
 
@@ -1351,10 +1400,10 @@ fn every_adapter_naming_a_concrete_algorithm_declares_the_assumption() {
 fn m15_every_adapter_canonicalize_verifies_the_envelope() {
     let files = adapter_canonicalize_files();
     // The audit reported 4 for this finding; the real count is the point of
-    // the guard, so it is asserted rather than assumed.
+    // the guard, so it is asserted rather than assumed. 25 measured.
     assert!(
-        files.len() >= 20,
-        "M-15: expected ~20+ adapters to canonicalize, found {} — the \
+        files.len() >= 25,
+        "M-15: expected 25 adapters to canonicalize, found {} — the \
          discovery rule has probably stopped matching",
         files.len()
     );
@@ -1514,12 +1563,21 @@ fn count_top_level_args(call: &str) -> usize {
 }
 
 #[test]
-fn m15_the_telegram_adapter_is_a_documented_opt_out() {
-    // `octo-adapter-telegram` defines `canonicalize` in `src/adapter.rs`, not
-    // `src/lib.rs`, so the discovery rule above cannot see it. It verifies only
-    // `if let Some(pk) = &self.verifying_key` — i.e. opt-in, the H-13 shape.
-    // It is a non-workspace member (needs TDLib), so this guard pins the
-    // recorded state rather than pretending the gap is closed.
+fn m15_the_telegram_adapter_verifies_unconditionally() {
+    // `octo-adapter-telegram` defines `canonicalize` in `src/adapter.rs`, and it
+    // is a non-workspace member (needs TDLib). It is now inside the main
+    // discovery set above, but this pins the shape explicitly because the crate
+    // is not compiled by the workspace and so cannot be caught by a failing
+    // build.
+    //
+    // It used to verify only `if let Some(pk) = &self.verifying_key` — opt-in,
+    // the H-13 shape — and this guard asserted that as recorded state. Two
+    // defects lived there: a default deployment authenticated nothing, and when
+    // verification did run it used the operator's key rather than the
+    // envelope's own `source_peer`, so any chat participant could forge a frame
+    // by signing with a key they control and naming someone else's peer. Both
+    // are closed; the guard now pins the closed shape, so re-introducing
+    // either fails here.
     let p = workspace_root().join("crates/octo-adapter-telegram/src/adapter.rs");
     let Ok(raw) = std::fs::read_to_string(&p) else {
         return; // crate not present in this checkout
@@ -1534,11 +1592,24 @@ fn m15_the_telegram_adapter_is_a_documented_opt_out() {
         "M-15: telegram no longer verifies at all — that is a regression, not \
          the recorded opt-in state."
     );
+    // Verification must be against the envelope's own claimed peer, not the
+    // operator-configured key.
     assert!(
-        body.contains("if let Some(pk)"),
-        "M-15: telegram's verification changed shape. If it is now \
-         unconditional, drop this guard; if it still skips when no key is \
-         configured, update §Remediation wave 1 in the audit to say so."
+        body.contains("ed25519_algorithm_id(), &env.source_peer)"),
+        "M-15: telegram must verify against the envelope's own source_peer. \
+         Verifying against a configured key lets any chat participant forge a \
+         frame by signing with a key they control and naming someone else's peer."
+    );
+    // And it must not be conditional. The pin may still be optional; the
+    // verification may not.
+    let verify_at = body
+        .find(".verify(")
+        .expect("M-15: telegram has no .verify( call to place");
+    let before_verify = &body[..verify_at];
+    assert!(
+        !before_verify.contains("if let Some(pk)"),
+        "M-15: telegram's verification is conditional again. Verification must \
+         run for every inbound frame; only the operator PIN may be optional."
     );
 }
 

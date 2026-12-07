@@ -25,9 +25,12 @@ pub struct TelegramAdapter<C: TelegramClient> {
     pub config: TelegramConfig,
     pub client: C,
     self_handle: SelfHandle,
-    /// Ed25519 verifying key for envelope signature verification (CRYPTO-C1).
-    /// `Some(pk)` enables signature verification in `canonicalize`.
-    /// `None` disables verification (INSECURE — remove in production).
+    /// Optional pin on the peer this adapter will accept (CRYPTO-C1).
+    /// `canonicalize` always verifies an inbound envelope against its own
+    /// `source_peer`; when this is `Some(pk)`, an otherwise-valid envelope
+    /// whose `source_peer` is not `pk` is refused as well. `None` means no
+    /// pin — self-consistent frames from any peer are accepted, which is
+    /// strictly weaker but no longer unauthenticated.
     verifying_key: Option<[u8; 32]>,
     /// Maps domain_hash → chat_id for send Envelope routing.
     /// Auto-populated by `domain_id()` so send_envelope can route correctly.
@@ -60,13 +63,15 @@ pub struct TelegramAdapter<C: TelegramClient> {
 }
 
 impl<C: TelegramClient> TelegramAdapter<C> {
-    /// M6/M2: decode and validate the verifying_key. Returns `None` if no
-    /// key is configured (verification disabled by design) or if the key
-    /// is malformed (logs at error level — callers should fix the config).
-    /// M2: logs at error level instead of panicking on misconfigured keys,
-    /// so production deployments don't crash at startup. Verification is
-    /// disabled as a safe fallback — the adapter rejects nothing, which is
-    /// insecure but not a crash.
+    /// M6/M2: decode and validate the verifying_key pin. Returns `None` when no
+    /// key is configured (no pin) or when the key is malformed.
+    ///
+    /// M2: logs at error level instead of panicking on misconfigured keys, so
+    /// deployments don't crash at startup. A malformed pin degrades to *no
+    /// pin* — the envelope is still verified against its own `source_peer` in
+    /// `canonicalize`, so nothing becomes unauthenticated — but the operator
+    /// loses the narrowing they asked for, which is why this is logged at
+    /// error level rather than swallowed.
     fn decode_verifying_key(config: &TelegramConfig) -> Option<[u8; 32]> {
         match config.verifying_key.as_ref() {
             None => None,
@@ -74,14 +79,14 @@ impl<C: TelegramClient> TelegramAdapter<C> {
                 let decoded = match STANDARD.decode(b64) {
                     Ok(d) => d,
                     Err(e) => {
-                        tracing::error!(error = %e, "verifying_key: base64 decode failed, disabling envelope verification");
+                        tracing::error!(error = %e, "verifying_key: base64 decode failed, pin disabled");
                         return None;
                     }
                 };
                 if decoded.len() != 32 {
                     tracing::error!(
                         key_len = decoded.len(),
-                        "verifying_key: expected 32 bytes, got {}, disabling envelope verification",
+                        "verifying_key: expected 32 bytes, got {}, pin disabled",
                         decoded.len()
                     );
                     return None;
@@ -461,20 +466,41 @@ impl<C: TelegramClient + Send + Sync> PlatformAdapter for TelegramAdapter<C> {
                 message: e.to_string(),
             }
         })?;
-        // CRYPTO-C1: verify the Ed25519 signature if a verifying_key is configured.
-        // Without this check, any chat participant can forge envelopes
-        // (R6 WIRE-C1, R7 CRYPTO-C1).
+        // M-15: verification is unconditional. It used to run only when an
+        // operator had configured `verifying_key`, so a default deployment
+        // authenticated nothing at all, and when it did run it verified against
+        // the operator's key rather than the envelope's own claimed peer —
+        // which let any chat participant forge a frame by signing with a key
+        // they control and naming someone else's peer. Both halves are closed
+        // here: the envelope is always verified against `env.source_peer`, and
+        // the configured key is now a pin on top of that rather than a
+        // substitute for it.
+        //
+        // The envelope's own claimed peer is the key. There is no registry at
+        // this call site to say which algorithm that key speaks — binding a
+        // real per-peer algorithm is CD-6's work, so Ed25519 is named
+        // explicitly and the assumption is stated rather than left implicit.
+        env.verify(&octo_algo_ed25519::ed25519_algorithm_id(), &env.source_peer)
+            .map_err(|e| {
+                // CRYPTO-H3: collapse all verify errors to a single ApiError(401)
+                // to avoid timing oracles on error messages.
+                tracing::debug!(error = %e, "canonicalize: signature verification failed");
+                PlatformAdapterError::ApiError {
+                    code: 401,
+                    message: "signature verification failed".into(),
+                }
+            })?;
+        // The operator-configured key is a PIN, not the verification key: the
+        // envelope must already have verified under its own `source_peer`, and
+        // this only narrows which peers this adapter will accept at all.
         if let Some(pk) = &self.verifying_key {
-            env.verify(&octo_algo_ed25519::ed25519_algorithm_id(), pk)
-                .map_err(|e| {
-                    // CRYPTO-H3: collapse all verify errors to a single ApiError(401)
-                    // to avoid timing oracles on error messages.
-                    tracing::debug!(error = %e, "canonicalize: signature verification failed");
-                    PlatformAdapterError::ApiError {
-                        code: 401,
-                        message: "signature verification failed".into(),
-                    }
-                })?;
+            if env.source_peer != *pk {
+                tracing::debug!("canonicalize: source_peer is not the pinned verifying key");
+                return Err(PlatformAdapterError::ApiError {
+                    code: 401,
+                    message: "signature verification failed".into(),
+                });
+            }
         }
         Ok(env)
     }

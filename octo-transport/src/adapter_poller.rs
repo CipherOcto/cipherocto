@@ -83,6 +83,25 @@ impl PlatformAdapterPoller {
     }
 
     async fn dispatch_one(&self, raw: &octo_network::dot::adapters::RawPlatformMessage) {
+        // `sender_id` below is `envelope.source_peer`, so this function is only
+        // as safe as the guarantee that `canonicalize` verified. That guarantee
+        // is NOT local — it is the `PlatformAdapter` contract, enforced by
+        // `m15_every_adapter_canonicalize_verifies_the_envelope` in
+        // `crates/octo-cli/tests/security_regressions.rs`, which discovers every
+        // `crates/octo-adapter-*/src` file defining `fn canonicalize` and
+        // refuses any whose body does not verify against the envelope's own
+        // `source_peer` on the return path.
+        //
+        // Two adapters (whatsapp, telegram-mtproto) used to decode and return
+        // without verifying, and a third (telegram) verified only when an
+        // operator had configured a key — and then against that key rather than
+        // the envelope's own peer. All three are closed. The discovery rule that
+        // would have caught them was itself blind to every file not named
+        // `lib.rs`, which is why this comment names the guard rather than
+        // asserting the property: a property nothing checks is not a property.
+        //
+        // Re-verifying here instead would be a duplicate gate over the same
+        // bytes, and a duplicate gate is not a stronger one.
         let envelope: DeterministicEnvelope = match self.adapter.canonicalize(raw) {
             Ok(e) => e,
             Err(e) => {

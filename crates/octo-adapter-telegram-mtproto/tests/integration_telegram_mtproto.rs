@@ -310,8 +310,30 @@ async fn round_trip_send_receive() {
     let target_chat: i64 = -1001234567890;
     let domain = adapter.domain_id(&target_chat.to_string());
 
-    // Send an envelope.
-    let env = DeterministicEnvelope::default();
+    // Send an envelope. It must be signed with the key it names as
+    // `source_peer`, because `canonicalize` verifies before returning — an
+    // unsigned `DeterministicEnvelope::default()` no longer round-trips.
+    use ed25519_dalek::{Signer, SigningKey};
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let mut env = DeterministicEnvelope {
+        version: 1,
+        network_id: 42,
+        message_type: 0,
+        envelope_id: [0u8; 32],
+        mission_id: [0u8; 32],
+        source_peer: signing_key.verifying_key().to_bytes(),
+        origin_gateway: [3u8; 32],
+        logical_timestamp: 100,
+        ttl_hops: 5,
+        payload_hash: [4u8; 32],
+        route_trace_root: [5u8; 32],
+        flags: 0,
+        signature: [0u8; 64],
+    };
+    env.envelope_id = env.derive_envelope_id();
+    let signing_bytes = env.to_signing_bytes();
+    env.signature = signing_key.sign(&signing_bytes).to_bytes();
+
     let receipt = adapter
         .send_message(&domain, &env, b"test")
         .await
@@ -319,9 +341,10 @@ async fn round_trip_send_receive() {
     assert!(!receipt.platform_message_id.is_empty());
 
     // Inject a return message and verify it's received.
+    let injected = octo_adapter_telegram_mtproto::envelope::wire_encode(&env).unwrap();
     client.inject_update(MtprotoTelegramUpdate::NewMessage(NewMessage {
         chat_id: target_chat,
-        message: "DOT/1/abc".into(),
+        message: injected,
         from_id: Some(200),
         message_id: 1,
         document_id: None,
@@ -333,15 +356,10 @@ async fn round_trip_send_receive() {
         .await
         .expect("receive_messages");
     assert_eq!(msgs.len(), 1);
-    // Canonicalize the received payload.
+    // Canonicalize the received payload. This verifies the envelope against
+    // its own `source_peer` — it is not a length-only smoke test.
     let back = adapter.canonicalize(&msgs[0]).expect("canonicalize");
-    // Round-trip the wire bytes (signature field is not verified by
-    // DeterministicEnvelope::from_wire_bytes, only length; this is
-    // a smoke test).
-    assert_eq!(
-        back.to_wire_bytes(),
-        DeterministicEnvelope::default().to_wire_bytes()
-    );
+    assert_eq!(back.to_wire_bytes(), env.to_wire_bytes());
 }
 
 /// Health check returns Ok when the adapter is in Ready.

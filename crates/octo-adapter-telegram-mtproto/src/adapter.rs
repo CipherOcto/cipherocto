@@ -945,13 +945,37 @@ impl<C: MtprotoTelegramClient + Send + Sync + 'static> PlatformAdapter
                 code: 400,
                 message: format!("invalid utf8 in payload: {}", e),
             })?;
-        envelope::wire_decode(text).map_err(|e| match e {
+        let env = envelope::wire_decode(text).map_err(|e| match e {
             MtprotoTelegramError::Envelope(msg) => PlatformAdapterError::ApiError {
                 code: 400,
                 message: msg,
             },
             other => other.into(),
-        })
+        })?;
+
+        // M-15: decoding is not authentication. A structurally valid frame
+        // carrying a forged signature or a mismatched `envelope_id` parses
+        // cleanly, and `PlatformAdapterPoller::dispatch_one` then set
+        // `sender_id` from the unverified `source_peer` and handed the payload
+        // to every registered receiver. Every other adapter in the tree
+        // verifies here; this one did not.
+        //
+        // The envelope's own claimed peer is the key. There is no registry at
+        // this call site to say which algorithm that key speaks — binding a
+        // real per-peer algorithm is CD-6's work, so Ed25519 is named
+        // explicitly and the assumption is stated rather than left implicit.
+        env.verify(&octo_algo_ed25519::ed25519_algorithm_id(), &env.source_peer)
+            .map_err(|e| {
+                // Collapse every verification failure to one 401 so the error
+                // text cannot be used as an oracle for which check failed.
+                tracing::debug!(error = %e, "canonicalize: envelope verification failed");
+                PlatformAdapterError::ApiError {
+                    code: 401,
+                    message: "envelope verification failed".into(),
+                }
+            })?;
+
+        Ok(env)
     }
 
     fn capabilities(&self) -> CapabilityReport {
@@ -1357,11 +1381,44 @@ mod tests {
         assert_eq!(msgs[0].platform_id, "2");
     }
 
+    /// Build an envelope that genuinely verifies under its own `source_peer`.
+    ///
+    /// `DeterministicEnvelope::default()` is unsigned, so since `canonicalize`
+    /// started verifying it no longer round-trips — and it should not: an
+    /// unsigned frame is exactly what the check exists to refuse.
+    fn signed_envelope(source_peer: [u8; 32], signing_seed: [u8; 32]) -> DeterministicEnvelope {
+        use ed25519_dalek::{Signer, SigningKey};
+        let signing_key = SigningKey::from_bytes(&signing_seed);
+        let mut env = DeterministicEnvelope {
+            version: 1,
+            network_id: 42,
+            message_type: 0,
+            envelope_id: [0u8; 32],
+            mission_id: [0u8; 32],
+            source_peer,
+            origin_gateway: [3u8; 32],
+            logical_timestamp: 100,
+            ttl_hops: 5,
+            payload_hash: [4u8; 32],
+            route_trace_root: [5u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        };
+        env.envelope_id = env.derive_envelope_id();
+        let signing_bytes = env.to_signing_bytes();
+        env.signature = signing_key.sign(&signing_bytes).to_bytes();
+        env
+    }
+
     #[tokio::test]
     async fn canonicalize_round_trip() {
+        use ed25519_dalek::SigningKey;
         let mock = MockTelegramMtprotoClient::new();
         let a = adapter_with(mock);
-        let env = DeterministicEnvelope::default();
+        let vk = SigningKey::from_bytes(&[11u8; 32])
+            .verifying_key()
+            .to_bytes();
+        let env = signed_envelope(vk, [11u8; 32]);
         let text = envelope::wire_encode(&env).unwrap();
         let raw = RawPlatformMessage {
             platform_id: "1".into(),
@@ -1370,6 +1427,57 @@ mod tests {
         };
         let back = a.canonicalize(&raw).unwrap();
         assert_eq!(back.to_wire_bytes(), env.to_wire_bytes());
+    }
+
+    /// M-15 (AC2): `canonicalize` must verify, not merely decode. Before this,
+    /// a structurally valid frame carrying a forged signature canonicalized to
+    /// `Ok`, and `PlatformAdapterPoller::dispatch_one` then set `sender_id`
+    /// from the unverified `source_peer` and handed the payload to every
+    /// receiver.
+    #[tokio::test]
+    async fn canonicalize_refuses_a_forged_signature() {
+        let mock = MockTelegramMtprotoClient::new();
+        let a = adapter_with(mock);
+        // Signed with one key, naming a peer it does not hold the key for.
+        let env = signed_envelope([9u8; 32], [11u8; 32]);
+        let text = envelope::wire_encode(&env).unwrap();
+        let raw = RawPlatformMessage {
+            platform_id: "1".into(),
+            payload: text.into_bytes(),
+            metadata: BTreeMap::new(),
+        };
+        match a.canonicalize(&raw) {
+            Err(PlatformAdapterError::ApiError { code, .. }) => {
+                assert_eq!(code, 401, "a forged signature must give 401, got {code}");
+            }
+            other => panic!("expected ApiError(401) for a forged signature, got {other:?}"),
+        }
+    }
+
+    /// M-15 (AC2, negative control): an envelope signed with the key it names
+    /// must still canonicalize, so the verification has not replaced the
+    /// decode path.
+    #[tokio::test]
+    async fn canonicalize_accepts_a_self_signed_envelope() {
+        use ed25519_dalek::SigningKey;
+        let mock = MockTelegramMtprotoClient::new();
+        let a = adapter_with(mock);
+        let vk = SigningKey::from_bytes(&[11u8; 32])
+            .verifying_key()
+            .to_bytes();
+        let env = signed_envelope(vk, [11u8; 32]);
+        let text = envelope::wire_encode(&env).unwrap();
+        let raw = RawPlatformMessage {
+            platform_id: "1".into(),
+            payload: text.into_bytes(),
+            metadata: BTreeMap::new(),
+        };
+        let result = a.canonicalize(&raw);
+        assert!(
+            result.is_ok(),
+            "a self-signed envelope must canonicalize: {:?}",
+            result.err()
+        );
     }
 
     #[test]

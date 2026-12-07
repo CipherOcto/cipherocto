@@ -569,16 +569,40 @@ fn lt20_is_dot_message() {
 }
 
 /// canonicalize on a valid DOT/1 payload succeeds.
+///
+/// The envelope is signed with the key it names as `source_peer`: since M-15
+/// made `canonicalize` verify, an unsigned `DeterministicEnvelope::default()`
+/// no longer round-trips, and should not.
 #[tokio::test]
 #[ignore = "requires live MTProto session"]
 async fn lt21_canonicalize_valid_dot1() {
+    use ed25519_dalek::{Signer, SigningKey};
     use octo_adapter_telegram_mtproto::envelope;
     use octo_network::dot::envelope::DeterministicEnvelope;
 
     let (client, self_handle) = live_client_and_handle().await;
     let adapter = live_adapter(client, self_handle);
 
-    let env = DeterministicEnvelope::default();
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let mut env = DeterministicEnvelope {
+        version: 1,
+        network_id: 42,
+        message_type: 0,
+        envelope_id: [0u8; 32],
+        mission_id: [0u8; 32],
+        source_peer: signing_key.verifying_key().to_bytes(),
+        origin_gateway: [3u8; 32],
+        logical_timestamp: 100,
+        ttl_hops: 5,
+        payload_hash: [4u8; 32],
+        route_trace_root: [5u8; 32],
+        flags: 0,
+        signature: [0u8; 64],
+    };
+    env.envelope_id = env.derive_envelope_id();
+    let signing_bytes = env.to_signing_bytes();
+    env.signature = signing_key.sign(&signing_bytes).to_bytes();
+
     let encoded = envelope::wire_encode(&env).unwrap();
     let raw = octo_network::dot::adapters::RawPlatformMessage {
         platform_id: "lt21".into(),
@@ -1627,6 +1651,7 @@ fn lt59_sign_out_trait_method_exists() {
 #[tokio::test]
 #[ignore = "requires live MTProto session"]
 async fn lt60_canonicalize_real_sent_envelope() {
+    use ed25519_dalek::{Signer, SigningKey};
     use octo_network::dot::envelope::DeterministicEnvelope;
 
     let (client, self_handle) = live_client_and_handle().await;
@@ -1636,8 +1661,28 @@ async fn lt60_canonicalize_real_sent_envelope() {
     let domain = adapter.domain_id(&uid_str);
     adapter.register_domain(&domain, &uid_str).unwrap();
 
-    // Send a real DOT/1 message.
-    let env = DeterministicEnvelope::default();
+    // Send a real DOT/1 message. It must be signed with the key it names as
+    // `source_peer`, because `canonicalize` verifies before returning.
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let mut env = DeterministicEnvelope {
+        version: 1,
+        network_id: 42,
+        message_type: 0,
+        envelope_id: [0u8; 32],
+        mission_id: [0u8; 32],
+        source_peer: signing_key.verifying_key().to_bytes(),
+        origin_gateway: [3u8; 32],
+        logical_timestamp: 100,
+        ttl_hops: 5,
+        payload_hash: [4u8; 32],
+        route_trace_root: [5u8; 32],
+        flags: 0,
+        signature: [0u8; 64],
+    };
+    env.envelope_id = env.derive_envelope_id();
+    let signing_bytes = env.to_signing_bytes();
+    env.signature = signing_key.sign(&signing_bytes).to_bytes();
+
     let encoded = octo_adapter_telegram_mtproto::envelope::wire_encode(&env).unwrap();
 
     // Proactive delay to avoid FLOOD_WAIT.

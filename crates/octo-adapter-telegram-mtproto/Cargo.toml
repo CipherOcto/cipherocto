@@ -58,6 +58,11 @@ base64 = "0.22"
 zeroize = { version = "1", features = ["zeroize_derive"] }
 # PlatformAdapter contract + envelope codec.
 octo-network = { path = "../octo-network" }
+# RFC-0009 AC#11: names the algorithm explicitly at the envelope-verification
+# call site in `canonicalize` so the assumption is visible rather than implicit.
+# Layer E per-algorithm extension — same edge the Layer B and C crates take.
+# Before this line the adapter decoded an inbound frame and verified nothing.
+octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # The MTProto adapter does NOT depend on the TDLib-based
 # `octo-adapter-telegram` crate — the two adapters are
 # independent peers, both consuming `octo-network` for the
@@ -128,6 +133,11 @@ octo-storage-core = { path = "../octo-storage-core" }
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = "3.10"
+# Signing fixtures for the `canonicalize` verification tests. `canonicalize`
+# now verifies an inbound envelope against its own `source_peer`, so a test
+# that round-tripped `DeterministicEnvelope::default()` was asserting the
+# defect rather than the contract.
+ed25519-dalek = "2"
 # wiremock is a tiny in-process HTTP mock used by the `bot-api` test
 # suite. We pin a recent minor; its API is stable enough for our use
 # (the `MockServer::start_async()` builder + `Mock::given(matchers::*).

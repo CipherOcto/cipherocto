@@ -404,7 +404,10 @@ fn test_canonicalize_accepts_valid_signature() {
         message_type: 0,
         envelope_id: [1u8; 32],
         mission_id: [0u8; 32],
-        source_peer: [2u8; 32],
+        // `source_peer` IS the signing key's public key. Verification runs
+        // against this field, so an envelope naming an arbitrary 32-byte value
+        // here is refused — which is the point.
+        source_peer: vk_bytes,
         origin_gateway: [3u8; 32],
         logical_timestamp: 100,
         ttl_hops: 5,
@@ -438,7 +441,8 @@ fn test_canonicalize_accepts_valid_signature() {
     );
 }
 
-/// An envelope with a wrong signature must be rejected with ApiError(401).
+/// An envelope that verifies under its own `source_peer` but whose peer is not
+/// the operator-pinned key must be rejected with ApiError(401).
 #[test]
 fn test_canonicalize_rejects_invalid_signature_returns_401() {
     use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -454,20 +458,23 @@ fn test_canonicalize_rejects_invalid_signature_returns_401() {
 
     let seed2 = [2u8; 32];
     let signing_key2 = SigningKey::from_bytes(&seed2);
+    let vk2_bytes = signing_key2.verifying_key().to_bytes();
 
     let config = TelegramConfig {
         verifying_key: Some(STANDARD.encode(vk_bytes)),
         ..TelegramConfig::default()
     };
 
-    // Create envelope signed with key2, but verify with key1's verifying_key.
+    // The envelope is correctly self-signed by key2 and names key2 as its
+    // `source_peer`, so the envelope's own verification passes. What refuses it
+    // is the operator pin: this adapter only accepts key1.
     let mut envelope = DeterministicEnvelope {
         version: 1,
         network_id: 42,
         message_type: 0,
         envelope_id: [1u8; 32],
         mission_id: [0u8; 32],
-        source_peer: [2u8; 32],
+        source_peer: vk2_bytes,
         origin_gateway: [3u8; 32],
         logical_timestamp: 100,
         ttl_hops: 5,
@@ -505,10 +512,16 @@ fn test_canonicalize_rejects_invalid_signature_returns_401() {
     }
 }
 
-/// When no verifying_key is configured, canonicalize must skip verification
-/// and return Ok.
+/// With no verifying_key configured there is no pin, but the envelope is still
+/// verified against its own `source_peer`. A forged signature is refused.
+///
+/// This test previously asserted the opposite — that an unconfigured adapter
+/// "must skip verification and return Ok" — and so encoded the defect it was
+/// meant to protect against. Any chat participant could sign with a key they
+/// control and name someone else's peer, and `PlatformAdapterPoller::dispatch_one`
+/// then set `sender_id` from that unverified field.
 #[test]
-fn test_canonicalize_no_verifying_key_skips_verify() {
+fn test_canonicalize_without_a_pin_still_refuses_a_forged_signature() {
     use ed25519_dalek::{Signer, SigningKey};
     use octo_network::dot::adapters::PlatformAdapter;
     use octo_network::dot::envelope::DeterministicEnvelope;
@@ -522,6 +535,7 @@ fn test_canonicalize_no_verifying_key_skips_verify() {
         "default config should have no verifying_key"
     );
 
+    // `source_peer` names a peer the signer does not hold the key for.
     let mut envelope = DeterministicEnvelope {
         version: 1,
         network_id: 42,
@@ -555,9 +569,63 @@ fn test_canonicalize_no_verifying_key_skips_verify() {
     };
 
     let result = adapter.canonicalize(&raw);
+    match result {
+        Err(octo_network::dot::error::PlatformAdapterError::ApiError { code, .. }) => {
+            assert_eq!(code, 401, "a forged signature should give 401, got {code}");
+        }
+        other => panic!(
+            "expected ApiError(401) for a forged signature with no pin configured, got: {:?}",
+            other
+        ),
+    }
+}
+
+/// The positive half of the same case: with no pin configured, an envelope that
+/// genuinely verifies under its own `source_peer` is accepted.
+#[test]
+fn test_canonicalize_without_a_pin_accepts_a_self_signed_envelope() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use octo_network::dot::adapters::PlatformAdapter;
+    use octo_network::dot::envelope::DeterministicEnvelope;
+
+    let seed = [42u8; 32];
+    let signing_key = SigningKey::from_bytes(&seed);
+    let vk_bytes = signing_key.verifying_key().to_bytes();
+
+    let mut envelope = DeterministicEnvelope {
+        version: 1,
+        network_id: 42,
+        message_type: 0,
+        envelope_id: [1u8; 32],
+        mission_id: [0u8; 32],
+        source_peer: vk_bytes,
+        origin_gateway: [3u8; 32],
+        logical_timestamp: 100,
+        ttl_hops: 5,
+        payload_hash: [4u8; 32],
+        route_trace_root: [5u8; 32],
+        flags: 0,
+        signature: [0u8; 64],
+    };
+    envelope.envelope_id = envelope.derive_envelope_id();
+    let signing_bytes = envelope.to_signing_bytes();
+    envelope.signature = signing_key.sign(&signing_bytes).to_bytes();
+
+    let client = MockTelegramClient::new();
+    let adapter = TelegramAdapter::new(TelegramConfig::default(), client);
+    let wire = envelope.to_wire_bytes();
+    let encoded = octo_adapter_telegram::envelope::encode_envelope(&wire);
+
+    let raw = octo_network::dot::adapters::RawPlatformMessage {
+        platform_id: "test".into(),
+        payload: encoded.into_bytes(),
+        metadata: std::collections::BTreeMap::new(),
+    };
+
+    let result = adapter.canonicalize(&raw);
     assert!(
         result.is_ok(),
-        "without verifying_key, canonicalize should pass: {:?}",
+        "a self-signed envelope should pass with no pin configured: {:?}",
         result.err()
     );
 }

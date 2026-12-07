@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.109.0
+version: 1.110.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15390,6 +15390,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.107.0 | 2026-12-07 | **The epoch source is named as a deployment input, and two citations that resolved to nothing are corrected.** This RFC cites "the network's current epoch (RFC-0850 §5)" in at least five normative places, and two asserted what the cited document does not provide: that §5 holds an **epoch table**, and that the epoch is a **network-agreed value**. RFC-0850 §5.1 calls the epoch "consensus-derived", names no consensus, and the tree has no producer — `block_height` and `chain_block_height` are consumed as parameters and observed as values, never emitted. A citation that resolves to a term with no referent is an unauditable control. **The rules are not weakened**: a source still MUST use the network's epoch, MUST NOT construct a route when it cannot learn it, and MUST NOT default to epoch zero. What changes is that the source is stated to be a **deployment input**, with RFC-0850 §R-Epoch naming the absent producer and RFC-0855p-b §R-Clock specifying the registry that makes the choice governable. The new section states plainly that **no implementation of this tree can satisfy the epoch-dependent MUSTs today** — a dependency, not a defect in the rules. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.108.0 | 2026-12-07 | **The conforming epoch source is specified and now exists, and it refuses.** `NetworkEpochSource` derives the epoch from a caller-supplied **agreed** observation and declares `requires.consensus`, so the registry refuses it on a node that has not declared one. `BoundedLocalClock` is stated as **not** conforming, because RFC-0850 §5.3 forbids consensus ordering depending on the local clock and that is exactly what it requires. The one-hour minimum is **enforced, not clamped**. A writer term is stated as not conforming for route rotation — it advances on election rather than on a fixed schedule. Because nothing in this tree produces an agreed time, the source **refuses today**, which converts the previous revision's "no implementation can satisfy these MUSTs" from prose into a runtime refusal; `should_rotate_at` is fallible by design and never converts a refusal into `false`. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.109.0 | 2026-12-07 | **The two source-side epoch gates land, and the version byte the normative body still described is corrected.** v1.108.0 wired the registry to route _rotation_ and left route _construction_ ungated: `construct` takes `route_epoch` as a caller-supplied `u64`, so a locally invented epoch flowed into the route id preimage — where no relay can recover it and check it, because the route id is a one-way digest, so the source is the only place the rule can bite. `construct_at` now reads the epoch from the registry and refuses on **any** difference in either direction: a past epoch is expired on arrival, and a future one is an epoch no relay will agree with. §3.3's "MUST rotate `source_onion_secret` per route epoch" is enforced by `SecretEpochBinding`, which records the epoch each secret has served and refuses to let one serve two; it stores a **digest** of the secret and never the secret, and it is in memory — this RFC states a durability rule for the route-nonce record in §2.1 and **none** for this one, so the type does not invent one. **Second, a defect in the body.** v1.101.0 moved the wire version to `0x0106` and was recorded as breaking the wire, but the live normative text was never updated: the Status header, §What This Protocol Does Not Do item 9, §2.7.1's field table, §2.7.6 in two places, §Upgrades drains and rollback, and §Compatibility's wire-change table all still said `0x0105` "for this revision". §Compatibility's table stopped at v1.4.3, and its summary claimed every revision from v1.4.4 onward was a rule change on one byte — which v1.101.0 contradicts. **That was not a stale comment**: an implementer following §2.7.6 would emit `0x0105`, and the shipped `PROTOCOL_VERSION = 0x0106` would drop every envelope as an unsupported-version. All ten sites are corrected in place, §Compatibility gains its v1.101.0 row, and the subsection that had recorded the contradiction as unresolved gains a resolution note. Historical version-history rows and review records are left as written — they record what a past revision said. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.110.0 | 2026-12-07 | **The epoch does not need to be a time, and the blocker is smaller than v1.108.0 stated.** §2.1 requires "a monotonically increasing u64 that the network advances on a fixed schedule" and §Operational Requirements gives it a one-hour minimum — **neither is a statement about wall time**, and all three requirements are about an agreed integer advancing on an agreed schedule. A source deriving `epoch = finalized_height / blocks_per_epoch` therefore satisfies every epoch-dependent MUST in this document, and `ChainEpochSource` is that source. It conforms to RFC-0850 §5.3 **more** strictly than a time-derived one rather than less, because a height contains no physical clock at all — which is the opposite of the worry that made a height-derived epoch look suspect. Three limits are stated rather than implied: the height MUST be finalized, because a reorg lowers the epoch, so the source declares `monotonic: false` and the fence refuses the regression; the block time is **declared, not measured**, so if the chain's real block time drifts above the declared one the epoch is shorter than promised and the source cannot detect it; and a height says nothing about wall time, so `real_time` is `None`. **The three rejected time designs were answering a harder question than this RFC asks** — PBTS is a consensus modification rather than a clock, a beacon's operator can refuse to advance it, and a quorum-attested time is attacker-chosen while no validator set exists. The question is now "which chain finalizes a height". **It still refuses in this tree**: nothing emits a finalized height, so the source returns `SourceRefused` exactly as `NetworkEpochSource` does. Both sources remain registered options, not a protocol choice. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16264,6 +16265,75 @@ are left as written** — they record what a past revision said, and rewriting t
 would erase the record of the defect. The v1.98.0 and v1.94.0 rows that say "the
 wire version stays `0x0105`" are true statements about those revisions and remain
 true.
+
+**No envelope field, byte count, size, offset, key derivation, identifier,
+reason name or error variant changes, and the wire version stays `0x0106`.**
+
+## The epoch does not need to be a time (v1.110.0)
+
+**What this RFC actually requires of the epoch.** §2.1 says the epoch's value is
+"the network's epoch number, a monotonically increasing u64 that the network
+advances on a fixed schedule", and §Operational Requirements gives it a minimum
+duration of one hour. **Neither is a statement about wall time.** All three
+requirements are about an **agreed integer advancing on an agreed schedule**.
+
+**So a height is sufficient, and a time is more than this RFC asks for.** A
+source deriving `epoch = finalized_height / blocks_per_epoch` satisfies every
+epoch-dependent MUST in this document. RFC-0850 §R-Epoch-5 to R-Epoch-7 state
+the rule; this section records what it means here.
+
+`ChainEpochSource` is that source. It derives the epoch from a caller-supplied
+**finalized** block height, declares `real_time: None`, `monotonic: false` and
+`requires.consensus`, and refuses when no finalized height is available.
+
+**Why it conforms to RFC-0850 §5.3 more strictly, not less.** §5.3 forbids
+consensus ordering depending on NTP, platform timestamps, the local system
+clock or timezone differences, and §R-Epoch-1 extends that to the derivation. A
+height contains **no physical clock at all**, so there is nothing for that
+prohibition to catch. This is the opposite of the worry that made a
+height-derived epoch look suspect: it is the time-derived source that carries a
+clock into a place §5.3 forbids one.
+
+**What it costs, stated rather than implied.** Three things, and each is a real
+limit rather than a caveat:
+
+- **The height must be finalized.** An unfinalized head can be reorganised away,
+  which lowers the epoch. The source declares `monotonic: false` for that reason
+  and the registry's fence refuses the regression (RFC-0855p-b §R-Clock-12)
+  rather than trusting the source.
+- **The block time is declared, not measured.** The one-hour minimum is enforced
+  against the chain's declared block time. If the chain's real block time drifts
+  above the declared one, the epoch is shorter than the source was built to
+  promise, and **the source cannot detect it**. A caller that cannot state a
+  block time it stands behind should not build this source.
+- **A height says nothing about wall time**, so `real_time` is
+  `RealTimeRelation::None` and "captured more than N hours ago" is not
+  expressible. That is the honest claim, and the registry's consistency gate
+  refuses a source that declares `None` and then returns bounds.
+
+**What this changes about the blocker, and what it does not.** The blocker named
+at v1.108.0 was "which consensus agrees on _when_". Three answers were
+considered and all three were rejected: a PBTS-style time consensus is a
+consensus modification rather than a clock; an attested beacon's operator can
+refuse to advance it, which is a censorship surface; and a quorum-attested time
+is attacker-chosen while no validator set or voting power exists. **None of them
+is needed**, because each answers a harder question than this RFC asks. The
+question is now "which chain finalizes a height" — the substrate this project
+already intends to build.
+
+**It still refuses in this tree, and that is unchanged.** Nothing here emits a
+finalized block height: `block_height` and `chain_block_height` are consumed as
+parameters and observed as values, never produced (RFC-0850 §R-Epoch-4). So
+`ChainEpochSource` returns `ClockError::SourceRefused` exactly as
+`NetworkEpochSource` does. What changed is that the thing a deployment must
+supply is now a **height**, which a chain gives for free, rather than an agreed
+**wall-clock value**, which nothing in this tree can produce and which three
+separate designs failed to deliver.
+
+**Both sources remain registered options, not a protocol choice.** RFC-0855p-b
+§R-Clock-1 makes a clock an allocation rather than a central edit, and RFC-0850
+§R-Epoch-2 states that this RFC specifies no source. A deployment whose
+consensus genuinely agrees on time may still register `NetworkEpochSource`.
 
 **No envelope field, byte count, size, offset, key derivation, identifier,
 reason name or error variant changes, and the wire version stays `0x0106`.**

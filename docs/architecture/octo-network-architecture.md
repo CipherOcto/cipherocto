@@ -133,7 +133,7 @@ contents and §12 all carry it. The RFCs govern; this graph is generated from th
 
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>v1.8.0]
+    DOT[DOT<br/>RFC-0850<br/>v1.9.0]
     GDP[GDP<br/>RFC-0851<br/>v1.1.2]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.2]
@@ -141,7 +141,7 @@ graph TD
     MON[MON<br/>RFC-0855<br/>v1.2.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
-    ORR[ORR<br/>RFC-0858<br/>v1.109.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.110.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
@@ -184,7 +184,7 @@ graph TD
 
 | Module      | RFC  | Version  | Files | Purpose                                                                                                                                                                                    |
 | ----------- | ---- | -------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **DOT**     | 0850 | v1.8.0   | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
+| **DOT**     | 0850 | v1.9.0   | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
 | **DGP**     | 0852 | v1.0.1   | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
 | **OCrypt**  | 0853 | v1.6.2   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.2   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
@@ -193,7 +193,7 @@ graph TD
 | **MON**     | 0855 | v1.2.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
-| **ORR**     | 0858 | v1.109.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.110.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -226,7 +226,7 @@ graph TD
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.8.0 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.9.0 | **Files:** 41
 
 ### 3.1 Core Components
 
@@ -554,7 +554,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.109.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.110.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 

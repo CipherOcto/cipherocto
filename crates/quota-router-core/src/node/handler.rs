@@ -210,28 +210,50 @@ impl QuotaRouterHandler {
         let node = self.upgrade_node()?;
         let req: ForwardRequestPayload = deserialize(payload)?;
 
-        // HMAC verification (RFC-0870): the spec defaults to
-        // `Trusted` (no verify) and only enforces on `Verified` peers.
-        // We look the sender up by node ID — when `ReceiveContext.sender_id`
-        // is present we can resolve it to a configured peer and check its
-        // trust level. When absent (transports that don't authenticate),
-        // we fall back to `Trusted` (skip verification).
+        // HMAC verification (RFC-0870).
+        //
+        // **The default is verification, not trust.** This used to resolve an
+        // unknown sender with `.unwrap_or(PeerTrust::Trusted)` and then verify
+        // the HMAC only when the resolved level was `Verified` — so a sender
+        // that was **not in the peer table at all**, a complete stranger, was
+        // treated as unchecked and its `ForwardRequestPayload.hmac` was
+        // treated as opaque bytes and never verified. The naming is inverted
+        // too: `Trusted` means *unchecked* and `Verified` means *checked*, so
+        // any reader of `PeerTrust::Trusted` reasonably concludes the opposite.
+        //
+        // Now: skipping verification requires an **explicit** `Trusted` entry
+        // in `config.peers` for that sender. An unknown sender, and a sender
+        // the transport did not identify at all, must present a valid HMAC.
+        // Note that this makes A1a consequential in the safe direction: a
+        // transport key id that misses `config.peers` (which is keyed by node
+        // ids) now demands a valid HMAC instead of silently skipping it.
+        //
+        // The enum is not renamed here: `PeerTrust` is parsed from operator
+        // configuration and from the CLI, so renaming a variant would change
+        // that surface. The inversion is documented instead.
         let sender_node_id: Option<RouterNodeId> = if let Some(sender_bytes) = ctx.sender_id {
             let sender = RouterNodeId(sender_bytes);
-            let trust = node
+            let explicitly_trusted = node
                 .config
                 .peers
                 .iter()
                 .find(|p| p.node_id == sender)
-                .map(|p| p.trust_level.clone())
-                .unwrap_or(PeerTrust::Trusted);
-            if trust == PeerTrust::Verified && !req.verify_hmac(&self.network_key) {
+                .is_some_and(|p| p.trust_level == PeerTrust::Trusted);
+            if !explicitly_trusted && !req.verify_hmac(&self.network_key) {
                 return Err(TransportError::AdapterFailure(
                     "forward request HMAC mismatch".into(),
                 ));
             }
             Some(sender)
         } else {
+            // No transport-level sender identity: there is nothing to look up,
+            // so there is nothing to trust. The HMAC is the only authentication
+            // available and it is required.
+            if !req.verify_hmac(&self.network_key) {
+                return Err(TransportError::AdapterFailure(
+                    "forward request HMAC mismatch".into(),
+                ));
+            }
             None
         };
 
@@ -606,7 +628,7 @@ mod tests {
     async fn handle_forward_request_ttl_zero_rejects() {
         let node = make_node();
         let ctx = make_ctx();
-        let req = super::super::forward::ForwardRequestPayload {
+        let mut req = super::super::forward::ForwardRequestPayload {
             request_id: [1u8; 32],
             network_id: crate::node::provider::NetworkId([2u8; 32]),
             context: make_request_ctx("gpt-4o"),
@@ -617,16 +639,44 @@ mod tests {
             created_at: 0,
             hmac: [0u8; 32],
         };
+        req.hmac = req.compute_hmac(&network_key_for(&node));
         let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
+    }
+
+    /// An unidentified sender with no valid HMAC is refused.
+    ///
+    /// This is the R3-2 defect: `ctx.sender_id` is absent, so the handler used
+    /// to resolve the sender's trust with `.unwrap_or(PeerTrust::Trusted)` and
+    /// skip verification entirely — a complete stranger's `hmac` was treated as
+    /// opaque bytes and never checked. Verification is now the default, and
+    /// skipping it requires an explicit `Trusted` entry in `config.peers`.
+    #[tokio::test]
+    async fn handle_forward_request_without_a_valid_hmac_is_refused() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let req = super::super::forward::ForwardRequestPayload {
+            request_id: [9u8; 32],
+            network_id: crate::node::provider::NetworkId([2u8; 32]),
+            context: make_request_ctx("gpt-4o"),
+            payload: b"test".to_vec(),
+            ttl: 3,
+            origin_node: RouterNodeId([3u8; 32]),
+            hop_count: 0,
+            created_at: 0,
+            hmac: [0u8; 32],
+        };
+        let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+        let r = node.receive(&payload, &ctx).await;
+        assert!(r.is_err(), "an unsigned forward request must be refused");
     }
 
     #[tokio::test]
     async fn handle_forward_request_no_provider_rejects() {
         let node = make_node();
         let ctx = make_ctx();
-        let req = super::super::forward::ForwardRequestPayload {
+        let mut req = super::super::forward::ForwardRequestPayload {
             request_id: [2u8; 32],
             network_id: crate::node::provider::NetworkId([2u8; 32]),
             context: make_request_ctx("unsupported-model"),
@@ -637,6 +687,7 @@ mod tests {
             created_at: 0,
             hmac: [0u8; 32],
         };
+        req.hmac = req.compute_hmac(&network_key_for(&node));
         let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
@@ -646,7 +697,7 @@ mod tests {
     async fn handle_forward_request_local_dispatch() {
         let node = make_node();
         let ctx = make_ctx();
-        let req = super::super::forward::ForwardRequestPayload {
+        let mut req = super::super::forward::ForwardRequestPayload {
             request_id: [3u8; 32],
             network_id: crate::node::provider::NetworkId([2u8; 32]),
             context: make_request_ctx("gpt-4o"),
@@ -657,6 +708,7 @@ mod tests {
             created_at: 0,
             hmac: [0u8; 32],
         };
+        req.hmac = req.compute_hmac(&network_key_for(&node));
         let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());

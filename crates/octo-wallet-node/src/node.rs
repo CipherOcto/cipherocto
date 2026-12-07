@@ -354,21 +354,35 @@ impl WalletNode {
                 // configured spend ledger, so the balance the mint seeded
                 // is the balance this path charges (RFC-0975 TV-0975-2).
                 //
-                // When no ledger is configured the handler falls back to
-                // its own in-memory one, which holds nothing — so the
-                // path fails closed with `UnknownHolder` rather than
-                // charging a row nobody seeded. `new()` installs the
-                // IN-MEMORY spend ledger; the persistent backend this
-                // path is documented as wanting cannot be injected today:
-                // StoolapSpendLedger does not implement SpendLedger, and
-                // its crate does not depend on octo-paid-query.
-                // See mission
+                // **The no-ledger path now refuses.** It used to call
+                // `PaidQueryVerifyHandler::new()`, whose budget is
+                // `RateLimitBudget::new()` → `Arc::new(InMemorySpendLedger::new())`
+                // — the in-memory fallback, which holds no rows. The path
+                // *looked* like it failed closed only because an empty
+                // in-memory ledger has nothing in it, and the refusal it
+                // produced named the drain error (`UnknownHolder`) rather
+                // than the missing ledger. An operator reading that refusal
+                // would conclude the holder was unknown, when the truth is
+                // that this wallet cannot serve a paid query at all.
+                //
+                // Refusing here names the real cause. The persistent backend
+                // this path wants still cannot be injected — `StoolapSpendLedger`
+                // does not implement `SpendLedger`, and its crate does not
+                // depend on `octo-paid-query` — which is D2 and is tracked by
+                // mission
                 // `the-persistent-spend-ledger-cannot-be-injected-so-production-runs-in-memory`.
                 match self.config.spend_ledger.as_ref() {
                     Some(ledger) => {
                         PaidQueryVerifyHandler::with_ledger(ledger.clone()).handle(&req)
                     }
-                    None => PaidQueryVerifyHandler::new().handle(&req),
+                    None => Err(ProtocolError::AuthorizationFailed(
+                        "paid-query verify requires a configured spend ledger: \
+                         this wallet has none, and the path refuses rather than \
+                         running against an in-memory ledger that holds no rows \
+                         (the refusal would otherwise name the drain error and \
+                         read as an unknown holder)"
+                            .to_owned(),
+                    )),
                 }
             }
             _ => Err(ProtocolError::AuthorizationFailed(format!(
@@ -1102,10 +1116,16 @@ mod tests {
     /// A payload that carries **no key** is refused by the envelope path,
     /// and the refusal names the missing key rather than the unsupported
     /// kind — which returns the same error variant.
+    ///
+    /// The wallet is configured **with** a spend ledger, because the no-ledger
+    /// path now refuses before it ever inspects the payload (see
+    /// `envelope_paid_query_verify_without_a_ledger_names_the_missing_ledger`).
     #[test]
     fn envelope_paid_query_verify_is_refused_because_the_payload_carries_no_key() {
         let id = Arc::new(sample_identity());
-        let node = WalletNode::new(config_with(id)).expect("wallet node");
+        let mut cfg = config_with(id);
+        cfg.spend_ledger = Some(Arc::new(octo_paid_query::InMemorySpendLedger::new()));
+        let node = WalletNode::new(cfg).expect("wallet node");
 
         let mut req = sample_paid_query_request([0x77; 16]);
         req.holder_public_key = None;
@@ -1120,6 +1140,39 @@ mod tests {
         assert!(
             message.contains("NoKeySupplied"),
             "the refusal must name the missing key, not the unsupported kind, got: {message}"
+        );
+    }
+
+    /// A wallet with **no** spend ledger refuses the paid-query path, and the
+    /// refusal names the missing ledger.
+    ///
+    /// It used to install `PaidQueryVerifyHandler::new()`'s in-memory ledger,
+    /// which holds no rows — so the path failed closed only by accident, and
+    /// the refusal it produced named `UnknownHolder`, which reads as "that
+    /// holder is unknown" when the truth is "this wallet cannot serve a paid
+    /// query at all". An operator could not tell a misconfiguration from an
+    /// attack.
+    #[test]
+    fn envelope_paid_query_verify_without_a_ledger_names_the_missing_ledger() {
+        let id = Arc::new(sample_identity());
+        let node = WalletNode::new(config_with(id)).expect("wallet node");
+
+        let req = sample_paid_query_request([0x78; 16]);
+        let envelope = envelope_for(octo_paid_query::PAID_QUERY_VERIFY, req.to_borsh().unwrap());
+
+        let err = node
+            .handle_envelope(&envelope)
+            .expect_err("no ledger configured, so no paid query");
+        let ProtocolError::AuthorizationFailed(message) = &err else {
+            panic!("expected an authorization failure, got {err:?}");
+        };
+        assert!(
+            message.contains("requires a configured spend ledger"),
+            "the refusal must name the missing ledger, got: {message}"
+        );
+        assert!(
+            !message.contains("UnknownHolder"),
+            "a missing ledger is not an unknown holder, got: {message}"
         );
     }
 

@@ -88,9 +88,19 @@ pub trait NetworkSender: Send + Sync {
     /// source-compatible without modification.
     ///
     /// `envelope_id` MUST equal the `NodeEnvelope::envelope_id` field of
-    /// the wrapping envelope (RFC-0871 §Algorithms step 2). The receiver
-    /// echoes the same `envelope_id` back in its reply envelope;
-    /// `NodeTransport::dispatch_response` matches by id.
+    /// the wrapping envelope (RFC-0871 §Algorithms step 2).
+    ///
+    /// **The receiver does NOT echo that id back.** Rule G5.5 forbids it: a
+    /// reply correlates inside its **response nonce**, which commits to the
+    /// request's `envelope_id` — the reply carries its own id, and a receiver
+    /// that correlates on the reply's own id is the failure mode Rule G5.7
+    /// names. This comment used to say the receiver echoes the request's id
+    /// and that `NodeTransport::dispatch_response` matches by id; an
+    /// implementer following it would extract the reply's own id and conclude
+    /// the diagnosis was wrong. `dispatch_response`'s own doc still describes
+    /// the echo contract, and `request_response`'s module doc does too — three
+    /// documents, one of which is right; the correlation contract is stated
+    /// once, in RFC-0872 Rules G5.5 and G5.7.
     ///
     /// `timeout` bounds the total time waiting for the response. On
     /// expiry, returns `Err(TransportError::AllTransportsFailed)` (the

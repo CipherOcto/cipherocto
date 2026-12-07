@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.102.0
+version: 1.103.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -245,7 +245,9 @@ section is **wrong**, and the fix is to the summary, not to the body.
     linkable after it.
 13. **No guarantee that a relay's replay state survives a forgery flood.** Added in v1.95.0. A
     relay bounds its replay cache at `MAX_REPLAY_CACHE_ENTRIES` entries, evicting
-    least-recently-used. An outsider who can mint a
+    **in insertion order, oldest first** (§10.2's rule 2 — corrected in v1.103.0, which said
+    "least-recently-used"; the two are not the same rule, and an entry is never re-used because
+    a hit is a rejection). An outsider who can mint a
     verifying layer — which item 11 says is anyone holding a relay's public static key — can
     therefore **evict a legitimate route's cache entries** by minting enough distinct
     route ids. A **captured genuine envelope then replays**, because the cache is the whole of
@@ -254,6 +256,19 @@ section is **wrong**, and the fix is to the summary, not to the body.
     evicts oldest-first at `MAX_DUPLICATE_SET_ENTRIES`, so a flood of forged
     `(route_id, message_id)` pairs evicts the destination's own suppression entries. See
     §Per-Hop Header Blinding and F18.
+
+    **Two further consequences of the same flood, stated in v1.103.0 because this item named
+    only the first.** **The flood is also a throughput attack.** Once the cache is full, every
+    accepted envelope displaces an entry, and the displacement is the relay's own cost: the
+    pre-v1.103.0 `evict_oldest` scanned the whole cache for the minimum, measured at **151.9 µs
+    per accepted envelope** at a full 65536-entry cache, which is a ceiling of roughly **6600
+    accepted envelopes per second on one core**, reached by an outsider holding no secret.
+    **The flood is also a timing attack.** §10.2's cache lookup precedes the hop MAC, so an
+    adversary who holds a captured envelope can probe whether its replay key is still resident
+    and replay the moment it is not. Item 13's displacement and §10.2's oracle therefore compose
+    into a **measured** replay rather than a blind one: the attacker does not have to guess when
+    the entry went. See §F18 resolved in v1.102.0 — what is achievable, and what is not, and
+    §F21.
 
 ## Dependencies
 
@@ -2671,7 +2686,7 @@ unbounded work or to hold unbounded state.
 | Destination descriptor         | 132 + payload bytes                       | Fixed apart from the payload, as in §2.7.4                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Maximum envelope size          | 320 + 370 × hop_count + payload           | Per §2.7.5; the **arithmetic** maximum is 68816 bytes (H = 8, payload 65536) and it EXCEEDS every **finite** carrier ceiling RFC-0850 defines. It is **constructible on a route whose hops are all unbounded** (Webhook, QUIC), where §2.7.7 applies the protocol maximum. On a route with any finite carrier the **largest constructible** envelope is **65254 bytes** (Matrix at `H = 8`, `MAX_PLAINTEXT` = 61974; 65254 + the 282-byte DOT overhead is exactly Matrix's 65536-byte ceiling). §2.7.7's bound governs |
 | Maximum inclusion path         | 3 slots (96 bytes)                        | Follows from the maximum hop count (`ceil(log2(8)) = 3`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Maximum replay cache per relay | 65536 entries                             | §10.2. At most 65536 entries of 32 bytes (2 MiB)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Maximum replay cache per relay | 65536 entries                             | §10.2. **65536 entries of 80 bytes plus the membership index: 8.609 MiB measured** (corrected in v1.103.0, which said "at most 65536 entries of 32 bytes (2 MiB)" and counted only the key)                                                                                                                                                                                                                                                                                                                            |
 
 **Work bound.** A relay performs at most two AEAD operations (one instruction block of 96
 bytes, one payload blob of at most **68290** bytes — the nested hop records and the
@@ -3784,7 +3799,9 @@ seen from two sides, and they are **not** equally strong:
   NOT accept it a second time.
   **The set's entry format, its bound, and its eviction order (stated in v1.4.8).** An entry is
   the **64-byte pair** `route_id ‖ message_id`, and the set is bounded at **65536 entries**
-  (4 MiB — §Operational Requirements). The destination has **no clock** — the epoch is not on
+  (**11.109 MiB measured** — 4.000 MiB of pairs plus 7.109 MiB of the membership index F20 added;
+  corrected in v1.103.0, which said "4 MiB" and counted only the pairs — §Operational
+  Requirements). The destination has **no clock** — the epoch is not on
   the wire and the destination cannot recover it (§2.1) — so it **cannot** age an entry by
   time and MUST NOT pretend to: the eviction order is **insertion order**, oldest first, and
   the destination MUST track it. A destination that evicted by a timestamp it cannot obtain
@@ -3979,9 +3996,17 @@ the cache's contents. A relay that must
 not offer even that MUST consult the cache only after the MAC verifies, at the cost of doing
 the MAC's work for every unauthenticated envelope. This RFC does not mandate that.
 
-**State and its bound.** A relay's replay cache holds at most **65536** replay keys of 32
-bytes each, i.e. at most **2 MiB** of replay state per relay, plus the associated insertion
-metadata. A relay MUST evict entries when the cache is full. Eviction MUST be deterministic:
+**State and its bound.** A relay's replay cache holds at most **65536** entries. An entry is
+**80 bytes** — the 32-byte replay key, the 8-byte witness, the 32-byte route id and the 8-byte
+insertion sequence — and membership is answered by a separate index holding the key again, so the
+relay's replay state at the bound is **8.609 MiB measured**: 5.000 MiB of entries and 3.609 MiB of
+index (114688 buckets at 65536 entries; the bucket count is a property of the hash map, so a
+conforming implementation SHOULD budget **9 MiB**). (Corrected in v1.103.0: this said "at most
+65536 replay keys of 32 bytes each, i.e. at most 2 MiB of replay state per relay, plus the
+associated insertion metadata", which counted only the key and understated the bound by 4.30×.
+§Capacity planning repeated the figure without the hedge, so an operator sizing from it
+under-provisioned by that factor.) A relay MUST evict entries when the cache is full. Eviction MUST
+be deterministic:
 
 1. The entries are evicted in **insertion order, oldest first** — the rule the destination's
    duplicate set already uses (§10.1) — with the lexicographic order of the `replay_key` bytes
@@ -3997,12 +4022,40 @@ metadata. A relay MUST evict entries when the cache is full. Eviction MUST be de
    the claim in §Determinism Requirements that "two relays holding the same envelopes in the same
    order reach the same cache state" depended on that order being defined.)
 
+2. **A relay MUST NOT make the cost of evicting an entry proportional to the number of entries it
+   holds** (added in v1.103.0). Eviction runs on the hot path of every accepted envelope once the
+   cache is full, and an outsider fills the cache using only the relay's published static key, so
+   an eviction cost that grows with the cache is an unauthenticated denial of service. The shipped
+   `evict_oldest` scanned the whole cache for the minimum `(sequence, key)`: **151.9 µs per
+   accepted envelope** at a full 65536-entry cache, a ceiling of roughly **6600 accepted envelopes
+   per second on one core**. The rule's order is reachable without a scan, because the queue is
+   sorted ascending by the insertion sequence by construction — entries are pushed to the back
+   with a monotonically increasing sequence, and every removal takes the minimum — so the minimum
+   sequence is at the front. The shipped implementation now walks only the **run** of entries
+   sharing the front's sequence, which is one iteration in every reachable case: **0.1 µs measured,
+   a factor of roughly 1800**. The one case where the front is not the answer is a **saturated**
+   sequence, where `saturating_add` has stopped increasing and the lexicographic tiebreaker decides
+   among entries that all share `u64::MAX`; that needs 2⁶⁴ insertions, and the implementation keeps
+   the tiebreaker rather than dropping it.
+
 **What the window's unit change does and does not affect.** Nothing, since v1.98.0: the
 **high-water mark is gone**, so the replay defence **is** the cache and there is no
 mark to be unaffected by the cache's eviction rule. What changed with the mark is the cache's
 eviction rule itself — the age predicate `m >= e + ORR_REPLAY_WINDOW` went with it, so eviction
-is **insertion order, oldest first**. **`ORR_REPLAY_WINDOW` no longer evicts anything**, and a
-relay MUST NOT reintroduce an age-based rule (§Operational Requirements).
+is **insertion order, oldest first**. **`ORR_REPLAY_WINDOW` no longer evicts anything**, and a relay MUST NOT reintroduce an age-based
+rule **whose age is derived from a value the envelope carries** (§Operational Requirements). The
+prohibition's reason is that the withdrawn predicate read the envelope's `freshness_witness`, which
+an outsider chooses, so the age was attacker-controlled state — the same defect that killed the
+mark. **Narrowed in v1.103.0**, because as written it forbade every age rule, including one whose
+age the attacker cannot choose: the **network's current epoch** (RFC-0850 §5's logical clock, which
+the source's own `RouteExpired` check already reads). A relay MAY bucket its replay cache by the
+epoch in which an entry **arrived** — the relay's own view of the network epoch, never the
+envelope's `route_epoch` field, which is attacker-supplied — and MAY drop a bucket once the epoch
+has advanced past its retention. What such a floor buys is **not** a harder replay: it expires a
+capture, so an envelope captured longer ago than the retention is no longer a live weapon. It does
+**not** raise the cost of displacing an entry, and §F21 states the trade in full. A relay MUST NOT
+read a **wall clock** for any such rule (§Determinism Requirements), and MUST NOT keep per-route
+state of any kind to implement one.
 
 **Inner layer.** There is **no** inner-layer replay check, and there is no inner envelope:
 the onion's layers are AEAD ciphertexts, not transport envelopes, and the relay has no
@@ -4424,8 +4477,8 @@ _operation_.
 | ------------------------------- | ---------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | `ORR_REPLAY_WINDOW`             | **Nothing — unused for eviction.** | **1000 messages**   | **1 to 1000000 messages** inclusive, counted in messages rather than in time (v1.4.9). Its only consumer was the mark's age-based eviction predicate `m >= e + ORR_REPLAY_WINDOW`, which **v1.98.0 removed with the mark**; replay-cache eviction is now insertion order, oldest first (§10.2). The value is retained for the record and a relay MUST NOT use it to evict | network-wide    |
 | High-water mark bound           | **Removed in v1.98.0**             | —                   | there is no mark store and no bound; a relay holds no per-route monotonic state (§10.2)                                                                                                                                                                                                                                                                                   | per relay       |
-| Replay cache bound              | §10.2                              | **65536 entries**   | at most 65536 entries of 32 bytes (2 MiB)                                                                                                                                                                                                                                                                                                                                 | per relay       |
-| Destination duplicate-set bound | §10.1                              | **65536 pairs**     | at most 65536 `(route_id, message_id)` pairs                                                                                                                                                                                                                                                                                                                              | per destination |
+| Replay cache bound              | §10.2                              | **65536 entries**   | **8.609 MiB measured** — 80-byte entries plus the membership index; budget 9 MiB (corrected in v1.103.0, which said "at most 65536 entries of 32 bytes (2 MiB)")                                                                                                                                                                                                          | per relay       |
+| Destination duplicate-set bound | §10.1                              | **65536 pairs**     | **11.109 MiB measured** — 64-byte pairs plus the membership index F20 added; budget 12 MiB (corrected in v1.103.0, which gave no byte figure for the index, and §10.1's prose said 4 MiB)                                                                                                                                                                                 | per destination |
 | `MIN_COVER_RATE`                | §6.2                               | **0**               | 0 to 1000000 messages per second                                                                                                                                                                                                                                                                                                                                          | per domain      |
 | `COVER_RATIO`                   | §6.2                               | **0**               | 0 to 65535 basis points (10000 = 1.0x) — the range of the `u16` field that carries it (corrected in v1.4.9)                                                                                                                                                                                                                                                               | per domain      |
 | Cover rate window               | §6.2                               | **60 seconds**      | fixed by this RFC                                                                                                                                                                                                                                                                                                                                                         | fixed           |
@@ -4819,15 +4872,22 @@ The conclusion was right and its authority was wrong.)
 ### Capacity planning
 
 **The relay's state.** The relay keeps **one** bounded structure: the replay cache, bounded at
-**65536 entries × 32 bytes = 2 MiB** (see §10.2 and §3.4's bounds table). The high-water mark
+**65536 entries**, which is **8.609 MiB measured** — 65536 × 80 bytes of entries (5.000 MiB) plus
+the membership index (3.609 MiB at 114688 buckets). **An operator SHOULD budget 9 MiB.** (Corrected
+in v1.103.0: this said "**65536 entries × 32 bytes = 2 MiB**" and then "a relay's total protocol
+state is therefore **at most 2 MiB of replay cache**", which counted only the replay key and
+understated the relay's state by **4.30×** — and this paragraph is the one an operator sizes from,
+so the error was not merely arithmetic. See §10.2 and §3.4's bounds table.) The high-water mark
 store this paragraph once sized — 65536 routes, up to 8 (route, hop) pairs each, 42 bytes a
 pair, so at most 21 MiB — was **removed in v1.98.0**, and a relay holds no per-route monotonic
-state at all. A relay's total protocol state is therefore **at most 2 MiB of replay cache**,
+state at all. A relay's total protocol state is therefore **the replay cache's 8.609 MiB**,
 plus the destination's own state where it is the destination. An operator SHOULD size for the
 worst case.
 
-**The destination's state.** The duplicate set is bounded at **65536 pairs × 64 bytes = 4 MiB**
-(the pair is two 32-byte values). A source that sends more than 65536 messages on a route
+**The destination's state.** The duplicate set is bounded at **65536 pairs**, which is **11.109 MiB
+measured** — 65536 × 64 bytes of pairs (4.000 MiB) plus the membership index F20 added (7.109 MiB).
+**An operator SHOULD budget 12 MiB.** (Corrected in v1.103.0: this said "**65536 pairs × 64 bytes =
+4 MiB**", counting only the pairs.) A source that sends more than 65536 messages on a route
 before the destination evicts will have its later messages **accepted**, because the pair is no
 longer in the set; the destination MUST evict in a deterministic order (oldest first) and
 MUST NOT evict a pair it has not yet seen.
@@ -14976,6 +15036,64 @@ the item it carries.**
   envelope with no authentication. This item requires an index, or a check moved behind the
   AEAD open.
 
+- **F21: A parametric relay admission policy** (added in v1.103.0, after the age-floor study that
+  followed F18's resolution). Item 13's residual is a **policy choice about relay admission
+  behaviour, not a defect**, and the choice is currently made implicitly, in one fixed position:
+  evict in insertion order, admit everything, never refuse. This item asks for that choice to be
+  **parametrized** rather than hard-coded, so a deployment states its position instead of
+  inheriting one.
+
+  **The trade the parameters express, stated because it is routinely stated backwards.** An age
+  floor does **not** make a replay harder — it makes one **cheaper**. Displacing a specific genuine
+  entry costs an attacker `MAX_REPLAY_CACHE_ENTRIES` forgeries under insertion-order eviction, `X`
+  under a floor of `X` admissions, and **nothing at all** under a floor measured in epochs, where
+  the attacker simply waits. What a floor buys is that **a capture expires**: an envelope captured
+  longer ago than the retention is no longer a live weapon, whereas today an envelope captured at
+  any point in the past stays replayable whenever the attacker chooses to pay for the flood. The
+  floor bounds the **shelf-life of a capture**; it does not raise the cost of displacing an entry.
+
+  **The second half of the trade is a separate knob, and conflating the two is the error this item
+  exists to prevent.** An age floor on its own costs **no availability**: evicting by age while
+  still evicting the oldest when full admits every envelope that verifies and opens. The
+  replay-to-availability conversion comes from a **different** decision — what the relay does when
+  the cache is full and nothing is age-eligible: **evict anyway, or refuse**. Only `refuse` turns a
+  replay attack into an availability attack, and it must never be the default.
+
+  **The knobs.** `max_bytes` (expressed in bytes, not entries, so §Capacity planning's 4.30×
+  under-count cannot recur); `bucket_unit` (`none` or `epoch`); `epoch_floor` (the retention, in
+  epochs, at least 1); `overflow` (`evict_oldest`, `probabilistic_drop(p)`, or `refuse`);
+  `newest_reserve` (the fraction of capacity guaranteed to the newest bucket); `admission_cost`
+  (`none`, `pow(d)` or `credential`); `peer_quota` (entries per transport peer per epoch);
+  `oracle_mode` (`as_specified`, or `constant_shape`, which is §10.2's stated alternative of
+  consulting the cache only after the MAC verifies).
+
+  **The invariants, each of which MUST be enforced by refusing to start rather than by warning.**
+  (1) **`overflow = refuse` requires `admission_cost` other than `none`** — without it, any holder
+  of a relay's published static key fills the cache and the relay refuses all genuine traffic, so
+  an unauthenticated flood is a total availability attack; this invariant is what makes the
+  replay-to-availability conversion impossible to configure by accident. (2) `epoch_floor` is at
+  least 1. (3) **No knob may introduce per-route state of any kind** — the lesson of the mark's
+  removal. (4) **No knob may read a relay wall clock** (§Determinism Requirements); the type should
+  make a time-valued unit unrepresentable rather than merely disallowed. (5) If `overflow` is
+  `refuse` or `probabilistic_drop`, the refusal MUST be shaped like the replay drop, or the
+  overflow behaviour becomes a **second residency oracle** on top of §10.2's. (6) Every mode MUST
+  have an off-wire counter, following the `evictions()` precedent. (7) `max_bytes` MUST cover one
+  bucket's working set plus `newest_reserve`.
+
+  **What is not implementable today, stated so the item is not read as a build order.** An epoch
+  floor needs the relay to know the network's current epoch, and **nothing in this tree produces
+  one**: RFC-0850 §5 defines the logical clock as consensus-derived, and every consumer in the tree
+  takes `current_epoch` as a **caller-supplied parameter** (`RouteRotator::should_rotate` is the
+  precedent), while `peel` receives neither an epoch nor a peer. `peer_quota` is therefore also
+  unimplementable without a signature change, and `bucket_unit = epoch` is specifiable but not
+  buildable until an epoch producer exists. The `admission_cost` knobs are a protocol change with a
+  wire cost, and the `credential` form adds a party that can deny service by refusing to issue —
+  an availability dependency that MUST be named rather than assumed away.
+
+  **What it would not do.** Nothing here closes item 13. A captured genuine envelope still replays
+  once its entry is displaced. What changes is that the residual becomes **quantified** and the
+  policy around it a **chosen point** rather than an inherited one.
+
 ## Rationale
 
 ### Why layered encryption instead of single-hop proxy?
@@ -15183,6 +15301,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.100.0 | 2026-12-07 | **The relay-side high-water mark is swept out of the normative body.** v1.98.0 removed the relay's per-`(route_id, hop_index)` high-water mark, and §10.2 states the rules that replaced it — a relay MUST NOT keep such a mark, MUST NOT compare a witness against a remembered one, and MUST NOT advance one on any path; the replay cache, keyed by `replay_key(route_id, message_id, hop_index)` and checked before any decryption, is the whole of replay protection. **Roughly forty sites elsewhere in the normative body still described the removed mark as a live mechanism**, so the document contradicted itself: §3.2 still carried **step 6a, FRESHNESS-WITNESS CHECK, as a numbered normative step**, and §10.1 still carried the bare MUST "The relay MUST maintain, per (`route_id`, `hop_index`), a high-water mark", which §10.2 inverts into a MUST NOT. A document that states a false model is itself the defect, so this revision corrects every one of those sites in place — §3.2's step 6 and step 15, §2.4's `ReplayDetected` and `HighWaterStateLost` doc comments, §2.7.1's outer-header table, §3.1, §3.4's bounds, §6.1's cover envelope, §10.1, §10.2, the §RFC-0008 execution class mapping, §Roles and Authorities, §Implicit Assumptions Audit A6, A7, A10 and A11, §Lifecycle Requirements, §Determinism Requirements, §Error Handling, §Operational Requirements, §Security Considerations, §Implementation Phases and §Key Files to Modify — so that an implementer reading any normative section sees the mechanism that exists. `HighWaterStateLost` is **retained** and stated to be unreachable by construction, not deleted. **`ORR_REPLAY_WINDOW` has no consumer rule left**: the mark's age-based eviction predicate `m >= e + ORR_REPLAY_WINDOW` went with the mark, so replay-cache eviction is insertion order, oldest first, and the value is unused for eviction. The **source-side** durable counter high-water mark is unaffected and is untouched. **No rule changes and the wire is unchanged: this is a consistency repair, not a protocol change.** No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`. |
 | 1.101.0 | 2026-12-07 | **F19 lands: the per-hop outer header is implemented, and the wire moves to `0x0106`.** §Per-Hop Outer Headers specified the mechanism and left it unbuilt; this revision records that it is built and republishes every vector it changes. `OrrTransportBridge::outgoing_wire_form` now emits `peeled.plaintext` alone, and the source places the next hop's own 172-byte outer header at the front of each inner plaintext layer, so a relay consumes its own header and forwards one addressed to the hop below it. **Every hop's key material is now derived from its own per-hop pair**: `route_id_i = BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:hop_route_id" ‖ route_id ‖ hop_index_be)`, `message_id_i = message_id(source_onion_secret, route_id_i, counter)`, and the destination uses the same pair at `DESTINATION_HOP_INDEX`. The observer who sees `route_id_i` cannot compute `route_id_j`, which is what closes §What This Protocol Does Not Do item 12. `layered_route_root` carries `root_i = BLAKE3(root ‖ hop_index_be)` and §3.2 step 13 compares `per_hop_root(recomputed, hop_index)`. `freshness_witness` is per-hop via `hop_witness`. Relay hops carry their own ephemeral public in `dest_ephemeral_public`; only the destination's own value is meaningful, and the destination reads it from its own header. **`RELAY_PLAINTEXT_FLOOR` moves 518 to 690**; `EXIT_PLAINTEXT_FLOOR` is unchanged at 148. `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`. **The envelope for the common route is 1970 bytes, not 1454** — `320 + 542 x 3 + 24`. **Vectors 2, 2b, 2c, 3, 4, 7, 9 and 10 are republished**: every hop's ephemeral key, shared secret, session key, nonces, MAC key and AAD are re-derived from the per-hop pair, the outer header carries `0x0106` and per-hop fields, the exit's payload plaintext is now the destination's header followed by the destination layer (344 bytes, so `corrected_ct_payload` is 360), `blob_0` is 1444 bytes, and the destination descriptor carries the destination's per-hop ids and root. **Two defects in this revision's own specification are corrected.** §Per-Hop Outer Headers stated the relay's inner plaintext as `next_outer_header (172) ‖ next_hop_record (370)`; `HOP_RECORD_LEN` is **354** and 370 was the record plus its 16-byte tag, so the published arithmetic did not describe the wire. The 690 floor and the 518-to-690 move were computed from the correct 354 and are unaffected. **Second:** the conformance suite carried five vectors — 2, 2b, 2c, 3 and 10 — that still derived key material from the **canonical** `(route_id, message_id)`. They passed, because the derivation functions are pure and still return those values, while no hop's bytes were produced from those inputs any more: a gate that cannot fail is not a gate, in a file whose own header claims to be the proof that the implementation is the specification. They are re-pointed at the per-hop pair and their constants republished. **§2.7.1, §2.7.6, §Future Work and §Compatibility move together**, as §Per-Hop Outer Headers required: the outer-header table's fields are per-hop, the version gate speaks `0x0106`, F19 is built, and this is a wire incompatibility. The wire version is `0x0106`. |
 | 1.102.0 | 2026-12-07 | **F18's owed signal lands, and the item is resolved to what is achievable.** §Future Work F18 recorded that a relay losing replay-cache entries to an outsider's forgery flood did so **silently**, that no variant named the condition, and that raising a signal was part of the item. **The signal now exists.** `RelayReplayState` counts displacements and exposes `evictions()`, so a relay that is displacing entries under no load of its own is observable rather than silent. It is an **off-wire observation, not an error returned to a peer** — returning one would let an outsider probe the cache's residency, which is a worse leak than the one it closes. **The two clauses F18 asks for are withdrawn as unachievable, and this revision says so rather than leaving them open.** A per-route quota cannot bound eviction pressure: the attack mints **distinct** route ids, so each forged entry is its own route and a per-route cap never binds; bounding the route count instead would reintroduce exactly the attacker-controlled per-route state v1.98.0 removed. An outsider-proof eviction policy is unachievable while the hop MAC key derives from a cleartext attacker-supplied `ephemeral_public_key`, so a forged layer verifies and opens and is indistinguishable from a genuine one — item 11 already states that minting a verifying layer needs only a relay's published static key. **Item 13 is therefore not closed, and this revision does not claim it is.** What changed is that the flood is no longer invisible. The residual stands: a captured genuine envelope still replays once its entry is displaced, and closing that needs a source-authenticated advance the onion's sender-anonymity property forbids. `HighWaterStateLost` remains retained and unreachable. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
+| 1.103.0 | 2026-12-07 | **The age-floor question is answered, and the answer corrects the premise; three measured defects are closed on the way.** The study that followed F18's resolution asked whether an age floor is worth having, and **two of its conclusions correct a premise rather than extend it.** **First, the premise conflates two policies.** An age floor on its own costs **no availability**: evicting by age while still evicting the oldest when full admits every envelope that verifies and opens. The replay-to-availability conversion comes from a **different** decision — whether the relay evicts or **refuses** when the cache is full and nothing is age-eligible — and only refusal converts a replay attack into an availability attack. **Second, a floor lowers the attacker's cost rather than raising it.** Displacing a genuine entry costs 65536 forgeries under insertion-order eviction, `X` under a floor of `X` admissions, and **nothing** under an epoch floor, where the attacker waits. What a floor buys is that **a capture expires**: today an envelope captured at any point in the past stays replayable whenever the attacker pays for a flood. **The age must be measured against something the attacker cannot choose**, which is why §10.2's prohibition is **narrowed**: it now forbids an age derived from an envelope-carried value — the defect that killed the mark — and permits the network's current epoch (RFC-0850 §5), which the attacker cannot choose, while still forbidding a relay wall clock. **The relay's eviction no longer scans the cache.** `evict_oldest` finds the minimum `(sequence, key)` by walking only the **run** of entries sharing the front's sequence, because the queue is sorted ascending by the insertion sequence by construction; measured at a full cache, the per-envelope cost falls from **151.9 µs to 0.1 µs** and the single-core ceiling from roughly **6600 to 7,000,000 envelopes per second**. §10.2 gains **rule 2**, that eviction cost MUST NOT grow with the cache, because eviction runs on the hot path of every accepted envelope and an outsider fills the cache with no secret. Three tests pin the rule and each was mutation-checked. **A missing assertion in Vector 4's legacy negative control is added**: the test computed the instructions AAD and never used it, so nothing in that vector exercised `session::aad`'s purpose byte at decrypt time; a purpose-blind `aad` now fails it. **The state arithmetic is corrected, in four places, by measurement.** A relay's replay state at the bound is **8.609 MiB**, not 2 MiB — 80-byte entries plus the membership index — so §Capacity planning understated what an operator sizes for by **4.30×**; the destination's set is **11.109 MiB**, not 4 MiB. **Item 13 gains its two missing consequences**: a flood is also a **throughput** attack and a **timing** attack, and displacement plus §10.2's pre-MAC oracle compose into a **measured** replay rather than a blind one. **§Future Work gains F21**, the parametric admission policy, with seven knobs and seven invariants — the load-bearing one being that `overflow = refuse` requires a non-zero `admission_cost`, which is what makes the replay-to-availability conversion impossible to configure by accident. **Item 13 is still not closed and this revision does not claim it is.** An epoch floor is specifiable but not buildable: nothing in this tree produces an RFC-0850 epoch. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -15788,3 +15907,77 @@ sender-anonymity property, and the reason attribution was never achievable.
 
 `HighWaterStateLost` remains retained and unreachable by construction, as
 v1.98.0 states. It is not the signal for this condition and is not raised.
+
+## F18 followed up in v1.103.0 — the age-floor question, answered
+
+The section above resolved F18 to what is achievable and left one question open: the **age floor**
+— an eviction rule that drops entries older than a bound — which would bound the replay window but
+was understood to convert a replay attack into an availability attack. This section records what
+the follow-up study established, because two of its conclusions correct a premise rather than
+extend it.
+
+### The premise splits into two policies, and only one of them costs availability
+
+An age floor on its own costs **no availability at all**: evicting by age, while still evicting the
+oldest entry when the cache is full, admits every envelope that verifies and opens, so no genuine
+envelope is refused. The replay-to-availability conversion comes from a **different** decision —
+whether the relay evicts or **refuses** when the cache is full and nothing is age-eligible. Only
+refusal converts a replay attack into an availability attack. That decision is a separate knob,
+it is optional, and F21's invariant (1) makes it unreachable by accident.
+
+### An age floor lowers the attacker's cost; it does not raise it
+
+Displacing a specific genuine entry costs the attacker `MAX_REPLAY_CACHE_ENTRIES` forgeries under
+insertion-order eviction, `X` under a floor of `X` admissions, and **nothing** under a floor
+measured in epochs, where the attacker waits. A floor also caps protection in the benign case:
+with no attacker present, an entry is dropped at the floor rather than living as long as the cache
+has room. Reading a floor as hardening is backwards.
+
+What the floor buys is that **a capture expires**. Today an envelope captured at any point in the
+past remains a live weapon indefinitely, for the price of a flood whenever the attacker chooses to
+pay it. Under a floor, an envelope captured longer ago than the retention is worthless. That bounds
+the damage of a single capture and makes the exposure window a quantity an operator can reason
+about — and it is the honest justification for a floor.
+
+### The age must be measured against something the attacker cannot choose
+
+This is what makes a floor admissible at all, and it is why §10.2's prohibition was narrowed rather
+than repeated. The withdrawn predicate `m >= e + ORR_REPLAY_WINDOW` read the envelope's
+`freshness_witness`, an outsider-chosen value, so its age was attacker-controlled state — the same
+defect that killed the mark. A floor is safe when the age comes from the **network's current
+epoch** (RFC-0850 §5), which the attacker cannot choose, and unsafe on a **relay wall clock**, which
+§Determinism Requirements forbids. §10.2 now forbids an age derived from an envelope-carried value
+and permits the network epoch.
+
+### The flood has two further consequences, now stated in item 13
+
+Item 13 named displacement only. A flood is also a **throughput** attack — eviction ran on the hot
+path of every accepted envelope at a cost proportional to the cache — and a **timing** attack,
+because §10.2's pre-MAC cache lookup lets an adversary holding a captured envelope probe whether
+its replay key is still resident. Displacement plus the oracle therefore compose into a **measured**
+replay rather than a blind one.
+
+### What this revision changed in the tree
+
+`RelayReplayState::evict_oldest` no longer scans the cache for the minimum `(sequence, key)`. The
+queue is sorted ascending by the insertion sequence by construction, so the minimum sequence is at
+the front; the implementation walks only the **run** of entries sharing the front's sequence, which
+is one iteration in every reachable case and keeps the lexicographic tiebreaker for the saturated
+case. Measured at a full 65536-entry cache, the per-envelope eviction cost falls from **151.9 µs**
+to **0.1 µs**, and the single-core acceptance ceiling from roughly **6600** to roughly **7,000,000**
+envelopes per second. §10.2 rule 2 now requires that eviction cost not grow with the cache. Three
+tests pin the rule — that eviction orders on the sequence rather than the key, that a saturated tie
+breaks on the key, and that a flood past the bound evicts the first-inserted keys with the index and
+the queue left in agreement — and each was mutation-checked.
+
+The same pass found a **missing assertion** in Vector 4's legacy negative control: the test
+computed the instructions AAD and never used it, so nothing in that vector exercised the purpose
+byte of `session::aad` at decrypt time. The assertion is added, and a purpose-blind `aad` now fails
+it.
+
+### What is still not done
+
+Item 13 is not closed. An epoch floor is **specifiable but not buildable**: nothing in this tree
+produces an RFC-0850 epoch, and every consumer takes `current_epoch` as a caller-supplied parameter.
+`peer_quota` is likewise unimplementable while `peel` receives no peer. F21 carries the policy
+design and says so explicitly.

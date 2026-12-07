@@ -2145,4 +2145,18 @@ fn vector_4_the_legacy_construction_leaks_the_plaintext_xor() {
         .is_err());
     // And the legacy nonce is not the current payload nonce.
     assert_ne!(legacy_nonce.to_vec(), nonce_payload.to_vec());
+    // Swapping the **AADs** across purposes fails as well. This assertion is
+    // what gates the purpose byte in `session::aad`: the nonce-swap assertion
+    // above covers the nonce's purpose binding, and without this one nothing
+    // in this vector exercises the AAD's, so an `aad` that ignored its purpose
+    // argument would pass every other assertion here.
+    assert!(cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_payload),
+            Payload {
+                msg: &corrected_payload,
+                aad: &aad_instructions,
+            },
+        )
+        .is_err());
 }

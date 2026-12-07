@@ -776,14 +776,37 @@ impl RelayReplayState {
     /// order of the `replay_key` bytes as the tiebreaker for entries inserted
     /// at the same moment". The insertion sequence is the primary order; the
     /// lexicographic order is only the tiebreaker.
+    ///
+    /// **The queue is sorted ascending by `sequence` by construction**, so the
+    /// minimum sequence is at the front and no scan is needed to find it:
+    /// entries are only ever pushed to the back with a monotonically
+    /// increasing sequence, `evict_by_age` rebuilds the queue in order, and
+    /// every removal takes the minimum. This replaces a scan of the whole
+    /// cache — up to `MAX_REPLAY_CACHE_ENTRIES` comparisons, measured at
+    /// 151.9 µs per eviction, which is a 6582-envelope-per-second ceiling on a
+    /// single core that an outsider holding only the relay's published static
+    /// key could drive by filling the cache.
+    ///
+    /// **The one case where the front is not the answer, stated because it is
+    /// the case where this stops being O(1):** `sequence` increases with
+    /// `saturating_add`, so once it saturates at `u64::MAX` every later entry
+    /// shares the front's sequence and the lexicographic tiebreaker is what
+    /// orders them. The loop below therefore walks the **run** of entries at
+    /// the front's sequence — one iteration normally, the whole cache only
+    /// under saturation — rather than assuming the front. Saturation needs
+    /// 2⁶⁴ insertions and is unreachable in practice, but the tiebreaker is
+    /// part of the rule and is not dropped here.
     fn evict_oldest(&mut self) {
-        if self.cache.is_empty() {
+        let Some(front) = self.cache.front() else {
             return;
-        }
+        };
+        let oldest_sequence = front.sequence;
         let mut oldest = 0usize;
         for (i, entry) in self.cache.iter().enumerate() {
-            let best = &self.cache[oldest];
-            if (entry.sequence, entry.key) < (best.sequence, best.key) {
+            if entry.sequence != oldest_sequence {
+                break;
+            }
+            if entry.key < self.cache[oldest].key {
                 oldest = i;
             }
         }
@@ -1245,5 +1268,107 @@ mod eviction_signal_tests {
             state.evictions(),
             "five inserts past the bound must displace exactly five entries"
         );
+    }
+}
+
+#[cfg(test)]
+mod eviction_order_tests {
+    use super::*;
+
+    /// Push an entry with a **chosen** sequence, so a test can build a cache
+    /// whose order it controls. `record` assigns sequences itself, and the
+    /// tiebreaker case below cannot be reached through it.
+    fn push(state: &mut RelayReplayState, key: [u8; 32], sequence: u64) {
+        state.cache.push_back(ReplayCacheEntry {
+            key,
+            witness: 0,
+            route_id: [0u8; 32],
+            sequence,
+        });
+        state.index.insert(key);
+    }
+
+    /// The insertion sequence is the **primary** eviction order, so an older
+    /// entry with a larger key is evicted before a newer entry with a smaller
+    /// key. An implementation that ordered on the key would get this backwards
+    /// and would evict the wrong entry on every cache that was not already
+    /// sorted by key.
+    #[test]
+    fn eviction_orders_on_sequence_not_on_the_key() {
+        let mut state = RelayReplayState::new(1000);
+        push(&mut state, [0xFF; 32], 0);
+        push(&mut state, [0x01; 32], 1);
+
+        state.evict_oldest();
+
+        assert!(
+            !state.is_known(&[0xFF; 32]),
+            "the oldest insertion is evicted, whatever its key"
+        );
+        assert!(
+            state.is_known(&[0x01; 32]),
+            "a newer entry with a smaller key survives"
+        );
+        assert_eq!(state.evictions(), 1);
+    }
+
+    /// The tiebreaker is the lexicographic order of the key bytes, and it
+    /// applies among entries **sharing the minimum sequence** — which is what a
+    /// saturated `sequence` produces. The front alone is not the answer here,
+    /// so an implementation that simply pops the front would evict the wrong
+    /// entry.
+    #[test]
+    fn a_saturated_sequence_tie_is_broken_on_the_key() {
+        let mut state = RelayReplayState::new(1000);
+        for key in [[0xFFu8; 32], [0x80u8; 32], [0x01u8; 32]] {
+            push(&mut state, key, u64::MAX);
+        }
+
+        state.evict_oldest();
+
+        assert!(
+            !state.is_known(&[0x01; 32]),
+            "the lexicographically smallest key of the tied run is evicted"
+        );
+        assert!(state.is_known(&[0x80; 32]));
+        assert!(state.is_known(&[0xFF; 32]));
+        assert_eq!(state.evictions(), 1);
+    }
+
+    /// End to end through `record`: a flood past the bound evicts the
+    /// **first-inserted** keys, keeps the last, and leaves the index and the
+    /// queue holding the same entries. The index/queue agreement is the replay
+    /// hole's other half — a drift between them answers `is_known` wrongly.
+    #[test]
+    fn a_flood_past_the_bound_evicts_the_first_inserted_keys() {
+        let mut state = RelayReplayState::new(1000);
+        let overflow = 8;
+        for i in 0..(MAX_REPLAY_CACHE_ENTRIES + overflow) {
+            let mut key = [0u8; 32];
+            key[..8].copy_from_slice(&(i as u64).to_be_bytes());
+            state.record(&[0x03; 32], 0, i as u64, key);
+        }
+
+        for i in 0..overflow {
+            let mut key = [0u8; 32];
+            key[..8].copy_from_slice(&(i as u64).to_be_bytes());
+            assert!(
+                !state.is_known(&key),
+                "entry {i} was inserted first and must have been evicted"
+            );
+        }
+
+        let mut last = [0u8; 32];
+        last[..8]
+            .copy_from_slice(&((MAX_REPLAY_CACHE_ENTRIES + overflow - 1) as u64).to_be_bytes());
+        assert!(state.is_known(&last), "the most recent insertion survives");
+
+        assert_eq!(state.cache_len(), MAX_REPLAY_CACHE_ENTRIES);
+        assert_eq!(
+            state.index.len(),
+            state.cache.len(),
+            "the index and the queue must hold the same entries after eviction"
+        );
+        assert_eq!(state.evictions(), overflow as u64);
     }
 }

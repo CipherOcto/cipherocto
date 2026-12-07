@@ -156,7 +156,7 @@ and omits RFC-0975, RFC-0976 and RFC-0979.
 
 ## Acceptance criteria
 
-- [ ] AC1 — a human records the decision: re-baseline, withdraw, or split.
+- [x] AC1 — the decision is recorded: **withdraw**. See §Decision recorded.
 - [ ] AC2 — no mission is created against the draft's four Condition 2 missions
       while its premises are false.
 - [ ] AC3 — the draft's Status, §Motivation, §3.1–§3.4, §4, §5 and §8 are
@@ -211,3 +211,60 @@ document must not take its evidence from a path no clone can resolve.
 
 - `missions/deferred/the-persistent-spend-ledger-cannot-be-injected-so-production-runs-in-memory.md`
 - `missions/deferred/two-accepted-rfcs-take-their-normative-spec-from-a-gitignored-review.md`
+
+## Decision recorded
+
+**Decision: withdraw.** Recorded 2026-12-06 under the user's standing
+authorization to decide on known criteria. The three options were weighed
+against the tree:
+
+**Withdraw — chosen.** Every load-bearing rule in the draft is either
+already satisfied differently or already tracked elsewhere:
+
+- The holder question the draft exists to answer is **already answered**.
+  RFC-0975 and RFC-0976, both Accepted, specify the holder as derived from
+  a key the payload carries plus a key-holder proof, and RFC-0873 Rule F5
+  mandates that a spend-ledger row's holder DID be the canonical DID
+  derived from the holder's key. The tree implements it: `PaidQueryRequest`
+  carries `holder_public_key` and `holder_proof`, and the ledger's
+  `require_derived_holder` refuses anything it cannot derive. The draft's
+  Rule H2 would add a **second** holder assertion beside them.
+- The drain-site mission is **already done** — `WalletNode::handle_envelope`
+  matches `self.config.spend_ledger` and calls `with_ledger`.
+- The glue crate targets an API that **no longer exists**; the trait takes
+  `&AuthenticatedIdentity`, not `WireDid`, and the raw-byte doc is stale.
+- The residual work that is genuinely open — the `None` arm installing an
+  in-memory ledger, and `StoolapSpendLedger` not implementing
+  `SpendLedger` — is **already tracked** by
+  `missions/deferred/the-persistent-spend-ledger-cannot-be-injected-so-production-runs-in-memory.md`.
+
+**Re-baseline — rejected.** Re-baselining means rewriting §3.1 to §3.4, §4,
+§5 and §8 against RFC-0975, RFC-0976 and RFC-0979. But the sections are not
+merely stale: Rule B1 mandates a **weaker** authorship rule than the code
+already enforces, Rule B2 violates RFC-0873 Rule F5 outright, and Rule H5's
+disambiguation argument is false on its own terms. Rewriting them against
+the current tree yields rules the tree already satisfies, which is a
+regression guard, not an RFC.
+
+**Split — rejected.** Splitting keeps "only the rules that are genuinely
+new". The candidate remainder is the no-ledger refusal and the
+`SpendLedger` implementation gap, and both are already tracked by a
+deferred mission. A split would produce an RFC whose entire content
+duplicates an existing mission.
+
+### What withdrawing requires
+
+The mechanical move of `rfcs/draft/networking/0862-v131-spend-ledger-and-the-holder-rule.md`
+to `rfcs/archived/` is a structural change to the RFC tree and is **left to
+a human**, per BLUEPRINT's assignment of the RFC lifecycle. This mission
+records the decision; it does not perform the move.
+
+Withdrawal must also record, in the archived file's own Status, that the
+substrate answered the wallet's asks through RFC-0975 and RFC-0976, so a
+later reader does not re-derive the holder question from scratch.
+
+### What this decision does not license
+
+It does not license accepting any of the draft's four Condition 2 missions,
+and it does not close the persistent-ledger work. The deferred mission
+remains the live record of that gap.

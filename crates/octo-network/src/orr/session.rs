@@ -495,6 +495,12 @@ pub struct RelayReplayState {
     /// The high-water mark per `(route_id, hop_index)`.
     marks: HashMap<([u8; 32], u16), u64>,
     /// The route ids, least recently used first.
+    ///
+    /// Retained with the mark machinery it served. v1.98.0 removed the
+    /// high-water mark, so nothing writes this and nothing reads it; it is kept
+    /// rather than deleted, and must not be reintroduced onto the hot path — see
+    /// `record`.
+    #[allow(dead_code)]
     route_order: VecDeque<[u8; 32]>,
     /// The replay cache, in insertion order.
     cache: VecDeque<ReplayCacheEntry>,
@@ -601,8 +607,15 @@ impl RelayReplayState {
         replay_key: [u8; 32],
     ) {
         self.insert_replay_key(replay_key, route_id, witness);
-        self.touch_route(route_id);
-        self.evict_marks();
+        // `touch_route` and `evict_marks` are deliberately NOT called. They exist
+        // only to bound the removed mark's per-route bookkeeping, and with no
+        // mark written they are pure cost: `touch_route` does an O(n)
+        // `route_order.iter().position(..)` scan over up to `MAX_MARK_ROUTES`
+        // entries on every accepted envelope, and `evict_marks` retains against
+        // a `marks` map that is never populated. An attacker who mints envelopes
+        // — which needs only the relay's published static public key — would
+        // otherwise drive that scan for free. The methods are retained, not
+        // deleted, but nothing on the hot path calls them.
     }
 
     fn insert_replay_key(&mut self, replay_key: [u8; 32], route_id: &[u8; 32], witness: u64) {
@@ -644,6 +657,14 @@ impl RelayReplayState {
     /// because an entry can be evicted slightly earlier than its own hop's
     /// mark would allow.
     fn evict_by_age(&mut self) {
+        // With the high-water mark removed, `marks` is never populated, so no
+        // entry can ever age out and this pass would drain and rebuild the whole
+        // cache to evict nothing — O(n) over `MAX_REPLAY_CACHE_ENTRIES` on every
+        // fill, driven for free by any attacker who can mint an envelope. Return
+        // before doing that work. Eviction is insertion order via `evict_oldest`.
+        if self.marks.is_empty() {
+            return;
+        }
         let window = self.window;
         // Snapshot the per-route marks first: the drain below borrows
         // `self.cache` mutably, so the marks cannot be read from `self` while
@@ -701,6 +722,9 @@ impl RelayReplayState {
         snapshot
     }
 
+    /// Retained with the removed mark, not called: `route_order` is never read
+    /// and `marks` is never written, so this is pure cost. See `record`.
+    #[allow(dead_code)]
     fn touch_route(&mut self, route_id: &[u8; 32]) {
         if let Some(pos) = self.route_order.iter().position(|r| r == route_id) {
             self.route_order.remove(pos);
@@ -715,6 +739,9 @@ impl RelayReplayState {
 
     /// Evict the route whose most recent envelope activity is oldest. Evicting
     /// a route removes **all** of that route's marks.
+    ///
+    /// Retained with the removed mark, not called. See `record`.
+    #[allow(dead_code)]
     fn evict_marks(&mut self) {
         while self.route_order.len() > MAX_MARK_ROUTES {
             if let Some(evicted) = self.route_order.pop_front() {

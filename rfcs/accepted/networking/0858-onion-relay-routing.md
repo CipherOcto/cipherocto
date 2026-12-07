@@ -14906,28 +14906,36 @@ the item it carries.**
   change and can land on `0x0105` today: zero `route_nonce` on the wire**, which no code path reads
   and no MAC covers.
 
-- **F18: Eviction-safe replay state** (added in v1.95.0, after the round-99 pass found
-  §What This Protocol Does Not Do item 13). A relay's marks are bounded at `MAX_MARK_ROUTES`
-  and its replay cache at `MAX_REPLAY_CACHE_ENTRIES`, both evicting least-recently-used, and
-  `is_freshness_replay` returns `false` for an evicted route — so an outsider who can mint a
-  verifying layer evicts a legitimate route's state by minting enough distinct route ids, and a
-  captured genuine envelope then replays. The destination's duplicate set has the same shape at
-  `MAX_DUPLICATE_SET_ENTRIES`. This item asks for **eviction that cannot be driven by an
-  outsider**: a per-route quota an unauthenticated envelope cannot consume, or an eviction
-  policy that refuses to drop a route's marks in favour of routes whose every envelope was
-  admitted without a source-authenticated advance. The `HighWaterStateLost` error variant
-  exists for exactly this and is **never raised by any non-test code**, so a relay that loses a
-  mark today does so silently; this item requires the variant to be raised, or the state to be
-  made unforgeable.
+- **F18: Eviction-safe replay state — SCOPE CHANGED in v1.98.0, and now the primary residual.**
+  (added in v1.95.0, after the round-99 pass found §What This Protocol Does Not Do item 13).
+  **v1.98.0 removed the high-water mark, so this item's shape changed and its importance rose.**
+  Replay protection is now the replay cache **alone**, keyed by
+  `replay_key(route_id, message_id, hop_index)` and bounded at `MAX_REPLAY_CACHE_ENTRIES`, so
+  eviction is the only thing standing between a captured genuine envelope and a replay. An
+  outsider who can mint a verifying layer — still true, because the hop MAC key derives from a
+  cleartext attacker-supplied `ephemeral_public_key` — can mint distinct route ids until the cache
+  evicts a legitimate entry, and a captured genuine envelope then replays. The destination's
+  duplicate set has the same shape at `MAX_DUPLICATE_SET_ENTRIES`, and `DestinationDuplicateSet`
+  additionally scans linearly and is consulted **before** the AEAD open (F20).
 
-- **F19: Per-hop outer headers — superseded by the v1.97.0 specification above.** (added in
-  v1.95.0). This item asked for the full fix: a header whose every field is per-hop. **v1.97.0
-  supplies it in §Per-Hop Outer Headers (F19)** — the next hop's header travels at the front of the
-  inner plaintext and the relay emits that layer verbatim rather than prepending its own header.
-  The commitment-scheme change it anticipated is the per-hop `layered_route_root`
-  (`root_i = BLAKE3(root ‖ hop_index_i)` at step 13), and the destination-layer ephemeral key that
-  "does not travel to the relays" is resolved by making `dest_ephemeral_public` per-hop so only the
-  destination's own value is meaningful.
+  **This item asks for eviction that cannot be driven by an outsider**: a per-route quota an
+  unauthenticated envelope cannot consume, or an eviction policy that refuses to drop a route's
+  state in favour of routes whose every envelope was admitted without a source-authenticated
+  advance.
+
+  **Two clauses are withdrawn by v1.98.0 and MUST NOT be implemented as written.** First, "an
+  eviction policy that refuses to drop a route's **marks**" — there are no marks. Second, "The
+  `HighWaterStateLost` error variant exists for exactly this and is never raised by any non-test
+  code, so a relay that loses a mark today does so silently; this item requires the variant to be
+  raised" — `HighWaterStateLost` names **high-water** state, and v1.98.0 removed the only
+  high-water state in the protocol, so the variant is unreachable by construction and cannot be
+  raised. It is retained, not deleted. **A replacement signal is owed**: a relay that loses
+  replay-cache entries an outsider should not have been able to displace needs an observable
+  event, and no variant names that today. Raising one is part of this item.
+
+  **Sequencing note.** This is latent while no relay path exists: `peel`, `open_destination` and
+  `forward_hop` have no non-test caller in this tree. It becomes live the moment a relay inbound
+  half is wired, so it belongs in scope **before** any such work lands.
 
 - **F20: An O(1) destination duplicate check** (added in v1.95.0). `DestinationDuplicateSet`
   checks membership with a **linear scan** over up to `MAX_DUPLICATE_SET_ENTRIES` (65536)

@@ -942,8 +942,10 @@ pub struct NetworkStatusOutput {
     pub bootstrap_peer_count: usize,
     /// Writer-election state (G18 substrate-faithful projection).
     pub writer_election_ballot_count: usize,
-    /// Number of stakes registered (G18).
-    pub writer_election_stake_count: usize,
+    /// Number of voter weights registered (G18). Was `stake_count`; the list
+    /// is per-voter weight, and a reputation-weighted election fills it with
+    /// reputation rather than stake.
+    pub writer_election_weight_count: usize,
     /// Number of voters registered (G18).
     pub writer_election_voter_count: usize,
     /// Network-sender registry state (G20 substrate-faithful projection).
@@ -3415,7 +3417,7 @@ fn network_status(args: &StatusArgs, cli: &Octo) -> Result<(), OctoCliError> {
             bootstrap_refuse_start: bs.refuse_start,
             bootstrap_peer_count: bs.peer_count,
             writer_election_ballot_count: we.ballot_count(),
-            writer_election_stake_count: we.stake_count(),
+            writer_election_weight_count: we.weight_count(),
             writer_election_voter_count: we.voter_count(),
             network_sender_count: reg.len(),
             seed_health_refuses_start: bs.refuse_start,

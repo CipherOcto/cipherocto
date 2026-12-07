@@ -7,8 +7,31 @@
 
 use octo_coordinator_types::binding::{BindingError, SeatBinding};
 use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
-use octo_coordinator_types::state::ElectionBallot;
-use octo_coordinator_types::weighted::{elect_weighted, ReputationWeight};
+use octo_coordinator_types::governance::GovernanceModelId;
+use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
+use octo_coordinator_types::weighted::{
+    elect_weighted, VoterWeight, WeightedElectionError, REPUTATION_WEIGHTED_MODEL,
+};
+
+/// The reputation-weighted model, as the id `elect_weighted` now takes.
+fn elect_w(
+    scope: &ScopeId,
+    epoch: u64,
+    ballots: &[ElectionBallot],
+    weights: &[VoterWeight],
+    quorum_bps: u32,
+    set: &CandidateSet,
+) -> Result<ElectionTally, WeightedElectionError> {
+    elect_weighted(
+        scope,
+        epoch,
+        ballots,
+        weights,
+        quorum_bps,
+        set,
+        GovernanceModelId(REPUTATION_WEIGHTED_MODEL),
+    )
+}
 
 fn id(b: u8) -> [u8; 32] {
     [b; 32]
@@ -167,11 +190,11 @@ fn a_tally_elects_into_a_binding() {
     };
     let ballots = vec![ballot(0x01, 0xAA), ballot(0x02, 0xBB)];
     let weights = vec![
-        ReputationWeight::new(id(0x01), 60),
-        ReputationWeight::new(id(0x02), 40),
+        VoterWeight::new(id(0x01), 60),
+        VoterWeight::new(id(0x02), 40),
     ];
 
-    let tally = elect_weighted(&scope, 100, &ballots, &weights, 5_000, &set).expect("elects");
+    let tally = elect_w(&scope, 100, &ballots, &weights, 5_000, &set).expect("elects");
     let bound = SeatBinding::from_tally(&tally).expect("a tally with a winner binds");
 
     assert_eq!(
@@ -199,7 +222,7 @@ fn a_tally_with_no_winner_cannot_bind() {
             [0xAA; 64],
         ))
         .expect("binds");
-        elect_weighted(
+        elect_w(
             &scope,
             100,
             &[ElectionBallot {
@@ -208,7 +231,7 @@ fn a_tally_with_no_winner_cannot_bind() {
                 ballot_epoch: 100,
                 signature: [0u8; 64],
             }],
-            &[ReputationWeight::new(id(0x01), 10)],
+            &[VoterWeight::new(id(0x01), 10)],
             5_000,
             &set,
         )

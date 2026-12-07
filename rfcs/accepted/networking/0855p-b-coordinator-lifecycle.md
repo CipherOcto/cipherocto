@@ -911,6 +911,7 @@ Slashing is integrated as a state (`Demoting`) rather than a one-shot event beca
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.4     | 2026-12-07 | R-Registry: the `GovernanceModel` enum, `StakeEntry`, `DAO_STAKE_THRESHOLD` and the three hand-written election branches are removed in favour of an open `GovernanceModelId` + `GovernancePolicy` registry. DAO becomes a stake-weighted vote and loses the top-stake fallback; Federated stops calling a ballot-count majority Byzantine FT; `GovernanceModelNotImplemented` becomes an unregistered-id refusal; the election surface takes a `ScopeId`; `election_id` covers the scope kind. See §R-Registry.                                     |
 | 1.3     | 2026-12-05 | R-Scope: `ElectionTally` gains a `scope: ScopeId` field, so a tally records the seat it was elected for. See §R-Scope.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 1.2     | 2026-06-17 | R16 R1 fix: §B "Slash Offense Codes" table extended with codes 0x000C-0x0012 (0x000C-0x000D reserved [NOT slash reasons; sub-DC delegation], 0x000E-0x0011 from 0850p-family sister RFCs, 0x0012 `CrossPlatformWitnessCollusion` from 0855p-c §9b); description text updated with the new canonical mapping; narrative updated to say "0x0013-0xFFFF reserved" instead of "0x000C-0xFFFF reserved".                                                                                                                                                  |
 | 1.1     | 2026-06-16 | Patch: added §"Genesis State Machine" subsection (3-state machine `GenesisDesignated → GenesisSelfAttest → GenesisActive`) to fix v1.0's "stateless creator" gap. Mission Creator role entry updated to reference new state machine. Test Vector TV-6 added. Future Work F1 updated to point to RFC-0855p-c (DomainCoordinator). Deferred vs Unspecified Rule compliance (R10-batch): §Future Work F2-F5 each now have inline spec subsections + tracked mission paths in `missions/open/0855p-b-f{2,3,4,5}-*.md`. F1 already points to RFC-0855p-c. |
@@ -1055,3 +1056,93 @@ const GENESIS_EPOCH_TOLERANCE: u64 = 1;
 **Version:** 1.0
 **Submission Date:** 2026-06-15
 **Last Updated:** 2026-06-15
+
+## R-Registry: governance models become a registry
+
+**Added in v1.4.** This replaces the `GovernanceModel` enum and the three
+hand-written election branches with an open registry. The tree is
+pre-production, so this is a clean break with no compatibility window.
+
+### Why
+
+`GovernanceModel` was a five-variant `#[repr(u16)]` enum. Two variants returned
+`GovernanceModelNotImplemented`, and adding a sixth meant editing the enum in the
+substrate crate and reviewing every match site across the tree — the "central
+edit + cross-crate review" the project's own extension-over-enumeration rule
+exists to prevent. `#[non_exhaustive]` does not solve it: it forces a wildcard
+arm at match sites, but nobody outside the crate can register a model.
+
+`ScopeKind` already got this right — a `u16` newtype with named constants and an
+extension namespace. This section applies the same discipline to governance, and
+separates the two things the enum conflated: the **id** is a frozen wire
+discriminant; the **behaviour** is volatile and third-party extensible.
+
+### Rules
+
+**R-Registry-1.** `GovernanceModel` (enum) is removed. `GovernanceModelId` is a
+`u16` newtype. Canonical constants are `CENTRALIZED = 0x0001`, `DAO = 0x0002`,
+`FEDERATED = 0x0003`, `AI_ASSISTED = 0x0004`, `AUTONOMOUS = 0x0005`. The
+discriminant values are unchanged from RFC-0855 §11.1. `0x0006..=0x00FF` is
+reserved and registration refuses it; `0x0100..=0xFFFF` is the extension
+namespace.
+
+**R-Registry-2.** `GovernancePolicy` is the extension point: given an
+`ElectionInput`, produce an `ElectionTally` or refuse. `GovernanceRegistry` holds
+`Arc<dyn GovernancePolicy>` keyed by id, and **refuses a duplicate id even when
+the policy is byte-identical** — two behaviours under one id is an ambiguity,
+not a redundancy.
+
+**R-Registry-3.** `AI_ASSISTED` and `AUTONOMOUS` are **reserved ids with no
+registered policy**. `CoordinatorError::GovernanceModelNotImplemented` is removed:
+with a registry, "not implemented" is not a property the core can have. An
+unregistered id fails closed with `ElectionError::UnregisteredModel`, which is a
+registry state rather than a core limitation. A registrant makes either model
+exist without editing the substrate.
+
+**R-Registry-4.** Every ballot-driven policy routes through the single weighted
+tally. `StakeEntry` (per-**candidate** stake) is removed and replaced by
+`VoterWeight` (per-**voter** weight), which is what the tally's inputs actually
+require. Reputation, stake and representative weight differ only in what fills
+the weight; a second tally over the same inputs would be a parallel abstraction.
+
+**R-Registry-5.** The DAO branch stops comparing a ballot count against a stake
+total. DAO is a **stake-weighted vote**: weight is the voter's stake, quorum is a
+share of total weight, and both tally fields are weight units. The
+"top-stake wins if no candidate reaches a majority" fallback is **removed** — it
+ignores ballots entirely and designates by plutocracy. A deployment wanting
+designation-by-stake registers a different policy.
+
+**R-Registry-6.** The Federated branch stops describing a ballot-count majority
+as "Byzantine FT consensus". `f+1` of `2f+1` is a strict majority of **weight**,
+not a `2f+1`-of-`3f+1` commit threshold. The default quorum is the honest
+version of the old rule; a deployment needing a BFT commit threshold constructs
+the policy with a two-thirds quorum or registers its own.
+
+**R-Registry-7.** `DAO_STAKE_THRESHOLD` is removed. It was documented as an
+eligibility gate and never enforced — a gate that cannot fail is not a gate.
+Eligibility is `VoterEligibility`'s job; a stake floor belongs to a policy that
+declares it.
+
+**R-Registry-8.** The election surface takes a `ScopeId`, not a `mission_id`.
+The mission path is `mission_scope(mission_id)`, which is lossless.
+
+**R-Registry-9.** `election_id` is `ScopeId::election_id(epoch, 0x00)` on every
+path. The former `compute_election_id(mission_id, epoch, nonce)` covered the
+subject but not the scope kind, so a mission scope and a shard scope over the
+same 32-byte subject produced the same id. This is a wire change.
+
+**R-Registry-10.** A ballot whose voter has no eligibility entry is **refused**,
+not dropped: it means two nodes disagree about the electorate, and running the
+election anyway produces a winner another replica would not reproduce. A ballot
+from a known-but-ineligible voter is excluded by the rule, and the tally records
+exactly which ballots counted.
+
+### What this does not settle
+
+`octo-governance-core` still defines its own `GovernanceModel` as a
+`#[non_exhaustive]` enum, so two Rust types describe one concept. The
+discriminants now agree, so the wire divergence is closed; the type collapse is
+not. It is not a mechanical edit: `octo-governance-core` derives serde only while
+`ElectionTally` is Borsh, and `octo-network/src/mon/quadratic.rs` is a third
+election path that matches **exhaustively** on the closed enum. See mission
+`governance-model-enums-diverge-from-rfc-0855`.

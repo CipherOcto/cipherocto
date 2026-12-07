@@ -1,19 +1,25 @@
-//! Reputation-weighted election — a vote among bound candidates, weighted by
-//! each **voter's** reputation.
+//! Weighted election — a vote among bound candidates, weighted by each
+//! **voter's** weight.
 //!
-//! # Why this is a separate entry point
+//! # Why this is the one tally
 //!
-//! `elect_coordinator` routes on `GovernanceModel` and takes `StakeEntry`,
-//! which is keyed by **candidate**. A stake-weighted *vote* needs the **voter's**
-//! stake, and that input does not exist in `elect_coordinator`'s signature, so
-//! no threshold over its inputs can express one. This module supplies the
-//! missing shape rather than stretching the existing one: the weight is
-//! per-voter, and the tally it produces is in weight units.
+//! Every ballot-driven governance model needs the same thing: one ballot per
+//! voter, a per-voter weight, a quorum over the total weight, and a
+//! deterministic tie-break. Reputation, stake and representative weight differ
+//! only in **what fills the weight**, so this module is the single tally and
+//! the registered policies in [`crate::governance`] decide what a weight means.
 //!
-//! That distinction is the whole point of the module. A tally whose
-//! `votes_received` mixes ballot counts with stake amounts is a tally no
-//! consumer can interpret; here both fields are weight, always, and the
-//! discriminant below is what tells a consumer to read them that way.
+//! That is why there is no separate stake-weighted entry point: a second tally
+//! over the same inputs would be a parallel abstraction, and the defect the
+//! tree already had — `elect_dao` comparing a ballot count against a stake
+//! total — was what a second, unweighted tally produced.
+//!
+//! # The unit is always weight
+//!
+//! A tally whose `votes_received` mixes ballot counts with stake amounts is a
+//! tally no consumer can interpret; here both fields are weight, always, and
+//! the `governance_model` discriminant is what tells a consumer which policy
+//! produced them and therefore what the weight is.
 //!
 //! # The substrate binds the weight, it does not source it
 //!
@@ -21,7 +27,7 @@
 //! grow one — reputation is a Layer B concern and this crate is the shared
 //! canonical reference that specialized elections build on. So the caller
 //! supplies weights, and this module's job is to apply them deterministically,
-//! not to decide what reputation means.
+//! not to decide what a weight represents.
 //!
 //! # No silent drops
 //!
@@ -44,25 +50,26 @@ use crate::candidacy::{CandidateSet, ScopeId};
 use crate::election::tie_break;
 use crate::state::{CoordinatorId, ElectionBallot, ElectionTally};
 
-/// The governance-model discriminant a reputation-weighted tally carries.
+/// The governance-model id a reputation-weighted tally carries.
 ///
 /// In the extension namespace, beside [`crate::root::ROOT_AUTHORITY_MODEL`] and
 /// outside the canonical `0x0001..=0x0005` range, so it cannot be mistaken for
 /// one of RFC-0855 §11.1's models.
 ///
-/// A tally carrying this discriminant reports `votes_received` and
-/// `votes_total` in **weight units**, not ballot counts. A consumer that reads
-/// them as ballot counts is reading the wrong unit; the discriminant is the
-/// signal.
+/// This is the id a caller passes to [`elect_weighted`] when the weight is
+/// reputation. A stake-weighted tally passes [`crate::governance::DAO`] instead:
+/// the tally shape is identical and only what fills the weight differs.
 pub const REPUTATION_WEIGHTED_MODEL: u16 = 0x0101;
 
-/// One voter's reputation weight.
+/// One voter's weight.
 ///
 /// The weight is the caller's to define: the substrate neither sources it nor
-/// checks what it represents. Only integers — a float weight would make the
-/// tally's rounding a consensus question.
+/// checks what it represents. Reputation, stake and representative weight all
+/// use this one type — a second per-voter weight type would be a parallel
+/// abstraction. Only integers — a float weight would make the tally's rounding
+/// a consensus question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, BorshSerialize, BorshDeserialize)]
-pub struct ReputationWeight {
+pub struct VoterWeight {
     /// The voter this weight belongs to.
     pub voter: CoordinatorId,
     /// The voter's weight. Zero is allowed and contributes nothing; the
@@ -71,7 +78,7 @@ pub struct ReputationWeight {
     pub weight: u64,
 }
 
-impl ReputationWeight {
+impl VoterWeight {
     /// Construct a weight entry.
     #[must_use]
     pub const fn new(voter: CoordinatorId, weight: u64) -> Self {
@@ -79,7 +86,7 @@ impl ReputationWeight {
     }
 }
 
-/// Why a reputation-weighted election was refused.
+/// Why a weighted election was refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WeightedElectionError {
     /// The scope has no bound candidates, so there is nobody to elect.
@@ -87,7 +94,7 @@ pub enum WeightedElectionError {
     NoCandidates,
     /// Two weight entries name the same voter. Which one applies is ambiguous,
     /// and resolving it silently would make the tally depend on slice order.
-    #[error("voter has more than one reputation weight entry")]
+    #[error("voter has more than one weight entry")]
     DuplicateWeight {
         /// The voter with conflicting entries.
         voter: CoordinatorId,
@@ -102,7 +109,7 @@ pub enum WeightedElectionError {
     },
     /// A ballot's voter has no weight entry. Treating the missing weight as
     /// zero would drop the ballot without saying so.
-    #[error("ballot's voter has no reputation weight entry")]
+    #[error("ballot's voter has no weight entry")]
     UnweightedVoter {
         /// The voter with no weight.
         voter: CoordinatorId,
@@ -152,7 +159,7 @@ pub enum WeightedElectionError {
 
 /// Index the weights by voter, refusing a voter with two entries.
 fn index_weights(
-    weights: &[ReputationWeight],
+    weights: &[VoterWeight],
 ) -> Result<BTreeMap<CoordinatorId, u64>, WeightedElectionError> {
     let mut by_voter: BTreeMap<CoordinatorId, u64> = BTreeMap::new();
     for entry in weights {
@@ -224,7 +231,7 @@ fn accumulate(
     Ok((by_candidate, total))
 }
 
-/// Run a reputation-weighted election among the scope's bound candidates.
+/// Run a weighted election among the scope's bound candidates.
 ///
 /// Produces an [`ElectionTally`] so the result composes with the same registry
 /// and persistence path a root designation or a voted election takes — how the
@@ -235,6 +242,13 @@ fn accumulate(
 /// [`crate::election::tie_break`]. Quorum is expressed in basis points of the
 /// total weight and compared in `u128`, so the comparison itself cannot
 /// overflow.
+///
+/// `model` is the id the tally records. It is a parameter rather than a
+/// constant because the tally shape does not depend on what the weight means:
+/// a reputation-weighted tally passes [`REPUTATION_WEIGHTED_MODEL`] and a
+/// stake-weighted one passes [`crate::governance::DAO`], and both report
+/// `votes_received` / `votes_total` in weight units. A consumer that reads
+/// those as ballot counts is reading the wrong unit; the id is the signal.
 ///
 /// # Errors
 /// Every ballot is validated: see [`WeightedElectionError`]. In short, the
@@ -250,9 +264,10 @@ pub fn elect_weighted(
     scope: &ScopeId,
     election_epoch: u64,
     ballots: &[ElectionBallot],
-    weights: &[ReputationWeight],
+    weights: &[VoterWeight],
     quorum_bps: u32,
     candidates: &CandidateSet,
+    model: crate::governance::GovernanceModelId,
 ) -> Result<ElectionTally, WeightedElectionError> {
     if candidates.candidates_for(scope).is_empty() {
         return Err(WeightedElectionError::NoCandidates);
@@ -299,7 +314,7 @@ pub fn elect_weighted(
         // Closes when the tally is taken: quorum is evaluated here, so there
         // is no timeout window to reach.
         closed_epoch: election_epoch,
-        governance_model: REPUTATION_WEIGHTED_MODEL,
+        governance_model: model.get(),
         ballots: ordered,
         winner,
         // Weight, not ballot counts. See `REPUTATION_WEIGHTED_MODEL`.

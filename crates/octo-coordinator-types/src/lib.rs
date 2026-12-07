@@ -46,10 +46,26 @@ use thiserror::Error;
 /// validity table.
 pub mod state;
 
-/// Mission Coordinator election algorithm (RFC-0855p-b §Implementation
-/// Phase 2): 5 governance-model branches + eligibility filter + lex
-/// tie-break + `ELECTION_TIMEOUT` closed-epoch rule.
+/// Mission Coordinator election — the mission-shaped surface over
+/// [`governance`].
+///
+/// The `GovernanceModel` enum, `StakeEntry` and the three hand-written
+/// branches that used to live here are gone; see the module docs.
 pub mod election;
+
+/// Governance models as a registry — the open [`governance::GovernanceModelId`]
+/// plus the [`governance::GovernancePolicy`] extension point.
+pub mod governance;
+
+/// The clock as a toolbox — an open [`clock::ClockId`], a
+/// [`clock::ClockRegistry`], and built-in sources that each declare honestly
+/// what they cannot do.
+pub mod clock;
+
+/// The nullifier as a labelled derivation whose scope is a **parameter**, so
+/// domain-scoped and network-scoped nullifiers are both reachable and neither
+/// is hardcoded.
+pub mod nullifier;
 
 /// Candidacy — a node binds itself as a candidate for a scope.
 ///

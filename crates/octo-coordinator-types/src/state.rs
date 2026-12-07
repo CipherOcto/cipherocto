@@ -430,13 +430,6 @@ pub enum CoordinatorError {
     /// Election ballot set is empty (Phase 2).
     #[error("no eligible candidates")]
     NoCandidates,
-    /// Governance model branch is not yet implemented (DEFERRED AI-Assisted
-    /// + Autonomous per RFC §Implementation Phase 2).
-    #[error("governance model 0x{0:04x} not implemented (deferred)")]
-    GovernanceModelNotImplemented(
-        /// Governance model discriminant.
-        u16,
-    ),
     /// Slash proof offense code not in RFC §Appendix B canonical set.
     #[error("unknown slash offense code 0x{got:04x}")]
     UnknownOffenseCode {
@@ -782,7 +775,6 @@ mod tests {
             },
             CoordinatorError::ElectionTimeout { closed_epoch: 0 },
             CoordinatorError::NoCandidates,
-            CoordinatorError::GovernanceModelNotImplemented(0x0004),
             CoordinatorError::UnknownOffenseCode { got: 0 },
             CoordinatorError::InvalidAdjudicatorSignature,
             CoordinatorError::TermIdMismatch {

@@ -194,3 +194,34 @@ discriminants — the one part with an obvious answer — would leave
 would change a wire value while a second, larger wire divergence in the same
 file stayed open. The decision belongs in RFC-0855 and RFC-0013, not in a
 commit.
+
+## Update 2026-12-07 — the election side is now a registry
+
+RFC-0855p-b v1.4 (§R-Registry) replaced the election substrate's closed
+`GovernanceModel` enum with an open `GovernanceModelId` + `GovernancePolicy`
+registry in `octo-coordinator-types`. Against this mission's scope items:
+
+- **Item 2 (correct `octo-coordinator-types` to the canonical values)** — done.
+  The enum is gone; the canonical ids are `GovernanceModelId` constants carrying
+  RFC-0855 §11.1's values.
+- **Item 5 (collapse the two types)** — **still open, and now better
+  characterised.** The election substrate no longer defines a closed enum at all,
+  so the remaining divergence is that `octo-governance-core` still defines its
+  own `#[non_exhaustive]` enum for the same concept. The discriminants agree, so
+  the wire divergence this mission described is closed; two Rust types remain.
+
+Two facts found while doing it, which change the cost of item 5:
+
+1. `octo-governance-core` derives serde only, while `ElectionTally` is Borsh. A
+   shared type needs a manual Borsh impl, not a derive.
+2. **`octo-network/src/mon/quadratic.rs` is a third election path** — a
+   quadratic-voting election that matches **exhaustively** on the closed enum
+   (`GovernanceModel::Centralized => None`, and so on). Collapsing the enum onto
+   an open id forces that file to resolve models through a registry and fail
+   closed on an unknown one. That is the correct outcome, and it is a real change
+   to a second election implementation rather than a type swap.
+
+So item 5 is not "delete one duplicate". It is "convert `octo-governance-core`'s
+enum to an open id, give it a Borsh impl, and port `mon/quadratic.rs` onto a
+registry". That remains an RFC-0855 / RFC-0013 amendment, as this mission
+already says.

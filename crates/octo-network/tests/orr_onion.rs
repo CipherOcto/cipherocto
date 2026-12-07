@@ -1595,17 +1595,17 @@ fn the_protocol_bound_on_the_envelope_follows_the_hop_count() {
     assert_eq!(types::max_envelope_len(1), 320 + 370 + 65_536);
 }
 
-/// §10.2's age rule is **per route**: one route's high-water mark must not
-/// evict another route's entries, because the freshness witness is a
-/// per-route counter and witnesses from different routes are not
-/// comparable.
+/// §10.2's eviction is **insertion order, oldest first**. With the high-water
+/// mark removed there is no per-route age rule: a mark advanced from an
+/// envelope's witness was attacker-controlled state, so keeping one let a
+/// single forged envelope evict a route's entries and kill it. Eviction is
+/// therefore purely insertion-ordered, which is also the rule the
+/// destination's duplicate set already uses.
 #[test]
 fn the_age_eviction_is_per_route() {
-    let window = 1u64;
-    let mut state = RelayReplayState::new(window);
+    let mut state = RelayReplayState::new(1);
 
     let route_a = [0xAA; 32];
-    let route_b = [0xBB; 32];
     let route_c = [0xCC; 32];
 
     // Route A's oldest entry, and a newer one.
@@ -1614,12 +1614,7 @@ fn the_age_eviction_is_per_route() {
     let a_new = session::replay_key(&route_a, &[0x02; 32], 0);
     state.record(&route_a, 0, 5, a_new);
 
-    // Route B's only entry, whose route mark stays at zero.
-    let b_only = session::replay_key(&route_b, &[0x03; 32], 0);
-    state.record(&route_b, 0, 0, b_only);
-
-    // Fill the cache, then insert once more: the age eviction runs when the
-    // cache is already at its bound.
+    // Fill the cache, then insert once more: eviction runs at the bound.
     while state.cache_len() < session::MAX_REPLAY_CACHE_ENTRIES {
         let key = session::replay_key(&route_c, &[0x04; 32], 0);
         state.record(&route_c, 0, 0, key);
@@ -1629,16 +1624,13 @@ fn the_age_eviction_is_per_route() {
 
     assert!(
         !state.is_known(&a_old),
-        "route A's aged entry MUST be evicted"
+        "the oldest inserted entry MUST be evicted"
     );
     assert!(
         state.is_known(&a_new),
-        "route A's entry inside the window MUST survive"
+        "a more recently inserted entry MUST survive"
     );
-    assert!(
-        state.is_known(&b_only),
-        "route B's entry MUST NOT be evicted by route A's mark"
-    );
+    assert_eq!(state.cache_len(), session::MAX_REPLAY_CACHE_ENTRIES);
 }
 
 /// §10.2's second rule evicts in **insertion order, oldest first**. The

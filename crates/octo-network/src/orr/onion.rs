@@ -639,13 +639,15 @@ pub fn peel(
     }
     let hop_index = record.hop_index;
 
-    // Step 6: the replay checks, both before any decryption.
-    if state.is_freshness_replay(&header.route_id, hop_index, header.freshness_witness) {
-        return Err(OrrError::ReplayDetected {
-            route_id: header.route_id,
-            sequence: header.freshness_witness,
-        });
-    }
+    // Step 6: the replay check, before any decryption.
+    //
+    // There is no freshness high-water mark to check. A mark advanced from an
+    // envelope's `freshness_witness` is attacker-controlled state, because an
+    // outsider holding this relay's published static public key can mint a
+    // layer that verifies and opens under a victim's route id with a witness
+    // of their choosing — so one forged envelope at `u64::MAX` killed the
+    // route here for its epoch. The replay cache is the whole of replay
+    // protection. See §Mark Poisoning Survives the Keyed Message Id.
     let replay_key = session::replay_key(&header.route_id, &header.message_id, hop_index);
     if state.is_known(&replay_key) {
         return Err(OrrError::ReplayDetected {

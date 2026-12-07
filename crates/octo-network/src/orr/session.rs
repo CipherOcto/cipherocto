@@ -573,24 +573,34 @@ impl RelayReplayState {
         self.index.contains(replay_key)
     }
 
-    /// Record an opened envelope: insert the replay key and advance the
-    /// mark.
+    /// Record an opened envelope: insert the replay key.
     ///
     /// This runs **only** after the hop MAC has verified and the layer has
     /// opened.
+    ///
+    /// **The high-water mark is deliberately not advanced.** An outsider who
+    /// holds a relay's published static X25519 public key can mint a layer
+    /// that verifies *and* opens under a victim's `route_id`, carrying a
+    /// `freshness_witness` of their choosing, so a mark advanced from an
+    /// envelope's witness is attacker-controlled state: one forged envelope
+    /// with `witness = u64::MAX` made every later legitimate witness a replay
+    /// and killed the route at this relay for its epoch. The replay cache
+    /// below is the whole of replay protection, and the mark gave it no
+    /// security property the cache lacks — only an early staleness rejection
+    /// and an age-eviction policy, in exchange for an unauthenticated
+    /// permanent denial of service. See §Mark Poisoning Survives the Keyed
+    /// Message Id, which records the closure.
+    ///
+    /// `hop_index` is retained for the call sites that pass it; the cache is
+    /// keyed by `replay_key`, which already binds it.
     pub fn record(
         &mut self,
         route_id: &[u8; 32],
-        hop_index: u16,
+        _hop_index: u16,
         witness: u64,
         replay_key: [u8; 32],
     ) {
         self.insert_replay_key(replay_key, route_id, witness);
-        let entry = (*route_id, hop_index);
-        let mark = self.marks.entry(entry).or_insert(0);
-        if witness > *mark {
-            *mark = witness;
-        }
         self.touch_route(route_id);
         self.evict_marks();
     }
@@ -923,20 +933,46 @@ mod replay_tests {
         assert!(!state.is_freshness_replay(&route(1), 0, 0));
     }
 
+    /// The mark is never advanced, so no witness is ever a freshness replay —
+    /// which is what closes mark poisoning. A relay must hold **no**
+    /// attacker-influenced per-route monotonic state: an outsider who mints a
+    /// verifying layer under a victim's route id would otherwise set the mark
+    /// to `u64::MAX` and kill the route for its epoch.
     #[test]
-    fn a_witness_at_or_below_the_mark_is_a_replay() {
+    fn a_minted_witness_cannot_poison_a_route() {
         let mut state = RelayReplayState::default();
-        state.record(&route(1), 0, 5, [9u8; 32]);
-        assert!(state.is_freshness_replay(&route(1), 0, 5));
-        assert!(state.is_freshness_replay(&route(1), 0, 3));
-        assert!(!state.is_freshness_replay(&route(1), 0, 6));
+        // An attacker's forged envelope: an arbitrary witness, under a route id
+        // it learned off the wire, with a message id of its own choosing.
+        state.record(&route(1), 0, u64::MAX, [9u8; 32]);
+
+        assert_eq!(
+            state.high_water_mark(&route(1), 0),
+            None,
+            "no envelope may advance a high-water mark"
+        );
+        // Every legitimate witness still opens, including the lowest.
+        assert!(!state.is_freshness_replay(&route(1), 0, 0));
+        assert!(!state.is_freshness_replay(&route(1), 0, 5));
+        assert!(!state.is_freshness_replay(&route(1), 0, u64::MAX - 1));
+    }
+
+    /// The replay cache is the whole of replay protection: an exact repeat is
+    /// refused, and a distinct message id is not.
+    #[test]
+    fn the_cache_is_the_replay_protection() {
+        let mut state = RelayReplayState::default();
+        let key = [9u8; 32];
+        state.record(&route(1), 0, 5, key);
+        assert!(state.is_known(&key));
+        assert!(!state.is_known(&[8u8; 32]));
     }
 
     #[test]
-    fn the_mark_is_per_hop() {
-        let mut state = RelayReplayState::default();
-        state.record(&route(1), 0, 5, [9u8; 32]);
-        assert!(!state.is_freshness_replay(&route(1), 1, 5));
+    fn the_replay_key_binds_the_hop_index() {
+        // The cache, not a per-hop mark, is what makes a hop's state its own.
+        let a = replay_key(&route(1), &[7u8; 32], 0);
+        let b = replay_key(&route(1), &[7u8; 32], 1);
+        assert_ne!(a, b, "one route's two hops MUST NOT share a replay key");
     }
 
     #[test]

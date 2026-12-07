@@ -14,6 +14,22 @@ metadata:
 
 ## Status
 
+**Superseded — closed 2026-12-06 by RFC-0858 v1.98.0.** This mission asked for the
+v1.95.0 mark bound to be implemented. **v1.98.0 removed the high-water mark
+entirely**, so there is no mark to bound and no bound to implement. The
+mark-poisoning CRITICAL is closed, and this mission's ACs are moot.
+
+The reasoning that led here is preserved because it is the record of why the
+bound was not enough: AC2's first-envelope gap (a fresh route's mark could
+still be set to `u64::MAX`, because `is_freshness_replay` returns `false` when
+no mark exists and `mark + ORR_REPLAY_WINDOW` has no defined value there) is
+exactly what made a bound on poisonable state insufficient. v1.98.0 removes the
+state instead. See §Mark Poisoning Closed by Removing the High-Water Mark.
+
+The original Status follows, as the record of the mission as opened.
+
+---
+
 Open. RFC-0858 v1.95.0 specifies a normative mark bound in §10.2. **It is
 not implemented.** The defect this mission closes is the gap between an
 Accepted RFC's normative rule and the code that is supposed to carry it.

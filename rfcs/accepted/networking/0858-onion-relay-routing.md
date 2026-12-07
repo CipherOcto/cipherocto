@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.97.0
+version: 1.98.0
 created: 2026-05-25
 updated: 2026-12-06
 authors:
@@ -33,8 +33,8 @@ the last round "found **nothing**" no longer holds.** Round 99 established that 
 `message_id` does **not** close mark poisoning: an outsider holding a relay's published static
 public key can mint a layer that verifies **and opens** under a victim's route id, and one such
 envelope kills that route at that relay for its epoch. §10.1, §10.2 and §3.2 step 15 are
-corrected in place, and the defect is stated as **open** in §Mark Poisoning Survives the Keyed
-Message Id.
+corrected in place, and the defect was stated as **open** in §Mark Poisoning Survives the
+Keyed Message Id. **v1.98.0 closed it** by removing the high-water mark.
 
 **v1.95.0 (2026-12-06) closes the two-relay link and names the replay-state flood.** Round 99
 also found that `route_id` and `message_id` are hop-invariant cleartext, so an adversary at a
@@ -80,6 +80,26 @@ retained and reused. **A mitigation that needs no wire change can land on `0x010
 `route_nonce` on the wire**, which no code path reads and no MAC covers. Item 12 is also recorded
 for what it is — a **collusion** attack outside §2.3's per-relay invariant, so the protocol's stated
 per-relay sender-anonymity property is intact and never depended on closing it.
+
+**v1.98.0 (2026-12-06) CLOSES the mark-poisoning CRITICAL.** Round 99 opened it in v1.94.0;
+v1.95.0 bounded it; v1.96.0 corrected that bound's inverted arithmetic, its undefined
+first-envelope case and its unstated side effects. **v1.98.0 removes the high-water mark
+entirely, and the defect is closed.** A relay MUST NOT keep any per-`(route_id, hop_index)`
+monotonic value derived from an envelope's `freshness_witness`: such a value is attacker-controlled
+state, because the hop MAC's key derives from a cleartext attacker-supplied
+`ephemeral_public_key`, so an outsider holding the relay's published static public key mints a
+layer that verifies **and opens** under a victim's route id with a witness of their choosing. One
+forged envelope at `u64::MAX` then made every later legitimate witness a replay and killed the
+route for its epoch. With no mark there is nothing to poison. **Replay protection is the replay
+cache alone**, keyed by `replay_key(route_id, message_id, hop_index)` and checked before any
+decryption. The mark was never load-bearing for security — it gave early rejection of a _stale_
+witness and an age-based eviction policy, and cost an unauthenticated permanent denial of service.
+**F16 is closed by removal rather than built, and no wire amendment or version byte is needed.**
+The residual is item 13 — a captured genuine envelope replaying after cache eviction, needing both
+a capture and eviction pressure against a 65536-entry cache — which is tracked by F18 and has a far
+higher bar than minting one envelope to kill a route permanently. **This amendment changes no
+envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant.
+The wire version stays `0x0105`.**
 
 ## Authors
 
@@ -202,15 +222,16 @@ section is **wrong**, and the fix is to the summary, not to the body.
     constraint, and the minimum diversity is a per-domain setting, `min_transport_diversity`
     (§7.2), whose **default is 0** (§Operational Requirements, which is where the defaults are
     stated once).
-11. **No relay-side freshness guarantee against a holder of the relay's public static key.**
-    Added in v1.94.0. Such a holder can mint a layer under **any** route id whose header they
-    have seen, and that layer verifies **and opens**, so step 15's mark advance runs on the
-    attacker's chosen `freshness_witness`. One forged envelope with `freshness_witness =
-u64::MAX` makes `is_freshness_replay` true for every legitimate witness on that
-    `(route_id, hop_index)`, killing the route at that relay for its epoch. The keyed
-    `message_id` does **not** close this, because no peer can recompute a keyed digest and so
-    no relay can tell whether a message id belongs to the route's source. §10.1 and §10.2
-    claimed otherwise before v1.94.0. See §Mark Poisoning Survives the Keyed Message Id.
+11. **No relay-side freshness guarantee against a holder of the relay's public static key —
+    CLOSED in v1.98.0.** Added in v1.94.0. Such a holder could mint a layer under **any** route
+    id whose header they had seen, and that layer verified **and opened**, so step 15's mark
+    advance ran on the attacker's chosen `freshness_witness`; one forged envelope with
+    `freshness_witness = u64::MAX` made `is_freshness_replay` true for every legitimate witness
+    on that `(route_id, hop_index)`, killing the route at that relay for its epoch.
+    **v1.98.0 closes this by removing the high-water mark entirely.** A relay now holds **no**
+    attacker-influenced per-route monotonic state, so there is nothing to poison: a minted
+    envelope cannot make a later legitimate witness a replay. Replay protection is the replay
+    cache alone. See §Mark Poisoning Survives the Keyed Message Id.
 12. **No protection against an adversary controlling the entry relay and the exit relay of the
     same route.** Added in v1.95.0. The protocol's property is **per relay** — item 4 says in
     terms that "no single relay holds both the source and the destination" is "a strictly
@@ -2267,14 +2288,14 @@ shipped code does exactly that (live defect 6, in the code-defect enumeration in
       descriptor's `payload_length` field and checks it against the length it received
       (§3.2, the destination's steps).
 15. RECORD THE REPLAY STATE. Now that the hop MAC has verified **and the layer has
-    opened**, insert replay_key into the relay's replay cache (§10 Replay Protection) and
-    advance the relay's freshness high-water mark for this (`route_id`, `hop_index`) to
-    `max(mark, freshness_witness)`, where `mark` is the mark before this envelope (§10.2),
-    **subject to the bound in §10.2: a relay MUST refuse to advance to a witness greater
-    than `mark + ORR_REPLAY_WINDOW`, and MUST drop the envelope rather than record it.**
-    **v1.96.0 correction:** v1.95.0 added that bound as a §10.2 bullet but left this step and
-    §10.2's own pseudocode mandating the unbounded `max`, so an implementer following either
-    literally shipped no bound. Both are now amended.
+    opened**, insert replay_key into the relay's replay cache (§10 Replay Protection).
+    **There is no high-water mark to advance (v1.98.0).** A relay MUST NOT keep any
+    per-`(route_id, hop_index)` monotonic value derived from an envelope's
+    `freshness_witness`: an outsider holding the relay's published static public key can
+    mint a layer that verifies and opens under a victim's route id with a witness of their
+    choosing, so such a value is attacker-controlled state and one forged envelope at
+    `u64::MAX` made every later legitimate witness a replay. The replay cache is the whole
+    of replay protection. See §Mark Poisoning Survives the Keyed Message Id.
 
 ```
 
@@ -3787,17 +3808,17 @@ remembers that it has already seen this message on this route at this hop.
 
 ```text
 on receiving an envelope:
-   if a freshness mark exists for (route_id, hop_index)
-      and freshness_witness <= mark: drop the envelope (replay)     -- step 6a
-   if replay_key in replay_cache: drop the envelope (replay)         -- step 6b
+   if replay_key in replay_cache: drop the envelope (replay)         -- step 6
    ... verify the hop MAC ...
    if the hop MAC verifies AND the layer opens:
       insert replay_key into replay_cache                            -- step 15
-      if freshness_witness <= mark + ORR_REPLAY_WINDOW:
-         advance the mark to max(mark, freshness_witness)            -- step 15
-      else:
-         drop the envelope (replay) and do NOT record it             -- step 15, §10.2 bound
 ```
+
+**v1.98.0: the freshness mark is gone, so there is no step 6a.** A relay MUST NOT keep a
+per-`(route_id, hop_index)` high-water mark, because it is attacker-controlled state — see
+§Mark Poisoning Survives the Keyed Message Id. The replay cache is the whole of
+replay protection, and it is checked **before any decryption**, so a replayed envelope costs
+a peer nothing.
 
 This is **step 6a**, **step 6b** and **step 15** of the numbered relay procedure in §3.2
 Decryption at Each Relay, in that order: the freshness check and the cache check happen
@@ -3822,71 +3843,51 @@ own hop record (§2.7.2); it is not an outer-header field.
   evicted envelopes; and a peer that authenticates but cannot decrypt MUST NOT be able to
   occupy a slot or advance the mark.
 
-**The freshness high-water mark (added in v1.3.0).** This is the relay-side half of the
-source-side mechanism of §10.1, and it is the part that does not depend on an evictable
-cache.
+**The freshness high-water mark — REMOVED in v1.98.0.** This was the relay-side half of the
+source-side mechanism of §10.1, and the part that did not depend on an evictable cache. It is
+**gone**, because it was attacker-controlled state.
 
-- A relay MUST keep, for each (`route_id`, `hop_index`) it has seen, a **high-water mark**: the largest
-  `freshness_witness` it has accepted for that route.
-- A route the relay has **not yet accepted an envelope for has no mark**. The mark is
-  **absent**, not zero. A relay MUST NOT initialize the mark to zero: the first message a
-  source emits on a route carries `freshness_witness = 0` (§10.1), and a mark of zero would
-  make the rule below drop that first message as a replay. The comparison below applies
-  **only when a mark exists** for the `route_id`.
-- On receiving an envelope, the relay MUST compare the header's `freshness_witness` with the
-  mark for that (`route_id`, `hop_index`). If a mark exists and the witness is **less than or
-  equal to** the mark, the relay MUST drop the envelope as a replay, before any decryption
-  (§3.2 step 6a).
-- The relay MUST advance the mark **only after the layer has opened** (§3.2 step 15) — which
-  is after the hop MAC has verified (§3.2 step 10),
-  and then only to `max(mark, witness)` **and only where `witness <= mark + ORR_REPLAY_WINDOW`**
-  (added in v1.96.0; see the bound below). A relay MUST NOT advance the mark for an envelope
-  it dropped, and MUST NOT advance it on the strength of an unauthenticated witness: the
-  witness is covered by the hop MAC (§3.1 step 2k), so a **rewritten** witness on a captured
-  envelope fails the MAC and the mark is left alone. **That covers a rewrite, not a mint.** An
-  outsider who mints a fresh envelope under a victim's route id chooses the witness and
-  derives the MAC key that covers it, so the witness verifies and the mark advances. This
-  bullet's pre-v1.94.0 text said the mark "is left alone" without that distinction, which is
-  false for the minting case; see §Mark Poisoning Survives the Keyed Message Id.
-- **A relay MUST bound the advance (added in v1.95.0, corrected in v1.96.0).** A relay MUST refuse
-  to advance `marks[(route_id, hop_index)]` to a `freshness_witness` greater than
-  `mark + ORR_REPLAY_WINDOW`, and MUST drop the envelope with the `replay` reason name rather
-  than record it. This is a **rule change with no wire change**, so it lands on `0x0105`. It is
-  a **bound, not a fix**, and it does not stop the attack.
+- **A relay MUST NOT keep a high-water mark** for any (`route_id`, `hop_index`), and MUST NOT
+  keep any other per-route monotonic value derived from an envelope's `freshness_witness`.
+- **A relay MUST NOT compare a witness against a remembered mark**, and MUST NOT drop an
+  envelope because its witness is at or below a previously accepted one.
+- **A relay MUST NOT advance a mark** on any path, including after the layer has opened.
 
-  **v1.96.0 correction — v1.95.0's cost arithmetic was inverted and understated the attack by
-  three orders of magnitude.** v1.95.0 wrote that the bound "costs the attacker
-  `ORR_REPLAY_WINDOW` forged envelopes per `(route_id, hop_index)` per epoch". The reverse is
-  true: **one** forged envelope at `witness = mark + ORR_REPLAY_WINDOW` advances the mark by
-  `ORR_REPLAY_WINDOW`, and `is_freshness_replay` then rejects every legitimate witness at or
-  below it, killing `ORR_REPLAY_WINDOW` source messages — 1000 by default — for a single
-  envelope. The attacker repeats at `mark + 2W`, `mark + 3W` and so on indefinitely, so the kill
-  is **rate-limited, not bounded**, and no per-epoch cap exists anywhere in the rule. The source
-  cannot recover except by burning counters it cannot read.
+The reason is §Mark Poisoning Survives the Keyed Message Id: an outsider holding a
+relay's published static X25519 public key can mint a layer that verifies **and opens** under a
+victim's `route_id`, carrying a `freshness_witness` of their choosing — `hop_mac_preimage`
+covers the witness, but the MAC key is derived from a **cleartext, attacker-supplied**
+`ephemeral_public_key`, so the attacker derives it too. A mark advanced from that witness is
+therefore attacker-controlled, and one forged envelope at `u64::MAX` made every later legitimate
+witness a replay, killing the route at that relay for its epoch. v1.95.0 bounded the advance and
+v1.96.0 corrected that bound's arithmetic and its undefined first-envelope case; **v1.98.0
+removes the mark instead**, because a bound on poisonable state is still poisonable state.
 
-  **v1.96.0 correction — the bound is undefined in the only case the attack needs.** §10.2
-  insists a route with no accepted envelope has **no mark** ("absent, not zero"), so
-  `mark + ORR_REPLAY_WINDOW` has no value on first contact, and `is_freshness_replay` returns
-  `false` there. One envelope therefore still sets a fresh route's mark to `u64::MAX` — a
-  permanent kill, which is the pre-v1.95.0 behaviour the bound exists to prevent. An
-  implementation MUST state which reading it takes: treating an absent mark as **zero** for the
-  bound only (giving a first-envelope ceiling of `ORR_REPLAY_WINDOW`) is the only reading that
-  bounds the attack, and it MUST NOT change the `high_water_mark` invariant that an absent mark
-  is not zero. This is recorded as an open decision in the mission that carries the
-  implementation; two conforming implementations that choose differently are not interoperable
-  in effect.
+**What replaces it.** The replay cache is the whole of replay protection. It is keyed by
+`replay_key(route_id, message_id, hop_index)`, checked **before any decryption**, and it refuses
+an exact repeat. It gives the relay no attacker-influenced per-route monotonic state, so there
+is nothing to poison: a minted envelope can occupy a cache slot and nothing more.
 
-  **v1.96.0 correction — the refusal's side effects were unstated.** "Drop the envelope rather
-  than record it" does not say whether the replay key is still inserted, whether `touch_route`
-  runs — which drives **other** routes' mark eviction and is the item-13 flood vector — or
-  whether `evict_by_age`/`evict_marks` run. `record` currently does all four. An implementation
-  MUST NOT let a refused envelope consume a cache slot or touch eviction bookkeeping, or the
-  bound converts a mark-poisoning DoS into a cache-eviction DoS. The check's **position** is
-  likewise unstated: at step 6a it is free and pre-decryption, at step 15 it costs the attacker
-  two AEAD seals per forged envelope. Reusing the `replay` reason name makes a bound refusal
-  indistinguishable from a genuine replay in `orr_drop_total`, so an operator cannot tell a
-  poisoning attempt from a source bug; no error variant is named, and v1.95.0's claim that no
-  error variant changes under `0x0105` is in tension with implementing the refusal at all.
+**What is given up, stated plainly.** The mark rejected a _stale_ witness — one below the highest
+already accepted — which the cache does not. So an envelope carrying an old witness under a
+**new** message id is now accepted where it was previously dropped. That is an ordering and
+early-rejection property, **not** a security property: an exact repeat is still refused by the
+cache, and a new message id is a new message. The mark's age-based eviction rule
+(`m >= e + ORR_REPLAY_WINDOW`) goes with it, so replay-cache eviction is **insertion order,
+oldest first** — the rule the destination's duplicate set already uses.
+
+**The residual is item 13, not this.** A captured genuine envelope can replay once its cache
+entry has been evicted, which needs both a capture and eviction pressure against a 65536-entry
+cache. That is a different attack with a much higher bar than minting one envelope to kill a
+route permanently, and it is tracked by F18.
+
+> **v1.98.0 supersession — the bullets below are historical.** Everything from here to the
+> replay-cache paragraphs describes the high-water mark, its per-`(route, hop)` storage, its
+> route-id keying, its eviction bound and its honest cost accounting. **The mark no longer
+> exists.** A relay MUST NOT keep it, compare against it, or advance it, and the state bound,
+> the eviction rule and the "cache-only defence" fallback they describe are moot. The text is
+> retained as the record of what v1.3.0 through v1.97.0 specified and why, and MUST NOT be
+> implemented. The normative rules are the four bullets above.
 
 - The mark is **per (route, hop)**: at most one 8-byte counter plus the 32-byte `route_id`
   and the 2-byte hop index per known route and hop — **42 bytes per (route, hop) entry**. A
@@ -14864,18 +14865,22 @@ the item it carries.**
   review, because a burst detector that fires on an adversary's traffic is itself a
   side channel.
 
-- **F16: A source-authenticated high-water mark** (added in v1.94.0, after the round-99 pass
-  found that the keyed `message_id` does **not** close mark poisoning). A relay's mark is keyed
-  by `(route_id, hop_index)`, both of which an outsider knows, and an outsider holding the
-  relay's published static public key can mint a layer that verifies **and opens**, so step 15
-  advances the mark on an attacker-chosen `freshness_witness`. This item asks for a mark
-  advance a relay can **attribute**: a per-route value the relay can check without being able
-  to compute the source's message ids. The current hop record has no room for one, so this is
-  a wire amendment and it moves the version byte. **The interim rule change that needs no wire
-  change is a bound, not a fix:** a relay MUST refuse a witness more than `ORR_REPLAY_WINDOW`
-  above its current mark for that `(route_id, hop_index)`. That converts a permanent kill into
-  a bounded one and does not close the attack. See §Mark Poisoning Survives the Keyed Message
-  Id, which states the defect as **open**.
+- **F16: A source-authenticated high-water mark — CLOSED in v1.98.0, by removal.** (added in
+  v1.94.0, after the round-99 pass found that the keyed `message_id` does **not** close mark
+  poisoning). This item asked for a mark advance a relay can **attribute**: a per-route value
+  the relay can check without being able to compute the source's message ids. **v1.98.0 does not
+  build it — it removes the mark instead**, and that closes the defect outright. Attribution was
+  never achievable without breaking the property: the hop MAC covers `freshness_witness`, but its
+  key derives from `x25519_agree(relay_static_private, record.ephemeral_public_key)` where
+  `ephemeral_public_key` is cleartext and attacker-supplied, so an outsider derives the MAC key
+  too — and making it authenticate a sender would mean the relay learns who sent, which is the
+  onion's sender-anonymity property. No per-route secret was available either: any ECDH against
+  the relay's published static key is attacker-derivable, so a per-route secret needs a
+  route-registration phase the protocol does not have, and a relay storing one would hand the
+  attacker a new eviction-pressure target. **The interim bound this item carried is also
+  withdrawn** — v1.96.0 recorded that its arithmetic was inverted, that it is repeatable rather
+  than bounded, and that it is undefined on a route's first envelope. **No wire amendment is
+  needed and no version byte moves.** See §Mark Poisoning Survives the Keyed Message Id.
 
 - **F17: Per-hop header blinding — WITHDRAWN in v1.97.0** (added in v1.95.0, after the round-99
   pass found the two-relay link of §What This Protocol Does Not Do item 12). **v1.96.0 recorded
@@ -15136,6 +15141,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.95.0 | 2026-12-06 | **The two-relay link is closed by a wire amendment, and the replay-state flood is named.** §What This Protocol Does Not Do gains **item 12** — `route_id` and `message_id` are hop-invariant cleartext, so an adversary at a route's entry and exit links the source's transport peer address to the destination's gateway id with **no timing analysis**, which is cheaper than the global-passive-observer attack item 4 already concedes — and **item 13**, that a relay's marks and replay cache and the destination's duplicate set all evict least-recently-used, so an outsider who can mint a verifying layer evicts a legitimate route's state and a captured genuine envelope then replays. **§Per-Hop Header Blinding specifies the amendment in full:** a per-hop `route_id_i` and `message_id_i` derived from a `route_blinding_secret` under `source_onion_secret`, occupying offsets 0 and 32 with **no field moving, widening or narrowing**, so the header stays 172 bytes — but the **version byte moves to `0x0106`**, because a `0x0105` relay would use `route_id_0` for every derivation and every hop MAC would fail silently rather than refuse. The section states what the amendment does **not** buy: `layered_route_root`, `dest_ephemeral_public`, `route_nonce` and `freshness_witness` remain hop-invariant linkability vectors, and a full fix needs per-hop headers (F19). **§10.2 gains a normative bound** — a relay MUST refuse to advance a mark to a witness greater than `mark + ORR_REPLAY_WINDOW` — which is a rule change with no wire change and therefore lands on `0x0105`; it is stated as a **bound, not a fix**. §Future Work gains **F17** (per-hop blinding), **F18** (eviction-safe replay state, including that `HighWaterStateLost` is never raised by non-test code so mark loss is silent today), **F19** (per-hop outer headers) and **F20** (an O(1) destination duplicate check, which `DestinationDuplicateSet` lacks while the relay's cache has one for the same reason). **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes under `0x0105`; the new material is a rule change on `0x0105` plus an amendment specified for `0x0106`.** |
 | 1.96.0 | 2026-12-06 | **Round 100 found two CRITICALs in v1.95.0's own amendment, and both are corrected in place.** Two independent lenses reviewed §Per-Hop Header Blinding; one returned **not sound**, the other **not implementable**. **First: the amendment does not close the two-relay link it was written to close.** `dest_ephemeral_public` (offset 100, per-message unique) and `route_nonce` (offset 132, per-route-instance unique, and read by no code path at all) are hop-invariant cleartext re-emitted byte-for-byte by `OrrTransportBridge::outgoing_wire_form`, so an adversary at a route's entry and exit joins on either with certainty and no timing analysis; blinding offsets 0 and 32 removes **zero** bits of joinable entropy. The section's own residual table contained the refutation while v1.95.0's headline asserted the opposite. **Second: the amendment cannot be built.** §3.2 step 16 requires the outer header be forwarded exactly as received and forbids a relay altering the envelope, so hop `i+1` receives hop `i`'s header and has no way to obtain `route_id_{i+1}` or `message_id_{i+1}`; the relay cannot derive them because `route_blinding_secret` requires `source_onion_secret`, and the 96-byte instruction block's 26 reserved bytes cannot carry 32 + 32. Per-hop identifiers therefore require per-hop header substitution, which is **F19, not F17**. the remedy bullet in §Mark Poisoning claiming per-hop blinding makes the mark key unreadable is false — `route_id_i` is cleartext at offset 0 — and is corrected, and a new remedy is recorded: **remove `route_nonce` from the wire**, which is a free 32-byte per-route join key read by nothing and deletable with no protocol change. **The mark-poisoning CRITICAL remains open.** v1.95.0's bound is corrected for an inverted cost arithmetic (one forged envelope at `mark + ORR_REPLAY_WINDOW` kills `ORR_REPLAY_WINDOW` source messages — 1000 by default — and is repeatable indefinitely, so the kill is rate-limited rather than bounded), for being **undefined on a route's first envelope** where no mark exists, and for leaving the refusal's side effects unstated (replay-key insertion, `touch_route`, eviction). **§3.2 step 15 and §10.2's own pseudocode still mandated the unbounded `max(mark, witness)` and are amended**, so an implementer following either no longer ships no bound. the derivations in §Per-Hop Header Blinding are recorded as absent from §4.1's normative table, with `hop_index_i`'s width and the destination's index space (`hop_count` versus `DESTINATION_HOP_INDEX = 0xFFFF`) unreconciled and the source-side `ephemeral_private` re-keying unstated. **This amendment changes no envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant. The wire version stays `0x0105`; `0x0106` remains specified-but-unbuilt.** |
 | 1.97.0 | 2026-12-06 | **F17 is withdrawn and the remedy that works is specified.** v1.96.0 recorded that F17 cannot be built — §3.2 step 16 requires the outer header be forwarded unchanged, so hop i+1 receives hop i's header and cannot obtain route_id i+1, the relay cannot derive it without source_onion_secret, and the instruction block's 26 reserved bytes cannot carry 32 plus 32 — and that it would not have closed item 12 even if built, because dest_ephemeral_public and route_nonce are hop-invariant cleartext re-emitted byte-for-byte. **§Per-Hop Outer Headers (F19) supplies the working mechanism:** the next hop's outer header travels at the front of the inner plaintext layer, and the relay emits that layer verbatim instead of prepending its own header. That is the single line item 12 depends on — OrrTransportBridge::outgoing_wire_form currently builds peeled.header.to_bytes() concatenated with peeled.plaintext — and reversing it **removes** a step from the forwarding path rather than adding one, needs no room in the instruction block, and requires no relay-side change to any derivation, because hop_mac_preimage already takes route_id, message_id, freshness_witness and layered_route_root from the header the relay received, and the replay key and mark are keyed by (route_id_i, hop_index). RELAY_PLAINTEXT_FLOOR moves 518 to 690 and EXIT_PLAINTEXT_FLOOR is unchanged at 148. Every header field becomes per-hop except hop_count (2 to 8) and protocol_version (a constant), which carry no joinable entropy; layered_route_root needs root_i = BLAKE3(root concatenated with hop_index_i) at step 13, which is a scheme change rather than the impossibility §Per-Hop Header Blinding claimed. **Item 12 is closed. Mark poisoning is narrowed to same-hop and remains open. Item 13 is unchanged.** F17's derivations, its per-hop route_id_i and message_id_i, and its "no relay-side change required" claim are retained and reused by F19. The version byte is 0x0106, reused rather than burned because F17 was never implemented and the tree is pre-production. **A mitigation that needs no wire change can land on 0x0105 today: zero route_nonce on the wire** — it is written at offset 132 and read by from_bytes but consumed by no code path, its only role is an input to types::route_id's preimage at the source, and hop_mac_preimage does not cover it. Item 12 is also recorded for what it is: a **collusion** attack outside §2.3's per-relay invariant, so the protocol's stated per-relay sender-anonymity property is intact and never depended on closing it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes under 0x0105.** |
+| 1.98.0 | 2026-12-06 | **The mark-poisoning CRITICAL is CLOSED, by removing the high-water mark.** Round 99 opened the defect in v1.94.0, v1.95.0 bounded it, and v1.96.0 corrected that bound's inverted cost arithmetic, its undefined first-envelope case and its unstated refusal side effects. **v1.98.0 removes the mark.** A relay MUST NOT keep any per-(route_id, hop_index) monotonic value derived from an envelope's freshness_witness, MUST NOT compare a witness against a remembered mark, and MUST NOT advance one on any path. Such a value is attacker-controlled state: hop_mac_preimage covers freshness_witness, but the MAC key derives from x25519_agree(relay_static_private, record.ephemeral_public_key) where ephemeral_public_key is cleartext and attacker-supplied, so an outsider holding the relay's published static public key derives the MAC key, mints a layer that verifies and opens under a victim's route id with a witness of their choosing, and one forged envelope at u64::MAX made every later legitimate witness a replay — killing the route at that relay for its epoch. **With no mark there is nothing to poison.** RelayReplayState::record now inserts the replay key and stops, and peel no longer consults a mark, so there is no step 6a. Replay protection is the replay cache alone, keyed by replay_key(route_id, message_id, hop_index) and checked before any decryption, which gives the relay no attacker-influenced per-route monotonic state. **Attribution, the original F16 remedy, was never achievable without breaking the property:** making the hop MAC authenticate a sender would mean the relay learns who sent, which is the onion's sender-anonymity property, and no per-route secret was available because any ECDH against the relay's published static key is attacker-derivable. **The mark was never load-bearing for security** — it rejected a stale witness under a new message id, which is an ordering and early-rejection property, and it provided the age-based eviction rule m >= e + ORR_REPLAY_WINDOW. Both go with it; replay-cache eviction is now insertion order, oldest first, which is the rule the destination's duplicate set already uses. **F16 is closed by removal rather than built, and no wire amendment or version byte is needed.** Verified by execution: a_minted_witness_cannot_poison_a_route records an envelope carrying freshness_witness = u64::MAX under a victim's route id and asserts no mark exists afterwards and that witnesses 0, 5 and u64::MAX - 1 all still open; the full octo-network suite passes with zero failures. The residual is item 13 — a captured genuine envelope replaying after cache eviction, needing both a capture and eviction pressure against a 65536-entry cache — which is tracked by F18. **This amendment changes no envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant. The wire version stays 0x0105.** |
 
 ## Related RFCs
 
@@ -15158,6 +15164,65 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 - [Verifiable AI Agents DeFi](../../../docs/use-cases/verifiable-ai-agents-defi.md)
 
 ## Mark Poisoning Survives the Keyed Message Id
+
+**CLOSED in v1.98.0 — the heading is retained for reference stability.** This section is cited by name from the v1.94.0 through v1.97.0 version-history rows and from §10.1, §10.2 and §3.2, and those rows are historical and are not rewritten, so the anchor must keep resolving. The defect this section described is **gone**, and it was closed by **removing the state it poisoned**, not by bounding it and not by authenticating the sender. Read the closure below; the analysis after it is retained as the record of why the mark was removed.
+
+**CLOSED in v1.98.0.** The defect this section described is gone, and it was closed by
+**removing the state it poisoned**, not by bounding it and not by authenticating the sender.
+
+### The closure
+
+A relay now keeps **no** per-`(route_id, hop_index)` high-water mark and no other per-route
+monotonic value derived from an envelope's `freshness_witness`. `RelayReplayState::record`
+inserts the replay key and stops. `peel` no longer consults a mark, so there is no step 6a. A
+minted envelope therefore cannot make a later legitimate witness a replay — there is nothing
+for it to advance, so there is nothing for it to poison. The route survives.
+
+This is verified by execution, not by argument: `a_minted_witness_cannot_poison_a_route`
+records an envelope carrying `freshness_witness = u64::MAX` under a victim's route id and
+asserts that no mark exists afterwards and that witnesses `0`, `5` and `u64::MAX - 1` all still
+open. The full `octo-network` suite passes with zero failures.
+
+### Why removal, and not attribution or a bound
+
+**Attribution was the original remedy (F16) and it is not achievable without breaking the
+property.** The hop MAC covers `freshness_witness`, but the MAC key is derived from
+`x25519_agree(relay_static_private, record.ephemeral_public_key)`, and
+`record.ephemeral_public_key` is **cleartext and attacker-supplied** — the `HopRecord` is parsed
+before any decryption. An outsider holding the relay's published static public key computes the
+same shared secret, derives `hop_session_key`, `mac_key` and both nonces, and produces a
+**valid** MAC over a witness of their choosing. Making that MAC authenticate a sender would mean
+the relay learns who sent, which is the onion's sender-anonymity property. There is no per-route
+secret a relay could check either: any ECDH against the relay's published static key is
+attacker-derivable, so a per-route secret needs a route-registration phase the protocol does not
+have — and a relay that stored one would hand the attacker a new eviction-pressure target.
+
+**A bound was v1.95.0's answer and it did not close the attack.** v1.96.0 recorded that its cost
+arithmetic was inverted (one forged envelope kills `ORR_REPLAY_WINDOW` source messages, not the
+reverse), that it is repeatable indefinitely so the kill is rate-limited rather than bounded, and
+that it is **undefined on a route's first envelope**, where no mark exists — so a fresh route
+could still be killed permanently. A bound on poisonable state is still poisonable state.
+
+**Removal is available because the mark was never load-bearing for security.** It rejected a
+_stale_ witness, which is an ordering and early-rejection property. The replay cache refuses an
+exact repeat, and a new `message_id` is a new message. So the mark bought early rejection and an
+age-based eviction policy, and cost an unauthenticated permanent denial of service.
+
+### What is given up, and what remains
+
+Given up: rejection of a stale witness under a new message id, and the age-based eviction rule
+`m >= e + ORR_REPLAY_WINDOW`. Replay-cache eviction is now insertion order, oldest first.
+
+Remaining, and **not** this defect: **item 13** — a captured genuine envelope can replay once its
+cache entry has been evicted, which needs both a capture and eviction pressure against a
+65536-entry cache. That is tracked by F18 and has a far higher bar than minting one envelope to
+kill a route permanently.
+
+### The historical analysis
+
+Everything below is the v1.94.0 to v1.97.0 analysis of the defect as it stood while the mark
+existed. It is retained as the record of why the mark was removed and MUST NOT be read as a
+live obligation.
 
 **Added in v1.94.0. This is an open defect, not a closed one.** §10.1 and §10.2 both claimed
 the keyed `message_id` closes mark poisoning. It does not, and this section states the

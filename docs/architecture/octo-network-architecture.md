@@ -141,7 +141,7 @@ graph TD
     MON[MON<br/>RFC-0855<br/>v1.2.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
-    ORR[ORR<br/>RFC-0858<br/>v1.97.0]
+    ORR[ORR<br/>RFC-0858<br/>v1.98.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.0]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
 
@@ -193,7 +193,7 @@ graph TD
 | **MON**     | 0855 | v1.2.0  | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1  | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1  | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
-| **ORR**     | 0858 | v1.97.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
+| **ORR**     | 0858 | v1.98.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
 > **The Version column records the version each RFC stood at when this document was last
 > reconciled against it, not a promise about its current version.** The RFCs move — most
@@ -554,7 +554,7 @@ graph LR
 
 ## 11. ORR — Onion Relay Routing
 
-**RFC:** 0858 | **Version:** v1.97.0 | **Files:** 7
+**RFC:** 0858 | **Version:** v1.98.0 | **Files:** 7
 
 ### 11.1 Onion Layer Structure
 

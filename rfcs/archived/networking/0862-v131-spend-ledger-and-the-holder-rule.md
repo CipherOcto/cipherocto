@@ -2,9 +2,45 @@
 
 ## Status
 
-**Draft (2026-11-27).** Amendment to RFC-0862 (v1.3.0 / v2.0.12 line) and
-RFC-0965 (the capability extension format), and a binding amendment to
-RFC-0871's envelope authorization rule.
+**Rejected (2026-12-07). Withdrawn.** This draft was moved to
+`rfcs/archived/` after its round-1 adversarial review found its foundational
+premises false against the tree it amends. The review is recorded in
+`missions/open/rfc-0862-v131-is-written-against-a-tree-that-no-longer-exists.md`.
+
+**The substrate already answered the wallet's asks through RFC-0975 and
+RFC-0976.** A later reader must not re-derive the holder question from
+scratch: the holder is **derived** from a key the payload carries plus a
+key-holder proof, and possession is a precondition rather than a call. This
+draft's central premise — that `PaidQueryRequest` carries no holder — is
+false against the tree. The struct has seven fields, including
+`holder_public_key: Option<[u8; 32]>` and a **required** `holder_proof:
+IdentityProof`, and the handler derives the identity and verifies possession
+before touching the ledger.
+
+**What was withdrawn, and why it is not re-baselined.** Re-baselining would
+mean rewriting §3.1 to §3.4, §4, §5 and §8 against RFC-0975, RFC-0976 and
+RFC-0979. The sections are not merely stale: Rule B1 mandates a **weaker**
+authorship rule than the code already enforces, Rule B2 violates RFC-0873
+Rule F5 outright, and Rule H5's disambiguation argument is false on its own
+terms. Rewriting them against the current tree yields rules the tree already
+satisfies, which is a regression guard, not an RFC. Splitting was rejected
+for the same reason: the candidate remainder duplicates an existing deferred
+mission.
+
+**Rule H2 contradicted an Accepted RFC.** The draft's `holder_did: WireDid`
+sixth field adds a **second** holder assertion beside the existing key and
+proof, and RFC-0975 is Accepted and senior to this draft. A draft cannot
+contradict an Accepted RFC without saying so.
+
+**This withdrawal does not license** accepting any of the draft's four
+Condition 2 missions, and it does not close the persistent-ledger work. The
+deferred mission remains the live record of that gap.
+
+---
+
+**Former status, retained for history.** Draft (2026-11-27). Amendment to
+RFC-0862 (v1.3.0 / v2.0.12 line) and RFC-0965 (the capability extension
+format), and a binding amendment to RFC-0871's envelope authorization rule.
 
 **Why it is a draft and not a mission:** the question this amendment answers
 — _which holder's row does a paid query charge?_ — is a **wire** question.

@@ -22,7 +22,7 @@ metadata:
 ## Status
 
 Open. This mission records the round-1 adversarial review of
-`rfcs/draft/networking/0862-v131-spend-ledger-and-the-holder-rule.md`, which
+`rfcs/archived/networking/0862-v131-spend-ledger-and-the-holder-rule.md`, which
 had **no review anywhere in the tree** before this one. Its own §Promotion Path
 Condition 1 requires a multi-round adversarial review before acceptance.
 
@@ -254,10 +254,22 @@ duplicates an existing mission.
 
 ### What withdrawing requires
 
-The mechanical move of `rfcs/draft/networking/0862-v131-spend-ledger-and-the-holder-rule.md`
-to `rfcs/archived/` is a structural change to the RFC tree and is **left to
-a human**, per BLUEPRINT's assignment of the RFC lifecycle. This mission
-records the decision; it does not perform the move.
+**Performed 2026-12-07, under explicit human authorization.** The mechanical
+move of `rfcs/archived/networking/0862-v131-spend-ledger-and-the-holder-rule.md`
+into `rfcs/archived/` was originally left to a human, per BLUEPRINT's
+assignment of the RFC lifecycle, and this mission recorded the decision
+without performing it. The maintainer subsequently authorized the archive
+explicitly, so the move has been carried out: the file now sits in
+`rfcs/archived/networking/` with Status **Rejected (2026-12-07). Withdrawn.**
+
+The two claims this decision rests on were re-verified against the tree
+rather than taken from this mission's text: `PaidQueryRequest` in
+`crates/octo-paid-query/src/lib.rs` does carry seven fields including
+`holder_public_key: Option<[u8; 32]>` and a required `holder_proof:
+IdentityProof`, and `crates/octo-wallet-node/src/node.rs` does match
+`self.config.spend_ledger`. The draft's premises are false as recorded.
+
+The requirement below was met in the archived file's own Status.
 
 Withdrawal must also record, in the archived file's own Status, that the
 substrate answered the wallet's asks through RFC-0975 and RFC-0976, so a

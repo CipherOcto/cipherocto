@@ -14280,7 +14280,7 @@ encrypted_next_hop       = 04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae
 
 corrected_ct_payload[0..24] XOR corrected_ct_instructions[0..24]
                         = c95c445278e3b9c1eb581345389467e0d0e93b3f9ec3afd7
-destination layer[0..24] XOR instructions plaintext[0..24]
+payload plaintext[0..24] XOR instructions plaintext[0..24]
                         = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
 ```
 
@@ -14318,14 +14318,14 @@ pinned here so that the negative half is executable:
 legacy_nonce = HKDF-BLAKE3(salt="ocrypt:nonce:v1", ikm=session_key,
                             info="ocrypt:nonce:v1" || hop_index(u16 BE), length=12)
              = cd30c41537da5fba4a9cc526
-legacy_ct_payload     = 2fdade26fde0f1e9e91e05a2e96ef985de2d22ff86493de474efa2430617c2c08f8606785809bb68776dc1d584c4b769556440ef9e0e29dba67904c4dfb28a523824c01afeb42421774c80d5b3a60ec109e9a8418a45b54f822e3963f7018c0e5d06f739cbd83d6158eff1d054f55d74a7047958ef988f378906aa855209a0c6b76f167905055f6ce4fd06c7724040fd99d97fba6b758bc369bdc98e51b09a47df842dc0890f70a5bf3edb26ae86a9c7d92735c85df4798fc35ba70e
+legacy_ct_payload     = ad4cca058a5e623f7af6c06721f6d7456d22f9576819f6ff30c77c8df16fb39c5cfcdb3bdbc55402f5926d3f4588c43f4046683d5be69983e49e4f6ea48d754f86faa9118d55b4980f0630669882c04634a82a652ca9e3f4df2e0a7f34ae851776814c80e0994dd7119dd63b7bca33f7dff593eb9c30f0c5134c657d2e2ccdb40b7c6ac074120fd77ed01521653edd07681575433ee2f22b1ba9675492930154e44f1434fa2b9f535f177bcee9884347e9bc98091af2cf2949f6261d652920c1cea46e2492c28f3fb03b54564de28b01cce2add87d6ffbe01164dfdab2514ef2843859ef366bdc4887c953412727fc6a7737268df0cc3255cc4ed640e87953d692efffe1ec04561935ef84fa695b192b18ed6ebb93bf335e13c78a9b97579915cd310f0dae003a1baf5e59a0b908e16d112c75c04a7006ed4db756c6f42e8d7e70c35931277edccda0fc182a42f154bcdfbe1e232860c3e7e9e9f8a258ee7e5c9c9cae6111113de5
                         (360 bytes; empty AAD)
 legacy_ct_instructions = 79b41d8fa0472c0897ce2cf6fcfe37f08e5f1e611fe1a83295abf1e95322b991137e4005a1e35f7ee663ccdc7ef2912fe9d17ed1dd3cc7e185bce3020c7d0a1f85bd4afac1285f97441bb754c3c8b5b0b381a65c3f9efbb4bce35b395d171183fdff5ad506411796eef1e8550fab6553
                         (112 bytes; empty AAD)
 
 legacy_ct_payload[0..24] XOR legacy_ct_instructions[0..24]
                       = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
-destination layer[0..24] XOR instructions plaintext[0..24]
+payload plaintext[0..24] XOR instructions plaintext[0..24]
                       = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
 ```
 

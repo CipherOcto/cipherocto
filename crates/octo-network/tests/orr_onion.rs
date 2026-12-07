@@ -502,6 +502,18 @@ fn vector_2c_the_middle_hops_key_material() {
         hex32("a73fb7bfd4cfeae05da30efe82fed1470454d5c47339d81920c7b5f9ebe22e7b"),
         session::mac_key(&session_key, 1, &route_id, &message_id).unwrap()
     );
+    // The RFC publishes hop 1's AADs too, and the suite asserted neither.
+    // A defect in the AAD's purpose byte or in the hop-index encoding at an
+    // odd index would otherwise pass the whole suite, which is exactly the
+    // parity gap this vector was added in v1.4.5 to close.
+    assert_eq!(
+        hex("6f63727970743a6f6e696f6e3a76323a61616400012836f990f5b3a7b7c03174a48b11f828dab45490b91795682efd11e496865bf6fcd867382bde1f7db434fb8424b9f85e983916456db3e405660a95c25850656700"),
+        session::aad(1, &route_id, &message_id, session::PURPOSE_PAYLOAD)
+    );
+    assert_eq!(
+        hex("6f63727970743a6f6e696f6e3a76323a61616400012836f990f5b3a7b7c03174a48b11f828dab45490b91795682efd11e496865bf6fcd867382bde1f7db434fb8424b9f85e983916456db3e405660a95c25850656701"),
+        session::aad(1, &route_id, &message_id, session::PURPOSE_INSTRUCTIONS)
+    );
 }
 
 // ---------------------------------------------------------------- Vector 3
@@ -1981,4 +1993,156 @@ fn the_relay_read_floor_is_the_rfc_s_670_bytes() {
         "an envelope under the read floor MUST be a malformed-envelope drop"
     );
     assert_eq!(state.cache_len(), 0);
+}
+
+/// Vector 4's **legacy** negative control, which the RFC publishes as
+/// "executable" and which no test exercised.
+///
+/// The legacy construction (v1.1.0) sealed both of the exit hop's plaintexts
+/// under one nonce with empty AAD, so the XOR of the two ciphertexts equals
+/// the XOR of the two plaintexts — a leak to any party holding both, and the
+/// relay holds both. The corrected construction separates the nonces and
+/// binds each AAD, so the two XORs differ.
+///
+/// F19: the exit's payload plaintext is now the destination's own outer
+/// header followed by the sealed destination layer, so the legacy payload
+/// ciphertext is 360 bytes, not the 188 it was before the per-hop header
+/// travelled inside the layer.
+#[test]
+fn vector_4_the_legacy_construction_leaks_the_plaintext_xor() {
+    let common = common();
+    let built = build(&common);
+    let secret = &common.source_onion_secret;
+    let hop = 2u16;
+    let route_id = session::hop_route_id(secret, &built.route.route_id, hop);
+    let message_id = session::message_id(secret, &route_id, 0);
+
+    let ephemeral_private =
+        session::ephemeral_private(secret, hop, &route_id, &message_id).unwrap();
+    let shared = {
+        use x25519_dalek::{PublicKey, StaticSecret};
+        let s = StaticSecret::from(ephemeral_private);
+        let p = PublicKey::from(x25519_public(&common.hop_static_private[2]));
+        s.diffie_hellman(&p).to_bytes()
+    };
+    let session_key = session::hop_session_key(&shared, hop, &route_id, &message_id).unwrap();
+
+    // Peel to the exit, whose plaintext is the destination's header plus the
+    // still-sealed destination layer — the legacy payload plaintext.
+    let mut state = RelayReplayState::default();
+    let p0 = onion::peel(
+        &built.envelope,
+        &common.hop_static_private[0],
+        &[repeated(0x02)],
+        &mut state,
+        None,
+    )
+    .unwrap();
+    let mut state = RelayReplayState::default();
+    let p1 = onion::peel(
+        &p0.plaintext,
+        &common.hop_static_private[1],
+        &[repeated(0x03)],
+        &mut state,
+        None,
+    )
+    .unwrap();
+    let mut state = RelayReplayState::default();
+    let p2 = onion::peel(
+        &p1.plaintext,
+        &common.hop_static_private[2],
+        &[repeated(0x04)],
+        &mut state,
+        None,
+    )
+    .unwrap();
+    let payload_plaintext: &[u8] = &p2.plaintext;
+    assert_eq!(344, payload_plaintext.len());
+
+    let instructions = hex("05050505050505050505050505050505050505050505050505050505050505050003d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3000602020000000000000000000000000000000000000000000000000000");
+
+    // The published legacy nonce, and the two published legacy ciphertexts.
+    let mut info = b"ocrypt:nonce:v1".to_vec();
+    info.extend_from_slice(&hop.to_be_bytes());
+    let mut legacy_nonce = [0u8; 12];
+    session::derive(b"ocrypt:nonce:v1", &session_key, &info, &mut legacy_nonce).unwrap();
+    assert_eq!(hex("cd30c41537da5fba4a9cc526"), legacy_nonce.to_vec());
+
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(&session_key));
+
+    let legacy_ct_payload = cipher
+        .encrypt(Nonce::from_slice(&legacy_nonce), payload_plaintext)
+        .unwrap();
+    let legacy_ct_instructions = cipher
+        .encrypt(Nonce::from_slice(&legacy_nonce), instructions.as_slice())
+        .unwrap();
+    assert_eq!(360, legacy_ct_payload.len());
+    assert_eq!(112, legacy_ct_instructions.len());
+
+    let xor = |a: &[u8], b: &[u8]| -> Vec<u8> {
+        a[..24].iter().zip(&b[..24]).map(|(x, y)| x ^ y).collect()
+    };
+
+    // The defect: the ciphertext XOR equals the plaintext XOR.
+    assert_eq!(
+        xor(&legacy_ct_payload, &legacy_ct_instructions),
+        xor(payload_plaintext, &instructions),
+        "the legacy construction leaks the XOR of the two plaintexts"
+    );
+    // And it is published, so a reader can check the equality themselves.
+    assert_eq!(
+        hex("d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd"),
+        xor(&legacy_ct_payload, &legacy_ct_instructions)
+    );
+
+    // The corrected construction does not leak: its ciphertext XOR differs.
+    let corrected_payload = hex("cd8a39c17e54098b0d854c275e99d72c48d2a61cfc032ad65f64f56d582ffff488704785ca4d0b53b4036435f9979684d96cf316149b75d1c0b84d6c66869e6bf2ea71316f08e0593940d060696381d361105a1962b5ab66d39cf924e4c001c4e761b17051b369e22deb220a0f476e3d1df9cc0bc8f3f84c13b8c710351c9c0b1ccf358877ca6e0b2504f3d295f379f62c4892d4a76f6a801321e6d5c56b3fa9d33050b3c5142f62b4059ed911ba757a08e3c9b6ecc902d9b19631e75199253230b30be4f37e2797d02a2d4d67dc24a603640fa9b52ec27321817e58be3d639c41f8dbc822e70e1c6fe462cfb686ba980ebf76eb906fb0824f980ff05d956c7b80cf80644b8878eb9f96729651da39a19ac088e32e4ae5ef7b970039b049a036d633c743cbae55073a6c41f2c53252ff6a8d9972b7b817ea0b0e2f74cd9915c719c1659e72f64fbeeb9ea46d5e995803dfb95990294caf346f271ad8abcee8b014553bfc4913fb13");
+    let corrected_instructions = hex("04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe");
+    assert_ne!(
+        xor(&corrected_payload, &corrected_instructions),
+        xor(payload_plaintext, &instructions),
+        "the corrected construction must not leak the plaintext XOR"
+    );
+
+    // The rejection assertions the vector is titled for.
+    let nonce_payload = session::payload_nonce(&session_key, hop, &route_id, &message_id).unwrap();
+    let nonce_instructions =
+        session::instructions_nonce(&session_key, hop, &route_id, &message_id).unwrap();
+    let aad_payload = session::aad(hop, &route_id, &message_id, session::PURPOSE_PAYLOAD);
+    let aad_instructions = session::aad(hop, &route_id, &message_id, session::PURPOSE_INSTRUCTIONS);
+
+    // The legacy ciphertext does not open under the current nonce and AAD.
+    assert!(cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_payload),
+            Payload {
+                msg: &legacy_ct_payload,
+                aad: &aad_payload,
+            },
+        )
+        .is_err());
+    // The corrected construction opens under its own nonce and AAD.
+    assert!(cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_payload),
+            Payload {
+                msg: &corrected_payload,
+                aad: &aad_payload,
+            },
+        )
+        .is_ok());
+    // Swapping the nonces across purposes fails.
+    assert!(cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_instructions),
+            Payload {
+                msg: &corrected_payload,
+                aad: &aad_payload,
+            },
+        )
+        .is_err());
+    // And the legacy nonce is not the current payload nonce.
+    assert_ne!(legacy_nonce.to_vec(), nonce_payload.to_vec());
 }

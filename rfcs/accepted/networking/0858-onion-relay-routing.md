@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.101.0
+version: 1.102.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15182,6 +15182,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.99.0 | 2026-12-06 | **The `route_nonce` mitigation named by F19 has landed, and Vector 7 is regenerated.** §Future Work F19 recorded that `route_nonce` is hop-invariant cleartext re-emitted byte-for-byte by every relay, that an adversary at a route's entry and at its exit therefore joins their two observations on it with **no timing analysis at all**, and that no code path reads it and no MAC covers it — so zeroing it on the wire is a **rule change with no wire change and no version byte**. **v1.99.0 implements it.** `OuterHeader::to_bytes` now writes the 32 bytes at offset 132 as zero, which is the single point every emitter passes through, so no constructor can leak a real nonce by forgetting. The source still draws a real per-route-instance nonce and still feeds it to the route id's preimage (§2.1) and to the cover-traffic disjointness check (§6.1); it simply never travels. **Vector 7 is regenerated** — every other byte of the 172-byte header is unchanged, and the route id, message id, layered route root, `dest_ephemeral_public` and witness still match their published values. This closes one of the two fields §Per-Hop Header Blinding left linkable; `dest_ephemeral_public` is per-message unique and is closed by F19, which remains specified and unbuilt. **Also corrected in this revision:** the sentence in Vector 7's prose that told a reader a peer checks the witness "against the relay's own high-water mark" described a mechanism v1.98.0 removed; a peer now checks the replay key against its replay cache. The wire stays `0x0105` |
 | 1.100.0 | 2026-12-07 | **The relay-side high-water mark is swept out of the normative body.** v1.98.0 removed the relay's per-`(route_id, hop_index)` high-water mark, and §10.2 states the rules that replaced it — a relay MUST NOT keep such a mark, MUST NOT compare a witness against a remembered one, and MUST NOT advance one on any path; the replay cache, keyed by `replay_key(route_id, message_id, hop_index)` and checked before any decryption, is the whole of replay protection. **Roughly forty sites elsewhere in the normative body still described the removed mark as a live mechanism**, so the document contradicted itself: §3.2 still carried **step 6a, FRESHNESS-WITNESS CHECK, as a numbered normative step**, and §10.1 still carried the bare MUST "The relay MUST maintain, per (`route_id`, `hop_index`), a high-water mark", which §10.2 inverts into a MUST NOT. A document that states a false model is itself the defect, so this revision corrects every one of those sites in place — §3.2's step 6 and step 15, §2.4's `ReplayDetected` and `HighWaterStateLost` doc comments, §2.7.1's outer-header table, §3.1, §3.4's bounds, §6.1's cover envelope, §10.1, §10.2, the §RFC-0008 execution class mapping, §Roles and Authorities, §Implicit Assumptions Audit A6, A7, A10 and A11, §Lifecycle Requirements, §Determinism Requirements, §Error Handling, §Operational Requirements, §Security Considerations, §Implementation Phases and §Key Files to Modify — so that an implementer reading any normative section sees the mechanism that exists. `HighWaterStateLost` is **retained** and stated to be unreachable by construction, not deleted. **`ORR_REPLAY_WINDOW` has no consumer rule left**: the mark's age-based eviction predicate `m >= e + ORR_REPLAY_WINDOW` went with the mark, so replay-cache eviction is insertion order, oldest first, and the value is unused for eviction. The **source-side** durable counter high-water mark is unaffected and is untouched. **No rule changes and the wire is unchanged: this is a consistency repair, not a protocol change.** No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`. |
 | 1.101.0 | 2026-12-07 | **F19 lands: the per-hop outer header is implemented, and the wire moves to `0x0106`.** §Per-Hop Outer Headers specified the mechanism and left it unbuilt; this revision records that it is built and republishes every vector it changes. `OrrTransportBridge::outgoing_wire_form` now emits `peeled.plaintext` alone, and the source places the next hop's own 172-byte outer header at the front of each inner plaintext layer, so a relay consumes its own header and forwards one addressed to the hop below it. **Every hop's key material is now derived from its own per-hop pair**: `route_id_i = BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:hop_route_id" ‖ route_id ‖ hop_index_be)`, `message_id_i = message_id(source_onion_secret, route_id_i, counter)`, and the destination uses the same pair at `DESTINATION_HOP_INDEX`. The observer who sees `route_id_i` cannot compute `route_id_j`, which is what closes §What This Protocol Does Not Do item 12. `layered_route_root` carries `root_i = BLAKE3(root ‖ hop_index_be)` and §3.2 step 13 compares `per_hop_root(recomputed, hop_index)`. `freshness_witness` is per-hop via `hop_witness`. Relay hops carry their own ephemeral public in `dest_ephemeral_public`; only the destination's own value is meaningful, and the destination reads it from its own header. **`RELAY_PLAINTEXT_FLOOR` moves 518 to 690**; `EXIT_PLAINTEXT_FLOOR` is unchanged at 148. `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`. **The envelope for the common route is 1970 bytes, not 1454** — `320 + 542 x 3 + 24`. **Vectors 2, 2b, 2c, 3, 4, 7, 9 and 10 are republished**: every hop's ephemeral key, shared secret, session key, nonces, MAC key and AAD are re-derived from the per-hop pair, the outer header carries `0x0106` and per-hop fields, the exit's payload plaintext is now the destination's header followed by the destination layer (344 bytes, so `corrected_ct_payload` is 360), `blob_0` is 1444 bytes, and the destination descriptor carries the destination's per-hop ids and root. **Two defects in this revision's own specification are corrected.** §Per-Hop Outer Headers stated the relay's inner plaintext as `next_outer_header (172) ‖ next_hop_record (370)`; `HOP_RECORD_LEN` is **354** and 370 was the record plus its 16-byte tag, so the published arithmetic did not describe the wire. The 690 floor and the 518-to-690 move were computed from the correct 354 and are unaffected. **Second:** the conformance suite carried five vectors — 2, 2b, 2c, 3 and 10 — that still derived key material from the **canonical** `(route_id, message_id)`. They passed, because the derivation functions are pure and still return those values, while no hop's bytes were produced from those inputs any more: a gate that cannot fail is not a gate, in a file whose own header claims to be the proof that the implementation is the specification. They are re-pointed at the per-hop pair and their constants republished. **§2.7.1, §2.7.6, §Future Work and §Compatibility move together**, as §Per-Hop Outer Headers required: the outer-header table's fields are per-hop, the version gate speaks `0x0106`, F19 is built, and this is a wire incompatibility. The wire version is `0x0106`. |
+| 1.102.0 | 2026-12-07 | **F18's owed signal lands, and the item is resolved to what is achievable.** §Future Work F18 recorded that a relay losing replay-cache entries to an outsider's forgery flood did so **silently**, that no variant named the condition, and that raising a signal was part of the item. **The signal now exists.** `RelayReplayState` counts displacements and exposes `evictions()`, so a relay that is displacing entries under no load of its own is observable rather than silent. It is an **off-wire observation, not an error returned to a peer** — returning one would let an outsider probe the cache's residency, which is a worse leak than the one it closes. **The two clauses F18 asks for are withdrawn as unachievable, and this revision says so rather than leaving them open.** A per-route quota cannot bound eviction pressure: the attack mints **distinct** route ids, so each forged entry is its own route and a per-route cap never binds; bounding the route count instead would reintroduce exactly the attacker-controlled per-route state v1.98.0 removed. An outsider-proof eviction policy is unachievable while the hop MAC key derives from a cleartext attacker-supplied `ephemeral_public_key`, so a forged layer verifies and opens and is indistinguishable from a genuine one — item 11 already states that minting a verifying layer needs only a relay's published static key. **Item 13 is therefore not closed, and this revision does not claim it is.** What changed is that the flood is no longer invisible. The residual stands: a captured genuine envelope still replays once its entry is displaced, and closing that needs a source-authenticated advance the onion's sender-anonymity property forbids. `HighWaterStateLost` remains retained and unreachable. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -15741,3 +15742,49 @@ untouched by this revision.
 the tree is pre-production, so the old shape is deleted rather than dual-written.
 The kind is the version: there is no window and no rollback analysis for a fleet
 that does not exist.
+
+## F18 resolved in v1.102.0 — what is achievable, and what is not
+
+§Future Work F18 asked for two things, and this section records which of them
+the tree can deliver.
+
+### Delivered: the owed observable signal
+
+A relay that displaced replay-cache entries to an outsider's forgery flood did
+so **silently**: no error variant named the condition and no metric reported
+it. `RelayReplayState` now counts displacements and exposes `evictions()`.
+A relay that has never evicted reports `0`; a rising count under no load of its
+own is the flood's signature.
+
+The signal is deliberately **off-wire**. Raising it as a peer-visible error
+would let an outsider probe the cache's residency, which is a worse leak than
+the silence it replaces. It is an observation for the operator, not a refusal
+on the path.
+
+### Withdrawn as unachievable: both of F18's proposed mechanisms
+
+**A per-route quota cannot bound eviction pressure.** The attack mints
+**distinct** route ids, so every forged entry is its own route and a per-route
+cap never binds. Bounding the _route count_ instead would reintroduce precisely
+the attacker-controlled per-route state that v1.98.0 removed to close mark
+poisoning, trading a replay residual for a permanent denial of service.
+
+**An outsider-proof eviction policy cannot exist.** The hop MAC key derives from
+`x25519_agree(relay_static_private, record.ephemeral_public_key)`, and
+`ephemeral_public_key` is cleartext and attacker-supplied. Item 11 already states
+that minting a verifying layer needs only a relay's published static key. A
+forged layer therefore verifies, opens, and is indistinguishable from a genuine
+one, so no policy can refuse to displace a route's state in favour of an
+outsider's.
+
+### Item 13 is not closed, and this revision does not claim it is
+
+The residual stands exactly as §What This Protocol Does Not Do item 13 states
+it: a captured genuine envelope still replays once its entry has been displaced.
+What changed is that the flood is **no longer invisible**. Closing item 13 would
+need a source-authenticated advance, and making the hop MAC authenticate a
+sender would mean the relay learns who sent — which is the onion's
+sender-anonymity property, and the reason attribution was never achievable.
+
+`HighWaterStateLost` remains retained and unreachable by construction, as
+v1.98.0 states. It is not the signal for this condition and is not raised.

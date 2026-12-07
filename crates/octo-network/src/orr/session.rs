@@ -586,6 +586,14 @@ pub struct RelayReplayState {
     index: HashSet<[u8; 32]>,
     /// The next insertion sequence number.
     sequence: u64,
+    /// How many replay-cache entries this relay has **displaced**.
+    ///
+    /// F18's owed signal: before this counter, a relay that lost replay
+    /// entries to an outsider's forgery flood did so **silently**, because
+    /// no variant names the condition. It is an off-wire observation, not
+    /// an error returned to a peer — returning one would let an outsider
+    /// probe the cache's residency.
+    evictions: u64,
 }
 
 /// One entry of the relay's replay cache.
@@ -629,6 +637,7 @@ impl RelayReplayState {
             cache: VecDeque::new(),
             index: HashSet::new(),
             sequence: 0,
+            evictions: 0,
         }
     }
 
@@ -781,7 +790,16 @@ impl RelayReplayState {
         let evicted = self.cache.remove(oldest);
         if let Some(evicted) = evicted {
             self.index.remove(&evicted.key);
+            self.evictions += 1;
         }
+    }
+
+    /// How many replay-cache entries this relay has displaced (F18's owed
+    /// signal). A relay that has never evicted reports `0`; a relay that
+    /// reports a rising count under no load of its own is under a forgery
+    /// flood.
+    pub fn evictions(&self) -> u64 {
+        self.evictions
     }
 
     /// The largest mark over each route's hops, as a snapshot.
@@ -1187,5 +1205,45 @@ mod replay_tests {
             .copy_from_slice(&((MAX_DUPLICATE_SET_ENTRIES + overflow - 1) as u64).to_be_bytes());
         assert!(set.contains(&route(9), &last));
         assert!(set.entries.contains(&(route(9), last)));
+    }
+}
+
+#[cfg(test)]
+mod eviction_signal_tests {
+    use super::*;
+
+    /// F18's owed signal: a relay that displaces replay-cache entries must not
+    /// do so silently. Before this counter there was no way to observe it at
+    /// all — no variant names the condition and no metric reports it.
+    #[test]
+    fn a_relay_that_never_evicts_reports_zero() {
+        let mut state = RelayReplayState::new(1000);
+        assert_eq!(0, state.evictions());
+        state.record(&[0x01; 32], 0, 0, [0xAA; 32]);
+        state.record(&[0x01; 32], 0, 1, [0xBB; 32]);
+        assert_eq!(
+            0,
+            state.evictions(),
+            "two inserts into an empty cache displace nothing"
+        );
+    }
+
+    /// The counter counts displacements, and a flood of distinct keys — which
+    /// is exactly what an outsider minting distinct route ids produces — drives
+    /// it. This is the observable half of item 13: the replay itself cannot be
+    /// prevented, but it is no longer invisible.
+    #[test]
+    fn a_forgery_flood_is_observable_as_evictions() {
+        let mut state = RelayReplayState::new(1000);
+        for i in 0..(MAX_REPLAY_CACHE_ENTRIES + 5) {
+            let mut key = [0u8; 32];
+            key[..8].copy_from_slice(&(i as u64).to_be_bytes());
+            state.record(&[0x02; 32], 0, i as u64, key);
+        }
+        assert_eq!(
+            5,
+            state.evictions(),
+            "five inserts past the bound must displace exactly five entries"
+        );
     }
 }

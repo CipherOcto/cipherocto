@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.98.0
+version: 1.99.0
 created: 2026-05-25
 updated: 2026-12-06
 authors:
@@ -14390,7 +14390,7 @@ different replay key from the published one.)
 The outer header of the common route, serialized as §2.7.1 prescribes:
 
 ```text
-outer_header = 97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3bd06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815010500034859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf486057e3c1a95d24f608b35c9e14a7d8b26f0c4513a7e9d2b60c8f4a15e37b90d62c80000000000000000
+outer_header = 97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3bd06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815010500034859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605000000000000000000000000000000000000000000000000000000000000000000000000000000000
 ```
 
 which decodes as:
@@ -14402,9 +14402,25 @@ d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815   layered_route
 0105                                   protocol_version = 0x0105 (v1.4.2 onward)
 0003                                   hop_count = 3
 4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605   dest_ephemeral_public
-7e3c1a95d24f608b35c9e14a7d8b26f0c4513a7e9d2b60c8f4a15e37b90d62c8   route_nonce (the source's per-route-instance nonce, §2.1)
+0000000000000000000000000000000000000000000000000000000000000000   route_nonce — **always zero on the wire** (v1.99.0)
 0000000000000000                       freshness_witness = 0 (the per-route counter)
 ```
+
+**The `route_nonce` slot is zero on the wire, as of v1.99.0.** The source still
+draws a real per-route-instance nonce and still feeds it to the route id's
+preimage (§2.1) and to the cover-traffic disjointness check (§6.1); it simply
+**never travels**. The field was hop-invariant cleartext re-emitted byte-for-byte
+by every relay, so an adversary at a route's entry and at its exit joined their
+two observations on it with **no timing analysis at all** — the same join item 12
+describes for `route_id` and `message_id`, at zero cost. No code path reads it and
+`hop_mac_preimage` does not cover it, so zeroing it is a **rule change with no
+wire change and no version byte**: it lands on `0x0105`, and `OuterHeader::to_bytes`
+writes the slot as zero so that no emitter can leak a real nonce by forgetting.
+This closes one of the two fields §Per-Hop Header Blinding left linkable; the
+other, `dest_ephemeral_public`, is per-message unique and is closed by F19. The
+route id, the message id, the layered route root, the `dest_ephemeral_public` and
+the witness in the vector above are **unchanged** — only the 32 bytes at offset
+132 changed.
 
 The header is **172 bytes**: 32 + 32 + 32 + 2 + 2 + 32 + 32 + 8. There is no
 `route_commitment` field: the commitment does not travel on the wire (§2.6 Route
@@ -14415,7 +14431,12 @@ The `message_id` and the `freshness_witness` in this header are **the pair a con
 source emits for counter 0 of this route** (Vector 11): the message id is the §10.1
 digest and the witness is the counter itself. The message id is a **keyed** digest — see
 §10.1 for why — so **no peer can recompute it**, and this section states no recomputation
-rule. What a peer can check is the _witness_, against the relay's own high-water mark.
+rule. What a peer can check is the _witness_'s **replay key** against its replay
+cache: `replay_key(route_id, message_id, hop_index)` is a deterministic function
+of cleartext header values, so a relay can compute it and refuse a key it already
+holds. **There is no high-water mark to compare the witness against** — v1.98.0
+removed it, and this sentence previously described a mechanism the protocol no
+longer has.
 
 ### Vector 8 — the next-hop instruction block (96 bytes)
 
@@ -14904,7 +14925,8 @@ the item it carries.**
   narrowed to same-hop, not closed. Item 13 is unchanged.** Version byte `0x0106`, reused because
   F17 was never implemented and the tree is pre-production. **The mitigation that needs no wire
   change and can land on `0x0105` today: zero `route_nonce` on the wire**, which no code path reads
-  and no MAC covers.
+  and no MAC covers — **landed in v1.99.0**, which zeroes the slot in `OuterHeader::to_bytes` and
+  regenerates Vector 7.
 
 - **F18: Eviction-safe replay state — SCOPE CHANGED in v1.98.0, and now the primary residual.**
   (added in v1.95.0, after the round-99 pass found §What This Protocol Does Not Do item 13).
@@ -15150,6 +15172,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.96.0 | 2026-12-06 | **Round 100 found two CRITICALs in v1.95.0's own amendment, and both are corrected in place.** Two independent lenses reviewed §Per-Hop Header Blinding; one returned **not sound**, the other **not implementable**. **First: the amendment does not close the two-relay link it was written to close.** `dest_ephemeral_public` (offset 100, per-message unique) and `route_nonce` (offset 132, per-route-instance unique, and read by no code path at all) are hop-invariant cleartext re-emitted byte-for-byte by `OrrTransportBridge::outgoing_wire_form`, so an adversary at a route's entry and exit joins on either with certainty and no timing analysis; blinding offsets 0 and 32 removes **zero** bits of joinable entropy. The section's own residual table contained the refutation while v1.95.0's headline asserted the opposite. **Second: the amendment cannot be built.** §3.2 step 16 requires the outer header be forwarded exactly as received and forbids a relay altering the envelope, so hop `i+1` receives hop `i`'s header and has no way to obtain `route_id_{i+1}` or `message_id_{i+1}`; the relay cannot derive them because `route_blinding_secret` requires `source_onion_secret`, and the 96-byte instruction block's 26 reserved bytes cannot carry 32 + 32. Per-hop identifiers therefore require per-hop header substitution, which is **F19, not F17**. the remedy bullet in §Mark Poisoning claiming per-hop blinding makes the mark key unreadable is false — `route_id_i` is cleartext at offset 0 — and is corrected, and a new remedy is recorded: **remove `route_nonce` from the wire**, which is a free 32-byte per-route join key read by nothing and deletable with no protocol change. **The mark-poisoning CRITICAL remains open.** v1.95.0's bound is corrected for an inverted cost arithmetic (one forged envelope at `mark + ORR_REPLAY_WINDOW` kills `ORR_REPLAY_WINDOW` source messages — 1000 by default — and is repeatable indefinitely, so the kill is rate-limited rather than bounded), for being **undefined on a route's first envelope** where no mark exists, and for leaving the refusal's side effects unstated (replay-key insertion, `touch_route`, eviction). **§3.2 step 15 and §10.2's own pseudocode still mandated the unbounded `max(mark, witness)` and are amended**, so an implementer following either no longer ships no bound. the derivations in §Per-Hop Header Blinding are recorded as absent from §4.1's normative table, with `hop_index_i`'s width and the destination's index space (`hop_count` versus `DESTINATION_HOP_INDEX = 0xFFFF`) unreconciled and the source-side `ephemeral_private` re-keying unstated. **This amendment changes no envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant. The wire version stays `0x0105`; `0x0106` remains specified-but-unbuilt.** |
 | 1.97.0 | 2026-12-06 | **F17 is withdrawn and the remedy that works is specified.** v1.96.0 recorded that F17 cannot be built — §3.2 step 16 requires the outer header be forwarded unchanged, so hop i+1 receives hop i's header and cannot obtain route_id i+1, the relay cannot derive it without source_onion_secret, and the instruction block's 26 reserved bytes cannot carry 32 plus 32 — and that it would not have closed item 12 even if built, because dest_ephemeral_public and route_nonce are hop-invariant cleartext re-emitted byte-for-byte. **§Per-Hop Outer Headers (F19) supplies the working mechanism:** the next hop's outer header travels at the front of the inner plaintext layer, and the relay emits that layer verbatim instead of prepending its own header. That is the single line item 12 depends on — OrrTransportBridge::outgoing_wire_form currently builds peeled.header.to_bytes() concatenated with peeled.plaintext — and reversing it **removes** a step from the forwarding path rather than adding one, needs no room in the instruction block, and requires no relay-side change to any derivation, because hop_mac_preimage already takes route_id, message_id, freshness_witness and layered_route_root from the header the relay received, and the replay key and mark are keyed by (route_id_i, hop_index). RELAY_PLAINTEXT_FLOOR moves 518 to 690 and EXIT_PLAINTEXT_FLOOR is unchanged at 148. Every header field becomes per-hop except hop_count (2 to 8) and protocol_version (a constant), which carry no joinable entropy; layered_route_root needs root_i = BLAKE3(root concatenated with hop_index_i) at step 13, which is a scheme change rather than the impossibility §Per-Hop Header Blinding claimed. **Item 12 is closed. Mark poisoning is narrowed to same-hop and remains open. Item 13 is unchanged.** F17's derivations, its per-hop route_id_i and message_id_i, and its "no relay-side change required" claim are retained and reused by F19. The version byte is 0x0106, reused rather than burned because F17 was never implemented and the tree is pre-production. **A mitigation that needs no wire change can land on 0x0105 today: zero route_nonce on the wire** — it is written at offset 132 and read by from_bytes but consumed by no code path, its only role is an input to types::route_id's preimage at the source, and hop_mac_preimage does not cover it. Item 12 is also recorded for what it is: a **collusion** attack outside §2.3's per-relay invariant, so the protocol's stated per-relay sender-anonymity property is intact and never depended on closing it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes under 0x0105.** |
 | 1.98.0 | 2026-12-06 | **The mark-poisoning CRITICAL is CLOSED, by removing the high-water mark.** Round 99 opened the defect in v1.94.0, v1.95.0 bounded it, and v1.96.0 corrected that bound's inverted cost arithmetic, its undefined first-envelope case and its unstated refusal side effects. **v1.98.0 removes the mark.** A relay MUST NOT keep any per-(route_id, hop_index) monotonic value derived from an envelope's freshness_witness, MUST NOT compare a witness against a remembered mark, and MUST NOT advance one on any path. Such a value is attacker-controlled state: hop_mac_preimage covers freshness_witness, but the MAC key derives from x25519_agree(relay_static_private, record.ephemeral_public_key) where ephemeral_public_key is cleartext and attacker-supplied, so an outsider holding the relay's published static public key derives the MAC key, mints a layer that verifies and opens under a victim's route id with a witness of their choosing, and one forged envelope at u64::MAX made every later legitimate witness a replay — killing the route at that relay for its epoch. **With no mark there is nothing to poison.** RelayReplayState::record now inserts the replay key and stops, and peel no longer consults a mark, so there is no step 6a. Replay protection is the replay cache alone, keyed by replay_key(route_id, message_id, hop_index) and checked before any decryption, which gives the relay no attacker-influenced per-route monotonic state. **Attribution, the original F16 remedy, was never achievable without breaking the property:** making the hop MAC authenticate a sender would mean the relay learns who sent, which is the onion's sender-anonymity property, and no per-route secret was available because any ECDH against the relay's published static key is attacker-derivable. **The mark was never load-bearing for security** — it rejected a stale witness under a new message id, which is an ordering and early-rejection property, and it provided the age-based eviction rule m >= e + ORR_REPLAY_WINDOW. Both go with it; replay-cache eviction is now insertion order, oldest first, which is the rule the destination's duplicate set already uses. **F16 is closed by removal rather than built, and no wire amendment or version byte is needed.** Verified by execution: a_minted_witness_cannot_poison_a_route records an envelope carrying freshness_witness = u64::MAX under a victim's route id and asserts no mark exists afterwards and that witnesses 0, 5 and u64::MAX - 1 all still open; the full octo-network suite passes with zero failures. The residual is item 13 — a captured genuine envelope replaying after cache eviction, needing both a capture and eviction pressure against a 65536-entry cache — which is tracked by F18. **This amendment changes no envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant. The wire version stays 0x0105.** |
+| 1.99.0 | 2026-12-06 | **The `route_nonce` mitigation named by F19 has landed, and Vector 7 is regenerated.** §Future Work F19 recorded that `route_nonce` is hop-invariant cleartext re-emitted byte-for-byte by every relay, that an adversary at a route's entry and at its exit therefore joins their two observations on it with **no timing analysis at all**, and that no code path reads it and no MAC covers it — so zeroing it on the wire is a **rule change with no wire change and no version byte**. **v1.99.0 implements it.** `OuterHeader::to_bytes` now writes the 32 bytes at offset 132 as zero, which is the single point every emitter passes through, so no constructor can leak a real nonce by forgetting. The source still draws a real per-route-instance nonce and still feeds it to the route id's preimage (§2.1) and to the cover-traffic disjointness check (§6.1); it simply never travels. **Vector 7 is regenerated** — every other byte of the 172-byte header is unchanged, and the route id, message id, layered route root, `dest_ephemeral_public` and witness still match their published values. This closes one of the two fields §Per-Hop Header Blinding left linkable; `dest_ephemeral_public` is per-message unique and is closed by F19, which remains specified and unbuilt. **Also corrected in this revision:** the sentence in Vector 7's prose that told a reader a peer checks the witness "against the relay's own high-water mark" described a mechanism v1.98.0 removed; a peer now checks the replay key against its replay cache. The wire stays `0x0105` |
 
 ## Related RFCs
 

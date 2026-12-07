@@ -594,6 +594,13 @@ fn vector_6_the_replay_key() {
 fn vector_7_the_outer_header_on_the_wire() {
     let common = common();
     let built = build(&common);
+    // The `route_nonce` slot (offset 132..164) is **zero on the wire**: the
+    // field is hop-invariant cleartext that an entry+exit adversary joins with
+    // no timing analysis, no code path reads it, and `hop_mac_preimage` does
+    // not cover it, so zeroing it needs no wire change and no version byte
+    // (RFC-0858 §Future Work F19). The source still holds the real nonce — it
+    // is in the route id's preimage — it simply never travels. The vector
+    // below was regenerated for that change; every other byte is unchanged.
     let expected = hex(
         "97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a\
          7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b\
@@ -601,13 +608,17 @@ fn vector_7_the_outer_header_on_the_wire() {
          0105\
          0003\
          4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605\
-         7e3c1a95d24f608b35c9e14a7d8b26f0c4513a7e9d2b60c8f4a15e37b90d62c8\
+         0000000000000000000000000000000000000000000000000000000000000000\
          0000000000000000",
     );
     let header = OuterHeader::from_bytes(&built.envelope[..OUTER_HEADER_LEN]).unwrap();
     assert_eq!(expected, header.to_bytes().to_vec());
     assert_eq!(PROTOCOL_VERSION, header.protocol_version);
     assert_eq!(3, header.hop_count);
+    // The plan's nonce is still what derived the route id; it is only absent
+    // from the wire.
+    assert_eq!(header.route_nonce, [0u8; 32]);
+    assert_ne!(common.route_nonce, [0u8; 32]);
 }
 
 // ---------------------------------------------------------------- Vector 8

@@ -72,7 +72,9 @@ pub struct OuterHeader {
     /// The destination layer's ephemeral public key (§3.1 step 1b).
     pub dest_ephemeral_public: [u8; 32],
     /// The source's per-route-instance nonce (§2.1). Binds the route id to
-    /// this source.
+    /// this source. **It never travels:** `to_bytes` writes the wire slot as
+    /// zero, because the field is hop-invariant cleartext that an entry+exit
+    /// adversary joins with no timing analysis (§Future Work F19).
     pub route_nonce: [u8; 32],
     /// This message's per-route counter (§10.1).
     pub freshness_witness: u64,
@@ -83,6 +85,20 @@ impl OuterHeader {
     pub const LEN: usize = OUTER_HEADER_LEN;
 
     /// Serialise the header into its 172 bytes.
+    ///
+    /// **The `route_nonce` slot is always zero on the wire.** RFC-0858's
+    /// §Future Work F19 records that `route_nonce` is hop-invariant cleartext
+    /// re-emitted byte-for-byte by every relay, so it is one of the two fields
+    /// that let an adversary at the entry and at the exit join their two
+    /// observations with no timing analysis at all. No code path reads it and
+    /// `hop_mac_preimage` does not cover it, so zeroing it needs **no wire
+    /// change and no version byte**: this lands on `0x0105`.
+    ///
+    /// Zeroing here rather than at the construction site is deliberate: it is
+    /// the single point every emitter passes through, so no future constructor
+    /// can leak the nonce by forgetting. The struct field is retained — the
+    /// source still needs it for the route id's preimage (§2.1) and for the
+    /// cover-traffic disjointness check (§6.1) — it simply never travels.
     pub fn to_bytes(&self) -> [u8; OUTER_HEADER_LEN] {
         let mut out = [0u8; OUTER_HEADER_LEN];
         out[0..32].copy_from_slice(&self.route_id);
@@ -91,7 +107,7 @@ impl OuterHeader {
         out[96..98].copy_from_slice(&self.protocol_version.to_be_bytes());
         out[98..100].copy_from_slice(&self.hop_count.to_be_bytes());
         out[100..132].copy_from_slice(&self.dest_ephemeral_public);
-        out[132..164].copy_from_slice(&self.route_nonce);
+        // `out[132..164]` stays zero: see the doc comment above.
         out[164..172].copy_from_slice(&self.freshness_witness.to_be_bytes());
         out
     }
@@ -367,7 +383,45 @@ mod wire_tests {
         };
         let bytes = header.to_bytes();
         assert_eq!(bytes.len(), 172);
-        assert_eq!(OuterHeader::from_bytes(&bytes).unwrap(), header);
+        // Every field round-trips except `route_nonce`, which is zeroed on
+        // the wire by construction.
+        let parsed = OuterHeader::from_bytes(&bytes).unwrap();
+        assert_eq!(parsed.route_id, header.route_id);
+        assert_eq!(parsed.message_id, header.message_id);
+        assert_eq!(parsed.layered_route_root, header.layered_route_root);
+        assert_eq!(parsed.protocol_version, header.protocol_version);
+        assert_eq!(parsed.hop_count, header.hop_count);
+        assert_eq!(parsed.dest_ephemeral_public, header.dest_ephemeral_public);
+        assert_eq!(parsed.freshness_witness, header.freshness_witness);
+        assert_eq!(parsed.route_nonce, [0u8; 32]);
+    }
+
+    #[test]
+    fn the_wire_never_carries_the_route_nonce() {
+        // §Future Work F19: `route_nonce` is hop-invariant cleartext that an
+        // entry+exit adversary joins with no timing analysis, and no code path
+        // reads it. Serialising a header that holds a real nonce MUST still
+        // emit zeros, so no constructor can leak it.
+        let header = OuterHeader {
+            route_id: [1u8; 32],
+            message_id: [2u8; 32],
+            layered_route_root: [3u8; 32],
+            protocol_version: PROTOCOL_VERSION,
+            hop_count: 3,
+            dest_ephemeral_public: [4u8; 32],
+            route_nonce: [0xAB; 32],
+            freshness_witness: 7,
+        };
+        let bytes = header.to_bytes();
+        assert_eq!(
+            bytes[132..164],
+            [0u8; 32],
+            "the route_nonce slot must be zero on the wire"
+        );
+        // And the neighbouring fields are untouched, so the zeroing is a
+        // slot-level change and not an off-by-one.
+        assert_eq!(bytes[100..132], [4u8; 32]);
+        assert_eq!(bytes[164..172], 7u64.to_be_bytes());
     }
 
     #[test]

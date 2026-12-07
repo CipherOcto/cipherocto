@@ -883,15 +883,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_no_responses_when_stub_returns_empty() {
-        // send_bootstrap_requests is a stub that returns empty.
-        // With min_responses=1, run() exhausts retries and fails.
+    async fn run_no_responses_when_no_seed_answers() {
+        // No seed answers, so run() exhausts its retries and fails.
+        //
+        // This is NOT a stub: send_bootstrap_requests really dials the seed's
+        // multiaddr through connect_and_collect, and the seed here points at
+        // an unroutable address, so each attempt runs to the timeout. The
+        // timeout is therefore set explicitly — the default is
+        // DEFAULT_BOOTSTRAP_TIMEOUT, a full minute, which this test used to
+        // inherit despite the "fast fail" it is written for.
+        //
         // The seed's epoch must not be in the future of current_epoch, or the
         // fail-closed health gate refuses before any request is attempted.
         let env = make_envelope(vec![make_seed_entry("a", 0)]);
         let config = BootstrapConfig {
             min_responses: 1,
             max_retries: 1, // Fast fail
+            bootstrap_timeout: Duration::from_millis(50),
             ..make_config()
         };
         let mut orch = BootstrapOrchestrator::new(env, config);

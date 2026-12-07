@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.108.0
+version: 1.109.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -23,8 +23,8 @@ related:
 ## Status
 
 Accepted (2026-11-26) — after **ninety-eight rounds** of adversarial review (rounds 2 through
-98). The wire format is frozen at `0x0105`: every revision
-from v1.4.4 onward is a rule change on that version byte, and the §Compatibility section
+98). The wire format is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header
+moved it: every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`, and §Compatibility
 records which of the earlier revisions broke the wire. The implementation work is carried by
 mission `0858b-layered-onion-cryptographic-remediation`, which this acceptance unblocks.
 
@@ -215,9 +215,11 @@ section is **wrong**, and the fix is to the summary, not to the body.
    carrier envelope either", which — after v1.39.0 established that a proof travels as its
    **own** carrier envelope — was false, and this item was one of three places that had not
    received v1.39.0's correction.)
-9. **No wire-level version distinction between behaviour.** `0x0105` covers every revision from
-   v1.4.2 onward, and those revisions differ in **rules**, not in bytes. A version gate will
-   not catch a behavioural difference (§Compatibility).
+9. **No wire-level version distinction between behaviour, within a version.** `0x0106` covers
+   every revision from v1.101.0 onward, and those revisions differ in **rules**, not in bytes; the
+   same held of `0x0105` from v1.4.2 to v1.100.0. A version gate will
+   not catch a behavioural difference (§Compatibility). **v1.101.0 is the exception that is not a
+   behavioural difference**: F19 moved the byte, so `0x0105` and `0x0106` peers do not interoperate.
 10. **No guarantee that a route spans three or more carriers.** G3 is a **target**, not a
     constraint, and the minimum diversity is a per-domain setting, `min_transport_diversity`
     (§7.2), whose **default is 0** (§Operational Requirements, which is where the defaults are
@@ -1295,7 +1297,7 @@ destination. It is **172 bytes**.
 | 0      | 32     | `route_id`              | `[u8; 32]` | Route identifier (§2.1 OnionRoute)                                              |
 | 32     | 32     | `message_id`            | `[u8; 32]` | Per-message identifier (§10.1 Message identifier uniqueness)                    |
 | 64     | 32     | `layered_route_root`    | `[u8; 32]` | Merkle root of the ordered hop leaves (§2.6 Route Commitment)                   |
-| 96     | 2      | `protocol_version`      | `u16`      | Onion protocol version (§2.7.6); `0x0105` for this revision                     |
+| 96     | 2      | `protocol_version`      | `u16`      | Onion protocol version (§2.7.6); `0x0106` for this revision                     |
 | 98     | 2      | `hop_count`             | `u16`      | Number of relay hops in the route (2 to 8)                                      |
 | 100    | 32     | `dest_ephemeral_public` | `[u8; 32]` | Destination layer's ephemeral public key (§3.1 step 1b, §2.7.4)                 |
 | 132    | 32     | `route_nonce`           | `[u8; 32]` | The source's per-route-instance nonce (§2.1); binds the route id to this source |
@@ -1695,7 +1697,7 @@ bound is exceeded.
 #### 2.7.6 Protocol version and version gating
 
 The outer header's `protocol_version` field (offset 96, §2.7.1) is the **onion protocol
-version**: a `u16`, big-endian, whose value is `0x0105` for this revision (major 1, minor 5).
+version**: a `u16`, big-endian, whose value is `0x0106` for this revision (major 1, minor 6).
 The encoding is `(major << 8) | minor`.
 
 - A peer MUST read the version **before any decryption**. The field is at a fixed offset, so
@@ -1718,8 +1720,9 @@ The encoding is `(major << 8) | minor`.
   only authenticated facts about the envelope are the ones the hop MAC and the AEADs
   cover. (Binding it would mean changing the hop MAC's preimage and every AAD, which is a
   **wire change** and is therefore carried to §Future Work rather than made here.)
-- The version a peer MUST accept is the one it implements. A v1.4.2 peer accepts
-  `0x0105`. It MUST NOT accept a version it does not implement, and MUST NOT attempt to parse
+- The version a peer MUST accept is the one it implements. A v1.101.0 peer accepts
+  `0x0106`; a v1.4.2 peer accepts `0x0105`, and the two do **not** interoperate. It MUST NOT
+  accept a version it does not implement, and MUST NOT attempt to parse
   the rest of the envelope.
 - **§Compatibility's version-gated drop keys off exactly this field** — the onion's own
   `protocol_version` at offset 96 of the outer header. No other field, and no other field of
@@ -4842,12 +4845,13 @@ count this list once carried were **removed in v1.98.0**, with the mark store th
 
 ### Upgrades, drains and rollback
 
-**The wire version identifies the protocol, not the draft revision.** `0x0105` covers every
-revision from v1.4.2 onward, and those revisions differ in **rules**, not in bytes (§Compatibility
-for v1.4.4, v1.4.5 and v1.4.6). A mixed fleet of v1.4.2, v1.4.3, v1.4.4, v1.4.5 and v1.4.6
-peers therefore **interoperates at the byte level** and must not be distinguished by the
-version field. What differs is **behaviour**, and the differences are listed in §Compatibility.
-An operator MUST NOT expect the version gate to catch a behavioural difference.
+**The wire version identifies the protocol, not the draft revision.** `0x0106` covers every
+revision from v1.101.0 onward, and those revisions differ in **rules**, not in bytes; the same
+held of `0x0105` from v1.4.2 to v1.100.0 (§Compatibility for v1.4.4, v1.4.5 and v1.4.6). A mixed
+fleet of v1.101.0-and-later peers therefore **interoperates at the byte level** and must not be
+distinguished by the version field. What differs is **behaviour**, and the differences are listed
+in §Compatibility. An operator MUST NOT expect the version gate to catch a behavioural
+difference — and MUST expect it to catch the `0x0105`/`0x0106` split, which is a byte change.
 
 **The drain procedure.** Because the versions interoperate, there is **no** version drain in the
 usual sense. The procedure is:
@@ -11781,19 +11785,21 @@ onion envelopes is defined in RFC-0860.
 **Which revisions changed the wire (added in v1.83.0).** This section now carries an entry for
 almost every revision, and a reader looking for the ones that matter has to find them. They are:
 
-| Revision              | What changed on the wire                                                                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **v1.2.0**            | one nonce per purpose, the route id's preimage binds the layered route root, and the **destination layer** appears                                  |
-| **v1.3.0**            | the `protocol_version` field is **defined** — there is nothing to gate on before it                                                                 |
-| **v1.3.2**            | **the layering model** (the nesting of §2.7.5) and the **hop MAC's preimage** — and the version byte does **not** move, so the gate cannot catch it |
-| **v1.4.0**            | the `route_nonce` at header offset 132, the route id's preimage, and the hop MAC's preimage — the version moves to `0x0104`                         |
-| **v1.4.2 and v1.4.3** | the destination layer's key agreement and the **version moves to `0x0105`**                                                                         |
+| Revision              | What changed on the wire                                                                                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **v1.2.0**            | one nonce per purpose, the route id's preimage binds the layered route root, and the **destination layer** appears                                                                                                               |
+| **v1.3.0**            | the `protocol_version` field is **defined** — there is nothing to gate on before it                                                                                                                                              |
+| **v1.3.2**            | **the layering model** (the nesting of §2.7.5) and the **hop MAC's preimage** — and the version byte does **not** move, so the gate cannot catch it                                                                              |
+| **v1.4.0**            | the `route_nonce` at header offset 132, the route id's preimage, and the hop MAC's preimage — the version moves to `0x0104`                                                                                                      |
+| **v1.4.2 and v1.4.3** | the destination layer's key agreement and the **version moves to `0x0105`**                                                                                                                                                      |
+| **v1.101.0**          | **F19's per-hop outer header** — every hop's own `route_id`, `message_id`, `layered_route_root` and `freshness_witness`, and the next hop's header travelling inside the forwarded layer — and the **version moves to `0x0106`** |
 
-**Every revision from v1.4.4 onward is a rule change, not a byte change**, and every one of them
-carries the same `0x0105` — which is what §What This Protocol Does Not Do, item 9, means by "no
-wire-level version distinction between behaviour". **A version gate will not catch a
-behavioural difference**, and the items F9, F10, F11, F12 and F13 in §Future Work are the changes that
-_would_ move it.
+**Every revision from v1.4.4 to v1.100.0 is a rule change, not a byte change**, and every one of
+them carries the same `0x0105` — which is what §What This Protocol Does Not Do, item 9, means by
+"no wire-level version distinction between behaviour". **v1.101.0 is the exception: it is a byte
+change, and `0x0105` and `0x0106` peers do not interoperate.** From v1.101.0 onward the same rule
+holds again on `0x0106`. **A version gate will not catch a behavioural difference**, and the items
+F9, F10, F11, F12 and F13 in §Future Work are the changes that _would_ move it.
 
 ### RFC-0843 Integration
 
@@ -11884,7 +11890,7 @@ of the intent; the operative rule is the v1.3.0 section above.
 
 **Revised in v1.3.0.** v1.2.0 onions and v1.3.0 onions are **not** interchangeable. The
 onion's protocol version is a `u16` at **offset 96** of the outer header (§2.7.1,
-§2.7.6). That revision's value was `0x0103`; the current value is `0x0105` (§2.7.6). A peer
+§2.7.6). That revision's value was `0x0103`; the current value is `0x0106` (§2.7.6). A peer
 MUST read it before any
 decryption and MUST drop an envelope whose version it does not implement, counting an
 **unsupported-version drop** — an outcome distinct from a MAC failure, a commitment failure
@@ -11928,10 +11934,12 @@ specified in one place, and read first.
   (§8 Route Construction via DRS) MUST pin the protocol version of the hops it selects, so
   that a route is never built from a mix of versions.
   **This requirement was historical and no longer holds (marked in v1.8.0).** From v1.4.2
-  onward the wire version is `0x0105` for every revision, so the versions **interoperate**
-  and there is nothing to pin: the version is a **peer** property, not a **route** property.
+  to v1.100.0 the wire version was `0x0105` for every revision, so the versions **interoperated**
+  and there was nothing to pin: the version is a **peer** property, not a **route** property.
   §Operational Requirements says so, and the MUST above is retained here only as the
-  requirement that applied **between v1.2.0 and v1.3.0**.
+  requirement that applied **between v1.2.0 and v1.3.0**. **v1.101.0 moves the byte to `0x0106`**,
+  so the two no longer interoperate; the tree is pre-production and deletes the `0x0105` shape
+  rather than dual-writing it, so no route this tree builds can mix them.
 - v1.2.0 traffic is expected to drain during the upgrade window; relays drop it and count it
   as an unsupported-version drop.
 
@@ -14874,11 +14882,11 @@ mission records what the RFC names, what the RFC leaves open, and the condition 
 deferral; **none of them is implemented work, and none may be built before the RFC specifies
 the item it carries.**
 
-| Mission                                                            | Items     | Why it is deferred                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md` | F9 to F13 | **Each changes the wire.** F9 changes the hop record, F11 the destination descriptor, F12 what the destination can distinguish, F13 the outer header, and F10 the length rule — and this RFC says of each that it needs **its own adversarial review**. The wire version is frozen at `0x0105`. |
-| `missions/deferred/0858d-orr-directory-binding-and-cover-burst.md` | F14, F15  | **F14 needs its own adversarial review**, because binding the transport vector's fields to directory data would make two sources' route ids comparable in a way they currently are not.                                                                                                         |
-| `missions/deferred/0858e-orr-protocol-features.md`                 | F1 to F8  | **Each is named here in one line and specified nowhere.** A feature built from a one-line description is a feature nobody reviewed.                                                                                                                                                             |
+| Mission                                                            | Items     | Why it is deferred                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md` | F9 to F13 | **Each changes the wire.** F9 changes the hop record, F11 the destination descriptor, F12 what the destination can distinguish, F13 the outer header, and F10 the length rule — and this RFC says of each that it needs **its own adversarial review**. The wire version is frozen at `0x0106` since v1.101.0. |
+| `missions/deferred/0858d-orr-directory-binding-and-cover-burst.md` | F14, F15  | **F14 needs its own adversarial review**, because binding the transport vector's fields to directory data would make two sources' route ids comparable in a way they currently are not.                                                                                                                        |
+| `missions/deferred/0858e-orr-protocol-features.md`                 | F1 to F8  | **Each is named here in one line and specified nowhere.** A feature built from a one-line description is a feature nobody reviewed.                                                                                                                                                                            |
 
 - F1: Threat-level-driven **selection** of a route's hop count. (Stated in v1.27.0: the item
   used to read "**Variable-length** onion routes", but the onion's routes are **already**
@@ -15381,6 +15389,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.106.0 | 2026-12-07 | **Vector 13's published table is corrected, and its negative-cell claim with it.** v1.105.0 corrected the size arithmetic and the carrier-exclusion rule but left the Test Vectors section's own table at the pre-F19 figures, so the RFC still published a `MAX_PLAINTEXT` table the implementation no longer produces. All nine cells move: Discord `658 / 288 / -1562` becomes `314 / -228 / -2938`, Telegram `2754 / 2384 / 534` becomes `2410 / 1868 / -842`, and Matrix `64194 / 63824 / 61974` becomes `63850 / 63308 / 60598`. Slack's and UDP's cells in the prose move with them, and the thresholds in that section move from 1342 to **1686** at `H = 2`. **The table's headline claim changes from one negative cell to three.** Discord is now inadmissible at `H = 3` as well as `H = 8`, and Telegram becomes inadmissible at `H = 8` for the first time — the pre-F19 per-hop term was small enough that Telegram's 4096-byte ceiling stayed admissible at every permitted hop count, which is precisely the admission §2.7.7's MUST forbids. Two stale comments in the code are corrected with it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.107.0 | 2026-12-07 | **The epoch source is named as a deployment input, and two citations that resolved to nothing are corrected.** This RFC cites "the network's current epoch (RFC-0850 §5)" in at least five normative places, and two asserted what the cited document does not provide: that §5 holds an **epoch table**, and that the epoch is a **network-agreed value**. RFC-0850 §5.1 calls the epoch "consensus-derived", names no consensus, and the tree has no producer — `block_height` and `chain_block_height` are consumed as parameters and observed as values, never emitted. A citation that resolves to a term with no referent is an unauditable control. **The rules are not weakened**: a source still MUST use the network's epoch, MUST NOT construct a route when it cannot learn it, and MUST NOT default to epoch zero. What changes is that the source is stated to be a **deployment input**, with RFC-0850 §R-Epoch naming the absent producer and RFC-0855p-b §R-Clock specifying the registry that makes the choice governable. The new section states plainly that **no implementation of this tree can satisfy the epoch-dependent MUSTs today** — a dependency, not a defect in the rules. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.108.0 | 2026-12-07 | **The conforming epoch source is specified and now exists, and it refuses.** `NetworkEpochSource` derives the epoch from a caller-supplied **agreed** observation and declares `requires.consensus`, so the registry refuses it on a node that has not declared one. `BoundedLocalClock` is stated as **not** conforming, because RFC-0850 §5.3 forbids consensus ordering depending on the local clock and that is exactly what it requires. The one-hour minimum is **enforced, not clamped**. A writer term is stated as not conforming for route rotation — it advances on election rather than on a fixed schedule. Because nothing in this tree produces an agreed time, the source **refuses today**, which converts the previous revision's "no implementation can satisfy these MUSTs" from prose into a runtime refusal; `should_rotate_at` is fallible by design and never converts a refusal into `false`. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.109.0 | 2026-12-07 | **The two source-side epoch gates land, and the version byte the normative body still described is corrected.** v1.108.0 wired the registry to route _rotation_ and left route _construction_ ungated: `construct` takes `route_epoch` as a caller-supplied `u64`, so a locally invented epoch flowed into the route id preimage — where no relay can recover it and check it, because the route id is a one-way digest, so the source is the only place the rule can bite. `construct_at` now reads the epoch from the registry and refuses on **any** difference in either direction: a past epoch is expired on arrival, and a future one is an epoch no relay will agree with. §3.3's "MUST rotate `source_onion_secret` per route epoch" is enforced by `SecretEpochBinding`, which records the epoch each secret has served and refuses to let one serve two; it stores a **digest** of the secret and never the secret, and it is in memory — this RFC states a durability rule for the route-nonce record in §2.1 and **none** for this one, so the type does not invent one. **Second, a defect in the body.** v1.101.0 moved the wire version to `0x0106` and was recorded as breaking the wire, but the live normative text was never updated: the Status header, §What This Protocol Does Not Do item 9, §2.7.1's field table, §2.7.6 in two places, §Upgrades drains and rollback, and §Compatibility's wire-change table all still said `0x0105` "for this revision". §Compatibility's table stopped at v1.4.3, and its summary claimed every revision from v1.4.4 onward was a rule change on one byte — which v1.101.0 contradicts. **That was not a stale comment**: an implementer following §2.7.6 would emit `0x0105`, and the shipped `PROTOCOL_VERSION = 0x0106` would drop every envelope as an unsupported-version. All ten sites are corrected in place, §Compatibility gains its v1.101.0 row, and the subsection that had recorded the contradiction as unresolved gains a resolution note. Historical version-history rows and review records are left as written — they record what a past revision said. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -15748,6 +15757,18 @@ carries **no v1.95.0 entry at all**. The amendment is simultaneously "specified 
 full" and deferred to F17. This is recorded rather than resolved: **the accepted
 wire is `0x0105`**, `0x0106` is a specified-but-unbuilt future amendment, and the
 sections that state otherwise are stale.
+
+**Resolved at v1.101.0, and recorded here rather than by rewriting the above.**
+F19 landed and the wire moved to `0x0106`, so `0x0106` is no longer unbuilt and
+the contradiction this subsection recorded no longer has the shape it had. The
+paragraph above states the position **as it stood before v1.101.0** and is left
+as written. What v1.101.0 did **not** do is sweep the body: §2.7.1's field table,
+§2.7.6 in two places, §What This Protocol Does Not Do item 9, §Upgrades drains
+and rollback, §Compatibility's wire-change table and its summary, the Status
+header and the §Future Work mission table all still said `0x0105` until
+**v1.109.0** corrected them. A section that records a contradiction is only
+useful if someone later checks whether it still holds; this one did not, and
+that is the defect v1.109.0 closes.
 
 ### Two smaller imprecisions
 
@@ -16160,5 +16181,89 @@ callers that already hold an epoch.
 satisfy these MUSTs" from a claim in prose into a **runtime refusal**. It does
 **not** make the epoch available, does not add a consensus, and does not weaken
 any rule. When a consensus exists, the source works without a protocol change.
+**No envelope field, byte count, size, offset, key derivation, identifier,
+reason name or error variant changes, and the wire version stays `0x0106`.**
+
+## The construction gate and the secret binding land in v1.109.0, and the version byte the body described is corrected
+
+**Construction was the half of §2.1 that nothing enforced.** v1.108.0 wired the
+registry to route _rotation_. Route _construction_ still took `route_epoch` as a
+caller-supplied `u64`, so a locally invented epoch flowed into the route id
+preimage. §2.1 says a source MUST use the network's current epoch and MUST NOT
+construct a route when it cannot learn it, and **nothing checked either**.
+
+This is the worse half, because of where the epoch goes. `route_epoch` is inside
+the route id, and the route id is a one-way digest, so **no relay can recover
+the epoch and check it** (§2.1). A wrong epoch is undetectable from the moment
+the route is built. The source is the only place the rule can bite.
+
+`construct_at` reads the epoch from the registry and refuses on **any**
+difference from the plan's, in **both** directions. Equality, not "at least": a
+past epoch builds a route that is expired on arrival, and a future one is an
+epoch no relay will agree with — §2.1 says "current", and a merely plausible
+epoch is not current. A refusal is never converted into a construction.
+
+**§3.3's rotation MUST is now observable.** The Security Considerations say why
+the MUST exists: an adversary holding `source_onion_secret` "recomputes every
+ephemeral private key — the derivation is deterministic — and therefore every
+session key, of every message the source has ever sent". Rotation per epoch is
+what bounds that exposure to one epoch, and nothing enforced it either.
+`SecretEpochBinding` records the epoch each secret has served and refuses to let
+one serve two.
+
+Three properties of the binding are stated rather than implied:
+
+- **It detects a missing rotation, it does not perform one.** A source still has
+  to draw a fresh secret per epoch.
+- **It stores a digest of the secret, never the secret.** The digest is unkeyed
+  because the store is source-local: an adversary who can read it is already on
+  the source and can read the secret itself.
+- **It is in memory, so it forgets on restart.** §2.1 states a durability rule
+  for the route-nonce record — "MUST keep a durable record" — and states **none**
+  for this one. The type does not invent one. Until a caller makes the binding
+  durable the check holds within a process, and that is said in the type's own
+  documentation rather than discovered later.
+
+**The order of the checks is normative, and a test pins it.** The epoch is read
+first, the plan's epoch compared second, and the secret bound third — after the
+epoch check and before any key material is derived. Binding before the epoch
+check would give a **refusal a side effect**, so a caller retrying a refused plan
+would be told its secret was reused rather than that its epoch was wrong.
+Binding after construction would derive ephemeral keys from a secret this RFC
+forbids using in that epoch, and only then refuse.
+
+**Both gates refuse in this tree, and that remains the point.** `construct_at`
+calls the same registry as `should_rotate_at`, so with no agreed time available
+it refuses exactly as v1.108.0's source does. What changes is that the two
+source-side obligations §2.1 and §3.3 state are now refusals at a boundary
+rather than requirements a caller had to remember.
+
+**Second, and separately: the normative body still described `0x0105`.**
+v1.101.0 moved the wire version to `0x0106` and was recorded as breaking the
+wire. **The live normative text was never updated.** Ten sites still said
+`0x0105` "for this revision": the Status header, §What This Protocol Does Not Do
+item 9, §2.7.1's field table, §2.7.6 in two places, §Upgrades drains and
+rollback, §Compatibility's wire-change table and its summary, §Compatibility's
+v1.3.0 entry and its v1.8.0 note, and the §Future Work mission table — the table
+additionally stopped at v1.4.3 and claimed in its summary that every revision
+from v1.4.4 onward was a rule change on one byte, a claim v1.101.0 contradicts.
+
+**That was not a stale comment.** §2.7.6 is normative: "The version a peer MUST
+accept is the one it implements", and it named `0x0105`. An implementer following
+it would emit `0x0105`, and the shipped `PROTOCOL_VERSION = 0x0106` would drop
+every envelope as an unsupported-version — the gate working exactly as specified,
+against a peer that was built to a superseded section. This is the same defect
+class v1.105.0 fixed for the size arithmetic: an amendment landed, and the rest
+of the document kept describing the world before it.
+
+All ten sites are corrected in place, §Compatibility gains its v1.101.0 row, and
+the subsection that had recorded the contradiction as **unresolved** — stating
+"`0x0106` is a specified-but-unbuilt future amendment" — gains a resolution note
+rather than being rewritten. **Historical version-history rows and review records
+are left as written** — they record what a past revision said, and rewriting them
+would erase the record of the defect. The v1.98.0 and v1.94.0 rows that say "the
+wire version stays `0x0105`" are true statements about those revisions and remain
+true.
+
 **No envelope field, byte count, size, offset, key derivation, identifier,
 reason name or error variant changes, and the wire version stays `0x0106`.**

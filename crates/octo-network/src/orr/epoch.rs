@@ -1,6 +1,7 @@
-//! The network epoch source, and the wire from the clock registry to route
-//! rotation (RFC-0858 §9, §Operational Requirements; RFC-0850 §R-Epoch;
-//! RFC-0855p-b §R-Clock).
+//! The network epoch source, and the wires from the clock registry to the two
+//! source-side decisions that RFC-0858 binds to the network's epoch: route
+//! rotation (§9) and route construction (§2.1). Also RFC-0850 §R-Epoch and
+//! RFC-0855p-b §R-Clock.
 //!
 //! # What this is
 //!
@@ -219,10 +220,76 @@ pub fn should_rotate_at(
     Ok(rotator.should_rotate(reading.epoch))
 }
 
+/// Why a route could not be constructed against the network's epoch.
+///
+/// This wraps rather than extends [`OrrError`](crate::orr::error::OrrError):
+/// that enum is the RFC's frozen error surface, with a variant count and a
+/// monitoring reason-name table that an additive variant would silently
+/// invalidate. The epoch gates are this module's own obligation, so they get
+/// their own type.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ConstructionReadError {
+    /// The clock registry refused to produce an epoch.
+    ///
+    /// RFC-0858 §2.1: "A source that cannot learn the network's epoch MUST NOT
+    /// construct a route, and MUST NOT default to epoch zero."
+    #[error("cannot learn the network's epoch, so no route may be constructed")]
+    NoEpoch(#[from] ClockError),
+    /// The plan carries an epoch that is not the network's current one.
+    ///
+    /// This is the locally-invented epoch §2.1 prohibits. It is refused rather
+    /// than corrected, and it is refused at **every** difference, in both
+    /// directions: a past epoch builds a route that is expired on arrival, and a
+    /// future one is an epoch no relay will ever agree with. Neither is
+    /// detectable downstream — `route_epoch` is inside the route id preimage and
+    /// the route id is a one-way digest, so no relay can recover the epoch and
+    /// check it (§2.1). The source is the only place this can be caught, and it
+    /// is caught before any key material is derived from the wrong value.
+    #[error("the plan's epoch {planned} is not the network's epoch {network}")]
+    EpochMismatch { planned: u64, network: u64 },
+    /// Construction itself refused, for a reason unrelated to the epoch.
+    #[error("onion construction failed: {0}")]
+    Construct(#[from] crate::orr::error::OrrError),
+}
+
+/// Construct an onion, first checking that the plan is on the network's epoch.
+///
+/// [`construct`](crate::orr::onion::construct) is the pure form: it takes
+/// `route_epoch` as a caller-supplied `u64` and cannot know whether that value
+/// is the network's. This is the wired form, and it is the one a source that
+/// holds a registry should call.
+///
+/// The comparison is **equality**, not "at least". `route_epoch` is baked into
+/// the route id, and the route id is what every hop's AAD binds, so an epoch
+/// that is merely *plausible* is not enough: §2.1 says the source MUST use the
+/// network's **current** epoch, and a route whose `route_epoch` is not the
+/// network's "would be invalid from the moment it is built".
+///
+/// A refusal is never converted into a construction. There is no fallback path
+/// that builds the route anyway and lets a caller decide later.
+pub fn construct_at(
+    plan: &crate::orr::onion::SourcePlan<'_>,
+    registry: &ClockRegistry,
+    clock: ClockId,
+    scope: &ScopeId,
+    provided: &Provided,
+) -> Result<crate::orr::onion::ConstructedOnion, ConstructionReadError> {
+    let reading = registry.now(clock, scope, provided)?;
+    if plan.route_epoch != reading.epoch {
+        return Err(ConstructionReadError::EpochMismatch {
+            planned: plan.route_epoch,
+            network: reading.epoch,
+        });
+    }
+    Ok(crate::orr::onion::construct(plan)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::orr::onion::{HopPlan, SourcePlan};
     use crate::orr::route::{RotationConfig, RotationTrigger, RouteRotator};
+    use crate::orr::types::{DiversityScores, TransportVector};
     use octo_coordinator_types::clock::ClockRegistry;
 
     fn scope() -> ScopeId {
@@ -358,5 +425,151 @@ mod tests {
             err,
             RotationReadError::NoEpoch(ClockError::UnregisteredClock { .. })
         ));
+    }
+
+    // ---- The construction wire (§2.1) ----
+
+    fn transport(seed: u8) -> TransportVector {
+        TransportVector {
+            transport_type: 3,
+            domain_id: [seed; 32],
+            priority: 7,
+            bandwidth_class: 2,
+            censorship_score: 4,
+        }
+    }
+
+    /// A two-hop plan — the minimum route — on `epoch`.
+    fn plan_on<'a>(
+        epoch: u64,
+        secret: &'a [u8; 32],
+        nonce: &'a [u8; 32],
+        hops: &'a [HopPlan],
+        scores: &'a [DiversityScores],
+    ) -> SourcePlan<'a> {
+        SourcePlan {
+            source_onion_secret: secret,
+            mission_id: &[0u8; 32],
+            route_epoch: epoch,
+            construction_timestamp: 20260527,
+            route_nonce: nonce,
+            hops,
+            entry_gateway: &[1u8; 32],
+            exit_gateway: &[4u8; 32],
+            destination_gateway: &[5u8; 32],
+            destination_static_public: &[9u8; 32],
+            payload: b"payload",
+            counter: 0,
+            diversity_scores: scores,
+        }
+    }
+
+    fn two_hops() -> Vec<HopPlan> {
+        vec![
+            HopPlan {
+                relay_gateway: [2u8; 32],
+                relay_static_public: [0x11u8; 32],
+                transport: transport(0xD1),
+            },
+            HopPlan {
+                relay_gateway: [3u8; 32],
+                relay_static_public: [0x33u8; 32],
+                transport: transport(0xD2),
+            },
+        ]
+    }
+
+    fn registry_reading_epoch(epoch: u64) -> ClockRegistry {
+        let source = NetworkEpochSource::new(
+            agreeing(epoch * MIN_EPOCH_LENGTH_MS),
+            MIN_EPOCH_LENGTH_MS,
+            5,
+        )
+        .expect("at the minimum");
+        let registry = ClockRegistry::new();
+        registry.register(Arc::new(source)).expect("registers");
+        registry
+    }
+
+    const CONSENSUS: Provided = Provided {
+        consensus: true,
+        ..Provided::NOTHING
+    };
+
+    /// §2.1: a source that cannot learn the network's epoch MUST NOT construct.
+    #[test]
+    fn a_route_is_not_constructed_without_the_networks_epoch() {
+        let secret = [0xC3u8; 32];
+        let nonce = [0x7eu8; 32];
+        let hops = two_hops();
+        let scores = [DiversityScores::default(); 2];
+        let plan = plan_on(10, &secret, &nonce, &hops, &scores);
+
+        let registry = ClockRegistry::new();
+        let err = construct_at(
+            &plan,
+            &registry,
+            NETWORK_EPOCH_CLOCK,
+            &scope(),
+            &Provided::NOTHING,
+        )
+        .expect_err("no source is registered");
+        assert!(
+            matches!(
+                err,
+                ConstructionReadError::NoEpoch(ClockError::UnregisteredClock { .. })
+            ),
+            "expected NoEpoch, got {err:?}"
+        );
+    }
+
+    /// §2.1: a locally invented epoch is refused, and refused before any key
+    /// material is derived from it.
+    #[test]
+    fn a_plan_on_a_locally_invented_epoch_is_refused() {
+        let secret = [0xC3u8; 32];
+        let nonce = [0x7eu8; 32];
+        let hops = two_hops();
+        let scores = [DiversityScores::default(); 2];
+        let registry = registry_reading_epoch(10);
+
+        // A future epoch — invented, and one no relay will agree with.
+        let plan = plan_on(11, &secret, &nonce, &hops, &scores);
+        assert_eq!(
+            construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
+                .expect_err("epoch 11 is not the network's"),
+            ConstructionReadError::EpochMismatch {
+                planned: 11,
+                network: 10
+            }
+        );
+
+        // A past epoch — expired on arrival. Refused in the same direction, so
+        // "at least" is not an admissible reading of §2.1's "current".
+        let plan = plan_on(9, &secret, &nonce, &hops, &scores);
+        assert_eq!(
+            construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
+                .expect_err("epoch 9 is not the network's"),
+            ConstructionReadError::EpochMismatch {
+                planned: 9,
+                network: 10
+            }
+        );
+    }
+
+    /// With a consensus declared and the plan on the network's epoch, the wired
+    /// path constructs, and the epoch that reaches the route is the network's.
+    #[test]
+    fn a_plan_on_the_networks_epoch_is_constructed() {
+        let secret = [0xC3u8; 32];
+        let nonce = [0x7eu8; 32];
+        let hops = two_hops();
+        let scores = [DiversityScores::default(); 2];
+        let registry = registry_reading_epoch(10);
+        let plan = plan_on(10, &secret, &nonce, &hops, &scores);
+
+        let built = construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
+            .expect("the plan is on the network's epoch");
+        assert_eq!(built.route.route_epoch, 10);
     }
 }

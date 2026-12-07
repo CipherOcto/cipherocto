@@ -268,3 +268,23 @@ The corrected draft reflects this substrate-faithful reality throughout §Summar
 | v0.1.5  | 2026-09-20 | R4.5 fix sweep: residual stale "pre-G1" reference in §Test Vectors row tv_net6_2 corrected to "pre-G26" per L1 substrate-faithfulness (G26 is the NEW Phase 6 BootstrapOrchestrator companion, not G1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | v0.2    | 2026-09-21 | Promoted Draft to Accepted. RFC-0011-n year-stable per Layer B substrate convention. File moved from rfcs draft process to rfcs accepted process per accepted RFC-0011-v directory convention.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | v0.2    | 2026-09-20 | R5 + R6 zero-finding 5-len DRY CLOSURE rounds: L1 substrate-faithfulness PASS (G26 NEW BootstrapOrchestrator + G18 NEW WriterElection struct wrapping `elect_coordinator` free function at `octo-coordinator-types/src/election.rs` + G20 NEW NetworkSender trait + SendContext per RFC-0863 General-Purpose Network Integration verified); L2 cite hygiene PASS (RFC-0863 General-Purpose Network Integration + RFC-0858 Onion Relay Routing distinct concerns verified); L3 substrate-fault-class PASS (REUSED slot 89 confirmed FORWARD-LOOKING); L4 operator-clarity PASS; L5 simplification PASS. Gate GREEN on attempt 1 of new pair. DRY CLOSED per RFC-0011-h precedent |
+
+## Substrate anchor note (2026-12-07)
+
+The G18 substrate anchors named above moved when RFC-0855p-b v1.4 (§R-Registry)
+replaced the closed `GovernanceModel` enum with an open
+`GovernanceModelId` + `GovernancePolicy` registry. This RFC's body is a record of
+what Phase 6 landed and is left as written; only the anchors are updated here so
+a reader following them finds the symbol that exists.
+
+| Anchor named in this RFC                                                      | Now                                                                                                                                                         |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `elect_coordinator` free function at `octo-coordinator-types/src/election.rs` | `GovernanceRegistry::elect` at `octo-coordinator-types/src/governance.rs`                                                                                   |
+| `WriterElection::elect_coordinator` struct method                             | `WriterElection::elect(scope, election_epoch)`                                                                                                              |
+| `WriterElection` holding a `GovernanceModel`                                  | holds a `GovernanceRegistry` and a `GovernanceModelId`; an id with no registered policy refuses, which is why the registry is held rather than the id alone |
+| `WriterElection::stake_count()`                                               | `WriterElection::weight_count()` — the list is per-voter weight, and a reputation-weighted election fills it with reputation                                |
+| `StakeEntry`                                                                  | `VoterWeight` (per-**voter**, not per-candidate)                                                                                                            |
+
+The `octo network status` envelope field `writer_election_stake_count` is
+renamed `writer_election_weight_count` for the same reason. The ballot and voter
+counts are unchanged.

@@ -217,3 +217,60 @@ pass without touching the branch at issue. Choosing (a) would delete a branch
 that the implementation's own doc comment says is intended; choosing (b) would
 amend an accepted RFC. Neither belongs in a commit made while building something
 else.
+
+## Resolution 2026-12-07 — the branch no longer exists
+
+RFC-0855p-b v1.4 (§R-Registry) resolved this by removing `elect_dao` rather
+than correcting it. Against §Scope:
+
+**Item 1 — the rule is decided: reading (c), a genuine stake-weighted vote.**
+The RFC contradicted itself — §Roles and Authorities says a vote is "weighted by
+stake", while §Election Algorithm's DAO row says "Top-stake candidate wins if no
+candidate receives `>50%`. Otherwise top-stake wins", which reduces to
+"top-stake wins". R-Registry-5 reconciles the two in favour of the **authority
+scope**: DAO is a stake-weighted vote, weight is the voter's stake, quorum is a
+share of total weight, and both tally fields are weight units. The top-stake
+fallback is deleted, because it ignores ballots entirely and designates by
+plutocracy. A deployment that wants designation-by-stake registers a different
+policy under a different id, which is what the registry is for.
+
+**Item 3 — per-voter stake is now an input.** `StakeEntry` (keyed by
+**candidate**) is deleted and replaced by `VoterWeight` (keyed by **voter**),
+which is what the tally's inputs actually require. The mission's finding that "a
+stake-weighted vote tally is not computable from them at any threshold" is
+answered by changing the inputs rather than the threshold.
+
+**Item 4 — a vector reaches the majority path.**
+`tv_el_1_dao_is_stake_weighted` has two voters backing one candidate and one
+backing the other, with the single voter's stake exceeding both others
+together, so the ballot-count leader and the weight leader differ. Under the
+deleted comparison the ballot-count leader won; under the weighted vote the
+stake leader must.
+
+**Item 6 — repeated coordinators are refused, not summed.** `VoterWeight`
+refuses a duplicate voter with `WeightedElectionError::DuplicateWeight`, pinned
+by `a_duplicate_voter_weight_is_refused`. The old behaviour — `total_stake`
+summing every row, so a repeat raised the majority threshold and produced two
+rows in the per-candidate vector — cannot occur.
+
+### Acceptance criteria
+
+| Criterion                                                                                                        | State                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| The DAO rule in RFC-0855p-b, the `GovernanceModel::Dao` doc comment, and `elect_dao` describe the same election  | Met — `elect_dao` and the enum doc comment no longer exist, and R-Registry-5 states one rule |
+| No comparison in `elect_dao` mixes stake units with ballot counts                                                | Met — the branch is gone, and `elect_weighted` compares weight to weight in `u128`           |
+| A canonical vector reaches the majority path and asserts its winner                                              | Met — `tv_el_1_dao_is_stake_weighted`                                                        |
+| `votes_received` and `votes_total` are in the same unit on every DAO return path, with a test stating which unit | Met — both are weight, asserted as 100 / 120                                                 |
+| Every comment in `elect_dao` that describes what a value is, is true                                             | Met — the function is gone                                                                   |
+
+### One finding that changes the tie-break's reachability
+
+Under a strict-majority quorum, **the lexicographic tie-break is unreachable**:
+a tie means neither candidate holds a majority, so the election is refused. The
+old code reached it only because its thresholds compared unlike units. The
+tie-break survives for a policy that deliberately allows a plurality — pinned by
+`tv_el_4b_lex_tie_break_under_a_plurality_policy`, with
+`tv_el_4a_equal_weight_split_elects_nobody` pinning the refusal.
+
+Archived as completed: the defect cannot recur, because the code that contained
+it is gone.

@@ -98,3 +98,62 @@ D-CL-4 (plutocracy in election); D-CL-5 (Sybil in election)
 ## Deadline
 
 Post-launch
+
+## Update 2026-12-07 — four defects fixed, one acceptance criterion unmet
+
+`mon::quadratic::elect` is **unwired**: it is re-exported from `mon/mod.rs` and
+reached only from its own inline tests. That made the fixes below free of blast
+radius, which is why they were made rather than filed.
+
+### Fixed
+
+1. **Centralized fabricated a winner from slice order.** `elect` returned
+   `candidates[0]` with `voting_weight: 0`, and a comment conceding "The actual
+   choice is external; this module just respects the contract." Two replicas
+   given the same candidates in a different order elected different
+   coordinators. Both this mission ("Centralized uses designator") and the F4
+   spec say the designator picks, and `elect` receives no designator — so it
+   now refuses with `ElectError::DesignatorRequired`. The reported
+   `voting_weight: 0` went with it, which was indistinguishable from a measured
+   zero.
+
+2. **An all-zero tally was decided by byte order.** A candidate with no
+   cosigners has weight zero whatever its stake, so a set where every candidate
+   is unendorsed had no signal, and the lexicographic tie-break picked the
+   winner. Now refused with `ElectError::NoWeightCast` — the same reasoning
+   `octo_coordinator_types::weighted` already applies to an all-zero tally.
+
+3. **Duplicate candidates were resolved by position.** Two rows for one pubkey
+   silently produced a winner depending on which row the loop saw first. Now
+   refused with `ElectError::DuplicateCandidate`. This is the same class as the
+   `StakeEntry` repeated-coordinator ambiguity that RFC-0855p-b v1.4 removed
+   from the coordinator substrate.
+
+4. **The saturating multiply was unreachable.** `isqrt(u64::MAX) * u32::MAX` is
+   `(2^32 - 1)^2`, below `u64::MAX`, so `.min(u64::MAX)` never fired. A
+   saturating total silently changes which candidate wins, so it is replaced by
+   a stated bound and a test at the maximum.
+
+`elect` now returns `Result<ElectionResult, ElectError>` rather than
+`Option`, because the old signature could not distinguish "no candidates" from
+"this model does not elect by weight". Order-independence is pinned by a test.
+
+### Still unmet: `cosigners` is caller-supplied and unverified
+
+The acceptance criterion "`cosigners` count from `CoordinatorRecord::cosignatures`
+field" is **not** met, and there is no `cosignatures` field anywhere in the tree
+— `CoordinatorCandidate.cosigners` is a `u32` the caller supplies and nothing
+checks it. The anti-Sybil property the multiplier exists to provide therefore
+rests on the caller computing the count honestly. Adding the field is a change
+to `CoordinatorRecord`, which is a different type in a different RFC, so it is
+left here rather than invented.
+
+### Also noted, not changed
+
+- `CoordinatorCandidate.pubkey` is a `String`, and the tie-break is string
+  ordering. It is deterministic for a canonical encoding, but a fixed-width id
+  is the stronger shape and is what the rest of the tree uses.
+- `voting_weight` matches **exhaustively** on `octo-governance-core`'s closed
+  `GovernanceModel`. That is the remaining blocker for collapsing the two
+  governance-model types; see mission
+  `governance-model-enums-diverge-from-rfc-0855`.

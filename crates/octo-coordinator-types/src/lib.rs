@@ -54,7 +54,7 @@ pub mod state;
 pub mod election;
 
 /// Governance models as a registry — the open [`governance::GovernanceModelId`]
-/// plus the [`governance::GovernancePolicy`] extension point.
+/// plus the [`governance::ElectionPolicy`] extension point.
 pub mod governance;
 
 /// The clock as a toolbox — an open [`clock::ClockId`], a

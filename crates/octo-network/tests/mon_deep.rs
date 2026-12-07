@@ -10,6 +10,7 @@ use octo_network::mon::execution::{
 };
 use octo_network::mon::governance::{
     default_dao_policy, is_approval_met, is_quorum_met, DecisionType, ProposalState, VotingTally,
+    VotingTallyError,
 };
 use octo_network::mon::lifecycle::{
     min_participants_for_state_transition, tolerance_threshold, MissionState, TransitionTrigger,
@@ -232,9 +233,9 @@ fn test_governance_proposal_full_lifecycle() {
     // VotingTally domain extension (BTreeMap-backed; mirrors legacy
     // GovernanceProposal tally mechanics).
     let mut tally = VotingTally::default();
-    assert!(tally.cast_vote([0x01; 32], 100, true));
-    assert!(tally.cast_vote([0x02; 32], 50, false));
-    assert!(tally.cast_vote([0x03; 32], 200, true));
+    tally.cast_vote([0x01; 32], 100, true).expect("non-zero");
+    tally.cast_vote([0x02; 32], 50, false).expect("non-zero");
+    tally.cast_vote([0x03; 32], 200, true).expect("non-zero");
     assert_eq!(tally.total_for(), 300);
     assert_eq!(tally.total_against(), 50);
     // Convert to canonical substrate GovernanceProposal.
@@ -254,9 +255,12 @@ fn test_governance_proposal_full_lifecycle() {
 
 #[test]
 fn test_governance_proposal_cant_vote_zero_weight() {
-    // VotingTally rejects zero-weight votes (matches legacy behavior).
+    // VotingTally refuses zero-weight votes rather than silently dropping them.
     let mut tally = VotingTally::default();
-    assert!(!tally.cast_vote([0x01; 32], 0, true));
+    assert_eq!(
+        tally.cast_vote([0x01; 32], 0, true),
+        Err(VotingTallyError::ZeroWeight)
+    );
     assert_eq!(tally.total_for(), 0);
 }
 

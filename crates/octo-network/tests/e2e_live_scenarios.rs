@@ -59,7 +59,7 @@ use octo_network::mon::bootstrap::{
 };
 use octo_network::mon::governance::{
     default_dao_policy, from_legacy_policy_args, is_approval_met, is_quorum_met,
-    EmergencyAuthority, GovernanceModel, ProposalState, VotingTally,
+    EmergencyAuthority, GovernanceModel, ProposalState, VotingTally, VotingTallyError,
 };
 use octo_network::mon::rebind::{PrepareVote, RebindCoordinator};
 use octo_network::reputation::{
@@ -787,15 +787,15 @@ async fn scenario9_governance_federated_and_dao() {
     // total eligible = 10 → 5000 bps voted < 6667 quorum → not met.
     let mut tally = VotingTally::default();
     for i in 0..4u8 {
-        tally.cast_vote([i; 32], 1, true);
+        tally.cast_vote([i; 32], 1, true).expect("non-zero");
     }
-    tally.cast_vote([10; 32], 1, false);
+    tally.cast_vote([10; 32], 1, false).expect("non-zero");
     let total_voted_bps = 5_000_u32;
     assert!(!is_quorum_met(&fed_policy, total_voted_bps, 0));
 
     // 7 of 10 vote. 7/10 = 7000 bps voted ≥ 6667 quorum → met.
     for i in 5..7u8 {
-        tally.cast_vote([i; 32], 1, true);
+        tally.cast_vote([i; 32], 1, true).expect("non-zero");
     }
     let total_voted_bps = 7_000_u32;
     let approval_bps = 6_000_u32; // 6 of 7 voted in favor
@@ -804,8 +804,10 @@ async fn scenario9_governance_federated_and_dao() {
 
     // Voter change of mind: replace, don't duplicate.
     let mut tally2 = VotingTally::default();
-    tally2.cast_vote([0x11; 32], 100, true);
-    tally2.cast_vote([0x11; 32], 100, false); // changes mind
+    tally2.cast_vote([0x11; 32], 100, true).expect("non-zero");
+    tally2
+        .cast_vote([0x11; 32], 100, false) // changes mind
+        .expect("non-zero");
     assert_eq!(tally2.total_for(), 0);
     assert_eq!(tally2.total_against(), 100);
 
@@ -819,16 +821,19 @@ async fn scenario9_governance_federated_and_dao() {
         EmergencyAuthority::Coordinator,
     );
     let mut tally3 = VotingTally::default();
-    tally3.cast_vote([0x21; 32], 100, true);
-    tally3.cast_vote([0x22; 32], 80, true);
+    tally3.cast_vote([0x21; 32], 100, true).expect("non-zero");
+    tally3.cast_vote([0x22; 32], 80, true).expect("non-zero");
     // voted weight = 180 / 240 eligible = 7500 bps voted ≥ 6667 quorum → met.
     // approval_bps = 180/240 = 7500 ≥ 5001 → approval met.
     assert!(is_quorum_met(&dao_policy, 7_500, 0));
     assert!(is_approval_met(&dao_policy, 7_500));
 
-    // Zero weight rejected.
+    // Zero weight refused, not silently dropped.
     let mut tally4 = VotingTally::default();
-    assert!(!tally4.cast_vote([0x33; 32], 0, true));
+    assert_eq!(
+        tally4.cast_vote([0x33; 32], 0, true),
+        Err(VotingTallyError::ZeroWeight)
+    );
 
     // Centralized: substrate `Voting → Approved` is a legal transition
     // (matches legacy auto-approve on resolve).

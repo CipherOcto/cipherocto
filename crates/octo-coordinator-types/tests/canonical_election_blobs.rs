@@ -3,7 +3,7 @@
 //! RFC-0855p-b §Election Algorithm-275 pinned five governance-model branches
 //! behind `elect_coordinator`. Those branches are gone: the election is now
 //! [`GovernanceRegistry::elect`] over a registered
-//! [`GovernancePolicy`](octo_coordinator_types::governance::GovernancePolicy).
+//! [`ElectionPolicy`](octo_coordinator_types::governance::ElectionPolicy).
 //! These vectors pin the same properties against the registry.
 //!
 //! Two vectors changed meaning rather than shape, and the reason is recorded
@@ -329,7 +329,10 @@ fn tv_el_6_empty_ballot_set_is_refused() {
 #[test]
 fn tv_el_7_unregistered_model_fails_closed() {
     let set = candidates(&[[0x01u8; 32]]);
-    for model in [GovernanceModelId::AI_ASSISTED, GovernanceModelId::AUTONOMOUS] {
+    for model in [
+        GovernanceModelId::AI_ASSISTED,
+        GovernanceModelId::AUTONOMOUS,
+    ] {
         let err = GovernanceRegistry::with_builtins()
             .elect(
                 model,

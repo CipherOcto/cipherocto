@@ -62,6 +62,21 @@ pub use octo_governance_core::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Why a vote was refused by [`VotingTally::cast_vote`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum VotingTallyError {
+    /// A zero-weight vote carries no decision, so it is refused rather than
+    /// recorded.
+    ///
+    /// This used to return `false` and silently do nothing. A `bool` cannot
+    /// distinguish "refused" from "recorded nothing", and a tally that drops a
+    /// ballot without saying so is the failure mode
+    /// `octo_coordinator_types::weighted` exists to prevent — it refuses an
+    /// election rather than run one with a ballot silently dropped.
+    #[error("a zero-weight vote is refused: it would record a ballot that counts for nothing")]
+    ZeroWeight,
+}
+
 /// Domain-only voting tally. Tracks per-voter weights and produces a
 /// canonical `GovernanceProposal` via `into_canonical()`.
 ///
@@ -81,9 +96,20 @@ impl VotingTally {
     /// Cast a vote. `in_favor=true` → counted in `votes_for`,
     /// `in_favor=false` → counted in `votes_against`. A voter's
     /// prior vote (for OR against) is replaced.
-    pub fn cast_vote(&mut self, voter: [u8; 32], weight: u64, in_favor: bool) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// [`VotingTallyError::ZeroWeight`] when `weight` is zero. A zero-weight
+    /// vote is not recorded and does **not** clear the voter's prior vote: a
+    /// refused call changes nothing.
+    pub fn cast_vote(
+        &mut self,
+        voter: [u8; 32],
+        weight: u64,
+        in_favor: bool,
+    ) -> Result<(), VotingTallyError> {
         if weight == 0 {
-            return false;
+            return Err(VotingTallyError::ZeroWeight);
         }
         self.votes_for.remove(&voter);
         self.votes_against.remove(&voter);
@@ -92,7 +118,7 @@ impl VotingTally {
         } else {
             self.votes_against.insert(voter, weight);
         }
-        true
+        Ok(())
     }
 
     /// Total weight of votes in favor.
@@ -123,7 +149,6 @@ impl VotingTally {
         voting_closes_at_millis: u64,
         total_eligible_weight: u64,
     ) -> GovernanceProposal {
-        let total_voted = self.total_for().saturating_add(self.total_against());
         let approval_bps = if total_eligible_weight > 0 {
             ((self.total_for() as u128 * 10_000) / total_eligible_weight as u128).min(10_000) as u32
         } else {
@@ -135,7 +160,6 @@ impl VotingTally {
         } else {
             0
         };
-        let _ = total_voted; // sum of for+against weights (no further use)
         GovernanceProposal {
             proposal_id,
             issuer: issuer.to_string(),
@@ -216,9 +240,14 @@ pub fn default_dao_policy(issuer: &str) -> GovernancePolicy {
 /// threshold). Substrate `GovernancePolicy` is BPS-based; this
 /// adapter preserves the legacy `is_quorum_met(votes, total)` API
 /// shape via BPS inputs.
+///
+/// The sum is widened to `u64` so it is exact for any `u32` inputs. An earlier
+/// revision used `saturating_add`, which clamps a runaway total to `u32::MAX`
+/// and then reports quorum as met — a true answer for the wrong reason, on
+/// exactly the malformed input a quorum check exists to catch.
 #[must_use]
 pub fn is_quorum_met(policy: &GovernancePolicy, approval_bps: u32, rejection_bps: u32) -> bool {
-    approval_bps.saturating_add(rejection_bps) >= policy.quorum_bps
+    u64::from(approval_bps) + u64::from(rejection_bps) >= u64::from(policy.quorum_bps)
 }
 
 /// Adapter: BPS-based approval threshold check.
@@ -369,7 +398,7 @@ mod tests {
     #[test]
     fn voting_tally_cast_vote() {
         let mut t = VotingTally::default();
-        assert!(t.cast_vote([0x01; 32], 100, true));
+        t.cast_vote([0x01; 32], 100, true).expect("non-zero weight");
         assert_eq!(t.total_for(), 100);
         assert_eq!(t.total_against(), 0);
     }
@@ -377,24 +406,35 @@ mod tests {
     #[test]
     fn voting_tally_replaces_prior_vote() {
         let mut t = VotingTally::default();
-        t.cast_vote([0x01; 32], 100, true);
-        t.cast_vote([0x01; 32], 100, false);
+        t.cast_vote([0x01; 32], 100, true).expect("non-zero weight");
+        t.cast_vote([0x01; 32], 100, false)
+            .expect("non-zero weight");
         assert_eq!(t.total_for(), 0);
         assert_eq!(t.total_against(), 100);
     }
 
+    /// A zero-weight vote is refused, and the refusal changes nothing.
+    ///
+    /// The refusal must not clear a prior vote: a refused call is not a
+    /// retraction.
     #[test]
-    fn voting_tally_rejects_zero_weight() {
+    fn voting_tally_refuses_zero_weight() {
         let mut t = VotingTally::default();
-        assert!(!t.cast_vote([0x01; 32], 0, true));
-        assert_eq!(t.total_for(), 0);
+        t.cast_vote([0x01; 32], 100, true).expect("non-zero weight");
+        assert_eq!(
+            t.cast_vote([0x01; 32], 0, false),
+            Err(VotingTallyError::ZeroWeight)
+        );
+        // The refused call left the prior vote intact.
+        assert_eq!(t.total_for(), 100);
+        assert_eq!(t.total_against(), 0);
     }
 
     #[test]
     fn voting_tally_into_canonical_computes_bps() {
         let mut t = VotingTally::default();
-        t.cast_vote([0x01; 32], 70, true);
-        t.cast_vote([0x02; 32], 30, false);
+        t.cast_vote([0x01; 32], 70, true).expect("non-zero weight");
+        t.cast_vote([0x02; 32], 30, false).expect("non-zero weight");
         // total eligible = 100; 70/100 = 70%; 30/100 = 30%.
         let p = t.into_canonical(
             42,
@@ -417,7 +457,7 @@ mod tests {
     fn voting_tally_into_canonical_zero_eligible_returns_zero_bps() {
         // Defensive: total_eligible_weight=0 → both BPS values are 0.
         let mut t = VotingTally::default();
-        t.cast_vote([0x01; 32], 70, true);
+        t.cast_vote([0x01; 32], 70, true).expect("non-zero weight");
         let p = t.into_canonical(
             1,
             &sample_did(4),

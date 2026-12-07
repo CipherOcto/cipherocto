@@ -9,7 +9,7 @@ use std::sync::Arc;
 use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
 use octo_coordinator_types::election::VoterEligibility;
 use octo_coordinator_types::governance::{
-    ElectionError, ElectionInput, GovernanceModelId, GovernancePolicy, GovernanceRegistry,
+    ElectionError, ElectionInput, ElectionPolicy, GovernanceModelId, GovernanceRegistry,
     RegistryError, StakeWeightedPolicy, MAJORITY_BPS, TWO_THIRDS_BPS,
 };
 use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
@@ -26,8 +26,14 @@ fn scope() -> ScopeId {
 fn candidates(ids: &[u8]) -> CandidateSet {
     let mut set = CandidateSet::new();
     for b in ids {
-        set.bind(CandidateRecord::new(id(*b), scope(), 1, id(0xAA), [0u8; 64]))
-            .expect("binds");
+        set.bind(CandidateRecord::new(
+            id(*b),
+            scope(),
+            1,
+            id(0xAA),
+            [0u8; 64],
+        ))
+        .expect("binds");
     }
     set
 }
@@ -53,7 +59,7 @@ fn voter(v: u8) -> VoterEligibility {
 /// A policy at an arbitrary id, for registry-gate tests.
 struct Stub(GovernanceModelId);
 
-impl GovernancePolicy for Stub {
+impl ElectionPolicy for Stub {
     fn id(&self) -> GovernanceModelId {
         self.0
     }
@@ -83,7 +89,10 @@ fn the_two_reserved_models_are_unregistered_and_fail_closed() {
     assert!(!registry.contains(GovernanceModelId::AUTONOMOUS));
 
     let set = candidates(&[0xB1]);
-    for model in [GovernanceModelId::AI_ASSISTED, GovernanceModelId::AUTONOMOUS] {
+    for model in [
+        GovernanceModelId::AI_ASSISTED,
+        GovernanceModelId::AUTONOMOUS,
+    ] {
         let err = registry
             .elect(
                 model,
@@ -152,7 +161,9 @@ fn a_reserved_range_id_is_refused() {
     let zero = GovernanceModelId(0x0000);
     assert!(zero.is_reserved());
     assert_eq!(
-        registry.register(Arc::new(Stub(zero))).expect_err("reserved"),
+        registry
+            .register(Arc::new(Stub(zero)))
+            .expect_err("reserved"),
         RegistryError::ReservedId { model: zero }
     );
 }

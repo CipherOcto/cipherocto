@@ -18,7 +18,7 @@
 //! | | What it is | Stability |
 //! | --- | --- | --- |
 //! | [`GovernanceModelId`] | the wire discriminant naming *which* model is in use | frozen; adding one is an allocation |
-//! | [`GovernancePolicy`] | what that id *does* | volatile; third parties register it |
+//! | [`ElectionPolicy`] | what that id *does* | volatile; third parties register it |
 //!
 //! # The id range
 //!
@@ -197,7 +197,7 @@ pub struct ElectionInput<'a> {
 ///
 /// The extension point. A third party implements this and registers it under an
 /// id in the extension namespace; no edit to this crate is required.
-pub trait GovernancePolicy: Send + Sync {
+pub trait ElectionPolicy: Send + Sync {
     /// The id this policy answers to.
     fn id(&self) -> GovernanceModelId;
 
@@ -236,7 +236,7 @@ pub enum RegistryError {
 /// deterministic. Mirrors `octo_ident::AlgorithmRegistry`.
 #[derive(Default)]
 pub struct GovernanceRegistry {
-    inner: RwLock<BTreeMap<GovernanceModelId, Arc<dyn GovernancePolicy>>>,
+    inner: RwLock<BTreeMap<GovernanceModelId, Arc<dyn ElectionPolicy>>>,
 }
 
 impl core::fmt::Debug for GovernanceRegistry {
@@ -285,7 +285,7 @@ impl GovernanceRegistry {
     /// [`RegistryError::DuplicateModel`] when the id is taken — even by a
     /// byte-identical policy. The id is the policy's own `id()`, so a policy
     /// cannot be registered under an id it does not claim.
-    pub fn register(&self, policy: Arc<dyn GovernancePolicy>) -> Result<(), RegistryError> {
+    pub fn register(&self, policy: Arc<dyn ElectionPolicy>) -> Result<(), RegistryError> {
         let model = policy.id();
         if model.is_reserved() {
             return Err(RegistryError::ReservedId { model });
@@ -407,7 +407,7 @@ pub const MAJORITY_BPS: u32 = 5_001;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CentralizedPolicy;
 
-impl GovernancePolicy for CentralizedPolicy {
+impl ElectionPolicy for CentralizedPolicy {
     fn id(&self) -> GovernanceModelId {
         GovernanceModelId::CENTRALIZED
     }
@@ -494,7 +494,7 @@ impl Default for StakeWeightedPolicy {
     }
 }
 
-impl GovernancePolicy for StakeWeightedPolicy {
+impl ElectionPolicy for StakeWeightedPolicy {
     fn id(&self) -> GovernanceModelId {
         GovernanceModelId::DAO
     }
@@ -546,7 +546,7 @@ impl Default for RepresentativePolicy {
     }
 }
 
-impl GovernancePolicy for RepresentativePolicy {
+impl ElectionPolicy for RepresentativePolicy {
     fn id(&self) -> GovernanceModelId {
         GovernanceModelId::FEDERATED
     }

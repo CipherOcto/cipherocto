@@ -161,7 +161,7 @@ pub(crate) fn genesis_fold_lifecycle(genesis: GenesisState) -> crate::state::Coo
 /// is no longer stake — a reputation-weighted election fills the same field
 /// with reputation.
 #[derive(Debug)]
-pub struct WriterElection {
+pub struct WriterElectionState {
     registry: GovernanceRegistry,
     model: GovernanceModelId,
     ballots: Vec<ElectionBallot>,
@@ -171,13 +171,13 @@ pub struct WriterElection {
     designator: Option<CoordinatorId>,
 }
 
-impl Default for WriterElection {
+impl Default for WriterElectionState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl WriterElection {
+impl WriterElectionState {
     /// Construct an empty writer-election state over the built-in policies.
     #[must_use]
     pub fn new() -> Self {
@@ -320,11 +320,7 @@ mod tests {
 
     fn bind(set: &mut CandidateSet, scope: &ScopeId, candidate: [u8; 32]) {
         set.bind(CandidateRecord::new(
-            candidate,
-            *scope,
-            1,
-            [0xAA; 32],
-            [0u8; 64],
+            candidate, *scope, 1, [0xAA; 32], [0u8; 64],
         ))
         .expect("candidate binds");
     }
@@ -347,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_writer_election_starts_empty() {
-        let we = WriterElection::new();
+        let we = WriterElectionState::new();
         assert_eq!(we.ballot_count(), 0);
         assert_eq!(we.weight_count(), 0);
         assert_eq!(we.voter_count(), 0);
@@ -356,7 +352,7 @@ mod tests {
 
     #[test]
     fn cast_ballot_increments_count() {
-        let mut we = WriterElection::new();
+        let mut we = WriterElectionState::new();
         we.cast_ballot(ballot([0xA1; 32], [0xB1; 32], 100));
         we.cast_ballot(ballot([0xA2; 32], [0xB1; 32], 100));
         assert_eq!(we.ballot_count(), 2);
@@ -364,7 +360,7 @@ mod tests {
 
     #[test]
     fn add_weight_and_voter_increment_counts() {
-        let mut we = WriterElection::new();
+        let mut we = WriterElectionState::new();
         we.add_weight(VoterWeight::new([0xC1; 32], 1000));
         we.add_voter(voter([0xD1; 32], 600, 0, true));
         assert_eq!(we.weight_count(), 1);
@@ -379,13 +375,9 @@ mod tests {
     fn set_governance_model_affects_elect() {
         let scope = mission_scope(&[0x01; 32]);
         let designator: CoordinatorId = [0xA7; 32];
-        let mut we = WriterElection::new();
+        let mut we = WriterElectionState::new();
         we.bind_candidate(CandidateRecord::new(
-            designator,
-            scope,
-            1,
-            [0xAA; 32],
-            [0u8; 64],
+            designator, scope, 1, [0xAA; 32], [0u8; 64],
         ))
         .expect("binds");
         we.set_designator(Some(designator));
@@ -425,13 +417,9 @@ mod tests {
     fn a_slash_banned_voter_is_excluded_and_the_tally_shows_it() {
         let scope = mission_scope(&[0x01; 32]);
         let candidate = [0xB1; 32];
-        let mut we = WriterElection::new();
+        let mut we = WriterElectionState::new();
         we.bind_candidate(CandidateRecord::new(
-            candidate,
-            scope,
-            1,
-            [0xAA; 32],
-            [0u8; 64],
+            candidate, scope, 1, [0xAA; 32], [0u8; 64],
         ))
         .expect("binds");
         we.set_governance_model(GovernanceModelId::DAO);
@@ -443,7 +431,11 @@ mod tests {
         we.add_weight(VoterWeight::new([0xA2; 32], 100));
 
         let tally = we.elect(&scope, 100).expect("elects");
-        assert_eq!(tally.ballots.len(), 1, "the banned voter's ballot is excluded");
+        assert_eq!(
+            tally.ballots.len(),
+            1,
+            "the banned voter's ballot is excluded"
+        );
         assert_eq!(tally.ballots[0].voter_peer_id, [0xA1; 32]);
     }
 
@@ -451,19 +443,17 @@ mod tests {
     fn a_ballot_from_an_unknown_voter_is_refused_not_dropped() {
         let scope = mission_scope(&[0x01; 32]);
         let candidate = [0xB1; 32];
-        let mut we = WriterElection::new();
+        let mut we = WriterElectionState::new();
         we.bind_candidate(CandidateRecord::new(
-            candidate,
-            scope,
-            1,
-            [0xAA; 32],
-            [0u8; 64],
+            candidate, scope, 1, [0xAA; 32], [0u8; 64],
         ))
         .expect("binds");
         we.set_governance_model(GovernanceModelId::DAO);
         we.cast_ballot(ballot([0xA1; 32], candidate, 100));
         // No eligibility entry for A1.
-        let err = we.elect(&scope, 100).expect_err("unknown voter must refuse");
+        let err = we
+            .elect(&scope, 100)
+            .expect_err("unknown voter must refuse");
         assert!(
             matches!(err, ElectionError::UnknownVoter { voter } if voter == [0xA1; 32]),
             "expected UnknownVoter, got {err:?}"
@@ -477,11 +467,7 @@ mod tests {
         bind(&mut set, &scope, [0xB1; 32]);
         let err = set
             .bind(CandidateRecord::new(
-                [0xB1; 32],
-                scope,
-                1,
-                [0xAA; 32],
-                [0u8; 64],
+                [0xB1; 32], scope, 1, [0xAA; 32], [0u8; 64],
             ))
             .expect_err("a duplicate candidate must be refused");
         assert_eq!(err, crate::candidacy::CandidacyError::DuplicateCandidate);

@@ -3397,7 +3397,7 @@ fn network_status(args: &StatusArgs, cli: &Octo) -> Result<(), OctoCliError> {
     let bs = orch.status();
     // G18 writer-election state (empty by default; populated by
     // substrate in follow-on companion missions)
-    let we = octo_coordinator_types::election::WriterElection::new();
+    let we = octo_coordinator_types::election::WriterElectionState::new();
     // G20 network-sender registry state (empty by default; populated
     // by per-extension Layer D impl crates in follow-on missions)
     let reg = NetworkSenderRegistry::new();

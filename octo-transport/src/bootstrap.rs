@@ -852,7 +852,9 @@ mod tests {
 
     #[tokio::test]
     async fn run_fails_with_wrong_authority() {
-        let env = make_envelope(vec![make_seed_entry("a", 100)]);
+        // A seed at epoch 0 keeps the health gate happy, so run() reaches
+        // step 3 and this test exercises the authority refusal it names.
+        let env = make_envelope(vec![make_seed_entry("a", 0)]);
         let config = BootstrapConfig {
             authority: SeedListAuthority::Dao,
             current_epoch: 0, // Before DAO is active
@@ -884,7 +886,9 @@ mod tests {
     async fn run_no_responses_when_stub_returns_empty() {
         // send_bootstrap_requests is a stub that returns empty.
         // With min_responses=1, run() exhausts retries and fails.
-        let env = make_envelope(vec![make_seed_entry("a", 100)]);
+        // The seed's epoch must not be in the future of current_epoch, or the
+        // fail-closed health gate refuses before any request is attempted.
+        let env = make_envelope(vec![make_seed_entry("a", 0)]);
         let config = BootstrapConfig {
             min_responses: 1,
             max_retries: 1, // Fast fail
@@ -1195,10 +1199,15 @@ mod tests {
         });
 
         let multiaddr = format!("/ip4/127.0.0.1/tcp/{}/p2p/test", addr.port());
+        // The epoch must not be in the future of the config's
+        // `current_epoch`: SeedHealth::check fails CLOSED on a future-dated
+        // seed (Round 2 review C11), so a seed at epoch 100 against epoch 0
+        // is refused as stale before any request is sent, and the test would
+        // exercise the health gate instead of the discovery path it names.
         let seed = octo_network::mon::bootstrap::SeedEntry {
             peer_id: "test-bootstrap".into(),
             multiaddr,
-            signed_at_epoch: 100,
+            signed_at_epoch: 0,
         };
         let env = make_envelope(vec![seed]);
         let config = BootstrapConfig {

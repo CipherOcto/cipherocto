@@ -71,6 +71,28 @@ pub enum ProtocolError {
     #[error("replay detected: envelope_id={0:?}")]
     ReplayDetected([u8; 32]),
 
+    /// The envelope's `envelope_id` is not the id its own fields derive.
+    ///
+    /// `compute_envelope_id` hashes the envelope with `envelope_id` zeroed and
+    /// `authorization` cleared, so the id is a **commitment** to `nonce`,
+    /// `expires_at_unix_ms`, `to_node_id`, `payload_kind`, `version_tag` and
+    /// the payload. A receiver that never recomputes it verifies a signature
+    /// over a **claimed** digest, and every field the id is supposed to bind is
+    /// unauthenticated — a captured signed envelope can be re-addressed or
+    /// re-kinded and still verify, and a capability-only or proof-only vector
+    /// replays without limit behind a fresh id and a fresh nonce.
+    ///
+    /// `DeterministicEnvelope`, the DOT transport envelope, has always
+    /// recomputed `derive_envelope_id` before verifying; this variant is the
+    /// `NodeEnvelope` path's equivalent.
+    #[error("envelope_id mismatch: claimed={claimed:?}, computed={computed:?}")]
+    EnvelopeIdMismatch {
+        /// The id the envelope carries.
+        claimed: [u8; 32],
+        /// The id its own fields derive.
+        computed: [u8; 32],
+    },
+
     /// Nonce reuse within TTL: `nonce` was already observed for the
     /// `(from_did, nonce)` pair within the TTL window.
     #[error("nonce reuse: from_did={from_did}, nonce={nonce:?}")]

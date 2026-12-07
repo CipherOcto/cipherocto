@@ -20,6 +20,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use octo_protocol::authorization::{Authorization, CapabilityToken, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{
     DispatcherConfig, EnvelopeDispatcher, ReferenceDispatcher, ValidationCache,
+    MAX_SEEN_ENVELOPE_IDS,
 };
 use octo_protocol::envelope::{NodeEnvelope, VERSION_TAG_V1, VERSION_TAG_V2};
 use octo_protocol::error::ProtocolError;
@@ -410,4 +411,113 @@ fn tv_0875_dispatch_is_admit_plus_the_echo_handler() {
         Some(&[0x01, 0x02, 0x03][..])
     );
     assert_eq!(out.response_payload_kind, Some(IDENTITY_RESOLVE));
+}
+
+/// Check 1b — `admit()` refuses an envelope whose `envelope_id` is not the id
+/// its own fields derive.
+///
+/// Before this check the dispatcher used `envelope_id` as an opaque seen-set
+/// key and as the signature preimage input, and never recomputed it. So the
+/// signature covered a **claimed** digest and every field the id commits to —
+/// `nonce`, `expires_at_unix_ms`, `to_node_id`, `payload_kind`, `version_tag`,
+/// the payload — was unauthenticated. `DeterministicEnvelope`, the DOT
+/// transport envelope, has always recomputed `derive_envelope_id` before
+/// verifying; this is the `NodeEnvelope` path's equivalent.
+#[test]
+fn check_1b_admit_refuses_an_envelope_whose_id_does_not_match_its_fields() {
+    let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x31; 32]);
+    // Sanity: the untouched envelope is admitted, so the refusal below is
+    // caused by the mutation and not by the fixture.
+    dispatcher()
+        .admit(&env)
+        .expect("an untouched envelope is admitted");
+
+    let mut mutated = env.clone();
+    mutated.payload = vec![0xFF, 0xFF];
+    let err = dispatcher().admit(&mutated).expect_err("mutated payload");
+    assert!(
+        matches!(err, ProtocolError::EnvelopeIdMismatch { .. }),
+        "got {err:?}"
+    );
+}
+
+/// Check 1b — a captured signed envelope cannot be re-addressed.
+///
+/// The signature still verifies under the original key; only the id
+/// recomputation catches it.
+#[test]
+fn check_1b_admit_refuses_a_readdressed_envelope() {
+    let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x32; 32]);
+    let mut mutated = env.clone();
+    mutated.to_node_id = RecipientRef::Direct([0x09; 32]);
+    let err = dispatcher().admit(&mutated).expect_err("re-addressed");
+    assert!(
+        matches!(err, ProtocolError::EnvelopeIdMismatch { .. }),
+        "got {err:?}"
+    );
+}
+
+/// Check 1b — a captured signed envelope cannot be re-kinded.
+#[test]
+fn check_1b_admit_refuses_a_rekinded_envelope() {
+    let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x33; 32]);
+    let mut mutated = env.clone();
+    mutated.payload_kind = WALLET_MINT_CAPABILITY;
+    let err = dispatcher().admit(&mutated).expect_err("re-kinded");
+    assert!(
+        matches!(err, ProtocolError::EnvelopeIdMismatch { .. }),
+        "got {err:?}"
+    );
+}
+
+/// Check 1b — a captured signed envelope cannot have its expiry extended.
+#[test]
+fn check_1b_admit_refuses_an_envelope_with_a_rewritten_expiry() {
+    let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x34; 32]);
+    let mut mutated = env.clone();
+    mutated.expires_at_unix_ms = NOW + 120_000;
+    let err = dispatcher().admit(&mutated).expect_err("rewritten expiry");
+    assert!(
+        matches!(err, ProtocolError::EnvelopeIdMismatch { .. }),
+        "got {err:?}"
+    );
+}
+
+/// Check 1b — the refusal happens **before** the replay reservation, so a
+/// forged id never occupies a seen-set slot.
+#[test]
+fn check_1b_refuses_before_the_id_is_reserved() {
+    let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x35; 32]);
+    let mut mutated = env.clone();
+    mutated.payload = vec![0xAB];
+    let dispatcher = dispatcher();
+    dispatcher.admit(&mutated).expect_err("mismatched id");
+    // The untouched envelope still admits, so the forged one consumed nothing.
+    dispatcher
+        .admit(&env)
+        .expect("the forged id reserved no slot");
+}
+
+/// The seen-id set is bounded. It used to grow without bound — `evict_expired`
+/// called `retain(|_| true)`, a no-op — so a receiver that answers one request
+/// per response envelope grew it by one entry per message for the process
+/// lifetime.
+#[test]
+fn the_seen_id_set_is_bounded_and_evicts_oldest_first() {
+    let mut cache = ValidationCache::new();
+    let overflow = 8;
+    for i in 0..(MAX_SEEN_ENVELOPE_IDS + overflow) {
+        let mut id = [0u8; 32];
+        id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
+        cache.record_envelope_id(id);
+    }
+    // The oldest `overflow` ids are gone and the newest is held.
+    for i in 0..overflow {
+        let mut id = [0u8; 32];
+        id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
+        assert!(!cache.has_envelope_id(&id), "id {i} should be evicted");
+    }
+    let mut newest = [0u8; 32];
+    newest[0..8].copy_from_slice(&((MAX_SEEN_ENVELOPE_IDS + overflow - 1) as u64).to_be_bytes());
+    assert!(cache.has_envelope_id(&newest));
 }

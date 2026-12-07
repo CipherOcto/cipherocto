@@ -47,7 +47,15 @@ use octo_protocol::signing::signature_preimage;
 const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
 
 /// Build the cross-domain envelope this vector is about.
-fn cross_domain_envelope() -> (NodeEnvelope, octo_ident::WireDid) {
+/// Build a signed envelope for this vector.
+///
+/// `direct` selects the recipient: `false` is the vector's own
+/// `RecipientRef::Domain` form, `true` is `RecipientRef::Direct` to this node.
+/// The signature is always computed **after** the recipient is fixed, because
+/// `envelope_id` is a commitment to every other field and the signature
+/// preimage is built from that id — a sender that signs first and re-addresses
+/// afterwards produces an envelope no conforming receiver can admit.
+fn signed_envelope(direct: bool) -> (NodeEnvelope, octo_ident::WireDid) {
     // Sender DID (the quota node).
     let sender_seed = [33u8; 32];
     let sender_sk = SigningKey::from_bytes(&sender_seed);
@@ -67,9 +75,15 @@ fn cross_domain_envelope() -> (NodeEnvelope, octo_ident::WireDid) {
     ));
     let payload = asker_did.as_str().as_bytes().to_vec();
 
+    let recipient = if direct {
+        RecipientRef::Direct(LOCAL_NODE_ID)
+    } else {
+        RecipientRef::Domain(asker_did.clone())
+    };
+
     let mut env = NodeEnvelope::build(
         sender_did.clone(),
-        RecipientRef::Domain(asker_did.clone()),
+        recipient,
         WALLET_RESOLVE_DID,
         payload.clone(),
         vec![],
@@ -95,7 +109,7 @@ fn cross_domain_envelope() -> (NodeEnvelope, octo_ident::WireDid) {
 /// and is refused.
 #[test]
 fn tv7_cross_domain_envelope_is_refused_by_the_recipient_rule() {
-    let (env, _asker_did) = cross_domain_envelope();
+    let (env, _asker_did) = signed_envelope(false);
     let dispatcher = test_dispatcher_for(LOCAL_NODE_ID, 1_735_689_500_000);
     let err = dispatcher
         .dispatch(&env)
@@ -106,14 +120,38 @@ fn tv7_cross_domain_envelope_is_refused_by_the_recipient_rule() {
     );
 }
 
-/// TV7 — the same envelope, addressed to this node directly, is echoed.
+/// TV7 — re-addressing a signed envelope is refused by the id recomputation.
 ///
-/// The echo the vector used to assert is preserved here: the refusal above is
-/// the recipient rule's doing, not the payload's.
+/// This vector used to assert that the envelope above, re-addressed to this
+/// node with `to_node_id` rewritten, was **echoed**. That assertion encoded the
+/// defect: `envelope_id` is a commitment to every other field, and a receiver
+/// that never recomputes it verifies a signature over a **claimed** digest, so
+/// a captured signed envelope could be re-addressed and still pass the whole
+/// check set. Check 1b now recomputes the id and refuses the mismatch, which is
+/// the behaviour `DeterministicEnvelope` has always had on the DOT path.
+#[test]
+fn tv7_readdressed_envelope_is_refused_by_the_id_recomputation() {
+    let (mut env, _asker_did) = signed_envelope(false);
+    env.to_node_id = RecipientRef::Direct(LOCAL_NODE_ID);
+    let dispatcher = test_dispatcher_for(LOCAL_NODE_ID, 1_735_689_500_000);
+    let err = dispatcher
+        .dispatch(&env)
+        .expect_err("a re-addressed envelope no longer matches its own id");
+    assert!(
+        matches!(err, ProtocolError::EnvelopeIdMismatch { .. }),
+        "got {err:?}"
+    );
+}
+
+/// TV7 — the same envelope, built for this node and signed after addressing,
+/// is echoed.
+///
+/// The refusal above is the id recomputation's doing: an envelope whose id
+/// matches its own fields is admitted, and the reference dispatcher echoes the
+/// payload.
 #[test]
 fn tv7_direct_addressed_envelope_echoes_payload() {
-    let (mut env, asker_did) = cross_domain_envelope();
-    env.to_node_id = RecipientRef::Direct(LOCAL_NODE_ID);
+    let (env, asker_did) = signed_envelope(true);
     let dispatcher = test_dispatcher_for(LOCAL_NODE_ID, 1_735_689_500_000);
     let out = dispatcher
         .dispatch(&env)

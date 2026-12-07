@@ -191,13 +191,26 @@ impl DispatcherConfig {
     }
 }
 
+/// The seen-id set's bound: 65536 envelope ids.
+///
+/// The set used to be **unbounded** — `evict_expired` called `retain(|_| true)`,
+/// a no-op, with a comment saying the set grows without bound. A receiver that
+/// answers one request per response envelope therefore grew that set by one
+/// entry per message for the process lifetime, and an id could be pre-claimed
+/// for the whole of it.
+pub const MAX_SEEN_ENVELOPE_IDS: usize = 65_536;
+
 /// Per-receiver validation cache: tracks seen `envelope_id`s + per-sender
 /// nonces within the TTL window (RFC-0871 §Adversary Analysis A1).
 #[derive(Debug, Default)]
 pub struct ValidationCache {
-    /// `(envelope_id, expires_at_unix_ms)` pairs. Entries evicted lazily when
-    /// `expires_at_unix_ms <= now`.
+    /// Envelope ids currently reserved or spent.
     seen_envelope_ids: HashSet<[u8; 32]>,
+    /// Insertion order of the ids, so eviction is oldest-first. An id released
+    /// by [`ValidationCache::release_envelope_id`] leaves a stale slot here; it
+    /// is popped in turn and its removal from the set is then a no-op, which
+    /// keeps both the record and the release path O(1) amortized.
+    seen_envelope_id_order: std::collections::VecDeque<[u8; 32]>,
     /// `(from_did_wire, nonce, expires_at_unix_ms)` tuples. Keyed by
     /// `(from_did_wire, nonce)`; stored value carries the expires_at so we
     /// can evict stale entries.
@@ -214,18 +227,14 @@ impl ValidationCache {
     /// Evict entries whose `expires_at_unix_ms <= now`. Called at the start of
     /// each `dispatch` to bound cache size.
     pub fn evict_expired(&mut self, now_unix_ms: u64) {
-        self.seen_envelope_ids.retain(
-            |_| true, /* keep, key has no expiry; rely on lazy check below */
-        );
+        // The id set carries no expiry — an id is spent for as long as the
+        // receiver holds it — so it is bounded by insertion order instead, in
+        // `record_envelope_id`. The no-op `retain(|_| true)` that used to sit
+        // here is gone.
+        //
         // Nonce cache stores expires_at alongside; evict past entries.
         self.seen_nonces
             .retain(|_, expires_at| *expires_at > now_unix_ms);
-        // envelope_id dedup is keyed by id only (no expiry stored). For
-        // long-running receivers this set grows unbounded; production wiring
-        // should sweep periodically by tracking the oldest seen entry.
-        // For Phase 1 we accept this — the broadcast_announce reload
-        // pattern (RFC-0870 §QuotaRouterNode) provides a natural restart
-        // point.
     }
 
     /// Returns true if `envelope_id` was already in the seen-set.
@@ -234,9 +243,27 @@ impl ValidationCache {
         self.seen_envelope_ids.contains(envelope_id)
     }
 
-    /// Record `envelope_id` as seen.
+    /// Record `envelope_id` as seen, evicting oldest-first past the bound.
+    ///
+    /// **The residual this bound introduces.** An evicted id is no longer
+    /// refused, so an envelope whose id was evicted can be replayed. That is
+    /// the same shape as the replay-state flood RFC-0858 states as item 13, and
+    /// it is the price of bounding memory: an unbounded set is a memory-exhaustion
+    /// vector, a bounded one is a bounded replay window. It is stated rather
+    /// than hidden. Note that with check 1b in place an id is a commitment to
+    /// the envelope's own fields, so an attacker cannot pre-claim an id a
+    /// legitimate sender has not yet produced — which is what makes bounding
+    /// the set safe to do at all.
     pub fn record_envelope_id(&mut self, envelope_id: [u8; 32]) {
-        self.seen_envelope_ids.insert(envelope_id);
+        if !self.seen_envelope_ids.insert(envelope_id) {
+            return;
+        }
+        self.seen_envelope_id_order.push_back(envelope_id);
+        while self.seen_envelope_id_order.len() > MAX_SEEN_ENVELOPE_IDS {
+            if let Some(oldest) = self.seen_envelope_id_order.pop_front() {
+                self.seen_envelope_ids.remove(&oldest);
+            }
+        }
     }
 
     /// Returns true if `(from_did, nonce)` was already seen within TTL.
@@ -581,6 +608,25 @@ impl ReferenceDispatcher {
         // envelope is borsh-decoded and bypasses the construction-time
         // validation, so the runtime gate belongs here.
         envelope.verify_version()?;
+
+        // Check 1b — the envelope-id recomputation. The id is a commitment to
+        // every other field: `compute_envelope_id` hashes the envelope with the
+        // id zeroed and the authorization cleared. Without this check the
+        // signature at check 10 is computed over a **claimed** digest, so
+        // `nonce`, `expires_at_unix_ms`, `to_node_id`, `payload_kind` and
+        // `version_tag` are unauthenticated, and a captured signed envelope can
+        // be re-addressed or re-kinded and still verify.
+        //
+        // It runs here, before the replay reservation and before the
+        // authorization vector is trusted, so a forged id never occupies a
+        // seen-set slot and never reaches a handler.
+        let computed_id = crate::signing::compute_envelope_id(envelope);
+        if computed_id != envelope.envelope_id {
+            return Err(ProtocolError::EnvelopeIdMismatch {
+                claimed: envelope.envelope_id,
+                computed: computed_id,
+            });
+        }
 
         // Check 2 — the `from_did` shape check. This is a *shape* check: the
         // canonical form and the signature form are syntactically identical,

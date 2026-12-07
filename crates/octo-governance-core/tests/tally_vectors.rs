@@ -16,26 +16,26 @@ use octo_governance_core::tally::{tally_quorum, voting_weight};
 #[test]
 fn vector_01_voting_weight_identity() {
     // 5000 bps stake, 10000 bps multiplier (1x) → 5000 bps.
-    assert_eq!(voting_weight(5000, 10_000), 5000);
+    assert_eq!(voting_weight(5000, 10_000).unwrap(), 5000);
 }
 
 #[test]
 fn vector_02_voting_weight_double() {
     // 5000 bps stake, 20000 bps multiplier (2x) → 10000 bps (capped).
-    assert_eq!(voting_weight(5000, 20_000), 10_000);
+    assert_eq!(voting_weight(5000, 20_000).unwrap(), 10_000);
 }
 
 #[test]
 fn vector_03_voting_weight_capped_above_100pct() {
     // 5000 bps stake * 50_000 bps multiplier (5x) = 25M bps → capped 10_000.
-    assert_eq!(voting_weight(5000, 50_000), 10_000);
+    assert_eq!(voting_weight(5000, 50_000).unwrap(), 10_000);
 }
 
 #[test]
 fn vector_04_voting_weight_zero_stake() {
     // 0 bps stake, any multiplier → 0 bps.
-    assert_eq!(voting_weight(0, 10_000), 0);
-    assert_eq!(voting_weight(0, 50_000), 0);
+    assert_eq!(voting_weight(0, 10_000).unwrap(), 0);
+    assert_eq!(voting_weight(0, 50_000).unwrap(), 0);
 }
 
 #[test]
@@ -65,8 +65,14 @@ fn vector_07_tally_unanimous_rejection() {
 }
 
 #[test]
-fn vector_08_tally_saturating_sum() {
-    // Approval = 9_000 + rejection = 9_000 → (9_000, 9_000). No overflow.
+fn vector_08_tally_total_above_one_hundred_percent_is_accepted() {
+    // Approval = 9_000 + rejection = 9_000 → (9_000, 9_000), a total of
+    // 18_000 bps (180%).
+    //
+    // The vector used to be named `saturating_sum`, but nothing saturates
+    // here, and the arithmetic cannot overflow at these magnitudes. What it
+    // actually pins is that a total above 100% is an accepted input — which is
+    // why `TALLY_SANITY_BOUND_BPS` is a runaway guard and not a 100% ceiling.
     let mut votes = BTreeMap::new();
     votes.insert("did:oct:v08-a".to_owned(), (9000, true));
     votes.insert("did:oct:v08-b".to_owned(), (9000, false));

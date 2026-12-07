@@ -6,22 +6,81 @@
 
 use std::collections::BTreeMap;
 
+use crate::error::GovernanceError;
+
+/// The maximum representable share or weight, in basis points (100%).
+pub const MAX_BPS: u32 = 10_000;
+
+/// The sanity bound on a summed tally, in basis points.
+///
+/// This is **not** a 100% ceiling. The pinned vectors total 15_000 and
+/// 18_000 bps, so a tally above 100% is an accepted input — the per-voter
+/// weights are shares of a caller-chosen base, not necessarily of a fixed
+/// electorate. What this bound catches is a tally that has run away, which is
+/// why it sits an order of magnitude above the nominal maximum.
+///
+/// An earlier revision's comment claimed "Total votes cannot exceed 100%",
+/// which the bound never enforced and the vectors contradict.
+pub const TALLY_SANITY_BOUND_BPS: u32 = 100_000;
+
+// Compile-time proof that the accumulators cannot overflow, so the arithmetic
+// below is plain `+` rather than a saturating or checked guard whose error
+// branch can never fire.
+//
+// The sanity bound is checked after **every** addition and each weight is at
+// most `MAX_BPS`, so at the top of any iteration `approval + rejection` is at
+// most `TALLY_SANITY_BOUND_BPS`, and after one addition neither accumulator
+// exceeds `TALLY_SANITY_BOUND_BPS + MAX_BPS`. If a future change raises the
+// bound past that, this assertion stops the build instead of letting a tally
+// wrap silently.
+const _: () = assert!(
+    (TALLY_SANITY_BOUND_BPS as u64) + (MAX_BPS as u64) <= u32::MAX as u64,
+    "the tally accumulators must not be able to overflow: lower TALLY_SANITY_BOUND_BPS"
+);
+
 /// Compute the voting weight assigned to a single voter given its
 /// stake weight and any pre-applied multipliers. Returns the
 /// post-multiplier weight in basis points (0..=10000).
 ///
+/// # The cap is policy; the input check is validation
+///
+/// The product is capped at [`MAX_BPS`] because no single voter may exceed
+/// 100% — that is the documented policy. But a `stake_bps` above
+/// [`MAX_BPS`] is not a weight a caller can hold, and capping it would hand an
+/// impossible input the **maximum** weight. So it is refused.
+///
 /// # Determinism
 ///
-/// Pure function — `BTreeMap`-ordered iteration ensures all replicas
-/// produce identical sums given identical inputs.
-pub fn voting_weight(stake_bps: u32, multiplier_bps: u32) -> u32 {
-    let product = (stake_bps as u64) * (multiplier_bps as u64);
-    // Cap at 10000 bps (100%) — a single voter cannot exceed 100%.
-    (product / 10_000).min(10_000) as u32
+/// Pure function — no ordering, no clock, no randomness. Integer division
+/// floors, which every replica computes identically.
+///
+/// # Errors
+///
+/// [`GovernanceError::InvalidStakeShare`] when `stake_bps` exceeds
+/// [`MAX_BPS`].
+pub fn voting_weight(stake_bps: u32, multiplier_bps: u32) -> Result<u32, GovernanceError> {
+    if stake_bps > MAX_BPS {
+        return Err(GovernanceError::InvalidStakeShare {
+            stake_bps,
+            limit_bps: MAX_BPS,
+        });
+    }
+    let product = u64::from(stake_bps) * u64::from(multiplier_bps);
+    // Policy cap, not input validation: a single voter cannot exceed 100%.
+    Ok((product / 10_000).min(u64::from(MAX_BPS)) as u32)
 }
 
 /// Tally all votes and return `(approval_bps, rejection_bps)` totals.
 /// `votes` maps voter DID → `(weight_bps, approve_bool)`.
+///
+/// # This does not compute a quorum
+///
+/// The name promises a quorum decision; the function returns **totals**. It
+/// cannot decide a quorum because it is never given a threshold — comparing
+/// these totals against `quorum_bps` is the caller's step. The only quorum-like
+/// error it can raise is a sanity bound on the sum, which is why that is a
+/// distinct variant rather than
+/// [`GovernanceError::QuorumNotReached`](crate::error::GovernanceError::QuorumNotReached).
 ///
 /// # Determinism
 ///
@@ -30,32 +89,36 @@ pub fn voting_weight(stake_bps: u32, multiplier_bps: u32) -> u32 {
 ///
 /// # Errors
 ///
-/// Returns `GovernanceError::InvalidWeight` if any individual voter
-/// weight exceeds 10_000 bps.
+/// [`GovernanceError::InvalidWeight`] if any individual voter weight exceeds
+/// [`MAX_BPS`], and [`GovernanceError::TallyOverflow`] if the running sum
+/// exceeds [`TALLY_SANITY_BOUND_BPS`].
 pub fn tally_quorum(
     votes: &BTreeMap<String, (u32, bool)>,
-) -> Result<(u32, u32), crate::error::GovernanceError> {
+) -> Result<(u32, u32), GovernanceError> {
     let mut approval = 0u32;
     let mut rejection = 0u32;
     for (did, (weight, approve)) in votes {
-        if *weight > 10_000 {
-            return Err(crate::error::GovernanceError::InvalidWeight {
+        if *weight > MAX_BPS {
+            return Err(GovernanceError::InvalidWeight {
                 voter: did.clone(),
                 weight: *weight,
             });
         }
+        // Plain `+`: the const assertion above proves neither accumulator can
+        // overflow, so a saturating or checked guard here would carry an error
+        // branch that can never fire.
         if *approve {
-            approval = approval.saturating_add(*weight);
+            approval += *weight;
         } else {
-            rejection = rejection.saturating_add(*weight);
+            rejection += *weight;
         }
-        // Total votes cannot exceed 100% (caller should clamp before
-        // passing; we just guard against absurd inputs here).
-        if approval.saturating_add(rejection) > 100_000 {
-            return Err(crate::error::GovernanceError::QuorumNotReached {
+
+        // A runaway tally is malformed input, not a proposal that lost.
+        if approval + rejection > TALLY_SANITY_BOUND_BPS {
+            return Err(GovernanceError::TallyOverflow {
                 approval_bps: approval,
                 rejection_bps: rejection,
-                quorum_bps: 100_000,
+                bound_bps: TALLY_SANITY_BOUND_BPS,
             });
         }
     }
@@ -68,18 +131,39 @@ mod tests {
 
     #[test]
     fn voting_weight_identity() {
-        assert_eq!(voting_weight(5000, 10_000), 5000);
+        assert_eq!(voting_weight(5000, 10_000).unwrap(), 5000);
     }
 
     #[test]
     fn voting_weight_double() {
-        assert_eq!(voting_weight(5000, 20_000), 10_000);
+        assert_eq!(voting_weight(5000, 20_000).unwrap(), 10_000);
     }
 
     #[test]
     fn voting_weight_capped() {
         // 5000 bps * 50_000 multiplier = 25M bps = 2500% — capped to 100%.
-        assert_eq!(voting_weight(5000, 50_000), 10_000);
+        // The cap is policy: no single voter exceeds 100%.
+        assert_eq!(voting_weight(5000, 50_000).unwrap(), 10_000);
+    }
+
+    /// A share above 100% is refused, not capped.
+    ///
+    /// Capping it would hand an impossible input the maximum weight.
+    #[test]
+    fn voting_weight_refuses_a_share_above_one_hundred_percent() {
+        let err = voting_weight(10_001, 10_000).expect_err("a share cannot exceed 100%");
+        assert!(
+            matches!(
+                err,
+                GovernanceError::InvalidStakeShare {
+                    stake_bps: 10_001,
+                    limit_bps: 10_000
+                }
+            ),
+            "got {err:?}"
+        );
+        // The boundary itself is valid.
+        assert_eq!(voting_weight(10_000, 10_000).unwrap(), 10_000);
     }
 
     #[test]
@@ -111,8 +195,28 @@ mod tests {
         votes.insert("did:oct:bad".to_owned(), (15_000, true));
         assert!(matches!(
             tally_quorum(&votes),
-            Err(crate::error::GovernanceError::InvalidWeight { .. })
+            Err(GovernanceError::InvalidWeight { .. })
         ));
+    }
+
+    /// A runaway tally is malformed input, and must not be reported as a
+    /// proposal that lost.
+    #[test]
+    fn tally_overflow_is_not_reported_as_quorum_not_reached() {
+        let mut votes = BTreeMap::new();
+        // 11 voters at the 10_000 bps maximum = 110_000, past the sanity bound.
+        for i in 0..11u32 {
+            votes.insert(format!("did:oct:v{i:02}"), (10_000, true));
+        }
+        let err = tally_quorum(&votes).expect_err("past the sanity bound");
+        assert!(
+            matches!(err, GovernanceError::TallyOverflow { .. }),
+            "expected TallyOverflow, got {err:?}"
+        );
+        assert!(
+            !matches!(err, GovernanceError::QuorumNotReached { .. }),
+            "malformed input must not read as a failed vote"
+        );
     }
 
     #[test]

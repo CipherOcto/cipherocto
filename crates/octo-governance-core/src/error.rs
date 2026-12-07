@@ -65,6 +65,36 @@ pub enum GovernanceError {
         weight: u32,
     },
 
+    /// A voter's stake share exceeds 10_000 bps (100%).
+    ///
+    /// A share above 100% is not a weight a caller can hold, so it is refused
+    /// rather than clamped. Clamping it would hand an impossible input the
+    /// **maximum** voting weight, which is the worst direction a validation
+    /// failure can go.
+    #[error("invalid stake share {stake_bps} bps: a share cannot exceed {limit_bps} bps (100%)")]
+    InvalidStakeShare {
+        /// The reported stake share in basis points.
+        stake_bps: u32,
+        /// The maximum representable share.
+        limit_bps: u32,
+    },
+
+    /// The summed tally exceeded the sanity bound.
+    ///
+    /// Malformed input, **not** a failed vote. This is deliberately a distinct
+    /// variant from [`GovernanceError::QuorumNotReached`]: reporting a corrupt
+    /// tally as "quorum not reached" tells an operator the proposal lost when
+    /// the input was never a valid tally.
+    #[error("tally overflow: approval {approval_bps} + rejection {rejection_bps} exceeds the {bound_bps} bps sanity bound")]
+    TallyOverflow {
+        /// Summed approval basis points.
+        approval_bps: u32,
+        /// Summed rejection basis points.
+        rejection_bps: u32,
+        /// The sanity bound that was exceeded.
+        bound_bps: u32,
+    },
+
     /// Unknown attestation `kind_ref` (TypedDiscriminator not
     /// registered in the substrate registry). RFC-0011-g
     /// §Attestation Kind Resolution + `docs/architecture/design-principles.md`

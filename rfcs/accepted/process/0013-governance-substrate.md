@@ -627,11 +627,12 @@ The research doc proposed `#[non_exhaustive]` only on `ProposalState`. Adding it
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                    |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1.0     | 2026-09-10 | Initial draft                                                                                                                              |
-| 1.1     | 2026-09-10 | Accepted. DRY CLOSED; promoted Draft → Accepted.                                                                                           |
-| 1.2     | 2026-12-05 | R1 — the substrate's discriminants are restored to the values this RFC and RFC-0855 §11 already specify. See §R1 Discriminant Restoration. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0     | 2026-09-10 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 1.1     | 2026-09-10 | Accepted. DRY CLOSED; promoted Draft → Accepted.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 1.2     | 2026-12-05 | R1 — the substrate's discriminants are restored to the values this RFC and RFC-0855 §11 already specify. See §R1 Discriminant Restoration.                                                                                                                                                                                                                                                                                                                    |
+| 1.3     | 2026-12-07 | R2 — the tally helpers stop accepting impossible input and stop reporting malformed input as a failed vote. `voting_weight` returns a `Result` and refuses a stake share above 100%; `tally_quorum`'s runaway guard returns a new `TallyOverflow` rather than `QuorumNotReached`; the guard's comment no longer claims a 100% ceiling the vectors contradict; the accumulators' overflow-freedom is a compile-time assertion. See §R2 Tally Input Validation. |
 
 ## R1 Discriminant Restoration
 
@@ -767,3 +768,76 @@ let met = policy.is_weighted_quorum_met(weight as u64, total_weight as u64);
 **Version:** 1.0
 **Submission Date:** 2026-09-10
 **Last Updated:** 2026-09-10
+
+## R2 Tally Input Validation
+
+**Added in v1.3.** Three defects in `tally.rs`, all in the direction that matters
+most for a tally: an invalid input acquiring authority, or a malformed input
+reading as a legitimate outcome. The tree is pre-production, so `voting_weight`'s
+signature changes with no compatibility window.
+
+### R2-1. A stake share above 100% is refused, not capped
+
+`voting_weight(stake_bps, multiplier_bps)` capped its product at 10_000 bps —
+correct, and the documented policy: no single voter may exceed 100%. But it did
+not validate `stake_bps`, so a share above 100% — which no caller can hold — was
+multiplied and then capped, producing the **maximum** weight. That is the worst
+direction a validation failure can go.
+
+`voting_weight` now returns `Result<u32, GovernanceError>` and refuses
+`stake_bps > MAX_BPS` with the new [`GovernanceError::InvalidStakeShare`]. The
+product cap remains, as policy rather than as validation. `tally_quorum` already
+refused a per-voter weight above 10_000; the two helpers now agree.
+
+`voting_weight` has no production caller — it is re-exported and exercised by the
+pinned vectors — so the signature change reaches no call site.
+
+### R2-2. A runaway tally is malformed input, not a failed vote
+
+`tally_quorum`'s sanity guard returned `GovernanceError::QuorumNotReached` with a
+fabricated `quorum_bps: 100_000`. That error means "the voters did not meet the
+threshold" — a proposal that lost. A corrupt tally reported as a lost vote tells
+an operator the wrong thing, and the CLI maps it to `VoteRejected` (exit
+`VoteRejected`) rather than to an internal-input failure.
+
+The guard now returns the new [`GovernanceError::TallyOverflow`], which the CLI's
+wildcard arm routes to `Internal`. Both variants are additive to a
+`#[non_exhaustive]` enum, so this is non-breaking for consumers that use a
+wildcard arm, as the Layer A contract requires.
+
+### R2-3. The guard's comment stated a model the code never enforced
+
+The comment read "Total votes cannot exceed 100% (caller should clamp before
+passing; we just guard against absurd inputs here)", while the guard tripped at
+100_000 bps — **1000%**. The pinned vectors contradict the comment as well: they
+total 15_000 and 18_000 bps. So a tally above 100% is an accepted input, the
+per-voter weights being shares of a caller-chosen base rather than of a fixed
+electorate.
+
+The bound is kept, renamed `TALLY_SANITY_BOUND_BPS`, and documented as what it
+is: a runaway guard an order of magnitude above the nominal maximum, not a
+ceiling. The pinned vector that used to be named `saturating_sum` — while nothing
+saturated — is renamed for the property it actually pins.
+
+### R2-4. The accumulators cannot overflow, and the compiler enforces it
+
+The accumulators previously used `saturating_add`. A saturated total silently
+changes what a caller compares against a threshold, so the natural repair was
+`checked_add` — but the sanity bound trips long before `u32` can overflow, which
+made the new error branch unreachable. Unreachable defensive code is the same
+defect in a different costume.
+
+Instead the invariant is machine-checked: because the bound is tested after every
+addition and each weight is at most `MAX_BPS`, neither accumulator exceeds
+`TALLY_SANITY_BOUND_BPS + MAX_BPS`, and a `const` assertion fails the build if a
+future change raises the bound past that. The arithmetic is therefore plain `+`,
+with no error branch that can never fire. Raising the bound to `4_294_967_000`
+was verified to stop the build with the intended message.
+
+### What this section does not settle
+
+`tally_quorum`'s name still promises a quorum decision while the function returns
+totals — it cannot decide a quorum because it is never given a threshold. The
+name is left alone: renaming it would break the pinned vectors and the cross-replica
+tally equivalence property this RFC relies on RFC-0855 §11.3 for, and the
+doc comment now says plainly what the function does and does not decide.

@@ -993,14 +993,20 @@ mod tests {
     }
 
     #[test]
-    fn vote_v13_quorum_not_reached_via_session_when_tally_saturates() {
-        // The substrate tally guards against absurd totals by
-        // returning QuorumNotReached when approval+rejection
-        // exceeds 100_000 bps (10 full-cap voters). Stacking 11
-        // voters each at the 10_000 bps cap trips the guard at the
-        // quorum-projection step, after the 10th voter is appended
-        // to the ledger. The 11th vote succeeds at the append step
-        // but the projection step fails with QuorumNotReached.
+    fn vote_v13_tally_overflow_via_session_when_totals_run_away() {
+        // The substrate tally guards against runaway totals by
+        // returning TallyOverflow when approval+rejection exceeds
+        // the TALLY_SANITY_BOUND_BPS of 100_000 bps (10 full-cap
+        // voters). Stacking 11 voters each at the 10_000 bps cap
+        // trips the guard at the quorum-projection step, after the
+        // 10th voter is appended to the ledger. The 11th vote
+        // succeeds at the append step but the projection step fails
+        // with TallyOverflow.
+        //
+        // TallyOverflow rather than QuorumNotReached: a total this
+        // large is malformed input, not a proposal that lost. The
+        // quorum verdict is never reached, so no quorum_bps is
+        // reported.
         let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_888)));
         for i in 0..10 {
             let cap_id = format!("voter-cap-{i:02}");
@@ -1038,17 +1044,17 @@ mod tests {
             None,
             false,
         )
-        .expect_err("11th voter must trip quorum guard");
+        .expect_err("11th voter must trip the tally guard");
         match err {
-            GovernanceError::QuorumNotReached {
+            GovernanceError::TallyOverflow {
                 approval_bps,
                 rejection_bps,
-                quorum_bps,
+                bound_bps,
             } => {
                 assert!(approval_bps + rejection_bps > 100_000);
-                assert_eq!(quorum_bps, 100_000);
+                assert_eq!(bound_bps, 100_000);
             }
-            other => panic!("expected QuorumNotReached, got {other:?}"),
+            other => panic!("expected TallyOverflow, got {other:?}"),
         }
         // Ledger state preserved: the 11th voter is appended before
         // the projection step runs, so 11 receipts are present even

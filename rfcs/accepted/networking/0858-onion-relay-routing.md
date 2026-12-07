@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.103.0
+version: 1.104.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15065,36 +15065,88 @@ the item it carries.**
   the cache is full and nothing is age-eligible: **evict anyway, or refuse**. Only `refuse` turns a
   replay attack into an availability attack, and it must never be the default.
 
-  **The knobs.** `max_bytes` (expressed in bytes, not entries, so §Capacity planning's 4.30×
+  **The knobs are the stable contract; the policies are registered implementations.** (Corrected in
+  v1.104.0: this paragraph as first published enumerated `overflow` as `evict_oldest`,
+  `probabilistic_drop(p)` or `refuse`, and `admission_cost` as `none`, `pow(d)` or `credential` —
+  **central enums**, which is precisely the shape RFC-0008's extension discipline and this
+  project's own §Extension over enumeration rule call upgrade-hostile. A closed enum makes every
+  new policy a core edit plus a cross-crate review, so a third party cannot extend the relay's
+  admission behaviour at all, and a network whose stated purpose is to be a **base others build on**
+  must not foreclose that.) **What is normative is the set of knobs and their meaning; how each is
+  realised is an `AdmissionPolicyId` resolved through a registry, exactly as
+  `octo_ident::AlgorithmRegistry` resolves an `AlgorithmId`.** A policy is therefore a crate that
+  registers at startup, and a deployment may ship one the core has never heard of.
+
+  The knobs: `max_bytes` (expressed in **bytes, not entries**, so §Capacity planning's 4.30×
   under-count cannot recur); `bucket_unit` (`none` or `epoch`); `epoch_floor` (the retention, in
-  epochs, at least 1); `overflow` (`evict_oldest`, `probabilistic_drop(p)`, or `refuse`);
-  `newest_reserve` (the fraction of capacity guaranteed to the newest bucket); `admission_cost`
-  (`none`, `pow(d)` or `credential`); `peer_quota` (entries per transport peer per epoch);
-  `oracle_mode` (`as_specified`, or `constant_shape`, which is §10.2's stated alternative of
-  consulting the cache only after the MAC verifies).
+  epochs, at least 1); `overflow` (a registered **policy id**, not a fixed set — `evict_oldest`,
+  `probabilistic_drop(p)` and `refuse` are the three this RFC expects to exist, and none of them is
+  privileged by the type); `newest_reserve` (the fraction of capacity guaranteed to the newest
+  bucket); `admission_cost` (a registered **policy id** whose implementations carry a **cost
+  class**); `peer_quota` (entries per transport peer per epoch); `oracle_mode` (`as_specified`, or
+  `constant_shape`, which is §10.2's stated alternative of consulting the cache only after the MAC
+  verifies).
+
+  **The cost class is what makes the invariants checkable rather than advisory.** A policy declares
+  its cost class — `Free`, `RateLimited` or `Priced` — and the registry **refuses to register** a
+  combination that violates invariant (1) below. Without a machine-checkable class, "a policy may
+  not refuse without a cost" is a review comment, and a third-party policy that violates it is
+  exactly the kind of defect that ships. The precedent is `ZkSupport::None` in
+  `octo_ident::signature_algorithm`, where an unavailable capability is a **substantive claim the
+  code enforces** rather than a placeholder.
 
   **The invariants, each of which MUST be enforced by refusing to start rather than by warning.**
   (1) **`overflow = refuse` requires `admission_cost` other than `none`** — without it, any holder
   of a relay's published static key fills the cache and the relay refuses all genuine traffic, so
   an unauthenticated flood is a total availability attack; this invariant is what makes the
-  replay-to-availability conversion impossible to configure by accident. (2) `epoch_floor` is at
-  least 1. (3) **No knob may introduce per-route state of any kind** — the lesson of the mark's
-  removal. (4) **No knob may read a relay wall clock** (§Determinism Requirements); the type should
-  make a time-valued unit unrepresentable rather than merely disallowed. (5) If `overflow` is
-  `refuse` or `probabilistic_drop`, the refusal MUST be shaped like the replay drop, or the
-  overflow behaviour becomes a **second residency oracle** on top of §10.2's. (6) Every mode MUST
-  have an off-wire counter, following the `evictions()` precedent. (7) `max_bytes` MUST cover one
-  bucket's working set plus `newest_reserve`.
+  replay-to-availability conversion impossible to configure by accident, and it MUST be enforced at
+  **registration** so a third-party policy cannot bypass it. (2) `epoch_floor` is at
+  least 1. (3) **No policy may introduce per-route state of any kind** — the lesson of the mark's
+  removal. (4) **No policy may read a relay wall clock** (§Determinism Requirements); the type should
+  make a time-valued unit unrepresentable rather than merely disallowed. (5) If a policy refuses or
+  drops probabilistically, the refusal MUST be shaped like the replay drop, or the
+  overflow behaviour becomes a **second residency oracle** on top of §10.2's. (6) Every policy MUST
+  expose an off-wire counter, following the `evictions()` precedent. (7) `max_bytes` MUST cover one
+  bucket's working set plus `newest_reserve`. (8) **A policy MUST declare what it does not protect
+  against**, as a field rather than in prose — a registry entry that overstates its own protection
+  is the failure mode a base others build on must not ship.
+
+  **Who owns each knob, because the assignment is a security decision and not a preference.** A
+  **network** tier (consensus; all nodes must agree, or the weakest link is where the flood goes):
+  `epoch_length`, `credentials_per_epoch`, `stake_per_credential`, `packet_size`, and a `cover_rate`
+  **floor**. A **domain** tier (the mission's `OnionDomain`, §7.1 — the trilemma trade belongs to
+  whoever owns the traffic): `mix_delay_mean`, `path_length`, `oracle_mode`, the `overflow` policy,
+  and any cover rate above the floor. A **source** tier (the sender): only ever **more** privacy —
+  extra padding, extra jitter — and never less. Two consequences bind: **a relay MUST NOT
+  unilaterally select a refusing policy**, because that is a denial-of-service decision an operator
+  could take alone; and **a source MUST NOT be able to select a policy weaker than its domain
+  requires**, because a sender silently routed through a weaker policy than it believes it is using
+  has been deceived about its own protection — the worst failure available in this design space.
+
+  **Heterogeneity is not free, and a network that lets each domain pick its own point must pay for
+  it.** If only some relays implement a strong policy, the anonymity set for that policy is only
+  those relays, and an adversary can **run** the strong policy to attract privacy-sensitive traffic.
+  Therefore policies MUST be **advertised** in the directory so a source can select relays
+  implementing what its domain requires; a domain MUST be able to declare a **minimum policy** that
+  route construction refuses to downgrade below; and `min_trust_score` (§7.1, already carried by
+  `OnionDomain`) is the existing lever that bounds an adversary's ability to populate that set with
+  Sybils.
 
   **What is not implementable today, stated so the item is not read as a build order.** An epoch
   floor needs the relay to know the network's current epoch, and **nothing in this tree produces
   one**: RFC-0850 §5 defines the logical clock as consensus-derived, and every consumer in the tree
   takes `current_epoch` as a **caller-supplied parameter** (`RouteRotator::should_rotate` is the
-  precedent), while `peel` receives neither an epoch nor a peer. `peer_quota` is therefore also
-  unimplementable without a signature change, and `bucket_unit = epoch` is specifiable but not
-  buildable until an epoch producer exists. The `admission_cost` knobs are a protocol change with a
-  wire cost, and the `credential` form adds a party that can deny service by refusing to issue —
-  an availability dependency that MUST be named rather than assumed away.
+  precedent), while `peel` receives neither an epoch nor a peer. **Nor does anything produce a chain
+  head**: `quota-router-sm-engine` takes `block_height` as a parameter and raises `FutureBlock`
+  against a head it is likewise given, and `octo-reputation`'s `chain_block_height` is
+  `Option<u64>`, `None` at submission — **observed, not produced**. An epoch producer is therefore
+  not a wiring task but an **architectural decision about who is the clock**, and it is the single
+  blocker under epoch-scoped nullifier sets, credential rate windows, pseudonym rotation and the
+  capture shelf-life property alike. `peer_quota` is unimplementable without a signature change to
+  `peel`, which receives no peer. The `admission_cost` knobs are a protocol change with a wire cost,
+  and a credential form adds a party that can deny service by refusing to issue — an availability
+  dependency that MUST be named rather than assumed away, and which permissionless stake-gated
+  issuance reduces to a liveness question.
 
   **The destination's duplicate set has the same shape and is not yet covered by this item.**
   `DestinationDuplicateSet` evicts oldest-first at `MAX_DUPLICATE_SET_ENTRIES` against a flood of
@@ -15317,6 +15369,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.101.0 | 2026-12-07 | **F19 lands: the per-hop outer header is implemented, and the wire moves to `0x0106`.** §Per-Hop Outer Headers specified the mechanism and left it unbuilt; this revision records that it is built and republishes every vector it changes. `OrrTransportBridge::outgoing_wire_form` now emits `peeled.plaintext` alone, and the source places the next hop's own 172-byte outer header at the front of each inner plaintext layer, so a relay consumes its own header and forwards one addressed to the hop below it. **Every hop's key material is now derived from its own per-hop pair**: `route_id_i = BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:hop_route_id" ‖ route_id ‖ hop_index_be)`, `message_id_i = message_id(source_onion_secret, route_id_i, counter)`, and the destination uses the same pair at `DESTINATION_HOP_INDEX`. The observer who sees `route_id_i` cannot compute `route_id_j`, which is what closes §What This Protocol Does Not Do item 12. `layered_route_root` carries `root_i = BLAKE3(root ‖ hop_index_be)` and §3.2 step 13 compares `per_hop_root(recomputed, hop_index)`. `freshness_witness` is per-hop via `hop_witness`. Relay hops carry their own ephemeral public in `dest_ephemeral_public`; only the destination's own value is meaningful, and the destination reads it from its own header. **`RELAY_PLAINTEXT_FLOOR` moves 518 to 690**; `EXIT_PLAINTEXT_FLOOR` is unchanged at 148. `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`. **The envelope for the common route is 1970 bytes, not 1454** — `320 + 542 x 3 + 24`. **Vectors 2, 2b, 2c, 3, 4, 7, 9 and 10 are republished**: every hop's ephemeral key, shared secret, session key, nonces, MAC key and AAD are re-derived from the per-hop pair, the outer header carries `0x0106` and per-hop fields, the exit's payload plaintext is now the destination's header followed by the destination layer (344 bytes, so `corrected_ct_payload` is 360), `blob_0` is 1444 bytes, and the destination descriptor carries the destination's per-hop ids and root. **Two defects in this revision's own specification are corrected.** §Per-Hop Outer Headers stated the relay's inner plaintext as `next_outer_header (172) ‖ next_hop_record (370)`; `HOP_RECORD_LEN` is **354** and 370 was the record plus its 16-byte tag, so the published arithmetic did not describe the wire. The 690 floor and the 518-to-690 move were computed from the correct 354 and are unaffected. **Second:** the conformance suite carried five vectors — 2, 2b, 2c, 3 and 10 — that still derived key material from the **canonical** `(route_id, message_id)`. They passed, because the derivation functions are pure and still return those values, while no hop's bytes were produced from those inputs any more: a gate that cannot fail is not a gate, in a file whose own header claims to be the proof that the implementation is the specification. They are re-pointed at the per-hop pair and their constants republished. **§2.7.1, §2.7.6, §Future Work and §Compatibility move together**, as §Per-Hop Outer Headers required: the outer-header table's fields are per-hop, the version gate speaks `0x0106`, F19 is built, and this is a wire incompatibility. The wire version is `0x0106`. |
 | 1.102.0 | 2026-12-07 | **F18's owed signal lands, and the item is resolved to what is achievable.** §Future Work F18 recorded that a relay losing replay-cache entries to an outsider's forgery flood did so **silently**, that no variant named the condition, and that raising a signal was part of the item. **The signal now exists.** `RelayReplayState` counts displacements and exposes `evictions()`, so a relay that is displacing entries under no load of its own is observable rather than silent. It is an **off-wire observation, not an error returned to a peer** — returning one would let an outsider probe the cache's residency, which is a worse leak than the one it closes. **The two clauses F18 asks for are withdrawn as unachievable, and this revision says so rather than leaving them open.** A per-route quota cannot bound eviction pressure: the attack mints **distinct** route ids, so each forged entry is its own route and a per-route cap never binds; bounding the route count instead would reintroduce exactly the attacker-controlled per-route state v1.98.0 removed. An outsider-proof eviction policy is unachievable while the hop MAC key derives from a cleartext attacker-supplied `ephemeral_public_key`, so a forged layer verifies and opens and is indistinguishable from a genuine one — item 11 already states that minting a verifying layer needs only a relay's published static key. **Item 13 is therefore not closed, and this revision does not claim it is.** What changed is that the flood is no longer invisible. The residual stands: a captured genuine envelope still replays once its entry is displaced, and closing that needs a source-authenticated advance the onion's sender-anonymity property forbids. `HighWaterStateLost` remains retained and unreachable. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.103.0 | 2026-12-07 | **The age-floor question is answered, and the answer corrects the premise; three measured defects are closed on the way.** The study that followed F18's resolution asked whether an age floor is worth having, and **two of its conclusions correct a premise rather than extend it.** **First, the premise conflates two policies.** An age floor on its own costs **no availability**: evicting by age while still evicting the oldest when full admits every envelope that verifies and opens. The replay-to-availability conversion comes from a **different** decision — whether the relay evicts or **refuses** when the cache is full and nothing is age-eligible — and only refusal converts a replay attack into an availability attack. **Second, a floor lowers the attacker's cost rather than raising it.** Displacing a genuine entry costs 65536 forgeries under insertion-order eviction, `X` under a floor of `X` admissions, and **nothing** under an epoch floor, where the attacker waits. What a floor buys is that **a capture expires**: today an envelope captured at any point in the past stays replayable whenever the attacker pays for a flood. **The age must be measured against something the attacker cannot choose**, which is why §10.2's prohibition is **narrowed**: it now forbids an age derived from an envelope-carried value — the defect that killed the mark — and permits the network's current epoch (RFC-0850 §5), which the attacker cannot choose, while still forbidding a relay wall clock. **The relay's eviction no longer scans the cache.** `evict_oldest` finds the minimum `(sequence, key)` by walking only the **run** of entries sharing the front's sequence, because the queue is sorted ascending by the insertion sequence by construction; measured at a full cache, the per-envelope cost falls from **151.9 µs to 0.1 µs** and the single-core ceiling from roughly **6600 to 7,000,000 envelopes per second**. §10.2 gains **rule 2**, that eviction cost MUST NOT grow with the cache, because eviction runs on the hot path of every accepted envelope and an outsider fills the cache with no secret. Three tests pin the rule and each was mutation-checked. **A missing assertion in Vector 4's legacy negative control is added**: the test computed the instructions AAD and never used it, so nothing in that vector exercised `session::aad`'s purpose byte at decrypt time; a purpose-blind `aad` now fails it. **The state arithmetic is corrected, in four places, by measurement.** A relay's replay state at the bound is **8.609 MiB**, not 2 MiB — 80-byte entries plus the membership index — so §Capacity planning understated what an operator sizes for by **4.30×**; the destination's set is **11.109 MiB**, not 4 MiB. **Item 13 gains its two missing consequences**: a flood is also a **throughput** attack and a **timing** attack, and displacement plus §10.2's pre-MAC oracle compose into a **measured** replay rather than a blind one. **§Future Work gains F21**, the parametric admission policy, with seven knobs and seven invariants — the load-bearing one being that `overflow = refuse` requires a non-zero `admission_cost`, which is what makes the replay-to-availability conversion impossible to configure by accident. **Item 13 is still not closed and this revision does not claim it is.** An epoch floor is specifiable but not buildable: nothing in this tree produces an RFC-0850 epoch. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
+| 1.104.0 | 2026-12-07 | **F21's shape is corrected, and the epoch gap is stated as the decision it actually is.** v1.103.0 published F21 with `overflow` and `admission_cost` as **central enums**, which is the shape this project's own extension discipline calls upgrade-hostile: a closed enum makes every new admission policy a core edit plus a cross-crate review, so a third party could not extend the relay's admission behaviour at all — the opposite of a network whose purpose is to be a base others build on. **The knobs are now the normative contract and the policies are registered implementations**, resolved by an `AdmissionPolicyId` through a registry exactly as `octo_ident::AlgorithmRegistry` resolves an `AlgorithmId`; a policy is a crate that registers at startup, and `evict_oldest`, `probabilistic_drop(p)` and `refuse` are three implementations the RFC expects rather than three variants the type privileges. **A cost class is added so the invariants become checkable**: a policy declares `Free`, `RateLimited` or `Priced`, and the registry **refuses to register** a combination that violates the rule that a refusing policy requires a non-zero admission cost — which turns that rule from a review comment into something a third-party policy cannot bypass, on the precedent of `ZkSupport::None`, where an unavailable capability is a claim the code enforces rather than a placeholder. **A policy MUST also declare what it does not protect against**, as a field rather than in prose. **Knob ownership is assigned in three tiers**, because the assignment is a security decision: network (epoch length, credential rate, stake, packet size, cover-rate floor — all nodes must agree or the flood goes where it is cheapest), domain (mix delay, path length, oracle mode, overflow policy — the trilemma trade belongs to whoever owns the traffic), and source (only ever more privacy, never less). Two consequences bind: a relay MUST NOT unilaterally select a refusing policy, and a source MUST NOT select a policy weaker than its domain requires. **Heterogeneity's cost is stated**: if only some relays implement a strong policy the anonymity set is only those relays, and an adversary can run the strong policy to attract privacy-sensitive traffic — so policies MUST be advertised, a domain MUST be able to declare a minimum policy that route construction refuses to downgrade below, and `min_trust_score` is the existing lever against populating that set with Sybils. **The epoch gap is sharpened**: nothing produces an epoch **and nothing produces a chain head either** — `quota-router-sm-engine` takes `block_height` as a parameter and raises `FutureBlock` against a head it is given, and `octo-reputation`'s `chain_block_height` is `Option<u64>`, `None` at submission, so it is **observed, not produced**. An epoch producer is therefore not a wiring task but an architectural decision about **who is the clock**, and it blocks epoch-scoped nullifier sets, credential rate windows, pseudonym rotation and the capture shelf-life property alike. **No code change, no envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 

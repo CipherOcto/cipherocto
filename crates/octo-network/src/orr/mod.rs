@@ -28,6 +28,7 @@
 //! | [`error`]    | §2.4, §2.7.6 | The twenty-three variants and the eighteen reason names. The **version gate** itself is not here: it is [`types::OuterHeader::peek_version`] plus the check in [`onion`]'s peel and open procedures (§3.2 step 2). |
 
 pub mod cover_traffic;
+pub mod epoch;
 pub mod error;
 pub mod onion;
 pub mod route;

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.107.0
+version: 1.108.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15380,6 +15380,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.105.0 | 2026-12-07 | **F19's size arithmetic is published, and the carrier ceiling that was computed from the old arithmetic is corrected.** F19 moves the next hop's 172-byte outer header inside the layer a relay forwards, so an `H`-hop route carries `H` more headers than the pre-F19 shape and the per-hop term becomes `370 + 172 = 542`. v1.101.0 recorded that `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`, and **the rest of the document was never updated**: §2.7.5's derivation, §2.7.7's carrier-exclusion rule, the published thresholds, the summary table, the amplification bound, the cover-traffic length formula and the performance targets all still said `320 + 370 * H`. **That was not a stale comment.** §2.7.7's rule is a MUST — a carrier whose ceiling cannot carry an `H`-hop onion MUST be excluded by route selection — and the implementation computed it from the pre-F19 term, so route selection admitted carriers whose real envelope exceeds their ceiling: **Discord at three hops**, whose real envelope is 2228 bytes against a 2000-byte ceiling, and **Telegram at seven and eight**. The published thresholds move from **1342 to 1686** bytes at `H = 2` and from **3562 to 4938** at `H = 8`; Matrix's `MAX_PLAINTEXT` at `H = 8` moves from **61974 to 60598**; the arithmetic maximum moves from **68816 to 70192**; and the smallest conforming envelope moves from **1060 to 1404**, which changes the performance sections' "factor of more than sixty" to **just under fifty**. §2.7.5's blob recursion is republished with the per-hop header inside it. **The two terms are now derived from the byte constants rather than restated**, and a test asserts the ceiling arithmetic and the pre-decryption size bound agree at every permitted hop count — writing them out separately is what caused the drift. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.106.0 | 2026-12-07 | **Vector 13's published table is corrected, and its negative-cell claim with it.** v1.105.0 corrected the size arithmetic and the carrier-exclusion rule but left the Test Vectors section's own table at the pre-F19 figures, so the RFC still published a `MAX_PLAINTEXT` table the implementation no longer produces. All nine cells move: Discord `658 / 288 / -1562` becomes `314 / -228 / -2938`, Telegram `2754 / 2384 / 534` becomes `2410 / 1868 / -842`, and Matrix `64194 / 63824 / 61974` becomes `63850 / 63308 / 60598`. Slack's and UDP's cells in the prose move with them, and the thresholds in that section move from 1342 to **1686** at `H = 2`. **The table's headline claim changes from one negative cell to three.** Discord is now inadmissible at `H = 3` as well as `H = 8`, and Telegram becomes inadmissible at `H = 8` for the first time — the pre-F19 per-hop term was small enough that Telegram's 4096-byte ceiling stayed admissible at every permitted hop count, which is precisely the admission §2.7.7's MUST forbids. Two stale comments in the code are corrected with it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.107.0 | 2026-12-07 | **The epoch source is named as a deployment input, and two citations that resolved to nothing are corrected.** This RFC cites "the network's current epoch (RFC-0850 §5)" in at least five normative places, and two asserted what the cited document does not provide: that §5 holds an **epoch table**, and that the epoch is a **network-agreed value**. RFC-0850 §5.1 calls the epoch "consensus-derived", names no consensus, and the tree has no producer — `block_height` and `chain_block_height` are consumed as parameters and observed as values, never emitted. A citation that resolves to a term with no referent is an unauditable control. **The rules are not weakened**: a source still MUST use the network's epoch, MUST NOT construct a route when it cannot learn it, and MUST NOT default to epoch zero. What changes is that the source is stated to be a **deployment input**, with RFC-0850 §R-Epoch naming the absent producer and RFC-0855p-b §R-Clock specifying the registry that makes the choice governable. The new section states plainly that **no implementation of this tree can satisfy the epoch-dependent MUSTs today** — a dependency, not a defect in the rules. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.108.0 | 2026-12-07 | **The conforming epoch source is specified and now exists, and it refuses.** `NetworkEpochSource` derives the epoch from a caller-supplied **agreed** observation and declares `requires.consensus`, so the registry refuses it on a node that has not declared one. `BoundedLocalClock` is stated as **not** conforming, because RFC-0850 §5.3 forbids consensus ordering depending on the local clock and that is exactly what it requires. The one-hour minimum is **enforced, not clamped**. A writer term is stated as not conforming for route rotation — it advances on election rather than on a fixed schedule. Because nothing in this tree produces an agreed time, the source **refuses today**, which converts the previous revision's "no implementation can satisfy these MUSTs" from prose into a runtime refusal; `should_rotate_at` is fallible by design and never converts a refusal into `false`. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16103,3 +16104,61 @@ accept whichever is chosen without a protocol change.
 attested beacon is additionally a source whose operator can refuse to advance it,
 which is a censorship surface, and one whose signature the substrate would have to
 verify or explicitly not verify.
+
+## The conforming epoch source, and what it refuses today
+
+**Added in v1.108.0.** The section above states that no implementation of this
+tree can satisfy this RFC's epoch-dependent MUSTs. This one specifies the
+**shape** of a conforming source and records that it now exists in the tree, as
+`octo-network`'s `orr::epoch::NetworkEpochSource`.
+
+**Why `BoundedLocalClock` is not a conforming source.** RFC-0850 §5.3 requires
+consensus ordering to remain independent of NTP synchronization, platform
+timestamps, the local system clock and timezone differences. `BoundedLocalClock`
+declares `requires.local_clock`, which is precisely the dependence §5.3
+prohibits. A source that derives the network's epoch from the local clock would
+make every node's route construction disagree, and each disagreement would be
+silent.
+
+**What a conforming source is.** `NetworkEpochSource` derives
+`epoch = agreed_now_ms / epoch_length_ms` from a caller-supplied **agreed**
+observation, and declares `requires.consensus` — an agreed time is what a
+consensus provides, so the registry refuses the source on any node that has not
+declared one. It makes **no** Byzantine fault-tolerance claim
+(`byzantine_tolerance_bps: None`), because nothing in it is a consensus and
+claiming one would be an overclaim.
+
+**The schedule is enforced.** `epoch_length_ms` below §Operational
+Requirements' one-hour minimum is **refused**, not clamped: a clamped epoch
+length would silently produce an epoch series this RFC does not permit, and the
+caller would have no way to tell. `MIN_EPOCH_LENGTH_MS = 3_600_000` is the
+minimum.
+
+**A writer term is not a conforming source for route rotation.** The writer
+election's `term` is genuinely agreed per shard, but it advances when a writer
+is elected rather than on a fixed schedule, so it satisfies neither §9's "fixed
+schedule" nor the one-hour minimum. It is a conforming source for a per-shard
+write fence and **not** for route rotation. No attested beacon is shipped
+either: its operator can refuse to advance it, which is a censorship surface.
+
+**What it does today: it refuses.** No agreed time is produced anywhere in this
+tree — RFC-0850 §R-Epoch states that `block_height` and `chain_block_height` are
+consumed as parameters and observed as values, never emitted. So the source
+returns `ClockError::SourceRefused`, and the registry returns
+`UnsatisfiedRequirement` on a node that has not declared a consensus. **A source
+that returned epoch zero here would be constructing routes that are invalid on
+arrival**, because `0` is a valid epoch at genesis.
+
+**The wire to rotation is fallible on purpose.** `should_rotate_at` reads the
+epoch from the registry and delegates to `RouteRotator::should_rotate`. A
+refusal is **not** converted to `false`: `false` means "no rotation needed",
+which is a decision, and this RFC forbids making one without the network's
+epoch. `RouteRotator::should_rotate` keeps its pure epoch-parameter form for
+callers that already hold an epoch.
+
+**What this changes and what it does not.** It converts "no implementation can
+satisfy these MUSTs" from a claim in prose into a **runtime refusal**. It does
+**not** make the epoch available, does not add a consensus, and does not weaken
+any rule. When a consensus exists, the source works without a protocol change.
+**No envelope field, byte count, size, offset, key derivation, identifier,
+reason name or error variant changes, and the wire version stays `0x0106`.**

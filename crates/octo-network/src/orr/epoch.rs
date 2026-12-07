@@ -247,9 +247,117 @@ pub enum ConstructionReadError {
     /// is caught before any key material is derived from the wrong value.
     #[error("the plan's epoch {planned} is not the network's epoch {network}")]
     EpochMismatch { planned: u64, network: u64 },
+    /// The plan's source onion secret has already served a different epoch.
+    ///
+    /// RFC-0858 §3.3's rotation MUST, refused at the boundary rather than left
+    /// to the caller's discipline.
+    #[error("source onion secret has already served another epoch: {0}")]
+    SecretReused(#[from] SecretEpochError),
     /// Construction itself refused, for a reason unrelated to the epoch.
     #[error("onion construction failed: {0}")]
     Construct(#[from] crate::orr::error::OrrError),
+}
+
+/// The label of the secret's binding digest, as ASCII bytes.
+const SECRET_BINDING_LABEL: &[u8] = b"ocrypt:onion:v2:secret_epoch_binding";
+
+/// Why a source onion secret could not be bound to an epoch.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SecretEpochError {
+    /// The secret has already served a different epoch.
+    ///
+    /// RFC-0858 §3.3 and §Security Considerations: an adversary holding
+    /// `source_onion_secret` "recomputes every ephemeral private key — the
+    /// derivation is deterministic — and therefore every session key, of every
+    /// message the source has ever sent", so the source "MUST rotate
+    /// `source_onion_secret` per route epoch". This is the refusal that makes
+    /// that MUST observable.
+    #[error("source onion secret already served epoch {bound_epoch}, so it may not serve epoch {attempted_epoch}")]
+    ReusedAcrossEpochs {
+        /// The epoch this secret was first bound to.
+        bound_epoch: u64,
+        /// The epoch it was offered for now.
+        attempted_epoch: u64,
+    },
+}
+
+/// Records which epoch each source onion secret has served, and refuses to let
+/// one secret serve two.
+///
+/// This **detects** a missing rotation; it does not perform one. A source still
+/// has to draw a fresh secret per epoch, and this type's only claim is that a
+/// secret it has seen in one epoch will not be accepted in another.
+///
+/// # What it stores, and why that is safe
+///
+/// A digest of the secret, never the secret. The digest is unkeyed because the
+/// store is source-local: an adversary who can read it is already on the source
+/// and can read the secret itself, so keying the digest would add a key to
+/// protect against an attacker who has already won. Comparing digests in a
+/// `HashMap` is not constant-time, and does not need to be — the only thing the
+/// comparison's timing can reveal is which digest matched, which is the answer
+/// the caller is about to be told anyway.
+///
+/// # What it does not guarantee
+///
+/// It is in memory, so it forgets on restart, and a source that restarts can
+/// reuse a secret across an epoch boundary. RFC-0858 states a durability rule
+/// for the route-nonce record in §2.1 and states **none** for this one, so this
+/// type does not invent one: making the binding durable is the caller's
+/// obligation, and until it is durable the check holds only within a process.
+/// Stated here rather than left to be discovered.
+#[derive(Clone, Debug, Default)]
+pub struct SecretEpochBinding {
+    /// Digest of the secret to the epoch it was first bound to.
+    bound: std::collections::HashMap<[u8; 32], u64>,
+}
+
+impl SecretEpochBinding {
+    /// An empty binding.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The digest a secret is recorded under.
+    #[must_use]
+    fn digest(secret: &[u8; 32]) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(SECRET_BINDING_LABEL);
+        hasher.update(secret);
+        *hasher.finalize().as_bytes()
+    }
+
+    /// Bind `secret` to `epoch`, refusing if it has already served another.
+    ///
+    /// Binding the same secret to the same epoch again is **not** an error: a
+    /// source sends many messages in one epoch under one secret, and this is
+    /// called once per construction.
+    ///
+    /// # Errors
+    /// [`SecretEpochError::ReusedAcrossEpochs`] when this secret has already
+    /// been bound to a different epoch.
+    pub fn bind(&mut self, secret: &[u8; 32], epoch: u64) -> Result<(), SecretEpochError> {
+        match self.bound.get(&Self::digest(secret)) {
+            Some(&bound_epoch) if bound_epoch != epoch => {
+                Err(SecretEpochError::ReusedAcrossEpochs {
+                    bound_epoch,
+                    attempted_epoch: epoch,
+                })
+            }
+            Some(_) => Ok(()),
+            None => {
+                self.bound.insert(Self::digest(secret), epoch);
+                Ok(())
+            }
+        }
+    }
+
+    /// The epoch this secret is bound to, if any.
+    #[must_use]
+    pub fn epoch_of(&self, secret: &[u8; 32]) -> Option<u64> {
+        self.bound.get(&Self::digest(secret)).copied()
+    }
 }
 
 /// Construct an onion, first checking that the plan is on the network's epoch.
@@ -267,12 +375,32 @@ pub enum ConstructionReadError {
 ///
 /// A refusal is never converted into a construction. There is no fallback path
 /// that builds the route anyway and lets a caller decide later.
+///
+/// # The order of the three checks, and why it is this order
+///
+/// The epoch is read first, because the other two checks are meaningless
+/// without it. The plan's epoch is compared second, and the secret is bound
+/// **third** — after the epoch check and before any key material is derived.
+///
+/// Binding before the epoch check would give a **refusal a side effect**: a plan
+/// that was never constructed would still consume the secret's binding, and a
+/// caller that retries the same plan would then be told its secret was reused
+/// rather than that its epoch was wrong. Refusals here mutate nothing.
+///
+/// Binding after construction would derive ephemeral keys from a secret the RFC
+/// forbids using in this epoch, and then refuse — which is the thing the gate
+/// exists to prevent.
+///
+/// A construction that fails for an unrelated reason leaves the binding
+/// recorded. That is deliberate: the secret was offered for that epoch, and the
+/// conservative direction is to refuse more, never less.
 pub fn construct_at(
     plan: &crate::orr::onion::SourcePlan<'_>,
     registry: &ClockRegistry,
     clock: ClockId,
     scope: &ScopeId,
     provided: &Provided,
+    binding: &mut SecretEpochBinding,
 ) -> Result<crate::orr::onion::ConstructedOnion, ConstructionReadError> {
     let reading = registry.now(clock, scope, provided)?;
     if plan.route_epoch != reading.epoch {
@@ -281,6 +409,7 @@ pub fn construct_at(
             network: reading.epoch,
         });
     }
+    binding.bind(plan.source_onion_secret, reading.epoch)?;
     Ok(crate::orr::onion::construct(plan)?)
 }
 
@@ -506,12 +635,14 @@ mod tests {
         let plan = plan_on(10, &secret, &nonce, &hops, &scores);
 
         let registry = ClockRegistry::new();
+        let mut binding = SecretEpochBinding::new();
         let err = construct_at(
             &plan,
             &registry,
             NETWORK_EPOCH_CLOCK,
             &scope(),
             &Provided::NOTHING,
+            &mut binding,
         )
         .expect_err("no source is registered");
         assert!(
@@ -521,10 +652,21 @@ mod tests {
             ),
             "expected NoEpoch, got {err:?}"
         );
+        assert_eq!(
+            binding.epoch_of(&secret),
+            None,
+            "an unreadable epoch must not bind the secret to anything"
+        );
     }
 
     /// §2.1: a locally invented epoch is refused, and refused before any key
     /// material is derived from it.
+    ///
+    /// The **same** binding is carried across both calls on purpose. If the
+    /// secret were bound before the epoch check, the second call would answer
+    /// `SecretReused` rather than `EpochMismatch`, because the first call would
+    /// have bound the secret to an epoch the plan was refused for. Asserting
+    /// `EpochMismatch` twice is what pins the documented order.
     #[test]
     fn a_plan_on_a_locally_invented_epoch_is_refused() {
         let secret = [0xC3u8; 32];
@@ -532,12 +674,20 @@ mod tests {
         let hops = two_hops();
         let scores = [DiversityScores::default(); 2];
         let registry = registry_reading_epoch(10);
+        let mut binding = SecretEpochBinding::new();
 
         // A future epoch — invented, and one no relay will agree with.
         let plan = plan_on(11, &secret, &nonce, &hops, &scores);
         assert_eq!(
-            construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
-                .expect_err("epoch 11 is not the network's"),
+            construct_at(
+                &plan,
+                &registry,
+                NETWORK_EPOCH_CLOCK,
+                &scope(),
+                &CONSENSUS,
+                &mut binding
+            )
+            .expect_err("epoch 11 is not the network's"),
             ConstructionReadError::EpochMismatch {
                 planned: 11,
                 network: 10
@@ -548,12 +698,25 @@ mod tests {
         // "at least" is not an admissible reading of §2.1's "current".
         let plan = plan_on(9, &secret, &nonce, &hops, &scores);
         assert_eq!(
-            construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
-                .expect_err("epoch 9 is not the network's"),
+            construct_at(
+                &plan,
+                &registry,
+                NETWORK_EPOCH_CLOCK,
+                &scope(),
+                &CONSENSUS,
+                &mut binding
+            )
+            .expect_err("epoch 9 is not the network's"),
             ConstructionReadError::EpochMismatch {
                 planned: 9,
                 network: 10
             }
+        );
+
+        assert_eq!(
+            binding.epoch_of(&secret),
+            None,
+            "a plan refused for its epoch must not bind the secret either"
         );
     }
 
@@ -567,9 +730,109 @@ mod tests {
         let scores = [DiversityScores::default(); 2];
         let registry = registry_reading_epoch(10);
         let plan = plan_on(10, &secret, &nonce, &hops, &scores);
+        let mut binding = SecretEpochBinding::new();
 
-        let built = construct_at(&plan, &registry, NETWORK_EPOCH_CLOCK, &scope(), &CONSENSUS)
-            .expect("the plan is on the network's epoch");
+        let built = construct_at(
+            &plan,
+            &registry,
+            NETWORK_EPOCH_CLOCK,
+            &scope(),
+            &CONSENSUS,
+            &mut binding,
+        )
+        .expect("the plan is on the network's epoch");
         assert_eq!(built.route.route_epoch, 10);
+        assert_eq!(binding.epoch_of(&secret), Some(10));
+    }
+
+    // ---- The secret's epoch binding (§3.3) ----
+
+    /// A source sends many messages in one epoch under one secret, so binding
+    /// the same secret to the same epoch again is not a violation.
+    #[test]
+    fn one_secret_may_serve_many_messages_in_one_epoch() {
+        let secret = [0xC3u8; 32];
+        let mut binding = SecretEpochBinding::new();
+        binding.bind(&secret, 10).expect("first binding");
+        binding
+            .bind(&secret, 10)
+            .expect("the same secret in the same epoch");
+        assert_eq!(binding.epoch_of(&secret), Some(10));
+    }
+
+    /// §3.3: the source MUST rotate `source_onion_secret` per route epoch.
+    #[test]
+    fn a_secret_may_not_serve_two_epochs() {
+        let secret = [0xC3u8; 32];
+        let mut binding = SecretEpochBinding::new();
+        binding.bind(&secret, 10).expect("first binding");
+        assert_eq!(
+            binding
+                .bind(&secret, 11)
+                .expect_err("rotation per epoch is a MUST"),
+            SecretEpochError::ReusedAcrossEpochs {
+                bound_epoch: 10,
+                attempted_epoch: 11
+            }
+        );
+        // The refusal leaves the recorded binding intact.
+        assert_eq!(binding.epoch_of(&secret), Some(10));
+    }
+
+    /// A rotated secret is accepted in the next epoch — the gate refuses reuse,
+    /// it does not freeze the source.
+    #[test]
+    fn a_rotated_secret_serves_the_next_epoch() {
+        let first = [0xC3u8; 32];
+        let second = [0xD4u8; 32];
+        let mut binding = SecretEpochBinding::new();
+        binding.bind(&first, 10).expect("epoch 10");
+        binding
+            .bind(&second, 11)
+            .expect("a fresh secret in epoch 11");
+        assert_eq!(binding.epoch_of(&first), Some(10));
+        assert_eq!(binding.epoch_of(&second), Some(11));
+    }
+
+    /// The binding is not a standalone store that a caller may forget: the wired
+    /// path refuses a secret that already served an earlier epoch.
+    #[test]
+    fn the_wired_path_refuses_a_secret_that_already_served_another_epoch() {
+        let secret = [0xC3u8; 32];
+        let nonce = [0x7eu8; 32];
+        let hops = two_hops();
+        let scores = [DiversityScores::default(); 2];
+        let mut binding = SecretEpochBinding::new();
+
+        // Epoch 10: the secret serves, and is bound.
+        let plan = plan_on(10, &secret, &nonce, &hops, &scores);
+        construct_at(
+            &plan,
+            &registry_reading_epoch(10),
+            NETWORK_EPOCH_CLOCK,
+            &scope(),
+            &CONSENSUS,
+            &mut binding,
+        )
+        .expect("epoch 10");
+
+        // Epoch 11: the same secret is offered again, and is refused.
+        let plan = plan_on(11, &secret, &nonce, &hops, &scores);
+        let err = construct_at(
+            &plan,
+            &registry_reading_epoch(11),
+            NETWORK_EPOCH_CLOCK,
+            &scope(),
+            &CONSENSUS,
+            &mut binding,
+        )
+        .expect_err("the secret already served epoch 10");
+        assert_eq!(
+            err,
+            ConstructionReadError::SecretReused(SecretEpochError::ReusedAcrossEpochs {
+                bound_epoch: 10,
+                attempted_epoch: 11
+            })
+        );
     }
 }

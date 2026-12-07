@@ -491,6 +491,34 @@ impl IdentityResolverNode {
         // 1. The acceptance check set (RFC-0875 Rule G5.9).
         self.dispatcher.admit(envelope)?;
 
+        // 1a. RFC-0875 Rule G5.10: a receiver MUST NOT apply an envelope's
+        // effect on the strength of a `Capability` or a `Proof` authorization
+        // **alone** — the consuming handler MUST verify that authorization
+        // under RFC-0957 or RFC-0958 first.
+        //
+        // `verify_all` accepts `Capability`, `Proof` and `ThresholdSignature`
+        // on presence alone (RFC-0871 §Adversary Analysis A2), so an envelope
+        // whose authorization vector carries no `Signature` reaches this
+        // boundary unauthenticated. That matters more here than anywhere: the
+        // kinds below include **writes** — IDENTITY_REGISTER and
+        // IDENTITY_REVOKE mutate the identity registry.
+        //
+        // This node links no RFC-0957 or RFC-0958 verifier, so it cannot
+        // authenticate such an authorization and MUST NOT apply the effect.
+        // An envelope carrying at least one `Signature` is authenticated by
+        // check 10 and proceeds.
+        if !envelope.authorization.iter().any(|auth| {
+            matches!(
+                auth,
+                octo_protocol::authorization::Authorization::Signature { .. }
+            )
+        }) {
+            return Err(ProtocolError::AuthorizationFailed(
+                "envelope carries no Signature authorization: this node links no RFC-0957 or                  RFC-0958 verifier, so it cannot authenticate a Capability, Proof or                  ThresholdSignature authorization, and RFC-0875 Rule G5.10 forbids applying the                  envelope's effect on the strength of such an authorization alone"
+                    .to_owned(),
+            ));
+        }
+
         // 2. Dispatch by payload kind.
         match envelope.payload_kind {
             k if k == octo_protocol::payload_kind::IDENTITY_RESOLVE => {
@@ -928,6 +956,33 @@ mod tests {
         .expect("envelope");
         authorize(&mut envelope, &active_identity());
         envelope
+    }
+
+    /// RFC-0875 Rule G5.10 at this node's consuming-handler boundary. An
+    /// envelope whose authorization vector carries no `Signature` passes the
+    /// acceptance check set — `verify_all` accepts `Capability` and `Proof` on
+    /// presence alone — and would otherwise reach a handler that **writes** to
+    /// the identity registry. This node links no RFC-0957 / RFC-0958 verifier,
+    /// so it must refuse rather than apply the effect.
+    #[tokio::test]
+    async fn a_capability_only_envelope_is_refused_before_any_effect() {
+        let node = resolver_node();
+        let mut envelope = envelope_for(
+            octo_protocol::payload_kind::IDENTITY_RESOLVE,
+            vec![0x01, 0x02, 0x03],
+        );
+        envelope.authorization = vec![octo_protocol::authorization::Authorization::Capability(
+            octo_protocol::authorization::CapabilityToken::from_bytes(vec![0x01, 0x02, 0x03]),
+        )];
+
+        let err = node
+            .handle_envelope(&envelope)
+            .await
+            .expect_err("a capability-only envelope must not reach a handler");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "expected AuthorizationFailed, got {err:?}"
+        );
     }
 
     /// A canonical DID derived from a real key, so shape validation passes.

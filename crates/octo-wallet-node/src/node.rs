@@ -321,6 +321,41 @@ impl WalletNode {
         // 1. The acceptance check set (RFC-0875 Rule G5.9).
         self.dispatcher.admit(envelope)?;
 
+        // 1a. RFC-0875 Rule G5.10: a receiver MUST NOT apply an envelope's
+        // effect on the strength of a `Capability` or a `Proof` authorization
+        // **alone** — the consuming handler MUST verify that authorization
+        // under RFC-0957 or RFC-0958 before the effect is applied.
+        //
+        // `verify_all` accepts `Capability`, `Proof` and `ThresholdSignature`
+        // on **presence alone**: RFC-0871 §Adversary Analysis A2 records that
+        // capability forgery is explicitly *not* stopped by the check set, and
+        // `verify_authorization` refuses only the **empty** vector. So an
+        // envelope whose authorization vector carries no `Signature` reaches
+        // this boundary **unauthenticated**, and every handler below would
+        // otherwise apply its effect — signing, minting, attenuating, or
+        // draining the spend ledger — on an unverified claim.
+        //
+        // This node links no RFC-0957 or RFC-0958 verifier: `octo-cap-zk`'s
+        // `root_secret_knowledge` ships unregistered and is deliberately not
+        // linked, and no capability verifier is wired into this path. A node
+        // that cannot verify such an authorization therefore MUST NOT apply
+        // the effect, and refusing is the conforming outcome.
+        //
+        // An envelope carrying at least one `Signature` is authenticated by
+        // check 10, so its effect rests on a verified signature rather than on
+        // an unverified capability, and it proceeds.
+        if !envelope.authorization.iter().any(|auth| {
+            matches!(
+                auth,
+                octo_protocol::authorization::Authorization::Signature { .. }
+            )
+        }) {
+            return Err(ProtocolError::AuthorizationFailed(
+                "envelope carries no Signature authorization: this node links no RFC-0957 or                  RFC-0958 verifier, so it cannot authenticate a Capability, Proof or                  ThresholdSignature authorization, and RFC-0875 Rule G5.10 forbids applying the                  envelope's effect on the strength of such an authorization alone"
+                    .to_owned(),
+            ));
+        }
+
         // 2. Dispatch by payload kind
         let identity = &self.config.identity;
         match envelope.payload_kind {
@@ -1003,6 +1038,56 @@ mod tests {
             out.response_payload_kind,
             Some(octo_protocol::payload_kind::WALLET_SIGN_RESPONSE)
         );
+    }
+
+    /// RFC-0875 Rule G5.10, enforced at the consuming handler boundary.
+    ///
+    /// An envelope whose authorization vector carries no `Signature` passes
+    /// the acceptance check set — `verify_all` accepts `Capability` and
+    /// `Proof` on presence alone — and would otherwise reach a handler that
+    /// applies a real effect. This node links no RFC-0957 or RFC-0958
+    /// verifier, so it must refuse rather than apply the effect on an
+    /// unverified authorization.
+    #[test]
+    fn a_capability_only_envelope_is_refused_before_any_effect() {
+        let id = Arc::new(sample_identity());
+        let node = routed(config_with(id));
+
+        let req = SignRequest([0x11; 32]);
+        let mut envelope = envelope_for(
+            octo_protocol::payload_kind::WALLET_SIGN_ED25519,
+            req.to_borsh().unwrap(),
+        );
+        // Swap the signature for a capability the node cannot verify. The
+        // envelope id is computed with the authorization cleared, so the id
+        // and nonce are unchanged and the envelope still passes admit.
+        envelope.authorization = vec![octo_protocol::authorization::Authorization::Capability(
+            octo_protocol::authorization::CapabilityToken::from_bytes(vec![0x01, 0x02, 0x03]),
+        )];
+
+        let err = node
+            .handle_envelope(&envelope)
+            .expect_err("a capability-only envelope must not reach a handler");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "expected AuthorizationFailed, got {err:?}"
+        );
+    }
+
+    /// The refusal is narrow: an envelope that also carries a signature is
+    /// authenticated by check 10 and proceeds, so the guard does not break the
+    /// signature-bearing flow every existing test exercises.
+    #[test]
+    fn a_signed_envelope_still_reaches_the_handler() {
+        let id = Arc::new(sample_identity());
+        let node = routed(config_with(id));
+
+        let req = SignRequest([0x11; 32]);
+        let envelope = envelope_for(
+            octo_protocol::payload_kind::WALLET_SIGN_ED25519,
+            req.to_borsh().unwrap(),
+        );
+        assert!(node.handle_envelope(&envelope).is_ok());
     }
 
     /// `WALLET_ATTENUATE_CAPABILITY` reaches the attenuate handler through the

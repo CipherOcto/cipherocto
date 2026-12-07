@@ -766,9 +766,20 @@ impl RelayReplayState {
 ///
 /// The destination has **no clock**, so eviction is in insertion order,
 /// oldest first.
+///
+/// **Membership is O(1), via `index`.** §Future Work F20: `contains` used to be
+/// a linear scan over up to `MAX_DUPLICATE_SET_ENTRIES` (65536) entries, and
+/// `open_destination` performs that check **before** the AEAD open, on
+/// unauthenticated bytes — so an outsider holding the destination's public key
+/// could force a 65536-element scan per envelope with no authentication at all.
+/// The relay's replay cache has an O(1) index for exactly this reason; the
+/// destination path was where the reasoning had not been applied. `entries`
+/// is retained because it is what fixes the eviction **order**, which a hash
+/// set alone cannot do.
 #[derive(Clone, Debug, Default)]
 pub struct DestinationDuplicateSet {
     entries: VecDeque<([u8; 32], [u8; 32])>,
+    index: HashSet<([u8; 32], [u8; 32])>,
 }
 
 impl DestinationDuplicateSet {
@@ -778,18 +789,32 @@ impl DestinationDuplicateSet {
     }
 
     /// Whether the pair has already been accepted.
+    ///
+    /// O(1): the index answers, not the queue.
     pub fn contains(&self, route_id: &[u8; 32], message_id: &[u8; 32]) -> bool {
-        self.entries
-            .iter()
-            .any(|(r, m)| r == route_id && m == message_id)
+        self.index.contains(&(*route_id, *message_id))
     }
 
     /// Record an accepted pair, evicting the oldest if the set is full.
+    ///
+    /// **Idempotent.** Re-inserting a pair the set already holds is a no-op:
+    /// a second queue entry for the same pair would let one eviction drop the
+    /// pair from the index while the queue still held it, which would make
+    /// `contains` answer `false` for a pair the set has not actually evicted.
+    /// The caller is expected to check `contains` first, and the two call
+    /// sites in `open_destination` both do, but the type does not rely on it.
     pub fn insert(&mut self, route_id: [u8; 32], message_id: [u8; 32]) {
-        while self.entries.len() >= MAX_DUPLICATE_SET_ENTRIES {
-            self.entries.pop_front();
+        let pair = (route_id, message_id);
+        if self.index.contains(&pair) {
+            return;
         }
-        self.entries.push_back((route_id, message_id));
+        while self.entries.len() >= MAX_DUPLICATE_SET_ENTRIES {
+            if let Some(evicted) = self.entries.pop_front() {
+                self.index.remove(&evicted);
+            }
+        }
+        self.entries.push_back(pair);
+        self.index.insert(pair);
     }
 
     /// The number of pairs held.
@@ -1037,5 +1062,55 @@ mod replay_tests {
         set.insert(route(1), route(2));
         assert!(set.contains(&route(1), &route(2)));
         assert!(!set.contains(&route(1), &route(3)));
+    }
+
+    #[test]
+    fn reinserting_a_held_pair_does_not_grow_the_queue() {
+        // The index is authoritative for membership. A second queue entry for
+        // a pair the set already holds would let one eviction drop the pair
+        // from the index while the queue still held it, so `contains` would
+        // answer false for a pair that was never evicted.
+        let mut set = DestinationDuplicateSet::new();
+        set.insert(route(1), route(2));
+        set.insert(route(1), route(2));
+        set.insert(route(1), route(2));
+        assert_eq!(set.len(), 1);
+        assert_eq!(set.index.len(), 1);
+        assert_eq!(set.entries.len(), 1);
+        assert!(set.contains(&route(1), &route(2)));
+    }
+
+    #[test]
+    fn the_index_and_the_queue_agree_after_eviction() {
+        // F20 moved membership to an index. The failure mode that introduces
+        // is drift: an eviction that pops the queue without removing the
+        // index entry (a false positive) or removes an index entry the queue
+        // still holds (a false negative, which is a replay hole).
+        let mut set = DestinationDuplicateSet::new();
+        let overflow = 16;
+        for i in 0..(MAX_DUPLICATE_SET_ENTRIES + overflow) {
+            let mut id = [0u8; 32];
+            id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
+            set.insert(route(9), id);
+        }
+        assert_eq!(set.len(), MAX_DUPLICATE_SET_ENTRIES);
+        assert_eq!(
+            set.index.len(),
+            set.entries.len(),
+            "the index and the queue must hold the same pairs"
+        );
+        // The first `overflow` pairs were evicted oldest-first, and are gone
+        // from **both** structures.
+        for i in 0..overflow {
+            let mut id = [0u8; 32];
+            id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
+            assert!(!set.contains(&route(9), &id), "pair {i} should be evicted");
+            assert!(!set.entries.contains(&(route(9), id)));
+        }
+        // The last pair is still held, and is in both.
+        let mut last = [0u8; 32];
+        last[0..8].copy_from_slice(&((MAX_DUPLICATE_SET_ENTRIES + overflow - 1) as u64).to_be_bytes());
+        assert!(set.contains(&route(9), &last));
+        assert!(set.entries.contains(&(route(9), last)));
     }
 }

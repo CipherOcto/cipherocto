@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.104.0
+version: 1.105.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -1655,16 +1655,20 @@ above is the only arrangement in which a relay can find the next record, and it 
 **Sizes.**
 
 ```text
-blob[H-1] length = 132 + payload_length + 32
-blob[i]  length = 354 + blob[i+1] length + 16          (for i < H-1)
+blob[H-1] length = 172 + 132 + payload_length + 32
+blob[i]  length = 172 + 354 + blob[i+1] length + 16          (for i < H-1)
 
 envelope length at hop 0
-    = 172 + 354 * H + 132 + payload_length + 32 + 16 * (H - 1)
-    = 320 + 370 * H + payload_length
+    = 320 + 542 * H + payload_length
 ```
 
+- `320` = the source's 172-byte outer header, the 132-byte destination descriptor's fixed part, and its 16-byte AEAD tag.
+- `542` per hop = the 354-byte hop record, that hop's 16-byte blob tag, and — since F19 — the **next hop's** 172-byte outer header travelling inside this hop's blob.
+
+The per-hop term was **370** before F19, when a relay re-emitted its own header instead of forwarding a layer that already begins with the next hop's. F19 adds one header per hop, so `370 + 172 = 542`. (Corrected in v1.105.0: this block still published the pre-F19 term, and §2.7.7's carrier-exclusion rule was computed from it.)
+
 For the maximum route (`H = 8`) and the maximum payload (65536 bytes) the envelope would be
-**68816 bytes**, which exceeds every **finite** carrier ceiling RFC-0850 defines (Webhook and
+**70192 bytes**, which exceeds every **finite** carrier ceiling RFC-0850 defines (Webhook and
 QUIC are listed as "Unlimited" — §2.7.7).
 
 **Whether that maximum is constructible depends on the route's carriers (corrected in
@@ -1675,10 +1679,10 @@ of them as _the_ maximum is wrong:
 - **On a route with at least one finite carrier** — every route a real deployment builds, since
   RFC-0850's "Unlimited" carriers are the exception — the payload is capped by the
   tightest finite ceiling, and the largest value any carrier permits at `H = 8` is Matrix's
-  **61974** bytes (Vector 13). The **largest constructible envelope on such a route is 65254
+  **60598** bytes (Vector 13). The **largest constructible envelope on such a route is 65254
   bytes** — Matrix's 65536-byte ceiling minus the 282-byte DOT overhead.
 - **On a route whose hops are all unbounded** (Webhook, NativeP2P, QUIC and TCP), §2.7.7 applies the
-  **protocol maximum of 65536 bytes**, and the **68816-byte envelope is constructible** after
+  **protocol maximum of 65536 bytes**, and the **70192-byte envelope is constructible** after
   all.
 
 (v1.5.0 said the 68816-byte maximum "is not constructible" and published 65254 bytes as _the_
@@ -1756,7 +1760,7 @@ consequences follow, and both are stated here rather than left to the reader:
 
 - **Five carriers are below the exclusion threshold at every permitted hop count** — **Twitter**
   (~206 bytes), **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512) are all
-  below the 1342-byte threshold at `H = 2`, and therefore at every `H`. All five are
+  below the 1686-byte threshold at `H = 2`, and therefore at every `H`. All five are
   **excluded from onion routes**, and none of them **ever binds**. (Twitter's and Bluesky's are
   the two smallest finite ceilings RFC-0850 defines, so leaving them out of this rule would have
   let a route commit over a carrier that cannot carry a two-hop onion.)
@@ -1785,7 +1789,7 @@ it** — the platform table's Bluetooth ceiling is **244 bytes** — and that am
 **ratified on 2026-11-26**, the same day this RFC was Accepted. **The two tables agree, and
 this paragraph said otherwise when v1.76.0 added its correction above; it is corrected here.**
 The operative outcome is unchanged and is stated in the same terms as before: BLE's ceiling is
-**244 bytes**, which is below the 1342-byte threshold at the minimum permitted route, so **BLE
+**244 bytes**, which is below the 1686-byte threshold at the minimum permitted route, so **BLE
 is excluded from every onion route**. The DOT envelope itself occupies a fixed **282 bytes**
 of that budget (the serialized RFC-0850 `DeterministicEnvelope` without its payload).
 
@@ -1793,7 +1797,7 @@ of that budget (the serialized RFC-0850 `DeterministicEnvelope` without its payl
 
 ```text
 DOT_OVERHEAD      = 282 bytes
-ONION_OVERHEAD(H) = 320 + 370 * H                              -- everything but the payload
+ONION_OVERHEAD(H) = 320 + 542 * H                              -- everything but the payload
 
 MAX_PLAINTEXT(route) = min over the route's hops i of
                        ( carrier_max_payload(i) - DOT_OVERHEAD - ONION_OVERHEAD(H) )
@@ -1801,7 +1805,7 @@ MAX_PLAINTEXT(route) = min over the route's hops i of
 
 `carrier_max_payload(i)` is the ceiling of the transport named by hop `i`'s transport vector,
 from the RFC-0850 **§8.5** table. For the largest **finite** carrier ceiling RFC-0850 defines
-(65536 bytes) and the longest permitted route (`H = 8`), `MAX_PLAINTEXT` is **61974 bytes**.
+(65536 bytes) and the longest permitted route (`H = 8`), `MAX_PLAINTEXT` is **60598 bytes**.
 
 **Which carriers the `min` runs over, and which one actually binds (stated in v1.4.6).** The
 formula takes the minimum over **every hop of the route**, and the ceiling for hop `i` is the
@@ -1841,8 +1845,8 @@ carrier can carry the onion and **no payload at all**, and the source MUST treat
 **excluded by the same rule** rather than emit a message it must drop. (Corrected in v1.6.0:
 v1.5.0 wrote the threshold's form here — "the exclusion threshold is therefore `>=`, not `>`"
 — while the exclusion rule below said "**below**", so the two disagreed exactly at equality,
-and equality is where the published thresholds sit: a carrier whose ceiling is exactly 1342
-bytes at `H = 2`, or exactly 3562 at `H = 8`, was admissible under one rule and excluded
+and equality is where the published thresholds sit: a carrier whose ceiling is exactly 1686
+bytes at `H = 2`, or exactly 4938 at `H = 8`, was admissible under one rule and excluded
 under the other. **One rule, one inequality**: a carrier whose ceiling is **≤**
 `DOT_OVERHEAD + ONION_OVERHEAD(H)` cannot carry an `H`-hop onion **with any payload** and
 MUST be excluded; equivalently, the route is admissible only when `MAX_PLAINTEXT(route) ≥ 1`.)
@@ -1856,10 +1860,10 @@ MUST be excluded; equivalently, the route is admissible only when `MAX_PLAINTEXT
   itself.
 - A source MUST NOT select a hop whose carrier cannot carry the onion at all. **The threshold
   depends on the route's own hop count**: a carrier whose ceiling is **≤**
-  `DOT_OVERHEAD + ONION_OVERHEAD(H) = 282 + (320 + 370 * H)` bytes cannot carry an `H`-hop
+  `DOT_OVERHEAD + ONION_OVERHEAD(H) = 282 + (320 + 542 * H)` bytes cannot carry an `H`-hop
   onion **with any payload**, and such a transport MUST be excluded from onion routes by route
-  selection (RFC-0856). For the minimum permitted route (`H = 2`) the threshold is **1342
-  bytes**; for the maximum (`H = 8`) it is **3562 bytes**. (The inequality is **≤**, so a
+  selection (RFC-0856). For the minimum permitted route (`H = 2`) the threshold is **1686
+  bytes**; for the maximum (`H = 8`) it is **4938 bytes**. (The inequality is **≤**, so a
   carrier whose ceiling is _exactly_ the threshold is excluded too — it could carry the onion
   and no payload, and a route with no payload is not a route.) A source MUST apply the threshold **for the route
   it is building**, and MUST NOT select a hop whose ceiling is below it — otherwise that route's
@@ -2128,7 +2132,7 @@ implementer had to invent one. The floors are:
 | Read the version and the hop count                                          | **100 bytes**                                                                                                                                                                                                                                                                                        | DROP (`malformed_envelope`) |
 | Read the whole outer header                                                 | **172 bytes**                                                                                                                                                                                                                                                                                        | DROP                        |
 | Locate and read this hop's 354-byte record                                  | **526 bytes** (172 + 354)                                                                                                                                                                                                                                                                            | DROP                        |
-| Read the record's `encrypted_next_hop` and the payload blob that follows it | **670 bytes** (526 + 128 + 16) — the floor for **this read**; the smallest **conforming** envelope is larger still (**1060 bytes** at the minimum route of 2 hops and a zero-length payload, §2.7.5), so an envelope between the two is malformed and is rejected by the AEAD at step 14 in any case | DROP                        |
+| Read the record's `encrypted_next_hop` and the payload blob that follows it | **670 bytes** (526 + 128 + 16) — the floor for **this read**; the smallest **conforming** envelope is larger still (**1404 bytes** at the minimum route of 2 hops and a zero-length payload, §2.7.5), so an envelope between the two is malformed and is rejected by the AEAD at step 14 in any case | DROP                        |
 | Open the payload blob at a **relay** hop (§3.2 step 14)                     | **518 bytes** of plaintext, after decryption                                                                                                                                                                                                                                                         | DROP                        |
 | Open the payload blob at the **exit** hop (§3.2 step 14)                    | **148 bytes** of plaintext, after decryption (the 132-byte descriptor plus the 16-byte tag)                                                                                                                                                                                                          | DROP                        |
 
@@ -2684,7 +2688,7 @@ unbounded work or to hold unbounded state.
 | Outer header                   | 172 bytes                                 | Fixed, as in §2.7.1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Hop record                     | 354 bytes                                 | Fixed, as in §2.7.2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Destination descriptor         | 132 + payload bytes                       | Fixed apart from the payload, as in §2.7.4                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Maximum envelope size          | 320 + 370 × hop_count + payload           | Per §2.7.5; the **arithmetic** maximum is 68816 bytes (H = 8, payload 65536) and it EXCEEDS every **finite** carrier ceiling RFC-0850 defines. It is **constructible on a route whose hops are all unbounded** (Webhook, QUIC), where §2.7.7 applies the protocol maximum. On a route with any finite carrier the **largest constructible** envelope is **65254 bytes** (Matrix at `H = 8`, `MAX_PLAINTEXT` = 61974; 65254 + the 282-byte DOT overhead is exactly Matrix's 65536-byte ceiling). §2.7.7's bound governs |
+| Maximum envelope size          | 320 + 542 × hop_count + payload           | Per §2.7.5; the **arithmetic** maximum is 70192 bytes (H = 8, payload 65536) and it EXCEEDS every **finite** carrier ceiling RFC-0850 defines. It is **constructible on a route whose hops are all unbounded** (Webhook, QUIC), where §2.7.7 applies the protocol maximum. On a route with any finite carrier the **largest constructible** envelope is **65254 bytes** (Matrix at `H = 8`, `MAX_PLAINTEXT` = 60598; 65254 + the 282-byte DOT overhead is exactly Matrix's 65536-byte ceiling). §2.7.7's bound governs |
 | Maximum inclusion path         | 3 slots (96 bytes)                        | Follows from the maximum hop count (`ceil(log2(8)) = 3`)                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Maximum replay cache per relay | 65536 entries                             | §10.2. **65536 entries of 80 bytes plus the membership index: 8.609 MiB measured** (corrected in v1.103.0, which said "at most 65536 entries of 32 bytes (2 MiB)" and counted only the key)                                                                                                                                                                                                                                                                                                                            |
 
@@ -2711,7 +2715,7 @@ payload blobs and so understated the source's per-message work by nearly a facto
 `MAX_HOPS` was also used in that sentence and **defined nowhere** in this RFC; the bound is
 the **8** of §3.4's table.) **Amplification (revised in v1.3.0 — the bound is now in bytes, not in
 `sizeof`):** an envelope is at most
-`320 + 370 × hop_count + payload_length` bytes (§2.7.5) and is
+`320 + 542 × hop_count + payload_length` bytes (§2.7.5) and is
 forwarded essentially unchanged — a relay forwards the header, the next hop's record and the
 inner layer — so the forwarded-to-received byte ratio is bounded by a constant close to 1. A
 peer cannot use an onion to amplify work or traffic beyond that constant. A relay MUST reject
@@ -2982,7 +2986,7 @@ Each hop uses a different transport carrier, preventing single-carrier observati
 path. (The example's carriers changed in v1.43.0: the fourth hop was "**Bluetooth Mesh**",
 which is a carrier this RFC **excludes from every onion route** — RFC-0850's platform table
 gives Bluetooth a 244-byte ceiling and RFC-0850 §8.5 gives BLE 244, both below the
-1342-byte threshold at the minimum permitted route of two hops (§2.7.7) — so the illustrative path was
+1686-byte threshold at the minimum permitted route of two hops (§2.7.7) — so the illustrative path was
 a route the RFC itself forbids. **Signal** (65536 bytes) can carry a four-hop onion, and the
 path's four carriers remain distinct.)
 
@@ -3162,7 +3166,7 @@ struct CoverEnvelope {
     // Note: a cover envelope is an ordinary envelope on a COVER ROUTE —
     // one whose route_nonce is disjoint from the live route's — and it MUST NOT
     // be emitted on the live route's id (§6.1). Its length follows the same
-    // formula as a live envelope's, `320 + 370 x hop_count + payload`, and the
+    // formula as a live envelope's, `320 + 542 x hop_count + payload`, and the
     // cover route's `hop_count` MUST equal the live route's, so that the cover
     // envelope's length is the same: a cover envelope of a DIFFERENT length
     // would be a size-analysis oracle, which is what an observer separates
@@ -3303,7 +3307,7 @@ which it cannot. The list that is actually implemented is:
   vector, from the cover route's own hops: a cover route is a **separate route instance**
   (§Operational Requirements → The cover route's construction), so its transport vectors are
   its own, not the live route's.
-- **Same length formula** — `320 + 370 × hop_count + payload`, the same as a live envelope's.
+- **Same length formula** — `320 + 542 × hop_count + payload`, the same as a live envelope's.
   The **length** matches as well whenever the cover envelope is emitted **against a live
   message**: the cover payload's length MUST equal the live payload's length (stated in
   v1.45.0, when the same-length property was asserted in five places — here, in §6.1's
@@ -4553,8 +4557,8 @@ The three together left the source unable to run cover traffic at all. The const
    differs from the live route's**. (Corrected in v1.6.0. v1.4.9 required the opposite — a
    **different** `hop_count` — to guarantee the difference by construction, and that was
    **wrong in a way that handed the observer an oracle**: the envelope's length is
-   `320 + 370 × hop_count + payload` (§2.7.5), so a cover route of a different length makes
-   **every cover envelope a multiple of 370 bytes away from every live envelope**, and an
+   `320 + 542 × hop_count + payload` (§2.7.5), so a cover route of a different length makes
+   **every cover envelope a multiple of 542 bytes away from every live envelope**, and an
    observer separates cover from live traffic **by length alone**. §6.1's own comment names
    that oracle. v1.4.9 also had the non-termination defect v1.4.8 had: the `cover_domain_key`
    alone cannot be relied on to produce a different hop list, because this RFC does not
@@ -4905,15 +4909,15 @@ bound is a SHOULD, because the right number depends on the relay's capacity, but
 implementation MUST NOT let the in-flight set grow without bound.
 
 **The CPU target is per envelope of a stated size.** §Performance Targets states a per-hop CPU
-target, and a maximum-size envelope is 68816 bytes — the arithmetic maximum, constructible on
+target, and a maximum-size envelope is 70192 bytes — the arithmetic maximum, constructible on
 an all-unbounded route, and 65254 bytes on any route with a finite carrier (§2.7.5, Vector 13)
-— against a minimum of 320 plus 370
+— against a minimum of 320 plus 542
 times the hop count plus a zero-length payload. A per-hop CPU figure is therefore meaningless
 without the envelope size it was measured at, and the two ends of the range differ by a factor
-of more than **sixty** — 68816 bytes against the **1060-byte** smallest conforming envelope
+of just under **fifty** — 70192 bytes against the **1404-byte** smallest conforming envelope
 (§3.2). (Corrected in v1.8.0: v1.7.0 said "more than two hundred", which was computed against
 a 320-byte floor that **no conforming envelope can have**: the minimum permitted route is two
-hops, so the smallest conforming envelope is 1060 bytes.) v1.4.7 states that **the per-hop CPU target is measured on an
+hops, so the smallest conforming envelope is 1404 bytes.) v1.4.7 states that **the per-hop CPU target is measured on an
 envelope of 1024 payload bytes at the maximum permitted hop count**, so that two operators'
 numbers are comparable.
 
@@ -5106,7 +5110,7 @@ and the maximum permitted hop count is **8** (§3.4) — so the basis did not de
 attached to. Round 43's closure put the basis in a preamble "applying to every CPU row"; the
 preamble's hop count was never checked against the rows it governs.) A per-hop CPU figure is meaningless without the envelope size it
 was measured at, and the two ends of the conforming range differ by a factor of more than
-sixty — 68816 bytes against the 1060-byte smallest conforming envelope (§3.4). (Stated in
+fifty — 70192 bytes against the 1404-byte smallest conforming envelope (§3.4). (Stated in
 v1.33.0: **this section stated its CPU targets with no envelope size at all**, and round 18
 recorded that the basis "is now in the row that states the target" — the closure was never
 applied, and §Capacity planning still held the only statement of it.)
@@ -5139,7 +5143,7 @@ applied, and §Capacity planning still held the only statement of it.)
 | Attack                                     | Impact | Mitigation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Timing correlation                         | High   | **Stated, not mitigated.** Cover traffic is a **rate** (§6.2) and this protocol has **no jitter and no timing model** (§6.3), so a timing correlation is not mitigated                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Size analysis                              | Medium | **Stated, not mitigated.** The envelope's length is `320 + 370 × hop_count + payload` (§2.7.5), so the **hop count and the payload length are public** to every relay and to a passive observer. **Cover traffic does not hide the presence of live traffic** in this RFC — it is a rate with no timing model and no volume equality (§6.3) — and nothing in this RFC pads the envelope to a fixed size; the fixed-size padding the v1.1.x text claimed does not exist. §2.3 states the route length as public                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Size analysis                              | Medium | **Stated, not mitigated.** The envelope's length is `320 + 542 × hop_count + payload` (§2.7.5), so the **hop count and the payload length are public** to every relay and to a passive observer. **Cover traffic does not hide the presence of live traffic** in this RFC — it is a rate with no timing model and no volume equality (§6.3) — and nothing in this RFC pads the envelope to a fixed size; the fixed-size padding the v1.1.x text claimed does not exist. §2.3 states the route length as public                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Volume analysis                            | Medium | **Stated, not mitigated.** The source's volume per route is public (§What This Protocol Does Not Do, item 3). The cover traffic's proportional term scales the **rate** a source emits, it is **off by default** (§6.2), and it neither equalizes the volume nor hides it (§6.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Intersection attack                        | Medium | Mission-scoped anonymity sets — **smaller and focused, not separate**: §7.2's isolation is a property of the **keys** (a route is scoped to a mission by its `mission_id`), the relay sets may be **shared**, and the domain key's contribution to route selection is a **SHOULD** that RFC-0856 is not required to accept (§7.2, A13) (corrected in v1.32.0: the domains give smaller, focused sets, not separate ones)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Per-route message volume                   | Medium | **Stated, not mitigated.** The `message_id` is in the cleartext header, so any observer can count a source's messages per route. The relay's hop index is in the cleartext hop record, so the route length is public too (§2.3). The route commitment does not hide either. **The `freshness_witness` leaks more precisely than the `message_id`**: it is the source's **per-route counter** (§10.1) and it is in the cleartext, so an observer sees not only how many messages a route carries but **their order and their spacing** — and can therefore separate two sources' interleaved traffic on the same carrier and detect a route's traffic gaps. The `message_id` is a **keyed** digest and so leaks only the count, not the order; the witness leaks the order. **This is not mitigated** — the witness is on the wire because §10.1 requires the source to place the counter there and because the destination reports it as `ReplayDetected`'s `sequence`; since v1.98.0 no relay check reads it (§Implicit Assumptions Audit A10)                                                                                                                                                                                                                                                                                                                       |
@@ -6686,7 +6690,7 @@ nothing.**
 
 - §3.2's length-floor table gave **670 bytes** for the read of the record's
   `encrypted_next_hop` and the blob that follows it. That is a safe **read** floor, but the
-  column is headed "Minimum length" and the smallest **conforming** envelope is **1060
+  column is headed "Minimum length" and the smallest **conforming** envelope is **1404
   bytes** (§2.7.5 at the minimum route and a zero-length payload). The row now says which it
   is.
 - §Compatibility's v1.6.0 entry cited "§3.4's header analysis", which does not exist; the
@@ -15370,6 +15374,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.102.0 | 2026-12-07 | **F18's owed signal lands, and the item is resolved to what is achievable.** §Future Work F18 recorded that a relay losing replay-cache entries to an outsider's forgery flood did so **silently**, that no variant named the condition, and that raising a signal was part of the item. **The signal now exists.** `RelayReplayState` counts displacements and exposes `evictions()`, so a relay that is displacing entries under no load of its own is observable rather than silent. It is an **off-wire observation, not an error returned to a peer** — returning one would let an outsider probe the cache's residency, which is a worse leak than the one it closes. **The two clauses F18 asks for are withdrawn as unachievable, and this revision says so rather than leaving them open.** A per-route quota cannot bound eviction pressure: the attack mints **distinct** route ids, so each forged entry is its own route and a per-route cap never binds; bounding the route count instead would reintroduce exactly the attacker-controlled per-route state v1.98.0 removed. An outsider-proof eviction policy is unachievable while the hop MAC key derives from a cleartext attacker-supplied `ephemeral_public_key`, so a forged layer verifies and opens and is indistinguishable from a genuine one — item 11 already states that minting a verifying layer needs only a relay's published static key. **Item 13 is therefore not closed, and this revision does not claim it is.** What changed is that the flood is no longer invisible. The residual stands: a captured genuine envelope still replays once its entry is displaced, and closing that needs a source-authenticated advance the onion's sender-anonymity property forbids. `HighWaterStateLost` remains retained and unreachable. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.103.0 | 2026-12-07 | **The age-floor question is answered, and the answer corrects the premise; three measured defects are closed on the way.** The study that followed F18's resolution asked whether an age floor is worth having, and **two of its conclusions correct a premise rather than extend it.** **First, the premise conflates two policies.** An age floor on its own costs **no availability**: evicting by age while still evicting the oldest when full admits every envelope that verifies and opens. The replay-to-availability conversion comes from a **different** decision — whether the relay evicts or **refuses** when the cache is full and nothing is age-eligible — and only refusal converts a replay attack into an availability attack. **Second, a floor lowers the attacker's cost rather than raising it.** Displacing a genuine entry costs 65536 forgeries under insertion-order eviction, `X` under a floor of `X` admissions, and **nothing** under an epoch floor, where the attacker waits. What a floor buys is that **a capture expires**: today an envelope captured at any point in the past stays replayable whenever the attacker pays for a flood. **The age must be measured against something the attacker cannot choose**, which is why §10.2's prohibition is **narrowed**: it now forbids an age derived from an envelope-carried value — the defect that killed the mark — and permits the network's current epoch (RFC-0850 §5), which the attacker cannot choose, while still forbidding a relay wall clock. **The relay's eviction no longer scans the cache.** `evict_oldest` finds the minimum `(sequence, key)` by walking only the **run** of entries sharing the front's sequence, because the queue is sorted ascending by the insertion sequence by construction; measured at a full cache, the per-envelope cost falls from **151.9 µs to 0.1 µs** and the single-core ceiling from roughly **6600 to 7,000,000 envelopes per second**. §10.2 gains **rule 2**, that eviction cost MUST NOT grow with the cache, because eviction runs on the hot path of every accepted envelope and an outsider fills the cache with no secret. Three tests pin the rule and each was mutation-checked. **A missing assertion in Vector 4's legacy negative control is added**: the test computed the instructions AAD and never used it, so nothing in that vector exercised `session::aad`'s purpose byte at decrypt time; a purpose-blind `aad` now fails it. **The state arithmetic is corrected, in four places, by measurement.** A relay's replay state at the bound is **8.609 MiB**, not 2 MiB — 80-byte entries plus the membership index — so §Capacity planning understated what an operator sizes for by **4.30×**; the destination's set is **11.109 MiB**, not 4 MiB. **Item 13 gains its two missing consequences**: a flood is also a **throughput** attack and a **timing** attack, and displacement plus §10.2's pre-MAC oracle compose into a **measured** replay rather than a blind one. **§Future Work gains F21**, the parametric admission policy, with seven knobs and seven invariants — the load-bearing one being that `overflow = refuse` requires a non-zero `admission_cost`, which is what makes the replay-to-availability conversion impossible to configure by accident. **Item 13 is still not closed and this revision does not claim it is.** An epoch floor is specifiable but not buildable: nothing in this tree produces an RFC-0850 epoch. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.104.0 | 2026-12-07 | **F21's shape is corrected, and the epoch gap is stated as the decision it actually is.** v1.103.0 published F21 with `overflow` and `admission_cost` as **central enums**, which is the shape this project's own extension discipline calls upgrade-hostile: a closed enum makes every new admission policy a core edit plus a cross-crate review, so a third party could not extend the relay's admission behaviour at all — the opposite of a network whose purpose is to be a base others build on. **The knobs are now the normative contract and the policies are registered implementations**, resolved by an `AdmissionPolicyId` through a registry exactly as `octo_ident::AlgorithmRegistry` resolves an `AlgorithmId`; a policy is a crate that registers at startup, and `evict_oldest`, `probabilistic_drop(p)` and `refuse` are three implementations the RFC expects rather than three variants the type privileges. **A cost class is added so the invariants become checkable**: a policy declares `Free`, `RateLimited` or `Priced`, and the registry **refuses to register** a combination that violates the rule that a refusing policy requires a non-zero admission cost — which turns that rule from a review comment into something a third-party policy cannot bypass, on the precedent of `ZkSupport::None`, where an unavailable capability is a claim the code enforces rather than a placeholder. **A policy MUST also declare what it does not protect against**, as a field rather than in prose. **Knob ownership is assigned in three tiers**, because the assignment is a security decision: network (epoch length, credential rate, stake, packet size, cover-rate floor — all nodes must agree or the flood goes where it is cheapest), domain (mix delay, path length, oracle mode, overflow policy — the trilemma trade belongs to whoever owns the traffic), and source (only ever more privacy, never less). Two consequences bind: a relay MUST NOT unilaterally select a refusing policy, and a source MUST NOT select a policy weaker than its domain requires. **Heterogeneity's cost is stated**: if only some relays implement a strong policy the anonymity set is only those relays, and an adversary can run the strong policy to attract privacy-sensitive traffic — so policies MUST be advertised, a domain MUST be able to declare a minimum policy that route construction refuses to downgrade below, and `min_trust_score` is the existing lever against populating that set with Sybils. **The epoch gap is sharpened**: nothing produces an epoch **and nothing produces a chain head either** — `quota-router-sm-engine` takes `block_height` as a parameter and raises `FutureBlock` against a head it is given, and `octo-reputation`'s `chain_block_height` is `Option<u64>`, `None` at submission, so it is **observed, not produced**. An epoch producer is therefore not a wiring task but an architectural decision about **who is the clock**, and it blocks epoch-scoped nullifier sets, credential rate windows, pseudonym rotation and the capture shelf-life property alike. **No code change, no envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
+| 1.105.0 | 2026-12-07 | **F19's size arithmetic is published, and the carrier ceiling that was computed from the old arithmetic is corrected.** F19 moves the next hop's 172-byte outer header inside the layer a relay forwards, so an `H`-hop route carries `H` more headers than the pre-F19 shape and the per-hop term becomes `370 + 172 = 542`. v1.101.0 recorded that `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`, and **the rest of the document was never updated**: §2.7.5's derivation, §2.7.7's carrier-exclusion rule, the published thresholds, the summary table, the amplification bound, the cover-traffic length formula and the performance targets all still said `320 + 370 * H`. **That was not a stale comment.** §2.7.7's rule is a MUST — a carrier whose ceiling cannot carry an `H`-hop onion MUST be excluded by route selection — and the implementation computed it from the pre-F19 term, so route selection admitted carriers whose real envelope exceeds their ceiling: **Discord at three hops**, whose real envelope is 2228 bytes against a 2000-byte ceiling, and **Telegram at seven and eight**. The published thresholds move from **1342 to 1686** bytes at `H = 2` and from **3562 to 4938** at `H = 8`; Matrix's `MAX_PLAINTEXT` at `H = 8` moves from **61974 to 60598**; the arithmetic maximum moves from **68816 to 70192**; and the smallest conforming envelope moves from **1060 to 1404**, which changes the performance sections' "factor of more than sixty" to **just under fifty**. §2.7.5's blob recursion is republished with the per-hop header inside it. **The two terms are now derived from the byte constants rather than restated**, and a test asserts the ceiling arithmetic and the pre-decryption size bound agree at every permitted hop count — writing them out separately is what caused the drift. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 

@@ -1,0 +1,108 @@
+---
+name: the-quota-router-receive-path-authenticates-nothing
+description: "QuotaRouterHandler::on_receive borsh-decodes a NodeEnvelope and dispatches on payload_kind with no version, expiry, served-kind, recipient, replay, nonce or signature check, and classify_envelope is a shape heuristic. Five of its handlers then act on attacker data: handle_forward_response completes a pending request with attacker bytes for an attacker-chosen id, handle_forward_reject triggers a capacity pull from an attacker-named peer, handle_capacity_request answers any frame with a full gossip broadcast, and handle_capacity_gossip merges attacker capacities and try_adds every known_peers entry, evicting legitimately discovered peers. The router is the fifth non-test NetworkReceiver and the only one that answers a peer today."
+metadata:
+  node_type: mission
+  type: implementation
+  created: 2026-12-06T00:00:00.000Z
+  v: "1.0"
+  depends_on:
+    - RFC-0871
+    - RFC-0875
+    - RFC-0876
+---
+
+# Mission `the-quota-router-receive-path-authenticates-nothing` v1.0
+
+## Status
+
+Open. Found by round 3 of the adversarial review of the node-path plan
+(`docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`). The
+plan's own item 0b names this receiver; this mission is the work.
+
+## The finding
+
+`QuotaRouterHandler` is a non-test `NetworkReceiver` in
+`crates/quota-router-core/src/node/handler.rs`, and it is the **only** receiver
+in the tree that answers a peer today. Its `on_receive` does not call
+`ReferenceDispatcher::admit`. It calls `classify_envelope`, which is a shape
+heuristic, then dispatches on the `payload_kind` UUID.
+
+So none of RFC-0875's ten checks runs on this path: not the wire version, not
+the `from_did` shape, not the TTL ceiling, not the expiry, not the served-kind
+set, not the recipient, not the response-authorization presence, not the
+envelope-id replay window, not the `(from_did, nonce)` window, and not the
+authorization vector. The other four non-test receivers — the wallet, the
+capability issuer, the reputation anchor and the identity resolver — all call
+`admit` first.
+
+Five handlers then act on the decoded bytes:
+
+1. **`handle_forward_response`** calls
+   `node.pending.complete(resp.request_id, resp.response)` on **attacker-supplied
+   bytes for an attacker-chosen id**. A caller awaiting `route()` receives
+   whatever the attacker sent.
+2. **`handle_forward_reject`** calls `node.request_capacity_from(reject.peer_id)`
+   on attacker data, so an attacker names the peer the router pulls from.
+3. **`handle_capacity_request`** answers any frame with a full
+   `build_capacity_gossip` over `send_best`, with no authentication and no rate
+   limit — an amplification primitive.
+4. **`handle_capacity_gossip`** merges attacker capacities and calls
+   `peer_cache.try_add` for each `known_peers` entry, so an attacker inserts
+   peers and evicts legitimately discovered ones.
+5. **`handle_forward_request`** accepts a forward request whose HMAC is never
+   checked when the sender is absent from the peer table — see the sibling
+   mission on the trust default.
+
+`send_forward_response` is also the live fan-out reply: it uses `send_best`,
+which broadcasts to every healthy sender, with a comment that per-peer routing
+"will replace" it.
+
+## What must be true when this closes
+
+- `on_receive` calls `ReferenceDispatcher::admit` on the `New` envelope form
+  before any handler is selected, and refuses at the first failing check.
+- The legacy discriminator form is either admitted by an equivalent check set
+  or refused outright; it must not remain a bypass.
+- `handle_forward_response` verifies before completing. The reply's Ed25519
+  signature covers `envelope_id`, which covers `nonce`, which commits to
+  `request.envelope_id` via `response_nonce`, so verification needs no wire
+  change — recompute the nonce against the pending id, then verify the
+  signature.
+- `forward::PendingRequests::complete` consults the `origin_node` it already
+  records and currently never reads.
+- `handle_capacity_request` is rate-limited by an authenticated identity, not by
+  a caller-supplied `consumer_id`.
+- `handle_capacity_gossip` cannot evict a legitimately discovered peer on the
+  strength of an unauthenticated `known_peers` list.
+
+## Acceptance criteria
+
+- [ ] AC1 — `on_receive` admits through `ReferenceDispatcher::admit`, and a
+      test proves each of the ten checks can refuse an envelope on this path.
+- [ ] AC2 — a forged `QUOTA_FORWARD_RESPONSE` for a live pending id is refused,
+      and a test asserts the awaiting caller does not receive the attacker's
+      bytes.
+- [ ] AC3 — `forward::PendingRequests::complete` refuses a response whose origin
+      does not match the recorded `origin_node`.
+- [ ] AC4 — `handle_capacity_request` is rate-limited per authenticated sender,
+      and a test proves rotating `consumer_id` does not bypass the limit.
+- [ ] AC5 — `handle_capacity_gossip` cannot evict an authenticated peer through
+      an unauthenticated `known_peers` entry.
+- [ ] AC6 — the legacy discriminator form is admitted by an equivalent check set
+      or refused, with a test either way.
+- [ ] AC7 — a gate exists that fails if a new `NetworkReceiver` is added without
+      calling `admit`, mutation-checked.
+
+## Out of scope
+
+The transport signature and RFC-0858's onion path. The addressed send
+(`send_to_peer`) and its carrier, which depend on the addressing decision the
+node-path plan leaves to a human.
+
+## Related
+
+- `docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md` — F22,
+  R-5, R-13
+- `docs/plans/2026-12-06-the-node-path-the-spend-ledger-and-the-onion-route-v3.md`
+  — §8 item 0b

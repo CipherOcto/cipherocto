@@ -13,10 +13,20 @@
 //! is **not** a conforming source for this RFC: it declares
 //! `requires.local_clock`, which is exactly the dependence §5.3 prohibits.
 //!
-//! What is missing is a source over **agreed** time. [`NetworkEpochSource`] is
-//! that shape: it derives `epoch = agreed_now_ms / epoch_length_ms` from a
-//! caller-supplied *agreed* observation, and it refuses when no agreed
-//! observation is available.
+//! What is missing is a source over **agreed** state. Two shapes are provided,
+//! and they are not equally hard to satisfy:
+//!
+//! - [`ChainEpochSource`] derives `epoch = finalized_height / blocks_per_epoch`
+//!   from an agreed **block height**. This is the shape a chain deployment can
+//!   actually satisfy, because it needs no time consensus at all — only the
+//!   finality rule a chain already has. **RFC-0858 never needs wall time; it
+//!   needs a monotonically advancing agreed integer**, and a height is one.
+//! - [`NetworkEpochSource`] derives `epoch = agreed_now_ms / epoch_length_ms`
+//!   from an agreed **wall-clock** observation. It is the shape for a deployment
+//!   whose consensus agrees on *when*, which is a strictly harder thing to
+//!   build than agreeing on *how far*.
+//!
+//! Both refuse when their observation is absent.
 //!
 //! # It refuses in this tree, and that is the point
 //!
@@ -182,6 +192,164 @@ impl EpochSource for NetworkEpochSource {
                 earliest_ms: now.saturating_sub(self.precision_ms),
                 latest_ms: now.saturating_add(self.precision_ms),
             }),
+        })
+    }
+}
+
+/// The clock id [`ChainEpochSource`] answers to.
+pub const CHAIN_EPOCH_CLOCK: ClockId = ClockId(0x0201);
+
+/// Why a [`ChainEpochSource`] could not be built.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ChainEpochError {
+    /// A zero-length epoch is not a schedule; it is a division by zero.
+    #[error("blocks_per_epoch must be at least 1")]
+    ZeroBlocksPerEpoch,
+    /// The declared schedule cannot reach RFC-0858's one-hour minimum.
+    ///
+    /// Refused rather than clamped, for the same reason
+    /// [`NetworkEpochError::EpochTooShort`] is: a clamped schedule would
+    /// silently produce an epoch series this RFC does not permit.
+    #[error("blocks_per_epoch {blocks_per_epoch} at {block_time_ms} ms per block spans {epoch_ms} ms, below RFC-0858's {minimum_ms} ms minimum")]
+    EpochTooShort {
+        /// How many blocks the caller wanted per epoch.
+        blocks_per_epoch: u64,
+        /// The chain's declared block time.
+        block_time_ms: u64,
+        /// The span the two produce.
+        epoch_ms: u64,
+        /// The minimum this RFC permits.
+        minimum_ms: u64,
+    },
+    /// The declared schedule overflows a `u64` of milliseconds.
+    #[error("blocks_per_epoch times block_time_ms overflows u64")]
+    ArithmeticOverflow,
+}
+
+/// A source over an agreed **block height**, deriving the epoch as
+/// `finalized_height / blocks_per_epoch`.
+///
+/// This is the shape a chain deployment can actually satisfy, and it exists
+/// because RFC-0858 never needs wall time — it needs a monotonically advancing
+/// **agreed integer**. RFC-0850 §5.1 calls the epoch "consensus-derived", and
+/// what a consensus derives is a height. RFC-0850 §5.3 and §R-Epoch-1 forbid
+/// deriving the epoch from a physical clock, and a height contains no clock at
+/// all, so this source satisfies that prohibition more strictly than a
+/// time-derived one rather than less.
+///
+/// It therefore needs **no time consensus**. `NetworkEpochSource` requires a
+/// consensus that agrees on *when*; this one requires only a consensus that
+/// agrees on *how far*, which is what a chain's finality rule already provides.
+///
+/// # What it honestly does not claim
+///
+/// `real_time` is [`RealTimeRelation::None`]: a height says nothing about wall
+/// time, so "captured more than N hours ago" is not expressible and the source
+/// does not pretend otherwise. The one-hour minimum is enforced against the
+/// **declared** block time, which is a deployment parameter and not a
+/// measurement — if the chain's real block time drifts above the declared one,
+/// the epoch is shorter than this source was built to promise, and the source
+/// cannot detect that.
+///
+/// # The height must be finalized
+///
+/// The observation function is named `finalized_height` because an unfinalized
+/// head can be reorganised away, and a reorg lowers the epoch. The source
+/// declares `monotonic: false` for exactly that reason, and the registry's
+/// fence refuses the regression rather than trusting it (RFC-0855p-b §R-Clock-12).
+pub struct ChainEpochSource {
+    finalized_height: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    blocks_per_epoch: u64,
+}
+
+impl core::fmt::Debug for ChainEpochSource {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ChainEpochSource")
+            .field("blocks_per_epoch", &self.blocks_per_epoch)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChainEpochSource {
+    /// Build a source over a caller-supplied finalized block height.
+    ///
+    /// `block_time_ms` is the chain's **declared** block time. It is used only
+    /// to check the schedule against RFC-0858's one-hour minimum; the source
+    /// never reads a clock and never uses it to derive an epoch.
+    ///
+    /// # Errors
+    /// [`ChainEpochError::ZeroBlocksPerEpoch`] when `blocks_per_epoch` is zero,
+    /// [`ChainEpochError::ArithmeticOverflow`] when the span does not fit a
+    /// `u64`, and [`ChainEpochError::EpochTooShort`] when the declared span is
+    /// below [`MIN_EPOCH_LENGTH_MS`].
+    pub fn new(
+        finalized_height: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        blocks_per_epoch: u64,
+        block_time_ms: u64,
+    ) -> Result<Self, ChainEpochError> {
+        if blocks_per_epoch == 0 {
+            return Err(ChainEpochError::ZeroBlocksPerEpoch);
+        }
+        let epoch_ms = blocks_per_epoch
+            .checked_mul(block_time_ms)
+            .ok_or(ChainEpochError::ArithmeticOverflow)?;
+        if epoch_ms < MIN_EPOCH_LENGTH_MS {
+            return Err(ChainEpochError::EpochTooShort {
+                blocks_per_epoch,
+                block_time_ms,
+                epoch_ms,
+                minimum_ms: MIN_EPOCH_LENGTH_MS,
+            });
+        }
+        Ok(Self {
+            finalized_height,
+            blocks_per_epoch,
+        })
+    }
+
+    /// How many blocks one epoch spans.
+    #[must_use]
+    pub const fn blocks_per_epoch(&self) -> u64 {
+        self.blocks_per_epoch
+    }
+}
+
+impl EpochSource for ChainEpochSource {
+    fn id(&self) -> ClockId {
+        CHAIN_EPOCH_CLOCK
+    }
+
+    fn capabilities(&self) -> ClockCapabilities {
+        ClockCapabilities {
+            // A height carries no relation to wall time. Saying otherwise would
+            // be the overclaim RFC-0855p-b §R-Clock-2 exists to prevent.
+            real_time: RealTimeRelation::None,
+            // A reorg can lower the finalized height, so the epoch can go
+            // backwards. The registry's fence is what refuses that.
+            monotonic: false,
+            // No Byzantine fault-tolerance claim: finality is the chain's
+            // property, not this source's, and claiming it here would be a
+            // claim this type cannot check.
+            byzantine_tolerance_bps: None,
+            // The height is consensus-derived, so the source requires one.
+            requires: Requirements {
+                consensus: true,
+                ..Requirements::NONE
+            },
+        }
+    }
+
+    fn read(&self, _scope: &ScopeId) -> Result<EpochReading, ClockError> {
+        let Some(height) = (self.finalized_height)() else {
+            return Err(ClockError::SourceRefused {
+                clock: CHAIN_EPOCH_CLOCK,
+                reason: "no finalized block height is available: nothing in this tree produces one"
+                    .to_string(),
+            });
+        };
+        Ok(EpochReading {
+            epoch: height / self.blocks_per_epoch,
+            real_time: None,
         })
     }
 }
@@ -743,6 +911,138 @@ mod tests {
         .expect("the plan is on the network's epoch");
         assert_eq!(built.route.route_epoch, 10);
         assert_eq!(binding.epoch_of(&secret), Some(10));
+    }
+
+    // ---- The chain-height source ----
+
+    fn height(h: u64) -> Arc<dyn Fn() -> Option<u64> + Send + Sync> {
+        Arc::new(move || Some(h))
+    }
+
+    fn no_height() -> Arc<dyn Fn() -> Option<u64> + Send + Sync> {
+        Arc::new(|| None)
+    }
+
+    /// A chain whose declared schedule cannot reach RFC-0858's minimum is
+    /// refused, not clamped.
+    #[test]
+    fn a_chain_epoch_that_cannot_reach_one_hour_is_refused() {
+        // 10 blocks at 6 seconds each is one minute.
+        let err = ChainEpochSource::new(height(0), 10, 6_000)
+            .expect_err("one minute is below the RFC's minimum");
+        assert_eq!(
+            err,
+            ChainEpochError::EpochTooShort {
+                blocks_per_epoch: 10,
+                block_time_ms: 6_000,
+                epoch_ms: 60_000,
+                minimum_ms: MIN_EPOCH_LENGTH_MS
+            }
+        );
+
+        // The boundary itself is admissible: 600 blocks at 6s is exactly one hour.
+        assert!(ChainEpochSource::new(height(0), 600, 6_000).is_ok());
+    }
+
+    /// A zero-length epoch is a division by zero, so it is refused rather than
+    /// producing a panic at read time.
+    #[test]
+    fn a_zero_length_chain_epoch_is_refused() {
+        assert_eq!(
+            ChainEpochSource::new(height(0), 0, 6_000).expect_err("zero blocks per epoch"),
+            ChainEpochError::ZeroBlocksPerEpoch
+        );
+    }
+
+    /// A declared schedule that overflows is refused rather than wrapping into
+    /// a span that looks admissible.
+    #[test]
+    fn an_overflowing_chain_schedule_is_refused() {
+        assert_eq!(
+            ChainEpochSource::new(height(0), u64::MAX, u64::MAX)
+                .expect_err("the product does not fit a u64"),
+            ChainEpochError::ArithmeticOverflow
+        );
+    }
+
+    /// The epoch advances with the finalized height, and claims no relation to
+    /// wall time — which is what a height can honestly say.
+    #[test]
+    fn the_chain_epoch_follows_the_finalized_height() {
+        let source = ChainEpochSource::new(height(1_500), 600, 6_000).expect("one hour");
+        let reading = source.read(&scope()).expect("a finalized height exists");
+        assert_eq!(reading.epoch, 2);
+        assert_eq!(
+            reading.real_time, None,
+            "a height carries no real-time relation"
+        );
+        assert_eq!(source.blocks_per_epoch(), 600);
+    }
+
+    /// The state of this tree: no chain head producer exists, so the source
+    /// refuses rather than inventing an epoch.
+    #[test]
+    fn an_absent_finalized_height_is_refused_not_zero() {
+        let source = ChainEpochSource::new(no_height(), 600, 6_000).expect("one hour");
+        let err = source.read(&scope()).expect_err("nothing to derive from");
+        assert!(
+            matches!(err, ClockError::SourceRefused { .. }),
+            "expected SourceRefused, got {err:?}"
+        );
+    }
+
+    /// The source requires a consensus, and the registry refuses it on a node
+    /// that has not declared one — the height is consensus-derived.
+    #[test]
+    fn a_node_without_a_consensus_is_refused_the_chain_source() {
+        let source = ChainEpochSource::new(height(1_500), 600, 6_000).expect("one hour");
+        let registry = ClockRegistry::new();
+        registry.register(Arc::new(source)).expect("registers");
+        let err = registry
+            .now(CHAIN_EPOCH_CLOCK, &scope(), &Provided::NOTHING)
+            .expect_err("no consensus declared");
+        assert!(
+            matches!(err, ClockError::UnsatisfiedRequirement { .. }),
+            "expected UnsatisfiedRequirement, got {err:?}"
+        );
+    }
+
+    /// A reorg can lower the finalized height, so the epoch can regress — and
+    /// the registry's fence refuses it rather than trusting the source.
+    #[test]
+    fn a_reorg_that_lowers_the_height_is_refused_by_the_fence() {
+        let cell = Arc::new(std::sync::atomic::AtomicU64::new(1_500));
+        let observed = Arc::clone(&cell);
+        let source = ChainEpochSource::new(
+            Arc::new(move || Some(observed.load(std::sync::atomic::Ordering::SeqCst))),
+            600,
+            6_000,
+        )
+        .expect("one hour");
+        let registry = ClockRegistry::new();
+        registry.register(Arc::new(source)).expect("registers");
+
+        let provided = Provided {
+            consensus: true,
+            ..Provided::NOTHING
+        };
+        assert_eq!(
+            registry
+                .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
+                .expect("epoch 2")
+                .epoch,
+            2
+        );
+
+        // The chain reorgs to a lower finalized height.
+        cell.store(600, std::sync::atomic::Ordering::SeqCst);
+        let err = registry
+            .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
+            .expect_err("the epoch went backwards");
+        assert!(
+            matches!(err, ClockError::EpochRegressed { .. }),
+            "expected EpochRegressed, got {err:?}"
+        );
     }
 
     // ---- The secret's epoch binding (§3.3) ----

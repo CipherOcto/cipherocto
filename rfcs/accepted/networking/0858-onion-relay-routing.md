@@ -4290,7 +4290,13 @@ v1.98.0): the mark-based age predicate `m >= e + ORR_REPLAY_WINDOW` went with th
 `replay_key` bytes as the tiebreaker. The eviction is therefore deterministic **given the relay's own
 envelope stream**: two relays holding the same envelopes in the same order reach the same
 cache state, and two relays with different histories do not, because the cache holds entries
-for every route the relay has seen. The _verdicts_ on an envelope agree regardless, and the
+for every route the relay has seen. Where a relay additionally drops a bucket by the **network's
+current epoch** (§10.2's narrowed rule, v1.103.0), the eviction is deterministic given that epoch as
+well: the epoch is a **network-agreed value** (RFC-0850 §5), not a clock the relay reads, so two
+relays holding the same envelopes in the same order and agreeing on the epoch reach the same cache
+state. **An epoch-bucketed eviction is Class A in the same sense the rest of the eviction is** — a
+comparison against a network value, with no IO and no local time. A **wall-clock** floor is not, and
+remains forbidden. The _verdicts_ on an envelope agree regardless, and the
 replay defence **is** the cache: it is the whole of what a relay keeps (§10.2).
 
 **RFC-0008 execution class.** The derivations (route id, tree, keys, nonces, MAC) are
@@ -15089,6 +15095,15 @@ the item it carries.**
   buildable until an epoch producer exists. The `admission_cost` knobs are a protocol change with a
   wire cost, and the `credential` form adds a party that can deny service by refusing to issue —
   an availability dependency that MUST be named rather than assumed away.
+
+  **The destination's duplicate set has the same shape and is not yet covered by this item.**
+  `DestinationDuplicateSet` evicts oldest-first at `MAX_DUPLICATE_SET_ENTRIES` against a flood of
+  forged `(route_id, message_id)` pairs, so the same displacement residual exists there, and §10.1
+  already says the destination cannot recover the epoch from the wire and MUST NOT age an entry by a
+  timestamp it cannot obtain. Whether the destination wants the same `epoch_floor` — and whether it
+  would take the epoch as a parameter the way the relay would — is **open**, and this item does not
+  settle it. What the destination's displacement costs is also different in kind: a displaced
+  suppression entry means a **delivered duplicate**, not a relayed replay.
 
   **What it would not do.** Nothing here closes item 13. A captured genuine envelope still replays
   once its entry is displaced. What changes is that the residual becomes **quantified** and the

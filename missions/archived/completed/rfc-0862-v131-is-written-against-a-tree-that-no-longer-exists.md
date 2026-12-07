@@ -1,6 +1,6 @@
 ---
 name: rfc-0862-v131-is-written-against-a-tree-that-no-longer-exists
-description: "RFC-0862 v1.3.1's round-1 adversarial review found its foundational premises false against the tree it amends. The payload it says carries no holder carries holder_public_key and holder_proof under RFC-0975 and RFC-0976. The drain site it says is not injectable already reads the configured ledger. The authorship rule it calls new is already enforced more strictly, by key, with two purpose-built error variants. The substrate API it orders a glue crate to bridge no longer has the shape it names. Its sixth-field holder_did contradicts an Accepted RFC one day its senior, and its own v1.3.1 label collides with a second accepted file numbered 0862. Every rule in sections 3 to 5 is therefore either already implemented differently or impossible against the actual signatures."
+description: "CLOSED — the decision this mission records has been executed. RFC-0862 v1.3.1 is withdrawn: it was moved to rfcs/archived/networking/ with Status Rejected on 2026-12-07, under explicit maintainer authorization. Its premises were re-verified against the tree rather than taken from this review: PaidQueryRequest does carry holder_public_key and a required holder_proof, and octo-wallet-node does match self.config.spend_ledger. Both load-bearing claims hold. The withdrawal does not close the persistent-ledger work, which the deferred mission still tracks."
 metadata:
   node_type: mission
   type: review
@@ -21,7 +21,10 @@ metadata:
 
 ## Status
 
-Open. This mission records the round-1 adversarial review of
+**Closed 2026-12-07.** The decision is executed: RFC-0862 v1.3.1 is
+withdrawn and archived. This mission is retained as the review record.
+
+This mission records the round-1 adversarial review of
 `rfcs/archived/networking/0862-v131-spend-ledger-and-the-holder-rule.md`, which
 had **no review anywhere in the tree** before this one. Its own §Promotion Path
 Condition 1 requires a multi-round adversarial review before acceptance.

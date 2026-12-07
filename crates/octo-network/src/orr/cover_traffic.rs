@@ -267,7 +267,7 @@ pub fn generate_cover_payload(size: usize, cover_domain_key: &[u8; 32]) -> Vec<u
 /// The cover payload's length when it is emitted **against a live message**.
 ///
 /// §6.3: the cover payload's length **MUST** equal the live payload's length,
-/// so that the cover envelope's length — `320 + 370 x hop_count + payload` —
+/// so that the cover envelope's length — `320 + 542 x hop_count + payload` —
 /// matches the live envelope's. A cover envelope of a different length would
 /// be a size-analysis oracle.
 ///

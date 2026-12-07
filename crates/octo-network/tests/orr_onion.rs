@@ -1833,7 +1833,7 @@ fn the_high_water_state_lost_is_not_a_drop() {
 
 /// A route over carriers with **no finite byte ceiling** still has a
 /// maximum payload: §2.7.7's payload limit is 65536 bytes, and the
-/// 68816-byte envelope it implies is constructible.
+/// 70192-byte envelope it implies is constructible.
 #[test]
 fn the_all_unbounded_route_has_a_maximum_plaintext() {
     let unbounded = [

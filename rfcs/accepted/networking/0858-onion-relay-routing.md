@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.105.0
+version: 1.106.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -1838,7 +1838,7 @@ hop on the route is unbounded, the source's own payload limit governs — and th
 hop whose ceiling is below the route's overhead makes the route unusable, and the exclusion
 rule below removes such a hop **before** the route is committed. (Corrected in v1.5.0:
 v1.4.9 said the value was "**never negative**", which contradicted this section's own
-published table in Vector 13, where the Discord carrier at `H = 8` computes to **-1562** and
+published table in Vector 13, where the Discord carrier at `H = 8` computes to **-2938** and
 a negative value is given a defined meaning — the route is inadmissible.) A source MUST NOT compute a
 `MAX_PLAINTEXT` of zero or less and proceed: a `MAX_PLAINTEXT` of exactly zero means the
 carrier can carry the onion and **no payload at all**, and the source MUST treat that hop as
@@ -14663,7 +14663,7 @@ consistency check able to detect it.
 > **MUST** (§2.7.7) computed from another RFC's table, so it is now published as a table, for
 > three carriers and three route lengths.
 
-`MAX_PLAINTEXT(route) = min over the route's hops i of ( carrier_max_payload(i) - 282 - (320 + 370 * H) )`
+`MAX_PLAINTEXT(route) = min over the route's hops i of ( carrier_max_payload(i) - 282 - (320 + 542 * H) )`
 (§2.7.7), with `DOT_OVERHEAD = 282`. The carriers are RFC-0850's **byte-valued** ceilings, taken from §8.5 and the platform table
 together (§2.7.7); the table lists the
 **three whose ceilings bind** — the two with the smallest finite byte ceilings and the largest
@@ -14671,13 +14671,13 @@ finite one. The rest of RFC-0850's carriers are either **Unlimited** (Webhook,
 NativeP2P, QUIC and TCP — no bound at all, so they are omitted from the `min`), carry a
 ceiling that **excludes them at every permitted hop count** — **Twitter** at ~206 bytes,
 **Bluesky** at ~221, **BLE** at 244, **LoRa** at 256 and **IRC** at 512 are all below the
-1342-byte threshold at `H = 2` and therefore at every `H` — or state their ceiling in
+1686-byte threshold at `H = 2` and therefore at every `H` — or state their ceiling in
 **characters** rather than bytes, which this RFC's bound does not use (§2.7.7). **Two carriers
 are finite byte ceilings that bind and are not in the table**: **Slack** at **40000** bytes and
 **UDP** at **65535** bytes — §2.7.7 names both, and UDP's ceiling comes from the platform table.
-Neither is Unlimited, neither is below the 1342-byte threshold, and neither is stated in
-characters. A route over Slack has `MAX_PLAINTEXT` of **38658** bytes at `H = 2`, **38288** at
-`H = 3` and **36438** at `H = 8`; a route over UDP has **64193**, **63823** and **61973** — one
+Neither is Unlimited, neither is below the 1686-byte threshold, and neither is stated in
+characters. A route over Slack has `MAX_PLAINTEXT` of **38314** bytes at `H = 2`, **37772** at
+`H = 3` and **35062** at `H = 8`; a route over UDP has **63849**, **63307** and **60597** — one
 byte below Matrix's, because UDP's ceiling is one byte lower. (Corrected in v1.58.0: this said
 the carriers it omits are Unlimited, excluded at every permitted hop count, or stated in
 characters, which is false of Slack and of UDP.) **A negative value
@@ -14686,19 +14686,22 @@ route is committed — the rule is stated in §2.7.7 and the exclusion is per ho
 
 ```text
 carrier ceiling   H = 2      H = 3      H = 8
-    2000 (Discord)     658        288       -1562   (inadmissible at H = 8)
-    4096 (Telegram)   2754       2384        534
-   65536 (Matrix)    64194      63824      61974
+    2000 (Discord)     314       -228       -2938   (inadmissible at H = 3 and H = 8)
+    4096 (Telegram)   2410       1868       -842   (inadmissible at H = 8)
+   65536 (Matrix)    63850      63308      60598
 ```
 
-**One cell in this table is negative, and that is the point.** v1.4.3's exclusion rule
+**Three cells in this table are negative, and that is the point.** v1.4.3's exclusion rule
 compared a carrier's ceiling against the **two-hop** overhead (1342 bytes) regardless of the
 route's length, so Discord's 2000-byte ceiling passed the rule and then produced a negative
 `MAX_PLAINTEXT` for an eight-hop route, with no rule for what a source does with a negative
-budget. §2.7.7 now states the threshold as a function of the route's own `H` — 1342 bytes at
-`H = 2`, **3562 bytes at `H = 8`** — and states that a **negative** `MAX_PLAINTEXT` means
+budget. §2.7.7 now states the threshold as a function of the route's own `H` — 1686 bytes at
+`H = 2`, **4938 bytes at `H = 8`** — and states that a **negative** `MAX_PLAINTEXT` means
 the route is inadmissible and the hop is excluded first. (v1.4.9 said "two rows in this table
-are negative"; exactly **one cell** is negative — the other eight are positive.)
+are negative"; under F19 exactly **three cells** are negative — Discord at `H = 3` and
+`H = 8`, and Telegram at `H = 8` — and the other six are positive. Under the pre-F19 term
+exactly one cell was negative, because the smaller per-hop overhead kept Telegram admissible
+at every hop count.)
 
 A carrier with **no finite ceiling** (RFC-0850's two tables list Webhook, NativeP2P, QUIC and TCP as "Unlimited")
 imposes no bound and is omitted from the `min`; if every hop on a route is unbounded, the
@@ -15375,6 +15378,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.103.0 | 2026-12-07 | **The age-floor question is answered, and the answer corrects the premise; three measured defects are closed on the way.** The study that followed F18's resolution asked whether an age floor is worth having, and **two of its conclusions correct a premise rather than extend it.** **First, the premise conflates two policies.** An age floor on its own costs **no availability**: evicting by age while still evicting the oldest when full admits every envelope that verifies and opens. The replay-to-availability conversion comes from a **different** decision — whether the relay evicts or **refuses** when the cache is full and nothing is age-eligible — and only refusal converts a replay attack into an availability attack. **Second, a floor lowers the attacker's cost rather than raising it.** Displacing a genuine entry costs 65536 forgeries under insertion-order eviction, `X` under a floor of `X` admissions, and **nothing** under an epoch floor, where the attacker waits. What a floor buys is that **a capture expires**: today an envelope captured at any point in the past stays replayable whenever the attacker pays for a flood. **The age must be measured against something the attacker cannot choose**, which is why §10.2's prohibition is **narrowed**: it now forbids an age derived from an envelope-carried value — the defect that killed the mark — and permits the network's current epoch (RFC-0850 §5), which the attacker cannot choose, while still forbidding a relay wall clock. **The relay's eviction no longer scans the cache.** `evict_oldest` finds the minimum `(sequence, key)` by walking only the **run** of entries sharing the front's sequence, because the queue is sorted ascending by the insertion sequence by construction; measured at a full cache, the per-envelope cost falls from **151.9 µs to 0.1 µs** and the single-core ceiling from roughly **6600 to 7,000,000 envelopes per second**. §10.2 gains **rule 2**, that eviction cost MUST NOT grow with the cache, because eviction runs on the hot path of every accepted envelope and an outsider fills the cache with no secret. Three tests pin the rule and each was mutation-checked. **A missing assertion in Vector 4's legacy negative control is added**: the test computed the instructions AAD and never used it, so nothing in that vector exercised `session::aad`'s purpose byte at decrypt time; a purpose-blind `aad` now fails it. **The state arithmetic is corrected, in four places, by measurement.** A relay's replay state at the bound is **8.609 MiB**, not 2 MiB — 80-byte entries plus the membership index — so §Capacity planning understated what an operator sizes for by **4.30×**; the destination's set is **11.109 MiB**, not 4 MiB. **Item 13 gains its two missing consequences**: a flood is also a **throughput** attack and a **timing** attack, and displacement plus §10.2's pre-MAC oracle compose into a **measured** replay rather than a blind one. **§Future Work gains F21**, the parametric admission policy, with seven knobs and seven invariants — the load-bearing one being that `overflow = refuse` requires a non-zero `admission_cost`, which is what makes the replay-to-availability conversion impossible to configure by accident. **Item 13 is still not closed and this revision does not claim it is.** An epoch floor is specifiable but not buildable: nothing in this tree produces an RFC-0850 epoch. **No envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.104.0 | 2026-12-07 | **F21's shape is corrected, and the epoch gap is stated as the decision it actually is.** v1.103.0 published F21 with `overflow` and `admission_cost` as **central enums**, which is the shape this project's own extension discipline calls upgrade-hostile: a closed enum makes every new admission policy a core edit plus a cross-crate review, so a third party could not extend the relay's admission behaviour at all — the opposite of a network whose purpose is to be a base others build on. **The knobs are now the normative contract and the policies are registered implementations**, resolved by an `AdmissionPolicyId` through a registry exactly as `octo_ident::AlgorithmRegistry` resolves an `AlgorithmId`; a policy is a crate that registers at startup, and `evict_oldest`, `probabilistic_drop(p)` and `refuse` are three implementations the RFC expects rather than three variants the type privileges. **A cost class is added so the invariants become checkable**: a policy declares `Free`, `RateLimited` or `Priced`, and the registry **refuses to register** a combination that violates the rule that a refusing policy requires a non-zero admission cost — which turns that rule from a review comment into something a third-party policy cannot bypass, on the precedent of `ZkSupport::None`, where an unavailable capability is a claim the code enforces rather than a placeholder. **A policy MUST also declare what it does not protect against**, as a field rather than in prose. **Knob ownership is assigned in three tiers**, because the assignment is a security decision: network (epoch length, credential rate, stake, packet size, cover-rate floor — all nodes must agree or the flood goes where it is cheapest), domain (mix delay, path length, oracle mode, overflow policy — the trilemma trade belongs to whoever owns the traffic), and source (only ever more privacy, never less). Two consequences bind: a relay MUST NOT unilaterally select a refusing policy, and a source MUST NOT select a policy weaker than its domain requires. **Heterogeneity's cost is stated**: if only some relays implement a strong policy the anonymity set is only those relays, and an adversary can run the strong policy to attract privacy-sensitive traffic — so policies MUST be advertised, a domain MUST be able to declare a minimum policy that route construction refuses to downgrade below, and `min_trust_score` is the existing lever against populating that set with Sybils. **The epoch gap is sharpened**: nothing produces an epoch **and nothing produces a chain head either** — `quota-router-sm-engine` takes `block_height` as a parameter and raises `FutureBlock` against a head it is given, and `octo-reputation`'s `chain_block_height` is `Option<u64>`, `None` at submission, so it is **observed, not produced**. An epoch producer is therefore not a wiring task but an architectural decision about **who is the clock**, and it blocks epoch-scoped nullifier sets, credential rate windows, pseudonym rotation and the capture shelf-life property alike. **No code change, no envelope field, byte count, size, offset, key derivation, identifier or error variant changes, and the wire version stays `0x0106`.** |
 | 1.105.0 | 2026-12-07 | **F19's size arithmetic is published, and the carrier ceiling that was computed from the old arithmetic is corrected.** F19 moves the next hop's 172-byte outer header inside the layer a relay forwards, so an `H`-hop route carries `H` more headers than the pre-F19 shape and the per-hop term becomes `370 + 172 = 542`. v1.101.0 recorded that `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`, and **the rest of the document was never updated**: §2.7.5's derivation, §2.7.7's carrier-exclusion rule, the published thresholds, the summary table, the amplification bound, the cover-traffic length formula and the performance targets all still said `320 + 370 * H`. **That was not a stale comment.** §2.7.7's rule is a MUST — a carrier whose ceiling cannot carry an `H`-hop onion MUST be excluded by route selection — and the implementation computed it from the pre-F19 term, so route selection admitted carriers whose real envelope exceeds their ceiling: **Discord at three hops**, whose real envelope is 2228 bytes against a 2000-byte ceiling, and **Telegram at seven and eight**. The published thresholds move from **1342 to 1686** bytes at `H = 2` and from **3562 to 4938** at `H = 8`; Matrix's `MAX_PLAINTEXT` at `H = 8` moves from **61974 to 60598**; the arithmetic maximum moves from **68816 to 70192**; and the smallest conforming envelope moves from **1060 to 1404**, which changes the performance sections' "factor of more than sixty" to **just under fifty**. §2.7.5's blob recursion is republished with the per-hop header inside it. **The two terms are now derived from the byte constants rather than restated**, and a test asserts the ceiling arithmetic and the pre-decryption size bound agree at every permitted hop count — writing them out separately is what caused the drift. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.106.0 | 2026-12-07 | **Vector 13's published table is corrected, and its negative-cell claim with it.** v1.105.0 corrected the size arithmetic and the carrier-exclusion rule but left the Test Vectors section's own table at the pre-F19 figures, so the RFC still published a `MAX_PLAINTEXT` table the implementation no longer produces. All nine cells move: Discord `658 / 288 / -1562` becomes `314 / -228 / -2938`, Telegram `2754 / 2384 / 534` becomes `2410 / 1868 / -842`, and Matrix `64194 / 63824 / 61974` becomes `63850 / 63308 / 60598`. Slack's and UDP's cells in the prose move with them, and the thresholds in that section move from 1342 to **1686** at `H = 2`. **The table's headline claim changes from one negative cell to three.** Discord is now inadmissible at `H = 3` as well as `H = 8`, and Telegram becomes inadmissible at `H = 8` for the first time — the pre-F19 per-hop term was small enough that Telegram's 4096-byte ceiling stayed admissible at every permitted hop count, which is precisely the admission §2.7.7's MUST forbids. Two stale comments in the code are corrected with it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 

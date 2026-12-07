@@ -13,8 +13,13 @@
 
 use crate::orr::error::OrrError;
 
-/// The protocol version this implementation speaks: major 1, minor 5.
-pub const PROTOCOL_VERSION: u16 = 0x0105;
+/// The protocol version this implementation speaks: major 1, minor 6.
+///
+/// `0x0106` is the version RFC-0858's §Per-Hop Outer Headers (F19) assigns.
+/// F17 had specified the same number and was never implemented — no code, no
+/// constants, no test — and the tree is pre-production, so the number is
+/// reused rather than burned.
+pub const PROTOCOL_VERSION: u16 = 0x0106;
 
 /// The outer header's size in bytes.
 pub const OUTER_HEADER_LEN: usize = 172;
@@ -42,9 +47,25 @@ pub const MAX_PAYLOAD: usize = 65536;
 
 /// The largest envelope a route of `hop_count` hops can have, in bytes.
 ///
-/// §2.7.5's sizes: `320 + 370 * hop_count + payload_length`, with the
-/// protocol's maximum payload of 65536 bytes. At the maximum route of 8 hops
-/// that is **68816** bytes.
+/// §2.7.5's sizes, with the F19 amendment applied. Before F19 the bound was
+/// `320 + 370 * hop_count + payload_length`:
+///
+/// - `320` = the 172-byte outer header + the 132-byte destination descriptor's
+///   fixed part + its 16-byte AEAD tag.
+/// - `370` per hop = the 354-byte hop record + that hop's 16-byte blob tag.
+///
+/// Under F19 each relay hop's inner plaintext additionally carries the **next
+/// hop's** 172-byte outer header, and the exit's carries the destination's —
+/// `hop_count` more headers in total, since headers `1..hop_count-1` travel
+/// inside blobs and the destination's travels in the exit's. So the per-hop
+/// term becomes `370 + 172 = 542`:
+///
+/// ```text
+/// 320 + 542 * hop_count + payload_length
+/// ```
+///
+/// At the maximum route of 8 hops and the maximum payload that is **74304**
+/// bytes.
 ///
 /// This is the bound a peer applies to an envelope it receives, **before any
 /// decryption**: §3.4 says "a relay MUST reject an envelope whose declared
@@ -53,7 +74,32 @@ pub const MAX_PAYLOAD: usize = 65536;
 /// keeps a peer's work proportional to the protocol's own maximum rather than
 /// to anything the peer controls.
 pub const fn max_envelope_len(hop_count: u16) -> usize {
-    320 + 370 * hop_count as usize + MAX_PAYLOAD
+    320 + 542 * hop_count as usize + MAX_PAYLOAD
+}
+
+/// The **per-hop** layered route root (RFC-0858 §Per-Hop Outer Headers, F19):
+///
+/// ```text
+/// root_i = BLAKE3(root || hop_index_i)
+/// ```
+///
+/// Before F19 the header carried the same Merkle root at every hop, so it was
+/// a third hop-invariant field an entry+exit adversary could join. This is the
+/// one field whose per-hop form needed a scheme change rather than a
+/// re-derivation: §3.2 step 13 recomputes the root from the hop's own leaf and
+/// inclusion path, and that recomputation yields the **canonical** root, so the
+/// comparison has to become `per_hop_root(recomputed, hop_index)`.
+///
+/// The scheme change is why this is a distinct function and not an inline
+/// hash: the relay calls it on the root it recomputed, the source calls it on
+/// the root it built, and the two MUST agree byte for byte. `hop_index` is
+/// big-endian, matching every other integer on the wire, and for the
+/// destination it is [`crate::orr::session::DESTINATION_HOP_INDEX`].
+pub fn per_hop_root(root: &[u8; 32], hop_index: u16) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(root);
+    hasher.update(&hop_index.to_be_bytes());
+    *hasher.finalize().as_bytes()
 }
 
 /// The outer header (RFC-0858 §2.7.1). Every field is cleartext.
@@ -65,7 +111,7 @@ pub struct OuterHeader {
     pub message_id: [u8; 32],
     /// The Merkle root of the ordered hop leaves (§2.6).
     pub layered_route_root: [u8; 32],
-    /// The onion protocol version. `0x0105` for this revision.
+    /// The onion protocol version. `0x0106` for this revision.
     pub protocol_version: u16,
     /// The number of relay hops in the route, 2 to 8.
     pub hop_count: u16,

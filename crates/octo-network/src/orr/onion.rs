@@ -50,8 +50,18 @@ pub const EXIT_PLAINTEXT_FLOOR: usize = 148;
 /// minimum route of 2 hops and a zero-length payload (§2.7.5) — so the
 /// floor rejects nothing that conforms.
 pub const RELAY_READ_FLOOR: usize = OUTER_HEADER_LEN + HOP_RECORD_LEN + 128 + 16;
-/// The relay-hop plaintext floor: the next record plus a next blob.
-pub const RELAY_PLAINTEXT_FLOOR: usize = 518;
+/// The relay-hop plaintext floor: the next hop's outer header, its record and
+/// a next blob — **690 bytes**.
+///
+/// Before F19 this was 518: the 354-byte next record plus a 164-byte next blob
+/// (the destination layer's 148-byte floor plus its 16-byte AEAD tag). Under
+/// RFC-0858's §Per-Hop Outer Headers the relay emits its decrypted inner layer
+/// **verbatim**, and that layer now begins with the next hop's 172-byte outer
+/// header, so the floor moves 518 → 690.
+///
+/// A relay MUST reject a layer shorter than this, because a shorter one cannot
+/// contain the header the next hop needs to parse what it receives.
+pub const RELAY_PLAINTEXT_FLOOR: usize = 690;
 
 /// One hop of the plan the source constructs from.
 #[derive(Clone, Debug)]
@@ -273,6 +283,10 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
 
     let entry_gateway = *plan.entry_gateway;
     let exit_gateway = *plan.exit_gateway;
+    // The **canonical** route id: the source-side route identity. It is what
+    // `OnionRoute` carries, what `route_commitment` binds and what the
+    // cover-traffic disjointness check uses. It does **not** travel: under
+    // F19 every hop's header carries its own `route_id_i` below.
     let route_id = types::route_id(
         plan.mission_id,
         plan.route_epoch,
@@ -283,7 +297,28 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         &layered_route_root,
         plan.route_nonce,
     );
+
+    // F19: the per-hop identities. Each hop — and the destination — gets its
+    // own `route_id_i`, `message_id_i`, `freshness_witness_i` and
+    // `layered_route_root_i`, so an adversary at a route's entry and at its
+    // exit shares only `hop_count` (2 to 8) and `protocol_version` (a
+    // constant), neither of which is a join key. That closes §What This
+    // Protocol Does Not Do item 12.
+    //
+    // The canonical `message_id` is retained because `ConstructedOnion` and
+    // `OnionRoute` report it and the source-side tests assert on it; it is not
+    // what any hop's header carries.
     let message_id = session::message_id(plan.source_onion_secret, &route_id, plan.counter);
+    let hop_route_ids: Vec<[u8; 32]> = (0..hop_count)
+        .map(|i| session::hop_route_id(plan.source_onion_secret, &route_id, i as u16))
+        .collect();
+    let dest_route_id = session::hop_route_id(
+        plan.source_onion_secret,
+        &route_id,
+        session::DESTINATION_HOP_INDEX,
+    );
+    let dest_message_id =
+        session::message_id(plan.source_onion_secret, &dest_route_id, plan.counter);
 
     // The destination layer, sealed first.
     //
@@ -296,8 +331,8 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         session::ephemeral_private(
             plan.source_onion_secret,
             session::DESTINATION_HOP_INDEX,
-            &route_id,
-            &message_id,
+            &dest_route_id,
+            &dest_message_id,
         )
         .map_err(|_| OrrError::ForwardSecrecyViolation {
             detail: "destination ephemeral derivation failed".into(),
@@ -314,23 +349,29 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         });
     }
     let dest_key = Zeroizing::new(
-        session::destination_key(&dest_shared, &route_id, &message_id).map_err(|_| {
+        session::destination_key(&dest_shared, &dest_route_id, &dest_message_id).map_err(|_| {
             OrrError::ForwardSecrecyViolation {
                 detail: "destination key derivation failed".into(),
             }
         })?,
     );
-    let nonce_destination =
-        session::destination_nonce(&dest_key, &route_id, &message_id).map_err(|_| {
-            OrrError::ForwardSecrecyViolation {
-                detail: "destination nonce derivation failed".into(),
-            }
+    let nonce_destination = session::destination_nonce(&dest_key, &dest_route_id, &dest_message_id)
+        .map_err(|_| OrrError::ForwardSecrecyViolation {
+            detail: "destination nonce derivation failed".into(),
         })?;
+    let dest_layered_route_root =
+        types::per_hop_root(&layered_route_root, session::DESTINATION_HOP_INDEX);
+    let dest_freshness_witness = session::hop_witness(
+        plan.source_onion_secret,
+        &dest_route_id,
+        plan.counter,
+        session::DESTINATION_HOP_INDEX,
+    );
     let descriptor = DestinationDescriptor {
-        route_id,
-        message_id,
+        route_id: dest_route_id,
+        message_id: dest_message_id,
         dest_ephemeral_public,
-        layered_route_root,
+        layered_route_root: dest_layered_route_root,
         payload_length: plan.payload.len() as u32,
     };
     let descriptor_bytes = descriptor.to_bytes(plan.payload);
@@ -340,27 +381,62 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         &descriptor_bytes,
         &session::aad(
             session::DESTINATION_HOP_INDEX,
-            &route_id,
-            &message_id,
+            &dest_route_id,
+            &dest_message_id,
             session::PURPOSE_DESTINATION,
         ),
     )?;
 
+    // The destination's own outer header. Under F19 the exit emits its inner
+    // layer verbatim, so this header travels **inside** the exit hop's payload
+    // blob and is the first thing the destination parses.
+    let dest_header = OuterHeader {
+        route_id: dest_route_id,
+        message_id: dest_message_id,
+        layered_route_root: dest_layered_route_root,
+        protocol_version: PROTOCOL_VERSION,
+        hop_count: hop_count as u16,
+        dest_ephemeral_public,
+        route_nonce: *plan.route_nonce,
+        freshness_witness: dest_freshness_witness,
+    };
+
     // Each hop's layer, from the exit inward.
     let mut records: Vec<HopRecord> = Vec::with_capacity(hop_count);
     let mut blobs: Vec<Vec<u8>> = Vec::with_capacity(hop_count);
+    // The per-hop headers, indexed by hop. Built exit-inward alongside the
+    // records, so hop `i`'s inner layer can prepend `headers[i + 1]`.
+    let mut headers: Vec<OuterHeader> = Vec::with_capacity(hop_count);
 
     for i in (0..hop_count).rev() {
         let hop = &plan.hops[i];
         let hop_index = i as u16;
+        // F19: this hop's own identities. Every derivation below takes these
+        // instead of the canonical ones, which is what makes the hop's header
+        // unlinkable to any other hop's.
+        let hop_route_id = hop_route_ids[i];
+        let hop_message_id =
+            session::message_id(plan.source_onion_secret, &hop_route_id, plan.counter);
+        let hop_freshness_witness = session::hop_witness(
+            plan.source_onion_secret,
+            &hop_route_id,
+            plan.counter,
+            hop_index,
+        );
+        let hop_layered_route_root = types::per_hop_root(&layered_route_root, hop_index);
 
         // The shared secret, the session key and the MAC key are zeroized
         // after use (§3.3).
         let ephemeral_private = Zeroizing::new(
-            session::ephemeral_private(plan.source_onion_secret, hop_index, &route_id, &message_id)
-                .map_err(|_| OrrError::ForwardSecrecyViolation {
-                    detail: "ephemeral derivation failed".into(),
-                })?,
+            session::ephemeral_private(
+                plan.source_onion_secret,
+                hop_index,
+                &hop_route_id,
+                &hop_message_id,
+            )
+            .map_err(|_| OrrError::ForwardSecrecyViolation {
+                detail: "ephemeral derivation failed".into(),
+            })?,
         );
         let ephemeral_public = x25519_base(&ephemeral_private);
         let shared_secret =
@@ -369,28 +445,27 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
             return Err(OrrError::InvalidSharedSecret { hop_index });
         }
         let session_key = Zeroizing::new(
-            session::hop_session_key(&shared_secret, hop_index, &route_id, &message_id).map_err(
-                |_| OrrError::ForwardSecrecyViolation {
+            session::hop_session_key(&shared_secret, hop_index, &hop_route_id, &hop_message_id)
+                .map_err(|_| OrrError::ForwardSecrecyViolation {
                     detail: "session key derivation failed".into(),
+                })?,
+        );
+        let nonce_payload =
+            session::payload_nonce(&session_key, hop_index, &hop_route_id, &hop_message_id)
+                .map_err(|_| OrrError::ForwardSecrecyViolation {
+                    detail: "payload nonce derivation failed".into(),
+                })?;
+        let nonce_instructions =
+            session::instructions_nonce(&session_key, hop_index, &hop_route_id, &hop_message_id)
+                .map_err(|_| OrrError::ForwardSecrecyViolation {
+                    detail: "instructions nonce derivation failed".into(),
+                })?;
+        let mac_key = Zeroizing::new(
+            session::mac_key(&session_key, hop_index, &hop_route_id, &hop_message_id).map_err(
+                |_| OrrError::ForwardSecrecyViolation {
+                    detail: "mac key derivation failed".into(),
                 },
             )?,
-        );
-        let nonce_payload = session::payload_nonce(&session_key, hop_index, &route_id, &message_id)
-            .map_err(|_| OrrError::ForwardSecrecyViolation {
-                detail: "payload nonce derivation failed".into(),
-            })?;
-        let nonce_instructions =
-            session::instructions_nonce(&session_key, hop_index, &route_id, &message_id).map_err(
-                |_| OrrError::ForwardSecrecyViolation {
-                    detail: "instructions nonce derivation failed".into(),
-                },
-            )?;
-        let mac_key = Zeroizing::new(
-            session::mac_key(&session_key, hop_index, &route_id, &message_id).map_err(|_| {
-                OrrError::ForwardSecrecyViolation {
-                    detail: "mac key derivation failed".into(),
-                }
-            })?,
         );
 
         // The instructions name the **next hop's gateway** — the next relay,
@@ -419,8 +494,8 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
             &instructions_plaintext,
             &session::aad(
                 hop_index,
-                &route_id,
-                &message_id,
+                &hop_route_id,
+                &hop_message_id,
                 session::PURPOSE_INSTRUCTIONS,
             ),
         )?;
@@ -432,31 +507,48 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
         let mut encrypted_next_hop = [0u8; ENCRYPTED_NEXT_HOP_LEN];
         encrypted_next_hop[..encrypted_instructions.len()].copy_from_slice(&encrypted_instructions);
 
-        // The inner layer: the next record and blob, or the destination layer.
+        // The inner layer: the next hop's **outer header**, its record and its
+        // blob, or the destination's outer header and the destination layer.
+        //
+        // F19: the relay emits this layer verbatim, so the next hop's header
+        // has to be inside it. Before F19 the relay prepended its own header,
+        // which is what made every header field hop-invariant and let an
+        // entry+exit adversary join their two observations with no timing
+        // analysis at all.
         //
         // The layers are built from the exit inward, so the hop below this
         // one — the one already built — is at the **front** of the two
-        // vectors.
+        // vectors, and its header is the last one pushed onto `headers`.
         let mut inner_layer = Vec::new();
         if i + 1 < hop_count {
+            let next_header = headers
+                .last()
+                .expect("the hop below this one was built first, so its header is already present");
+            inner_layer.extend_from_slice(&next_header.to_bytes());
             inner_layer.extend_from_slice(&records[0].to_bytes());
             inner_layer.extend_from_slice(&blobs[0]);
         } else {
+            inner_layer.extend_from_slice(&dest_header.to_bytes());
             inner_layer.extend_from_slice(&destination_layer);
         }
         let payload_blob = seal(
             &session_key,
             &nonce_payload,
             &inner_layer,
-            &session::aad(hop_index, &route_id, &message_id, session::PURPOSE_PAYLOAD),
+            &session::aad(
+                hop_index,
+                &hop_route_id,
+                &hop_message_id,
+                session::PURPOSE_PAYLOAD,
+            ),
         )?;
 
         let preimage = hop_mac_preimage(
             hop_index,
-            &route_id,
-            &message_id,
-            plan.counter,
-            &layered_route_root,
+            &hop_route_id,
+            &hop_message_id,
+            hop_freshness_witness,
+            &hop_layered_route_root,
             hop_count as u16,
             &hop.relay_gateway,
             &transport_vector_roots[i],
@@ -480,24 +572,33 @@ pub fn construct(plan: &SourcePlan<'_>) -> Result<ConstructedOnion, OrrError> {
             },
         );
         blobs.insert(0, payload_blob);
+
+        // This hop's own header. `dest_ephemeral_public` carries this hop's
+        // **own** ephemeral public key rather than the destination's: under
+        // F19 the field is per-hop and only the destination's own value is
+        // meaningful, and the destination reads the one in its own header. A
+        // relay never uses it, so filling it with a per-hop value costs
+        // nothing and removes the last hop-invariant join key.
+        headers.push(OuterHeader {
+            route_id: hop_route_id,
+            message_id: hop_message_id,
+            layered_route_root: hop_layered_route_root,
+            protocol_version: PROTOCOL_VERSION,
+            hop_count: hop_count as u16,
+            dest_ephemeral_public: ephemeral_public,
+            route_nonce: *plan.route_nonce,
+            freshness_witness: hop_freshness_witness,
+        });
     }
 
-    // The records and blobs were built from the exit inward and inserted at
-    // the front, so they are now in route order.
-
-    let header = OuterHeader {
-        route_id,
-        message_id,
-        layered_route_root,
-        protocol_version: PROTOCOL_VERSION,
-        hop_count: hop_count as u16,
-        dest_ephemeral_public,
-        route_nonce: *plan.route_nonce,
-        freshness_witness: plan.counter,
-    };
+    // The records, blobs and headers were built from the exit inward and
+    // inserted at the front, so they are now in route order. `headers` was
+    // pushed rather than inserted, so it is in **reverse** route order and
+    // must be reversed before it is indexed by hop.
+    headers.reverse();
 
     let mut envelope = Vec::with_capacity(OUTER_HEADER_LEN + HOP_RECORD_LEN + blobs[0].len());
-    envelope.extend_from_slice(&header.to_bytes());
+    envelope.extend_from_slice(&headers[0].to_bytes());
     envelope.extend_from_slice(&records[0].to_bytes());
     envelope.extend_from_slice(&blobs[0]);
 
@@ -775,15 +876,21 @@ pub fn peel(
     }
 
     // Step 13: the route commitment's inclusion.
+    //
+    // F19: the header carries the **per-hop** root `root_i = BLAKE3(root ‖
+    // hop_index_i)`, so the recomputed canonical root is per-hop-hashed before
+    // the comparison. This is the one field whose per-hop form needed a scheme
+    // change rather than a re-derivation: the recomputation below yields the
+    // canonical root, and the header no longer carries that.
     let leaf = types::hop_leaf(&record.relay_gateway, &record.transport_vector_root);
     let path_length = types::inclusion_path_length(header.hop_count as usize);
-    let root = types::recompute_root(
+    let canonical_root = types::recompute_root(
         &leaf,
         &record.inclusion_path,
         path_length,
         hop_index as usize,
     );
-    if root != header.layered_route_root {
+    if types::per_hop_root(&canonical_root, hop_index) != header.layered_route_root {
         return Err(OrrError::CommitmentFailure { hop_index });
     }
 
@@ -1069,8 +1176,12 @@ mod tests {
         let payload = [0x11u8; 24];
         let scores = vec![DiversityScores::default(); 3];
         let built = construct(&plan(&secret, &nonce, &hops, &payload, &scores)).unwrap();
-        // 320 + 370 * 3 + 24
-        assert_eq!(built.envelope.len(), 1454);
+        // 320 + 542 * 3 + 24. Before F19 the per-hop term was 370; each hop's
+        // inner layer now also carries the next hop's 172-byte outer header,
+        // so it is 370 + 172 = 542.
+        assert_eq!(built.envelope.len(), 1970);
+        // And the bound the relay applies before any decryption must admit it.
+        assert!(built.envelope.len() <= types::max_envelope_len(3));
     }
 
     #[test]

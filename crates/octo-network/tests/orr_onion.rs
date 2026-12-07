@@ -343,17 +343,20 @@ fn vector_1_the_route_id_binds_the_ordered_hop_list() {
 fn vector_2_the_hop_zero_key_material() {
     let common = common();
     let built = build(&common);
-    let route_id = built.route.route_id;
-    let message_id = built.message_id;
+    // F19: a hop's key material is derived from its **own** per-hop
+    // ids, so an observer holding one hop's `route_id` cannot recompute
+    // another's. The canonical pair no longer reaches any hop's bytes.
+    let route_id = session::hop_route_id(&common.source_onion_secret, &built.route.route_id, 0);
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
 
     let ephemeral_private =
         session::ephemeral_private(&common.source_onion_secret, 0, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("7f568d995bd49d0c648a6710aa340ef787f0f0ba23466f99af58f83f6582073a"),
+        hex32("fa48e4fa59c1bcafcd65ebd559e84bdbc07543069bf165ef39503680b6f82b29"),
         ephemeral_private
     );
     assert_eq!(
-        hex32("79ccc232c2ea66e3da557e464d603076135d6b7644ba223db151ef242483497e"),
+        hex32("76960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b54"),
         x25519_public(&ephemeral_private)
     );
 
@@ -364,33 +367,33 @@ fn vector_2_the_hop_zero_key_material() {
         secret.diffie_hellman(&peer).to_bytes()
     };
     assert_eq!(
-        hex32("45cfd55abf7b99da726d34d59edbc37235fb295c15e3503c88a33b0c261bbf76"),
+        hex32("629635632df7382149c9ab07c7c6967f706a77db0cf71a6fcc6fda71d88cf47d"),
         shared
     );
 
     let session_key = session::hop_session_key(&shared, 0, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("83b4e1d8ad4902d5886ecc5c1f84fb35c8d7ffdab9cfe427ea6b774daa808a7b"),
+        hex32("0d737082bbc8d6d90563ec514bbd7249051de33a159c9cf2ccbb2bf6fc0f6764"),
         session_key
     );
     assert_eq!(
-        hex("ef94b96f9d922b20d5cba8fb"),
+        hex("9f6e78aac5ff0269a4c85b1f"),
         session::payload_nonce(&session_key, 0, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("86a1c4a7b184c411b2dcfb2a"),
+        hex("fd127c92e67f16f531a5118c"),
         session::instructions_nonce(&session_key, 0, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex32("db70e81ca838061e077c4d4d449ed0426784ecb515074aa4c5d82b2938a6c075"),
+        hex32("899f46c3ba804df5c422b7764210d8880bf11840913ca376de3c0d4ed1ddca57"),
         session::mac_key(&session_key, 0, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("6f63727970743a6f6e696f6e3a76323a616164000097cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00"),
+        hex("6f63727970743a6f6e696f6e3a76323a6161640000ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13c00"),
         session::aad(0, &route_id, &message_id, session::PURPOSE_PAYLOAD)
     );
     assert_eq!(
-        hex("6f63727970743a6f6e696f6e3a76323a616164000097cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b01"),
+        hex("6f63727970743a6f6e696f6e3a76323a6161640000ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13c01"),
         session::aad(0, &route_id, &message_id, session::PURPOSE_INSTRUCTIONS)
     );
 }
@@ -399,17 +402,20 @@ fn vector_2_the_hop_zero_key_material() {
 fn vector_2b_the_exit_hops_key_material() {
     let common = common();
     let built = build(&common);
-    let route_id = built.route.route_id;
-    let message_id = built.message_id;
+    // F19: a hop's key material is derived from its **own** per-hop
+    // ids, so an observer holding one hop's `route_id` cannot recompute
+    // another's. The canonical pair no longer reaches any hop's bytes.
+    let route_id = session::hop_route_id(&common.source_onion_secret, &built.route.route_id, 2);
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
 
     let ephemeral_private =
         session::ephemeral_private(&common.source_onion_secret, 2, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("82b423fe6c96de387cf338cb61a9631dad254d3b6e14178ca800cb94eb7438e5"),
+        hex32("d82e705c0c3d6cd46d8086ec09f95efdff0fb73970ced8557f4e4f5bb5392e86"),
         ephemeral_private
     );
     assert_eq!(
-        hex32("8365c8e1fe69ca35ce8cd4a5e7770e05880f6e25986610c630f0aeed60839b2d"),
+        hex32("711921897048647a7bf027e5180371c539af17c9dcf15aff96e16984f8711b7c"),
         x25519_public(&ephemeral_private)
     );
 
@@ -420,29 +426,29 @@ fn vector_2b_the_exit_hops_key_material() {
         secret.diffie_hellman(&peer).to_bytes()
     };
     assert_eq!(
-        hex32("42919db84b823f7a9c33fd4b6ffac688228a2aae9d723f73edf1ec0f954d3513"),
+        hex32("56abdcd03b550256a09a491b0f6b92eb44a61bcea3c42bbce67bf28dc0102e39"),
         shared
     );
 
     let session_key = session::hop_session_key(&shared, 2, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("f7a6d298c8c5a029e87c77cd6b62fc5c749708d2b1adadf480e5b66b61b2190b"),
+        hex32("1e1df7ea297676d8b215098925415e3574a739d876e3f22174a361f2f6d1dfea"),
         session_key
     );
     assert_eq!(
-        hex("61e555fca9d356d4f0dbdfcb"),
+        hex("5163ad374112ec25acc0fb4f"),
         session::payload_nonce(&session_key, 2, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("2883281eda50d7f3a4c34aaa"),
+        hex("672984f28a02a879b295e7f0"),
         session::instructions_nonce(&session_key, 2, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex32("2eb97f54ec85a71093d8848c707342d45c96e1c1cf9518a1e2a5aa0d1a45993c"),
+        hex32("b4979b479060efc88d48574384e436a7b3fbb23e73632ff4601440ec0b9a7e16"),
         session::mac_key(&session_key, 2, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("6f63727970743a6f6e696f6e3a76323a616164000297cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00"),
+        hex("6f63727970743a6f6e696f6e3a76323a6161640002983298050bcdcc89308d18080cd69f8bb111b7123f986ea73ede693191c8926b04b83da9c3a2700cbd171998e4c9a86ed61cdc4284efee63d069544af8acbbd500"),
         session::aad(2, &route_id, &message_id, session::PURPOSE_PAYLOAD)
     );
 }
@@ -451,17 +457,20 @@ fn vector_2b_the_exit_hops_key_material() {
 fn vector_2c_the_middle_hops_key_material() {
     let common = common();
     let built = build(&common);
-    let route_id = built.route.route_id;
-    let message_id = built.message_id;
+    // F19: a hop's key material is derived from its **own** per-hop
+    // ids, so an observer holding one hop's `route_id` cannot recompute
+    // another's. The canonical pair no longer reaches any hop's bytes.
+    let route_id = session::hop_route_id(&common.source_onion_secret, &built.route.route_id, 1);
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
 
     let ephemeral_private =
         session::ephemeral_private(&common.source_onion_secret, 1, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("9f6157b4090f3c95f7e58d4ac199c83bd68771fe0e2bfcc92108ab54ea6deb6f"),
+        hex32("d62e2106258f0358c831fa87e492e20a3c558503b8a2fe69411efad057426a8d"),
         ephemeral_private
     );
     assert_eq!(
-        hex32("a321a5eb8a19555ca59190cf2c7722c4cc3f68c5f64bcf777080916e500e035a"),
+        hex32("3000e2a7a368c566c17d84f84cc482b6394f8ef88cae9b2a829812ce7c81907e"),
         x25519_public(&ephemeral_private)
     );
 
@@ -472,25 +481,25 @@ fn vector_2c_the_middle_hops_key_material() {
         secret.diffie_hellman(&peer).to_bytes()
     };
     assert_eq!(
-        hex32("d03f7593cb4e68a48018f8278240f447beb67b4e6873c9aed5d4d3cb558c8647"),
+        hex32("dae41eef3c4771354d30f1a193c60dad8e4f4324c55f76cf90e14a3e57cc4e3c"),
         shared
     );
 
     let session_key = session::hop_session_key(&shared, 1, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("5e43a934c641bd38883d223b564458f6bb70d0504ea0fd55400df7355c65811b"),
+        hex32("3b178aeaa056ca31e9ec9f29b67ebb68e1455d9987ea5e46ebee62e345852ace"),
         session_key
     );
     assert_eq!(
-        hex("a8e3f148c22e86973a9a7b31"),
+        hex("e3110cfde372f6fb51673898"),
         session::payload_nonce(&session_key, 1, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("bb8211347747aecd7f24fe08"),
+        hex("5209f0265d4f7bf5c3e69c35"),
         session::instructions_nonce(&session_key, 1, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex32("9dfd1a21f2ca93ed38fcae669a7e35fe895f64411cd7fa38e06bdcfcc0310f4d"),
+        hex32("a73fb7bfd4cfeae05da30efe82fed1470454d5c47339d81920c7b5f9ebe22e7b"),
         session::mac_key(&session_key, 1, &route_id, &message_id).unwrap()
     );
 }
@@ -501,8 +510,15 @@ fn vector_2c_the_middle_hops_key_material() {
 fn vector_3_the_destination_layers_key_material() {
     let common = common();
     let built = build(&common);
-    let route_id = built.route.route_id;
-    let message_id = built.message_id;
+    // F19: a hop's key material is derived from its **own** per-hop
+    // ids, so an observer holding one hop's `route_id` cannot recompute
+    // another's. The canonical pair no longer reaches any hop's bytes.
+    let route_id = session::hop_route_id(
+        &common.source_onion_secret,
+        &built.route.route_id,
+        session::DESTINATION_HOP_INDEX,
+    );
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
 
     assert_eq!(
         hex32("0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20"),
@@ -517,11 +533,11 @@ fn vector_3_the_destination_layers_key_material() {
     )
     .unwrap();
     assert_eq!(
-        hex32("d28e4e6f9d0acd3f2de969e8250958ba3105b37e205956ca6484ffd34fe4b8bd"),
+        hex32("2422c7170512d810959c5e572168f55fd42aa8dd0c78f11547fffe984d60e9c2"),
         ephemeral_private
     );
     assert_eq!(
-        hex32("4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605"),
+        hex32("33758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560f"),
         x25519_public(&ephemeral_private)
     );
 
@@ -532,21 +548,21 @@ fn vector_3_the_destination_layers_key_material() {
         secret.diffie_hellman(&peer).to_bytes()
     };
     assert_eq!(
-        hex32("8b265ab19b6e43d9af27971ba3712099d5faf719b957190ebf4a4699f807a04b"),
+        hex32("7c6d63b35fcf6b8634d60c62233ceb5ee9266f0e234bdf1cff778b909e8fe117"),
         dest_shared
     );
 
     let dest_key = session::destination_key(&dest_shared, &route_id, &message_id).unwrap();
     assert_eq!(
-        hex32("2f7e1df87f8e3ccaf9f952249e71bee896b30278848a0680fb245715352cfaec"),
+        hex32("48a28034cb24a603f77efb1e4a3aa103d602058bfc2132c2a42cbd29211cbcbf"),
         dest_key
     );
     assert_eq!(
-        hex("9606e900e13cd7426278c9c8"),
+        hex("2e467514f3da6f7c354d9d6f"),
         session::destination_nonce(&dest_key, &route_id, &message_id).unwrap()
     );
     assert_eq!(
-        hex("6f63727970743a6f6e696f6e3a76323a616164ffff97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b02"),
+        hex("6f63727970743a6f6e696f6e3a76323a616164ffffd1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac8302"),
         session::aad(
             session::DESTINATION_HOP_INDEX,
             &route_id,
@@ -601,16 +617,7 @@ fn vector_7_the_outer_header_on_the_wire() {
     // (RFC-0858 §Future Work F19). The source still holds the real nonce — it
     // is in the route id's preimage — it simply never travels. The vector
     // below was regenerated for that change; every other byte is unchanged.
-    let expected = hex(
-        "97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a\
-         7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b\
-         d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815\
-         0105\
-         0003\
-         4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605\
-         0000000000000000000000000000000000000000000000000000000000000000\
-         0000000000000000",
-    );
+    let expected = hex("ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13cd6b903ccb77e80aa776172d67a45168bfded968b44be9b838b918c6eb3a5bd850106000376960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b54000000000000000000000000000000000000000000000000000000000000000007c8f542e61aa6b4");
     let header = OuterHeader::from_bytes(&built.envelope[..OUTER_HEADER_LEN]).unwrap();
     assert_eq!(expected, header.to_bytes().to_vec());
     assert_eq!(PROTOCOL_VERSION, header.protocol_version);
@@ -657,7 +664,7 @@ fn vector_9_the_hop_records_and_the_whole_envelope() {
     let record0 = HopRecord::from_bytes(&built.envelope[OUTER_HEADER_LEN..]).unwrap();
     assert_eq!(HOP_RECORD_LEN, record0.to_bytes().len());
     assert_eq!(
-        hex32("8713ef3ae53832952a03612417825505bc1d5a2884c9aea5063ef9997a95693f"),
+        hex32("ae39602f0c79c67fd165f0be25179ae1be602dc2ee1b7be84ac7d0d3d55d9c0a"),
         record0.hop_mac
     );
     assert_eq!(
@@ -665,8 +672,10 @@ fn vector_9_the_hop_records_and_the_whole_envelope() {
         record0.transport_vector_root
     );
 
-    // The whole envelope is 320 + 370 * 3 + 24 bytes.
-    assert_eq!(1454, built.envelope.len());
+    // F19: the whole envelope is 320 + 542 * 3 + 24 bytes. The per-hop
+    // growth from 370 to 542 is the 172-byte outer header that each hop's
+    // blob now carries for the hop below it.
+    assert_eq!(1970, built.envelope.len());
 }
 
 // --------------------------------------------------------------- Vector 10
@@ -675,24 +684,28 @@ fn vector_9_the_hop_records_and_the_whole_envelope() {
 fn vector_10_the_destination_descriptor_and_layer() {
     let common = common();
     let built = build(&common);
+    // F19: the destination's descriptor carries its **own** per-hop ids and
+    // its own per-hop root, not the canonical ones.
+    let route_id = session::hop_route_id(
+        &common.source_onion_secret,
+        &built.route.route_id,
+        session::DESTINATION_HOP_INDEX,
+    );
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
     let descriptor = DestinationDescriptor {
-        route_id: built.route.route_id,
-        message_id: built.message_id,
+        route_id,
+        message_id,
         dest_ephemeral_public: hex32(
-            "4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605",
+            "33758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560f",
         ),
-        layered_route_root: built.route.layered_route_root,
+        layered_route_root: types::per_hop_root(
+            &built.route.layered_route_root,
+            session::DESTINATION_HOP_INDEX,
+        ),
         payload_length: 24,
     };
     assert_eq!(
-        hex(
-            "97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a\
-             7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b\
-             4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605\
-             d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815\
-             00000018\
-             00112233445566778899aabbccddeeff0102030405060708"
-        ),
+        hex("d1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac8333758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560fd094e3ed4e7feb0f4b1d87325b4a75f687298c391337184063cd514669b994940000001800112233445566778899aabbccddeeff0102030405060708"),
         descriptor.to_bytes(&common.payload)
     );
 }
@@ -804,14 +817,26 @@ fn a_relay_opens_its_layer_and_the_destination_opens_the_payload() {
     assert_eq!(repeated(0x03), peeled.next_gateway);
     assert_eq!(0, peeled.record.hop_index);
 
-    // The forwarded envelope is the header, then hop 1's record, then hop 1's
-    // blob — and it is the bytes the source built.
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled.plaintext);
+    // The forwarded envelope is the next hop's **own outer header**, then hop
+    // 1's record, then hop 1's blob — and it is the bytes the source built.
+    // F19: the relay emits its decrypted inner layer verbatim. That layer
+    // already begins with the next hop's own outer header, so the 172 bytes
+    // the relay used to prepend are now inside the layer it forwards.
+    let forwarded = peeled.plaintext.clone();
     // The entry hop's blob is the largest: it carries every layer below it.
     assert!(forwarded.len() < built.envelope.len());
-    assert_eq!(OUTER_HEADER_LEN + HOP_RECORD_LEN + 558, forwarded.len());
+    // The 902 is the old 558 plus the two 172-byte outer headers that now
+    // travel inside this hop's blob: hop 2's, and the destination's below it.
+    // Before F19 those headers were not in the blob at all, because the relay
+    // re-emitted its own header instead.
+    assert_eq!(OUTER_HEADER_LEN + HOP_RECORD_LEN + 902, forwarded.len());
+    // And the bytes it starts with are hop 1's header, not hop 0's.
+    let hop1_header = OuterHeader::from_bytes(&forwarded).unwrap();
+    assert_ne!(
+        hop1_header.route_id,
+        OuterHeader::from_bytes(&built.envelope).unwrap().route_id,
+        "the next hop's header must be its own per-hop header"
+    );
 
     // Hop 1 opens its layer.
     let mut state = RelayReplayState::default();
@@ -826,9 +851,9 @@ fn a_relay_opens_its_layer_and_the_destination_opens_the_payload() {
     assert!(!peeled.is_exit);
     assert_eq!(repeated(0x04), peeled.next_gateway);
 
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled.plaintext);
+    // F19: the relay emits its decrypted inner layer verbatim. That layer
+    // already begins with the next hop's own outer header.
+    let forwarded = peeled.plaintext.clone();
 
     // The exit opens the last layer and finds the destination layer, sealed.
     let mut state = RelayReplayState::default();
@@ -847,43 +872,30 @@ fn a_relay_opens_its_layer_and_the_destination_opens_the_payload() {
     // the destination, and the exit has no destination key.
     assert_ne!(common.payload, peeled.plaintext);
 
-    // The destination opens it.
-    let destination_layer = peeled.plaintext;
-    let dest_shared = {
-        use x25519_dalek::{PublicKey, StaticSecret};
-        let secret = StaticSecret::from(common.destination_static_private);
-        let peer = PublicKey::from(hex32(
-            "4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605",
-        ));
-        secret.diffie_hellman(&peer).to_bytes()
-    };
-    let dest_key =
-        session::destination_key(&dest_shared, &built.route.route_id, &built.message_id).unwrap();
-    let nonce =
-        session::destination_nonce(&dest_key, &built.route.route_id, &built.message_id).unwrap();
-    let aad = session::aad(
-        session::DESTINATION_HOP_INDEX,
-        &built.route.route_id,
-        &built.message_id,
-        session::PURPOSE_DESTINATION,
+    // The destination opens it. F19: the exit's plaintext is the
+    // destination's **own outer header** followed by the still-sealed
+    // destination layer, so the destination reads its per-hop
+    // `(route_id, message_id)` and its ephemeral public from that header.
+    //
+    // This used to re-derive the destination key here from the **canonical**
+    // `built.route.route_id` / `built.message_id`. Under F19 that pair no
+    // longer reaches the destination layer, so the derivation asserted a
+    // model the wire no longer has. `open_destination` is the single
+    // implementation of the destination's steps, so the test calls it rather
+    // than keeping a second, now-wrong copy of the derivation.
+    let mut duplicates = session::DestinationDuplicateSet::new();
+    let opened = onion::open_destination(
+        &peeled.plaintext,
+        &common.destination_static_private,
+        &mut duplicates,
+    )
+    .expect("the destination opens its layer");
+    assert_eq!(common.payload, opened.payload);
+    // And the id it opened under is its own, not the canonical one.
+    assert_ne!(
+        opened.route_id, built.route.route_id,
+        "the destination's route id must be per-hop"
     );
-    let plaintext = {
-        use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-        use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-        let cipher = ChaCha20Poly1305::new(Key::from_slice(&dest_key));
-        cipher
-            .decrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: &destination_layer,
-                    aad: &aad,
-                },
-            )
-            .expect("the destination opens its layer")
-    };
-    // The descriptor's fixed part, then the payload.
-    assert_eq!(132 + common.payload.len(), plaintext.len());
-    assert_eq!(common.payload, plaintext[132..]);
 }
 
 #[test]
@@ -938,7 +950,7 @@ fn an_unsupported_version_is_refused_before_the_rest_is_parsed() {
     let common = common();
     let built = build(&common);
     let mut envelope = built.envelope.clone();
-    envelope[96..98].copy_from_slice(&0x0106u16.to_be_bytes());
+    envelope[96..98].copy_from_slice(&0x0107u16.to_be_bytes());
     let mut state = RelayReplayState::default();
     let result = onion::peel(
         &envelope,
@@ -949,7 +961,7 @@ fn an_unsupported_version_is_refused_before_the_rest_is_parsed() {
     );
     assert!(matches!(
         result,
-        Err(octo_network::orr::OrrError::UnsupportedProtocolVersion { version: 0x0106 })
+        Err(octo_network::orr::OrrError::UnsupportedProtocolVersion { version: 0x0107 })
     ));
 }
 
@@ -967,9 +979,9 @@ fn vector_9_every_hop_record_and_blob_is_byte_exact() {
 
     // The entry hop's record and blob are on the wire, after the header.
     let record0 = &built.envelope[OUTER_HEADER_LEN..OUTER_HEADER_LEN + HOP_RECORD_LEN];
-    assert_eq!(hex("00000202020202020202020202020202020202020202020202020202020202020202140287a8396a4e33527cab2d641b0d008c3364958af90977159c97287425337b79ccc232c2ea66e3da557e464d603076135d6b7644ba223db151ef242483497e4af57d87dd9855537630dd4cac99a347bf7ae844bdf950b3acb5bc516d422bfd37c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b00000000000000000000000000000000000000000000000000000000000000008d78f58e7b5c1eec893ba48edea69a0b540e806bddf519a38391ebdfe62283541ff5680e9599e0e95e5546f1c3d72940dc28162d9d13aa8440eec7406ffdda2d5290c95b91d5b0e3ea75eee09aac0a0a48269506ade3f5ef2187cd449fc0e523cb05a41f5d2b7b4b72f102c2ccde949a000000000000000000000000000000008713ef3ae53832952a03612417825505bc1d5a2884c9aea5063ef9997a95693f"), record0.to_vec());
+    assert_eq!(hex("00000202020202020202020202020202020202020202020202020202020202020202140287a8396a4e33527cab2d641b0d008c3364958af90977159c97287425337b76960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b544af57d87dd9855537630dd4cac99a347bf7ae844bdf950b3acb5bc516d422bfd37c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b000000000000000000000000000000000000000000000000000000000000000047bd4840533a8f00fee2ac1241c392fcf87a4387db83ecdb76573a7ef112a82a0a4f60986b471cd51638e179a116e48f2eea19d89f48ecfc180b06244562e6faf4e77cb178d950a50e2cd99dba11354d41745560fcad11246b25dad3a2918b3c4391948e9a089d8511f108d3527a9f7f00000000000000000000000000000000ae39602f0c79c67fd165f0be25179ae1be602dc2ee1b7be84ac7d0d3d55d9c0a"), record0.to_vec());
     let blob0 = &built.envelope[OUTER_HEADER_LEN + HOP_RECORD_LEN..];
-    assert_eq!(hex("619d82856bb4b5e79200b5ee3151f8dcd80ab15b395c11b4bcbd5fa773e45a91e999f7c0027ffac760f35ced8ba5e5bc565b84b89634d30728bcf6e22862c9d0f0537244ea8f1c99cbfba09b9c4924e2468620e524c26a8239083cb56f209f8b91e9f693b83797d1a0436797ea000f01a8ff953e0ce1642ee8966261014c2994e183c71b0c4e1771a8c6861bb42dfaae4d1090559978e9d8c498c76fbd3a84e4464df9b6defd9b18f037bce52f6ed88c13b1c5b14edcdd4ffc6b98588e0ba80c820cc92273083c68fe36fbafb3feb6a0213728ec679d201e510b9fa1c7a3bfaf26588d8be3e0f9f71dd2be305b802bf399a0d5aad9f0de0ddf1365bad3d7500ffba76b67f3c7daad63e484e36f230ba3623b6c53131114b8e6b331ecbb1f8c75e5f0a04d0ff1396df5c86693504016c6f13220ec1de240fcfaee212f31e3a458a06c27de94133f276967d2132eff34d468e4ad1f99e0e88159ace9331c9d32e2a2c08a55c6178637961104f3e5545a6e2bbfe499e810fde4d3c255169ef8f7edc4feceb23572adfb6eb9d2b1606f34e47fbe22139e5179c503b955e55d7083252af002da481defcfc17395fcc61075c618bc536d5d7a5c548c0ca2288603891aaaf150b0e5599af484d78b56fe6d4e691aaf78e332dacb4700b3e321326c74557eb17e12c39977aa73d40324dc89791433f457a569a25780a1bb595ea5cbb495794b9ff8b1f36c544aa9b2c474df9527c84bf49764584f1c562279d26e27679d7ae38d620aef279c6faa9e3e873e1b2c1ae0533be4d4c653fc9a350ad74a9e96d02eb0ebf003cdb8467dbfb0e850e98ec4fef5cb34d60ad4b45401941767d1abb0ead039a626c8d8fbc04d7fd6e5b39cf4d27e10b5cab6ba294fd73e149945dcfa95fe7f67ca2683a14e67660223a006cd1c26b7b9dcd819af78cf44037b5bbca86160c14103a2e8f922b5845c7c67d4a375cb3959b4e251d8c7429f98bea0e423559098f80b33bb8d1cb6c7e7440b2ccc21b47b25c12b27b06d4aaba3c9615789063f3616f8e0454073342ed3b1c49167356dc455f962e7a10960d585f76c8e3231f3cafbd87d0ba0c30378ae9e86892821c3d8143022d93a588a66ba11da8b86200d5e95027cec1a6a1868545928b46965dd79b568ee2fc2aeb7ef1d7b039a8498664e6bcfa07c64ca2484360b3c289e60540dd626f7f971a90e9fd2878f6fba99a63ea469cac11b32db505821e798a132c8be8a329c574fab5fbfaf9b5e896de619c71b52a170cccc3375851ed6d6848be62c57b7179c56d6942d7292b92b"), blob0.to_vec());
+    assert_eq!(hex("1c8f56e03e9c1e2631c6563f2f65ddba1b227a6935e6ae901120ca7f986570f9a993f616c7331f9fa905ef693f05b0c20b5defbb19c5957c4b543000dcb27c90e8cc4b9a8ec05ef49cfd583c062b2aeef352cacda899688be39c6c6dde266dd19e337defcf7e2786998033f999a759264825813f6bc769b6581ebe1e2bdf116d2330278c2b8609762f388956ba6291ece075216df7738eae2864799dee199892b1a5c39196a876de16ca450fc48e8091ad1fefc45c53e944dcd70f2108ec2c662ed96b1a2e592fe25f37888e79bdf087f736d8820b888d62f0abda80330db17d32dd296d51f1299edf1220de22309cd502272416400cb763b763ba6e4186ff089b3fbe46093402c07df53920fbb96782a3325adbda756dac614791a1ae748358a28be20fb2f3b24ec6424940d8553e1c8131a77994d616bb103e434ce0b32c873e10384983243cb0e5c69872fc8f9bf9115616df5f185505ef41584cfd964427e9f1f2186d3ed12edf0bda0eb0f4922d3cfbe951dc4821cb00943b6922ee480106c137051326197cfc6e6acffe772fd88b7370396c4852600dcfb639525e116358f8c4c9e6da58aaecae424be04ffb315597870a186afb6112d12da8941fa86e9f9d479d7a1c114bc70e4ad18fc578e1534fe2b8cc40f91014bac3f82fd50425e4cc3139cea24d1ad638a84f757c9049fb415a74913b8ab964ec5e87c26257646663212804fb575621e2cb1784d64c9383a19db2fc2b511789ab00c96cc6f60f96d0b9355511dc93a14408af4dafbd7a43306d3dbbbcc49df806c76613cdaf0ce7c205c3d43914ad03002e370b9b0791b5eab7b3b5c6088776bc47682f39acf889b47e0a2ebbe3b90d35af9133ab561446659cb5960eee11eb5b2894702fc38ebdc3f5d2f80fa7b6a3f938104b20bda807972dda78f6baee2d59e07a81bd3cccad81c6fda2aa6e1f75be375459b385a95be2c331ecb092e64de47e5001e182dca625f9b7555c894a6179e27cd29522556b81cb08dc246cdc350c4367af0f9daf96766a1e5a855d3d439e2422ca5297a9d7e666348a0d430f31aaca85323b7e06fdf06d3cf4a27640ad452126b79eb5faaf051d420b645dcaa2c01d01d88142b9d6c43e8e436608cc74b822d43da77b519c4ab32e1e25eedc2ed18a00dd8bd8dbf0d2f62ffa5a76a19f69c9342a3b783b6466c06a2bf12ff95393af3098eeff9fd10c46a5d20da314ed4d3c2f8868496cc4e380a2d2498e575385539b14a9e313d08a32abc3ea7bd18af9b90861c61415165d53e502ff3001a818ffbaa43daeec2c3b656882ea090872850491360ba0dc312cb4bcba35a787ac7b0765ff6c0e3e860cdd6823cf2c6d7ea8d0582e7e660b5718be14634577cab949200e2ffe23f544d401d9b0e57f13964a21d7cdd6d7085ab00771e2c4959c55a765d53ca611f8ee64e0b4fbb18bd3872693ee1237f9fff8ea84bc5628fb9a8212cb517d73ad91089e2ed2a70c72f9981f7f9cb10c4f2b9ca534018e2b855cb79c25ed00e4e6f03574101bf2f9462292f4a5edf2225b7ce9f5b24d9c87b67744fb297c5771689e4a404ca67537d3eaeee3bd46e79f5f76afb94b0938a491e2e8015080384e96e94fdd9c9fce427aa9a96fa571c8d97620badc400493ed0058db1dae3504356022bac5b5a5c3288d93b457a057b74f196204037b89ec8d87c51df4faff3550c0ade5c08f889960355b76b77a98dc6f65d0f153eee4d9ed836675f6ea5799b506be80c75d1e7934af6ed330a4b013afbea8fe573a550f26f6236897588aef0790329c133cee9d7f7262ceb2b7a39210e6375556e55f72663581114bfd6bfe0c9abc489a8aa3afe9d22b4a5cf9e5c442996838fbca5bc65da29766ea4cfebe9ff2e0532fd17452e63c9c234edba193d05fe709a216b582adb402d79e58fb56f7ff0833148be28e55baada58373d4896c1037fdca1b41cd00c116d13c5c67a21923495f95af00d0504ea6e21b183d4eaea9aa0ad0d3b97a3640b718fa7053429c7e7430c3b9fa"), blob0.to_vec());
 
     // Peel the entry hop: its plaintext is hop 1's record and blob.
     let mut state = RelayReplayState::default();
@@ -981,14 +993,12 @@ fn vector_9_every_hop_record_and_blob_is_byte_exact() {
         None,
     )
     .expect("hop 0 opens its layer");
-    let mut expected = hex("000103030303030303030303030303030303030303030303030303030303030303030d80efa730f03253af3523e7017b9809b7cc66204865e8c24dbeca7b41a2b469a321a5eb8a19555ca59190cf2c7722c4cc3f68c5f64bcf777080916e500e035a644639272fe8577088f65101bd591d0b141456b88bd214f66783b826c1865f4437c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b000000000000000000000000000000000000000000000000000000000000000045a7ce82a5552d55ff145c6b3ed2fefa292e0e15a6f724d9e95a62c6255adf5952a7b31a0b01fb5bf55b4db2cf69c77fe8f1b3ec5339754ed0bcc56ad6f616efbf93d3f7436f7ba37ef9e8c9da2fd43027b0b3240650ec18eb3167cd2363b00bd7b8d77eaa20543211cb0084fd0b3bb500000000000000000000000000000000bc52f6dcb10c621a7ff234ca9afab8bbb3eba4d3f3d2baccdfc5fe06c3876a15");
-    expected.extend(hex("86acda87f68a2d9f32b8e6bc8e656b6f2b59de8873242323d5ecd1816e7d3777b64eb8033c6e41d77e0b8ca22d6226184bd16fa5e9f2b2011251e6d1460dd3bea8113471c8b299c0ad43cfdf55e52710b2cc73ad9024d609807d57b72dd146f3e50c850c4137ecb33574b3ba413e703eed8b6388a3d4d4c19eb9c6ed194405b1eb6ca17116d59ea27a0f3ed0fe463042326bdc9e0761eebdc755adceea08571a104195d1a80798fbbc36391f6754b2b6edc16d81efc73df82d47a0e6bd976eda9c94986ef6adcc4da96ad5910fbf9f62f5b47aadf5fc31f50e87e2993006849e6f1b7e1bf445246e3033f292cb00fbd1d3cd32abe90b885e7273e8d6786e797eb736ee449d2b22edf31ec4df46570c3c8b31cc7ba419738498e52a13e19e9a2692e832d3fc58882283732e878d5599f05933e8edaecb4d680fbba60983de26adc8d0520567374be2292e6183ac74e8c3fc355153a8bcba48f3bdf7abc587f532a30ed46fa3a70b1ec4bc54034f6fb924c4dfa27621e226edc828ec936e67c32e5c269e6b5474b43fce975c3a4d36cc1d566bbf0879cf866faa69fbd01ef62b9c445d9e543e2625bb30dd40664fe20606207dc4026ea2baa3df9ecf26c959bfabcb20b674ecf59115de165548f6747fdbcfc104fddd6eff8bcaea6ca8e3ed2ae081a349a5a8859e6eae1afc90f08b0bee562487550270038fd051b239cf5731cf9fc19424546562d2704ef1ac7f4f31fa7e5369ac93ab8ae4a18e7b3613bee6864432e77f2d3c71c2506a0cb1ced6"));
+    let expected = hex("2836f990f5b3a7b7c03174a48b11f828dab45490b91795682efd11e496865bf6fcd867382bde1f7db434fb8424b9f85e983916456db3e405660a95c258506567b2c6ed3bc6855eef6405848e770292956bb3389525457775d719f9a307b1ebcf010600033000e2a7a368c566c17d84f84cc482b6394f8ef88cae9b2a829812ce7c81907e0000000000000000000000000000000000000000000000000000000000000000dd5957a0317cd6db000103030303030303030303030303030303030303030303030303030303030303030d80efa730f03253af3523e7017b9809b7cc66204865e8c24dbeca7b41a2b4693000e2a7a368c566c17d84f84cc482b6394f8ef88cae9b2a829812ce7c81907e644639272fe8577088f65101bd591d0b141456b88bd214f66783b826c1865f4437c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b0000000000000000000000000000000000000000000000000000000000000000a8b7943470122f00f302afd8f449d1e1fa2519bd3803f1b541ce9184dae711092851b13ea458276f7e63dde9cb124688ac14965ce3b5396a1c75b7ca1bb2abaea7f33c8180f64ea025d21dc615d20f86feb421917d63572b2f2f90a6ecafc8c92987ac7f112c681818fdb430dfbb32f8000000000000000000000000000000009ecefff97dd86e4f87df5f953b6066f5eace01fb030ec444cd4cb33b03b62e977442bcbaa231e83237ec7b057c2e7911101974ff7b8c9a3901d0ebd0db865c2b0a4d9456e71a7e2c634e714b79acb51fafbb020f538d05f674da395d3e412a637ab0dd353f0c082b995be01d9949097e7fced017b59fc316fa9fdaaade832efca51d474b0e7b8341a0da547ccaf2dca5235b079e54987f389791ae126ea370892d600fcffdd2ee773f1265a88ee9c0e0822f9b6fd70b5b60f6fb731b1bb511649c6ba281ae539d94b4b742c375988e36ff02c81c633a509eb0fd8162c739f557c7086259208d08bebedcb214fbd9c7a5a820038d9104555a8eead67af79b13887e764d80b72262900948cb89fa4def40ed92e379effef44f5a0bd5caea3f445e8bc3ad69e29d7ae17ad1476d8df95ca42c02597c487d5616de9e4deb1c76a3580b2cd3531fb4faeb663d4065cacd5760d73f853cb13c924d4ec28e51cbaf2a4dda259883fbf881ce18900a524a9afc69f37e30a83c95b20b6b75f96006b49bf5308a98204bc4e7b875004de0947adafb7e909c738bc9db7678d4d6f6a7024f73ffa5bd8a0a2065d79e9db960262965607458ad2891c406f46958e78ab5899e1c7c566fefe77789a5b67d2be876d9bffdbcd54a8ff35254053ff9dadbfac617bc38066c78d7a35c3a804cdee385e72e5d7d59e6ad725fdd1519dd612c3d3f13b26a211ac577d42bc24defeb7bbd39de92c4a3d8dc51098c7e92b9e724371d5cdce0d929727d9539de763ace8fe19b509834c5228d7a5db1fd16024376e711b9dc9a5d628e0bb615e1cd4d86a3f09f8518fd6879df0ccd6064b418186624989fd6688f087cb3bf6e9dfbcbb0b8886a6b8b58623b5c4182b257b38d69d524f3639803e739119d8b50135a5d9cdfff800860c32a5a70eddf4c156b49d69fa8892c469611db9e0aaa1c0bf1463905e7c2e94842ae20a1efa7fe3f1d7c8b0c4cb42c6e4695501a7f6e484295278902600620c27336cba56ea3282b692380b1101e9d3ce15cd726c597344607eec4c3cfeee1a5786859916054dc2b41e7e7451933491b0207d64a7aaad140d8bb81a97c8bd152c1d8d9558838ac7d5ac8d9e1a295fd01bb4798f7b6a1c16678223adb65fcf0af96fa827684b8019b2c8fda8a67eda52a3ee5bbbe101a99c6829ee4fb2f88c3abb06daa62e453e486ca9b87fc5a23c1192f11bc297d692983c1448c08d30b2d7ae65d04a9fba13996052d2b354bfe0e0095549e2cd64ee1e42980516f51788c54e740f887bc57a4845f2b6bc1cf31bcd85f0ce3ec9db1");
     assert_eq!(expected, peeled0.plaintext);
 
     // Peel the middle hop: its plaintext is the exit hop's record and blob.
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled0.plaintext);
+    // F19: verbatim inner layer, which begins with the next hop's header.
+    let forwarded = peeled0.plaintext.clone();
     let mut state = RelayReplayState::default();
     let peeled1 = onion::peel(
         &forwarded,
@@ -998,14 +1008,12 @@ fn vector_9_every_hop_record_and_blob_is_byte_exact() {
         None,
     )
     .expect("hop 1 opens its layer");
-    let mut expected = hex("000204040404040404040404040404040404040404040404040404040404040404040f3255645fcfcfe2c8047294042837e8817eeb7895595cef449798fa73e5456b8365c8e1fe69ca35ce8cd4a5e7770e05880f6e25986610c630f0aeed60839b2d8abcc37c3ec4676a11c72145de33e3274a63ffb81f077e061e7fee20850c310cb3cfa7e2d74328960e13d5c539244f7d3612cd86fc881fbf1e2f533e2422829b00000000000000000000000000000000000000000000000000000000000000008734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e30179700000000000000000000000000000000251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9");
-    expected.extend(hex("55d91d2ac946d5eb37549012d29d4d0d8fb4efa170cfd286caa83210470f864372346710e9da80c042e0e6bf39f6a06057e7725c5d35460fff3046842de4fca99ef807af4e488a63e54b9fbf92012b97d4af4c7fa37a2ff925fe26a4c2a095e9f50c58e12b085436ae1083cc954ce138005be897e0580963e4f4b0030e4cb78eed7eabb35ce29baa354fca16de03558bc31f458801e14691af049bc8283c7de498fb12052965b3076c01574706627196a288c6511318594df7c480d1"));
+    let expected = hex("983298050bcdcc89308d18080cd69f8bb111b7123f986ea73ede693191c8926b04b83da9c3a2700cbd171998e4c9a86ed61cdc4284efee63d069544af8acbbd5e86e28f18808f31ef32177236ec1a2943aaa4fb343202a947520b4b80d117e7601060003711921897048647a7bf027e5180371c539af17c9dcf15aff96e16984f8711b7c0000000000000000000000000000000000000000000000000000000000000000002c86466168a111000204040404040404040404040404040404040404040404040404040404040404040f3255645fcfcfe2c8047294042837e8817eeb7895595cef449798fa73e5456b711921897048647a7bf027e5180371c539af17c9dcf15aff96e16984f8711b7c8abcc37c3ec4676a11c72145de33e3274a63ffb81f077e061e7fee20850c310cb3cfa7e2d74328960e13d5c539244f7d3612cd86fc881fbf1e2f533e2422829b000000000000000000000000000000000000000000000000000000000000000004d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe0000000000000000000000000000000006fcee9d1044b1047e645437ee92a3135e9f0141387c427a293f01bcf0c79259cd8a39c17e54098b0d854c275e99d72c48d2a61cfc032ad65f64f56d582ffff488704785ca4d0b53b4036435f9979684d96cf316149b75d1c0b84d6c66869e6bf2ea71316f08e0593940d060696381d361105a1962b5ab66d39cf924e4c001c4e761b17051b369e22deb220a0f476e3d1df9cc0bc8f3f84c13b8c710351c9c0b1ccf358877ca6e0b2504f3d295f379f62c4892d4a76f6a801321e6d5c56b3fa9d33050b3c5142f62b4059ed911ba757a08e3c9b6ecc902d9b19631e75199253230b30be4f37e2797d02a2d4d67dc24a603640fa9b52ec27321817e58be3d639c41f8dbc822e70e1c6fe462cfb686ba980ebf76eb906fb0824f980ff05d956c7b80cf80644b8878eb9f96729651da39a19ac088e32e4ae5ef7b970039b049a036d633c743cbae55073a6c41f2c53252ff6a8d9972b7b817ea0b0e2f74cd9915c719c1659e72f64fbeeb9ea46d5e995803dfb95990294caf346f271ad8abcee8b014553bfc4913fb13");
     assert_eq!(expected, peeled1.plaintext);
 
     // Peel the exit hop: its plaintext is the destination layer, still sealed.
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled1.plaintext);
+    // F19: verbatim inner layer, which begins with the next hop's header.
+    let forwarded = peeled1.plaintext.clone();
     let mut state = RelayReplayState::default();
     let peeled2 = onion::peel(
         &forwarded,
@@ -1015,7 +1023,7 @@ fn vector_9_every_hop_record_and_blob_is_byte_exact() {
         None,
     )
     .expect("the exit opens its layer");
-    assert_eq!(hex("7682988603af7a2bb56e4834d98b49d6d5788ffbcd015fb1fb921d9fb4c10f0685e4af0c450c586dffc94a74ab9449af72420b3aee9e45bfbe378ddb38c0a80435da0a78d91a13adb9628c06b276107e6cd32290d3f817f949c0825adc535056cbcd804e7c136d83868177106baea3b8791599599e0f2a0d7f35337c1b2d9d1cbcae0dbc7411ea4482c61f11ae7cde8d90099552b8c4387e5a3453ef262b195bdac42efd98155c255f8555ff"), peeled2.plaintext);
+    assert_eq!(hex("d1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac83d094e3ed4e7feb0f4b1d87325b4a75f687298c391337184063cd514669b994940106000333758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560f00000000000000000000000000000000000000000000000000000000000000008aa74d5c4edb2b7a536bc6ac58a2d8e47bd52c511095cb705577399b9cad90d3e44156af50307e549cfb95ae2a3937c542dddeda29e5f5956f66eded90e13de9f0163415001c539e6e4a8ae63d9e7bb633573781706ebb71ba680e1db5db4efb3ecd625aaa169d8d2a81bbba1834fade60f07ebfa0b00f940f65defe5186774a60940b705f01e852a3792ab6711750bb9a2d13e6177e9dfaf1cc0af9559779e87214aedac3239b133bcb39f4f983a2aaaef28b92"), peeled2.plaintext);
 }
 
 /// Vector 4's own published bytes, at the exit hop: the payload blob, the
@@ -1035,9 +1043,8 @@ fn vector_4_the_exit_hops_layer_is_byte_exact() {
         None,
     )
     .unwrap();
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled0.plaintext);
+    // F19: verbatim inner layer, which begins with the next hop's header.
+    let forwarded = peeled0.plaintext.clone();
     let mut state = RelayReplayState::default();
     let peeled1 = onion::peel(
         &forwarded,
@@ -1047,9 +1054,8 @@ fn vector_4_the_exit_hops_layer_is_byte_exact() {
         None,
     )
     .unwrap();
-    let mut forwarded = Vec::new();
-    forwarded.extend_from_slice(&built.envelope[..OUTER_HEADER_LEN]);
-    forwarded.extend_from_slice(&peeled1.plaintext);
+    // F19: verbatim inner layer, which begins with the next hop's header.
+    let forwarded = peeled1.plaintext.clone();
     let mut state = RelayReplayState::default();
     let _peeled2 = onion::peel(
         &forwarded,
@@ -1062,19 +1068,21 @@ fn vector_4_the_exit_hops_layer_is_byte_exact() {
 
     // The exit hop's payload blob, as the RFC publishes it: the blob is
     // the ciphertext, and the exit's peeled plaintext is what it seals.
-    let exit_blob = &peeled1.plaintext[HOP_RECORD_LEN..];
-    assert_eq!(hex("55d91d2ac946d5eb37549012d29d4d0d8fb4efa170cfd286caa83210470f864372346710e9da80c042e0e6bf39f6a06057e7725c5d35460fff3046842de4fca99ef807af4e488a63e54b9fbf92012b97d4af4c7fa37a2ff925fe26a4c2a095e9f50c58e12b085436ae1083cc954ce138005be897e0580963e4f4b0030e4cb78eed7eabb35ce29baa354fca16de03558bc31f458801e14691af049bc8283c7de498fb12052965b3076c01574706627196a288c6511318594df7c480d1"), exit_blob.to_vec());
+    // F19: the exit's peeled plaintext begins with the destination's outer
+    // header, so the blob sits one header further in.
+    let exit_blob = &peeled1.plaintext[OUTER_HEADER_LEN + HOP_RECORD_LEN..];
+    assert_eq!(hex("cd8a39c17e54098b0d854c275e99d72c48d2a61cfc032ad65f64f56d582ffff488704785ca4d0b53b4036435f9979684d96cf316149b75d1c0b84d6c66869e6bf2ea71316f08e0593940d060696381d361105a1962b5ab66d39cf924e4c001c4e761b17051b369e22deb220a0f476e3d1df9cc0bc8f3f84c13b8c710351c9c0b1ccf358877ca6e0b2504f3d295f379f62c4892d4a76f6a801321e6d5c56b3fa9d33050b3c5142f62b4059ed911ba757a08e3c9b6ecc902d9b19631e75199253230b30be4f37e2797d02a2d4d67dc24a603640fa9b52ec27321817e58be3d639c41f8dbc822e70e1c6fe462cfb686ba980ebf76eb906fb0824f980ff05d956c7b80cf80644b8878eb9f96729651da39a19ac088e32e4ae5ef7b970039b049a036d633c743cbae55073a6c41f2c53252ff6a8d9972b7b817ea0b0e2f74cd9915c719c1659e72f64fbeeb9ea46d5e995803dfb95990294caf346f271ad8abcee8b014553bfc4913fb13"), exit_blob.to_vec());
 
     // The exit's instruction block: the ciphertext, its tag, and the sixteen
     // zero padding bytes.
     let record2 = HopRecord::from_bytes(&forwarded[OUTER_HEADER_LEN..]).unwrap();
-    assert_eq!(hex("8734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e30179700000000000000000000000000000000"), record2.encrypted_next_hop.to_vec());
+    assert_eq!(hex("04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe00000000000000000000000000000000"), record2.encrypted_next_hop.to_vec());
     assert_eq!(
-        hex("8734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e301797"),
+        hex("04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe"),
         record2.encrypted_next_hop[..112].to_vec()
     );
     assert_eq!(
-        hex32("251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9"),
+        hex32("06fcee9d1044b1047e645437ee92a3135e9f0141387c427a293f01bcf0c79259"),
         record2.hop_mac
     );
 }
@@ -1084,17 +1092,28 @@ fn vector_4_the_exit_hops_layer_is_byte_exact() {
 fn vector_10_the_destination_descriptor_is_byte_exact() {
     let common = common();
     let built = build(&common);
+    // F19: the destination's descriptor carries its **own** per-hop ids and
+    // its own per-hop root, not the canonical ones.
+    let route_id = session::hop_route_id(
+        &common.source_onion_secret,
+        &built.route.route_id,
+        session::DESTINATION_HOP_INDEX,
+    );
+    let message_id = session::message_id(&common.source_onion_secret, &route_id, 0);
     let descriptor = DestinationDescriptor {
-        route_id: built.route.route_id,
-        message_id: built.message_id,
+        route_id,
+        message_id,
         dest_ephemeral_public: hex32(
-            "4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605",
+            "33758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560f",
         ),
-        layered_route_root: built.route.layered_route_root,
+        layered_route_root: types::per_hop_root(
+            &built.route.layered_route_root,
+            session::DESTINATION_HOP_INDEX,
+        ),
         payload_length: 24,
     };
     assert_eq!(
-        hex("97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e08150000001800112233445566778899aabbccddeeff0102030405060708"),
+        hex("d1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac8333758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560fd094e3ed4e7feb0f4b1d87325b4a75f687298c391337184063cd514669b994940000001800112233445566778899aabbccddeeff0102030405060708"),
         descriptor.to_bytes(&common.payload)
     );
 }
@@ -1335,7 +1354,7 @@ fn the_version_gate_rejects_an_unknown_version() {
     let built = build(&common);
     let mut envelope = built.envelope.clone();
     // The version is at offset 96 of the outer header.
-    envelope[96..98].copy_from_slice(&0x0106u16.to_be_bytes());
+    envelope[96..98].copy_from_slice(&0x0107u16.to_be_bytes());
 
     let hops = hops(&common);
     let mut state = RelayReplayState::new(1000);
@@ -1349,7 +1368,7 @@ fn the_version_gate_rejects_an_unknown_version() {
     assert!(
         matches!(
             result,
-            Err(octo_network::orr::OrrError::UnsupportedProtocolVersion { version: 0x0106 })
+            Err(octo_network::orr::OrrError::UnsupportedProtocolVersion { version: 0x0107 })
         ),
         "an unknown version MUST be rejected before anything else"
     );
@@ -1394,10 +1413,10 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
     let built = build(&common);
     let hops = hops(&common);
 
-    // Each relay receives `outer_header || record[i] || blob[i]`, opens its
-    // own layer, and forwards `outer_header || record[i+1] || blob[i+1]`
-    // (§2.7.5). The exit forwards `outer_header || destination_layer`.
-    let header = &built.envelope[..OUTER_HEADER_LEN];
+    // Each relay receives its own `outer_header || record[i] || blob[i]` and
+    // opens its own layer. F19: it forwards its decrypted inner layer
+    // **verbatim**, and that layer already begins with the next hop's own
+    // outer header, so the exit hands on `dest_header || destination_layer`.
     let mut current = built.envelope.clone();
     let mut forwarded = Vec::new();
     for (hop_index, hop) in hops.iter().enumerate() {
@@ -1414,8 +1433,9 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
             peeled.plaintext, common.payload,
             "a relay MUST NOT see the payload"
         );
+        // F19: the relay emits its decrypted inner layer verbatim, and that
+        // layer already begins with the next hop's own outer header.
         forwarded.clear();
-        forwarded.extend_from_slice(header);
         forwarded.extend_from_slice(&peeled.plaintext);
         current = forwarded.clone();
     }
@@ -1429,7 +1449,15 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
     )
     .expect("the destination opens the destination layer");
     assert_eq!(opened.payload, common.payload);
-    assert_eq!(opened.route_id, built.route.route_id);
+    // F19: the destination reads the route id from **its own** header, which
+    // is the destination's per-hop id — not the canonical `built.route.route_id`.
+    let dest_header = OuterHeader::from_bytes(&current).unwrap();
+    assert_eq!(opened.route_id, dest_header.route_id);
+    assert_ne!(
+        opened.route_id, built.route.route_id,
+        "the destination's route id must be per-hop, or an entry+exit adversary \
+         can still join the two observations"
+    );
 
     // The pair is now spent: a second delivery is a duplicate.
     let again = onion::open_destination(
@@ -1447,10 +1475,10 @@ fn the_destination_opens_the_payload_and_the_exit_does_not() {
 }
 
 /// Forward the envelope through every relay, so the result is the form the
-/// exit hands to the destination: `outer_header || destination layer`.
+/// exit hands to the destination: the destination's own outer header
+/// followed by the still-sealed destination layer (F19).
 fn forward_to_destination(common: &Common, built: &onion::ConstructedOnion) -> Vec<u8> {
     let hops = hops(common);
-    let header = &built.envelope[..OUTER_HEADER_LEN];
     let mut current = built.envelope.clone();
     for (hop_index, hop) in hops.iter().enumerate() {
         let mut local = RelayReplayState::new(1000);
@@ -1463,7 +1491,7 @@ fn forward_to_destination(common: &Common, built: &onion::ConstructedOnion) -> V
         )
         .expect("the relay opens its layer");
         let mut forwarded = Vec::new();
-        forwarded.extend_from_slice(header);
+        // F19: verbatim inner layer, which begins with the next hop's header.
         forwarded.extend_from_slice(&peeled.plaintext);
         current = forwarded;
     }
@@ -1491,8 +1519,10 @@ fn the_destination_refuses_a_duplicate_before_opening_the_layer() {
     let forwarded = forward_to_destination(&common, &built);
 
     let mut duplicates = session::DestinationDuplicateSet::new();
-    // The pair is already known: a re-delivery.
-    duplicates.insert(built.route.route_id, built.message_id);
+    // The pair is already known: a re-delivery. F19: it is the **destination's
+    // own** per-hop pair, which is what its header carries.
+    let dest_header = OuterHeader::from_bytes(&forwarded).unwrap();
+    duplicates.insert(dest_header.route_id, dest_header.message_id);
     let before = duplicates.len();
 
     let result = onion::open_destination(
@@ -1599,11 +1629,14 @@ fn the_destination_refuses_an_oversized_layer() {
 /// The protocol's own bound on the envelope, for the route's hop count.
 #[test]
 fn the_protocol_bound_on_the_envelope_follows_the_hop_count() {
-    // §2.7.7: the maximum envelope is `320 + 370 x hop_count + payload`, and
-    // the maximum payload is 65536 bytes.
-    assert_eq!(types::max_envelope_len(8), 68_816);
-    assert_eq!(types::max_envelope_len(3), 320 + 370 * 3 + 65_536);
-    assert_eq!(types::max_envelope_len(1), 320 + 370 + 65_536);
+    // §2.7.7 with F19 applied: the maximum envelope is
+    // `320 + 542 x hop_count + payload`, where 542 is the 370-byte per-hop
+    // term (354-byte record + 16-byte blob tag) plus the 172-byte outer header
+    // the hop's inner layer now carries for the next hop. The maximum payload
+    // is 65536 bytes.
+    assert_eq!(types::max_envelope_len(8), 70_192);
+    assert_eq!(types::max_envelope_len(3), 320 + 542 * 3 + 65_536);
+    assert_eq!(types::max_envelope_len(1), 320 + 542 + 65_536);
 }
 
 /// §10.2's eviction is **insertion order, oldest first**. With the high-water

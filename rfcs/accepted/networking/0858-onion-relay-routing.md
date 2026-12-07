@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.100.0
+version: 1.101.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -14159,15 +14159,15 @@ defect this vector exists to pin down.
 ### Vector 2 — hop 0 key material (one KDF family, separated nonces)
 
 ```text
-ephemeral_private     = 7f568d995bd49d0c648a6710aa340ef787f0f0ba23466f99af58f83f6582073a
-ephemeral_public      = 79ccc232c2ea66e3da557e464d603076135d6b7644ba223db151ef242483497e
-shared_secret         = 45cfd55abf7b99da726d34d59edbc37235fb295c15e3503c88a33b0c261bbf76
-session_key           = 83b4e1d8ad4902d5886ecc5c1f84fb35c8d7ffdab9cfe427ea6b774daa808a7b
-nonce_payload         = ef94b96f9d922b20d5cba8fb
-nonce_instructions    = 86a1c4a7b184c411b2dcfb2a
-mac_key               = db70e81ca838061e077c4d4d449ed0426784ecb515074aa4c5d82b2938a6c075
-aad_payload           = 6f63727970743a6f6e696f6e3a76323a616164000097cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00
-aad_instructions      = 6f63727970743a6f6e696f6e3a76323a616164000097cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b01
+ephemeral_private     = fa48e4fa59c1bcafcd65ebd559e84bdbc07543069bf165ef39503680b6f82b29
+ephemeral_public      = 76960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b54
+shared_secret         = 629635632df7382149c9ab07c7c6967f706a77db0cf71a6fcc6fda71d88cf47d
+session_key           = 0d737082bbc8d6d90563ec514bbd7249051de33a159c9cf2ccbb2bf6fc0f6764
+nonce_payload         = 9f6e78aac5ff0269a4c85b1f
+nonce_instructions    = fd127c92e67f16f531a5118c
+mac_key               = 899f46c3ba804df5c422b7764210d8880bf11840913ca376de3c0d4ed1ddca57
+aad_payload           = 6f63727970743a6f6e696f6e3a76323a6161640000ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13c00
+aad_instructions      = 6f63727970743a6f6e696f6e3a76323a6161640000ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13c01
 ```
 
 Assertions a conforming implementation MUST satisfy for these bytes:
@@ -14183,15 +14183,15 @@ The exit hop's material is published because Vector 4 is stated at the exit: the
 payload plaintext is the destination layer and nothing else.
 
 ```text
-ephemeral_private     = 82b423fe6c96de387cf338cb61a9631dad254d3b6e14178ca800cb94eb7438e5
-ephemeral_public      = 8365c8e1fe69ca35ce8cd4a5e7770e05880f6e25986610c630f0aeed60839b2d
-shared_secret         = 42919db84b823f7a9c33fd4b6ffac688228a2aae9d723f73edf1ec0f954d3513
-session_key           = f7a6d298c8c5a029e87c77cd6b62fc5c749708d2b1adadf480e5b66b61b2190b
-nonce_payload         = 61e555fca9d356d4f0dbdfcb
-nonce_instructions    = 2883281eda50d7f3a4c34aaa
-mac_key               = 2eb97f54ec85a71093d8848c707342d45c96e1c1cf9518a1e2a5aa0d1a45993c
-aad_payload           = 6f63727970743a6f6e696f6e3a76323a616164000297cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00
-aad_instructions      = 6f63727970743a6f6e696f6e3a76323a616164000297cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b01
+ephemeral_private     = d82e705c0c3d6cd46d8086ec09f95efdff0fb73970ced8557f4e4f5bb5392e86
+ephemeral_public      = 711921897048647a7bf027e5180371c539af17c9dcf15aff96e16984f8711b7c
+shared_secret         = 56abdcd03b550256a09a491b0f6b92eb44a61bcea3c42bbce67bf28dc0102e39
+session_key           = 1e1df7ea297676d8b215098925415e3574a739d876e3f22174a361f2f6d1dfea
+nonce_payload         = 5163ad374112ec25acc0fb4f
+nonce_instructions    = 672984f28a02a879b295e7f0
+mac_key               = b4979b479060efc88d48574384e436a7b3fbb23e73632ff4601440ec0b9a7e16
+aad_payload           = 6f63727970743a6f6e696f6e3a76323a6161640002983298050bcdcc89308d18080cd69f8bb111b7123f986ea73ede693191c8926b04b83da9c3a2700cbd171998e4c9a86ed61cdc4284efee63d069544af8acbbd500
+aad_instructions      = 6f63727970743a6f6e696f6e3a76323a6161640002983298050bcdcc89308d18080cd69f8bb111b7123f986ea73ede693191c8926b04b83da9c3a2700cbd171998e4c9a86ed61cdc4284efee63d069544af8acbbd501
 ```
 
 `nonce_payload` and `nonce_instructions` at hop 2 differ from hop 0's, and `session_key` at
@@ -14209,15 +14209,15 @@ never share a key or a nonce.
 
 ```text
 hop_index               = 1
-ephemeral_private       = 9f6157b4090f3c95f7e58d4ac199c83bd68771fe0e2bfcc92108ab54ea6deb6f
-ephemeral_public        = a321a5eb8a19555ca59190cf2c7722c4cc3f68c5f64bcf777080916e500e035a
-shared_secret           = d03f7593cb4e68a48018f8278240f447beb67b4e6873c9aed5d4d3cb558c8647
-session_key             = 5e43a934c641bd38883d223b564458f6bb70d0504ea0fd55400df7355c65811b
-nonce_payload           = a8e3f148c22e86973a9a7b31
-nonce_instructions      = bb8211347747aecd7f24fe08
-mac_key                 = 9dfd1a21f2ca93ed38fcae669a7e35fe895f64411cd7fa38e06bdcfcc0310f4d
-aad_payload             = 6f63727970743a6f6e696f6e3a76323a616164000197cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b00
-aad_instructions        = 6f63727970743a6f6e696f6e3a76323a616164000197cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b01
+ephemeral_private       = d62e2106258f0358c831fa87e492e20a3c558503b8a2fe69411efad057426a8d
+ephemeral_public        = 3000e2a7a368c566c17d84f84cc482b6394f8ef88cae9b2a829812ce7c81907e
+shared_secret           = dae41eef3c4771354d30f1a193c60dad8e4f4324c55f76cf90e14a3e57cc4e3c
+session_key             = 3b178aeaa056ca31e9ec9f29b67ebb68e1455d9987ea5e46ebee62e345852ace
+nonce_payload           = e3110cfde372f6fb51673898
+nonce_instructions      = 5209f0265d4f7bf5c3e69c35
+mac_key                 = a73fb7bfd4cfeae05da30efe82fed1470454d5c47339d81920c7b5f9ebe22e7b
+aad_payload             = 6f63727970743a6f6e696f6e3a76323a61616400012836f990f5b3a7b7c03174a48b11f828dab45490b91795682efd11e496865bf6fcd867382bde1f7db434fb8424b9f85e983916456db3e405660a95c25850656700
+aad_instructions        = 6f63727970743a6f6e696f6e3a76323a61616400012836f990f5b3a7b7c03174a48b11f828dab45490b91795682efd11e496865bf6fcd867382bde1f7db434fb8424b9f85e983916456db3e405660a95c25850656701
 ```
 
 The hop 1 instruction block, whose `next_gateway` is `04 x 32` and whose transport fields are
@@ -14235,12 +14235,12 @@ instructions_plaintext (hop 1) =
 
 ```text
 destination_static_public = 0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20
-dest_ephemeral_private   = d28e4e6f9d0acd3f2de969e8250958ba3105b37e205956ca6484ffd34fe4b8bd
-dest_ephemeral_public    = 4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605
-dest_shared_secret       = 8b265ab19b6e43d9af27971ba3712099d5faf719b957190ebf4a4699f807a04b
-dest_key                 = 2f7e1df87f8e3ccaf9f952249e71bee896b30278848a0680fb245715352cfaec
-nonce_destination        = 9606e900e13cd7426278c9c8
-aad_destination          = 6f63727970743a6f6e696f6e3a76323a616164ffff97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b02
+dest_ephemeral_private   = 2422c7170512d810959c5e572168f55fd42aa8dd0c78f11547fffe984d60e9c2
+dest_ephemeral_public    = 33758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560f
+dest_shared_secret       = 7c6d63b35fcf6b8634d60c62233ceb5ee9266f0e234bdf1cff778b909e8fe117
+dest_key                 = 48a28034cb24a603f77efb1e4a3aa103d602058bfc2132c2a42cbd29211cbcbf
+nonce_destination        = 2e467514f3da6f7c354d9d6f
+aad_destination          = 6f63727970743a6f6e696f6e3a76323a616164ffffd1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac8302
 ```
 
 `dest_ephemeral_public` is the value the source places in the outer header (offset 100,
@@ -14253,8 +14253,9 @@ and `nonce_destination` MUST differ from every hop nonce.
 **Inputs (hop 2 of the common route — the exit):**
 
 ```text
-payload plaintext     = the destination layer of Vector 10
-                       (172 bytes = 132-byte descriptor + 24-byte payload + 16-byte tag)
+payload plaintext     = the destination's outer header followed by the destination
+                       layer of Vector 10 (344 bytes = 172-byte header + 132-byte descriptor
+                       + 24-byte payload + 16-byte tag)
 instructions plaintext = 05050505050505050505050505050505050505050505050505050505050505050003d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3000602020000000000000000000000000000000000000000000000000000
                        (96 bytes — the §2.7.3 next-hop instruction block of hop 2:
                        next_gateway = 05 x 32 (the destination), transport_type = 0003,
@@ -14269,18 +14270,18 @@ vector does not need in order to make its point.
 **Corrected construction (v1.3.0) — one nonce per purpose:**
 
 ```text
-corrected_ct_payload     = 55d91d2ac946d5eb37549012d29d4d0d8fb4efa170cfd286caa83210470f864372346710e9da80c042e0e6bf39f6a06057e7725c5d35460fff3046842de4fca99ef807af4e488a63e54b9fbf92012b97d4af4c7fa37a2ff925fe26a4c2a095e9f50c58e12b085436ae1083cc954ce138005be897e0580963e4f4b0030e4cb78eed7eabb35ce29baa354fca16de03558bc31f458801e14691af049bc8283c7de498fb12052965b3076c01574706627196a288c6511318594df7c480d1
-                           (188 bytes = 172-byte ciphertext + 16-byte tag)
-corrected_ct_instructions = 8734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e301797
+corrected_ct_payload     = cd8a39c17e54098b0d854c275e99d72c48d2a61cfc032ad65f64f56d582ffff488704785ca4d0b53b4036435f9979684d96cf316149b75d1c0b84d6c66869e6bf2ea71316f08e0593940d060696381d361105a1962b5ab66d39cf924e4c001c4e761b17051b369e22deb220a0f476e3d1df9cc0bc8f3f84c13b8c710351c9c0b1ccf358877ca6e0b2504f3d295f379f62c4892d4a76f6a801321e6d5c56b3fa9d33050b3c5142f62b4059ed911ba757a08e3c9b6ecc902d9b19631e75199253230b30be4f37e2797d02a2d4d67dc24a603640fa9b52ec27321817e58be3d639c41f8dbc822e70e1c6fe462cfb686ba980ebf76eb906fb0824f980ff05d956c7b80cf80644b8878eb9f96729651da39a19ac088e32e4ae5ef7b970039b049a036d633c743cbae55073a6c41f2c53252ff6a8d9972b7b817ea0b0e2f74cd9915c719c1659e72f64fbeeb9ea46d5e995803dfb95990294caf346f271ad8abcee8b014553bfc4913fb13
+                           (360 bytes = 344-byte ciphertext + 16-byte tag)
+corrected_ct_instructions = 04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe
                            (112 bytes = 96-byte ciphertext + 16-byte tag)
-encrypted_next_hop       = 8734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e30179700000000000000000000000000000000
+encrypted_next_hop       = 04d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe00000000000000000000000000000000
                            (128 bytes — the on-wire field of §2.7.3: ciphertext,
                            tag and 16 zero padding bytes)
 
 corrected_ct_payload[0..24] XOR corrected_ct_instructions[0..24]
-                        = d2edd5a4398784977e62ac4d12210c8be5141c41c4218204
+                        = c95c445278e3b9c1eb581345389467e0d0e93b3f9ec3afd7
 destination layer[0..24] XOR instructions plaintext[0..24]
-                        = 73879d8306aa7f2eb06b4d31dc8e4cd3d07d8afec8045ab4
+                        = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
 ```
 
 The two values are **different**: the keystreams are not shared.
@@ -14307,7 +14308,7 @@ ciphertext **and** tag — preceded by its 4-byte `payload_blob_length`; and the
 > it under the full preimage); the **enumeration** was not, and the note claimed it was.
 
 ```text
-hop_mac = 251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9
+hop_mac = 06fcee9d1044b1047e645437ee92a3135e9f0141387c427a293f01bcf0c79259
 ```
 
 **Legacy construction (v1.1.0) — one nonce for both plaintexts.** The legacy derivation is
@@ -14316,16 +14317,16 @@ pinned here so that the negative half is executable:
 ```text
 legacy_nonce = HKDF-BLAKE3(salt="ocrypt:nonce:v1", ikm=session_key,
                             info="ocrypt:nonce:v1" || hop_index(u16 BE), length=12)
-             = c3800cc71fd8e421dc3276cd
-legacy_ct_payload     = 7b52a5559d95937715cdba5a7f5cc335129c9b2afa2e7bb78cc72ff28cd753acae122d87d55c8e89f6eaa42f3d0090d310e3c01f54f518f3623fcc5b9df6864614ec123cc8fa755982598b1c767d0a8a29fd88f4406d5000574cf1fe111d8c4eeb34355e6bc62ced6cb3b5f64e93e49f91b13c3e6106c5bd6b13fc4a3726dad8c904aec091fce8f249312fefac16d28f43e3531c2ef3a66b76cabc2c1b6494f73919c77078a27873fefbed54895403e8c171de004f6c07beda083737
-                        (188 bytes; empty AAD)
-legacy_ct_instructions = 08d538d69b3fec59a5a6f76ba3d28fe6c2e111d4322a2103725037683d1359af2bf5515843830537daf03d8845470aafb17218f669b88e9f0fdb925376e5fd91f2e5184213e266f43b3b071ac40b1af4452eaa64939547f91e8c73a4cd4edc18a75b2ecf8df000278fcacf831d57c066
+             = cd30c41537da5fba4a9cc526
+legacy_ct_payload     = 2fdade26fde0f1e9e91e05a2e96ef985de2d22ff86493de474efa2430617c2c08f8606785809bb68776dc1d584c4b769556440ef9e0e29dba67904c4dfb28a523824c01afeb42421774c80d5b3a60ec109e9a8418a45b54f822e3963f7018c0e5d06f739cbd83d6158eff1d054f55d74a7047958ef988f378906aa855209a0c6b76f167905055f6ce4fd06c7724040fd99d97fba6b758bc369bdc98e51b09a47df842dc0890f70a5bf3edb26ae86a9c7d92735c85df4798fc35ba70e
+                        (360 bytes; empty AAD)
+legacy_ct_instructions = 79b41d8fa0472c0897ce2cf6fcfe37f08e5f1e611fe1a83295abf1e95322b991137e4005a1e35f7ee663ccdc7ef2912fe9d17ed1dd3cc7e185bce3020c7d0a1f85bd4afac1285f97441bb754c3c8b5b0b381a65c3f9efbb4bce35b395d171183fdff5ad506411796eef1e8550fab6553
                         (112 bytes; empty AAD)
 
 legacy_ct_payload[0..24] XOR legacy_ct_instructions[0..24]
-                      = 73879d8306aa7f2eb06b4d31dc8e4cd3d07d8afec8045ab4
+                      = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
 destination layer[0..24] XOR instructions plaintext[0..24]
-                      = 73879d8306aa7f2eb06b4d31dc8e4cd3d07d8afec8045ab4
+                      = d4f8d78a2a194e37ed38ec91dd08e0b5e37de73677f85ecd
 ```
 
 The two values are **equal**: the legacy construction leaks the XOR of the two plaintexts to
@@ -14396,20 +14397,20 @@ different replay key from the published one.)
 The outer header of the common route, serialized as §2.7.1 prescribes:
 
 ```text
-outer_header = 97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3bd06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815010500034859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605000000000000000000000000000000000000000000000000000000000000000000000000000000000
+outer_header = ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13cd6b903ccb77e80aa776172d67a45168bfded968b44be9b838b918c6eb3a5bd850106000376960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b54000000000000000000000000000000000000000000000000000000000000000007c8f542e61aa6b4
 ```
 
 which decodes as:
 
 ```text
-97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a   route_id
-7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b   message_id
-d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e0815   layered_route_root
-0105                                   protocol_version = 0x0105 (v1.4.2 onward)
+ce0a66f379a0560dff1a33b64604d005cee03289daf16834801d2a2b7db0e51d   route_id
+270596c45ffd06f00252850ec2f358d6fa1be673e78cef933858ea927a5ac13c   message_id
+d6b903ccb77e80aa776172d67a45168bfded968b44be9b838b918c6eb3a5bd85   layered_route_root
+0106                                   protocol_version = 0x0106 (F19, v1.101.0 onward)
 0003                                   hop_count = 3
-4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605   dest_ephemeral_public
+76960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b54   dest_ephemeral_public
 0000000000000000000000000000000000000000000000000000000000000000   route_nonce — **always zero on the wire** (v1.99.0)
-0000000000000000                       freshness_witness = 0 (the per-route counter)
+07c8f542e61aa6b4                       freshness_witness = 0 (the per-route counter)
 ```
 
 **The `route_nonce` slot is zero on the wire, as of v1.99.0.** The source still
@@ -14472,40 +14473,40 @@ The serialized hop record of §2.7.2 for hop 0 of the common route, using the
 record is 354 bytes: 2 + 32 + 32 + 32 + 96 + 128 + 32:
 
 ```text
-hop_record_0 = 00000202020202020202020202020202020202020202020202020202020202020202140287a8396a4e33527cab2d641b0d008c3364958af90977159c97287425337b79ccc232c2ea66e3da557e464d603076135d6b7644ba223db151ef242483497e4af57d87dd9855537630dd4cac99a347bf7ae844bdf950b3acb5bc516d422bfd37c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b00000000000000000000000000000000000000000000000000000000000000008d78f58e7b5c1eec893ba48edea69a0b540e806bddf519a38391ebdfe62283541ff5680e9599e0e95e5546f1c3d72940dc28162d9d13aa8440eec7406ffdda2d5290c95b91d5b0e3ea75eee09aac0a0a48269506ade3f5ef2187cd449fc0e523cb05a41f5d2b7b4b72f102c2ccde949a000000000000000000000000000000008713ef3ae53832952a03612417825505bc1d5a2884c9aea5063ef9997a95693f
+hop_record_0 = 00000202020202020202020202020202020202020202020202020202020202020202140287a8396a4e33527cab2d641b0d008c3364958af90977159c97287425337b76960fe680808bc585c4b8ab63f86d82d8ff64aa15164a5e478f5b37926a1b544af57d87dd9855537630dd4cac99a347bf7ae844bdf950b3acb5bc516d422bfd37c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b000000000000000000000000000000000000000000000000000000000000000047bd4840533a8f00fee2ac1241c392fcf87a4387db83ecdb76573a7ef112a82a0a4f60986b471cd51638e179a116e48f2eea19d89f48ecfc180b06244562e6faf4e77cb178d950a50e2cd99dba11354d41745560fcad11246b25dad3a2918b3c4391948e9a089d8511f108d3527a9f7f00000000000000000000000000000000ae39602f0c79c67fd165f0be25179ae1be602dc2ee1b7be84ac7d0d3d55d9c0a
 ```
 
 The `hop_mac` in that record is
 
 ```text
-hop_mac = 8713ef3ae53832952a03612417825505bc1d5a2884c9aea5063ef9997a95693f
+hop_mac = ae39602f0c79c67fd165f0be25179ae1be602dc2ee1b7be84ac7d0d3d55d9c0a
 ```
 
 and it is computed over the preimage of §3.1 step 2k, whose last two fields are **hop 0's
-payload blob as received** (928 bytes: the AEAD ciphertext of
-`record[1] || blob[1]` followed by its 16-byte tag) and the 128-byte `encrypted_next_hop`
+payload blob as received** (1444 bytes: the AEAD ciphertext of
+`next_header || record[1] || blob[1]` followed by its 16-byte tag) and the 128-byte `encrypted_next_hop`
 field. The blob is:
 
 ```text
-blob_0 = 619d82856bb4b5e79200b5ee3151f8dcd80ab15b395c11b4bcbd5fa773e45a91e999f7c0027ffac760f35ced8ba5e5bc565b84b89634d30728bcf6e22862c9d0f0537244ea8f1c99cbfba09b9c4924e2468620e524c26a8239083cb56f209f8b91e9f693b83797d1a0436797ea000f01a8ff953e0ce1642ee8966261014c2994e183c71b0c4e1771a8c6861bb42dfaae4d1090559978e9d8c498c76fbd3a84e4464df9b6defd9b18f037bce52f6ed88c13b1c5b14edcdd4ffc6b98588e0ba80c820cc92273083c68fe36fbafb3feb6a0213728ec679d201e510b9fa1c7a3bfaf26588d8be3e0f9f71dd2be305b802bf399a0d5aad9f0de0ddf1365bad3d7500ffba76b67f3c7daad63e484e36f230ba3623b6c53131114b8e6b331ecbb1f8c75e5f0a04d0ff1396df5c86693504016c6f13220ec1de240fcfaee212f31e3a458a06c27de94133f276967d2132eff34d468e4ad1f99e0e88159ace9331c9d32e2a2c08a55c6178637961104f3e5545a6e2bbfe499e810fde4d3c255169ef8f7edc4feceb23572adfb6eb9d2b1606f34e47fbe22139e5179c503b955e55d7083252af002da481defcfc17395fcc61075c618bc536d5d7a5c548c0ca2288603891aaaf150b0e5599af484d78b56fe6d4e691aaf78e332dacb4700b3e321326c74557eb17e12c39977aa73d40324dc89791433f457a569a25780a1bb595ea5cbb495794b9ff8b1f36c544aa9b2c474df9527c84bf49764584f1c562279d26e27679d7ae38d620aef279c6faa9e3e873e1b2c1ae0533be4d4c653fc9a350ad74a9e96d02eb0ebf003cdb8467dbfb0e850e98ec4fef5cb34d60ad4b45401941767d1abb0ead039a626c8d8fbc04d7fd6e5b39cf4d27e10b5cab6ba294fd73e149945dcfa95fe7f67ca2683a14e67660223a006cd1c26b7b9dcd819af78cf44037b5bbca86160c14103a2e8f922b5845c7c67d4a375cb3959b4e251d8c7429f98bea0e423559098f80b33bb8d1cb6c7e7440b2ccc21b47b25c12b27b06d4aaba3c9615789063f3616f8e0454073342ed3b1c49167356dc455f962e7a10960d585f76c8e3231f3cafbd87d0ba0c30378ae9e86892821c3d8143022d93a588a66ba11da8b86200d5e95027cec1a6a1868545928b46965dd79b568ee2fc2aeb7ef1d7b039a8498664e6bcfa07c64ca2484360b3c289e60540dd626f7f971a90e9fd2878f6fba99a63ea469cac11b32db505821e798a132c8be8a329c574fab5fbfaf9b5e896de619c71b52a170cccc3375851ed6d6848be62c57b7179c56d6942d7292b92b
+blob_0 = 1c8f56e03e9c1e2631c6563f2f65ddba1b227a6935e6ae901120ca7f986570f9a993f616c7331f9fa905ef693f05b0c20b5defbb19c5957c4b543000dcb27c90e8cc4b9a8ec05ef49cfd583c062b2aeef352cacda899688be39c6c6dde266dd19e337defcf7e2786998033f999a759264825813f6bc769b6581ebe1e2bdf116d2330278c2b8609762f388956ba6291ece075216df7738eae2864799dee199892b1a5c39196a876de16ca450fc48e8091ad1fefc45c53e944dcd70f2108ec2c662ed96b1a2e592fe25f37888e79bdf087f736d8820b888d62f0abda80330db17d32dd296d51f1299edf1220de22309cd502272416400cb763b763ba6e4186ff089b3fbe46093402c07df53920fbb96782a3325adbda756dac614791a1ae748358a28be20fb2f3b24ec6424940d8553e1c8131a77994d616bb103e434ce0b32c873e10384983243cb0e5c69872fc8f9bf9115616df5f185505ef41584cfd964427e9f1f2186d3ed12edf0bda0eb0f4922d3cfbe951dc4821cb00943b6922ee480106c137051326197cfc6e6acffe772fd88b7370396c4852600dcfb639525e116358f8c4c9e6da58aaecae424be04ffb315597870a186afb6112d12da8941fa86e9f9d479d7a1c114bc70e4ad18fc578e1534fe2b8cc40f91014bac3f82fd50425e4cc3139cea24d1ad638a84f757c9049fb415a74913b8ab964ec5e87c26257646663212804fb575621e2cb1784d64c9383a19db2fc2b511789ab00c96cc6f60f96d0b9355511dc93a14408af4dafbd7a43306d3dbbbcc49df806c76613cdaf0ce7c205c3d43914ad03002e370b9b0791b5eab7b3b5c6088776bc47682f39acf889b47e0a2ebbe3b90d35af9133ab561446659cb5960eee11eb5b2894702fc38ebdc3f5d2f80fa7b6a3f938104b20bda807972dda78f6baee2d59e07a81bd3cccad81c6fda2aa6e1f75be375459b385a95be2c331ecb092e64de47e5001e182dca625f9b7555c894a6179e27cd29522556b81cb08dc246cdc350c4367af0f9daf96766a1e5a855d3d439e2422ca5297a9d7e666348a0d430f31aaca85323b7e06fdf06d3cf4a27640ad452126b79eb5faaf051d420b645dcaa2c01d01d88142b9d6c43e8e436608cc74b822d43da77b519c4ab32e1e25eedc2ed18a00dd8bd8dbf0d2f62ffa5a76a19f69c9342a3b783b6466c06a2bf12ff95393af3098eeff9fd10c46a5d20da314ed4d3c2f8868496cc4e380a2d2498e575385539b14a9e313d08a32abc3ea7bd18af9b90861c61415165d53e502ff3001a818ffbaa43daeec2c3b656882ea090872850491360ba0dc312cb4bcba35a787ac7b0765ff6c0e3e860cdd6823cf2c6d7ea8d0582e7e660b5718be14634577cab949200e2ffe23f544d401d9b0e57f13964a21d7cdd6d7085ab00771e2c4959c55a765d53ca611f8ee64e0b4fbb18bd3872693ee1237f9fff8ea84bc5628fb9a8212cb517d73ad91089e2ed2a70c72f9981f7f9cb10c4f2b9ca534018e2b855cb79c25ed00e4e6f03574101bf2f9462292f4a5edf2225b7ce9f5b24d9c87b67744fb297c5771689e4a404ca67537d3eaeee3bd46e79f5f76afb94b0938a491e2e8015080384e96e94fdd9c9fce427aa9a96fa571c8d97620badc400493ed0058db1dae3504356022bac5b5a5c3288d93b457a057b74f196204037b89ec8d87c51df4faff3550c0ade5c08f889960355b76b77a98dc6f65d0f153eee4d9ed836675f6ea5799b506be80c75d1e7934af6ed330a4b013afbea8fe573a550f26f6236897588aef0790329c133cee9d7f7262ceb2b7a39210e6375556e55f72663581114bfd6bfe0c9abc489a8aa3afe9d22b4a5cf9e5c442996838fbca5bc65da29766ea4cfebe9ff2e0532fd17452e63c9c234edba193d05fe709a216b582adb402d79e58fb56f7ff0833148be28e55baada58373d4896c1037fdca1b41cd00c116d13c5c67a21923495f95af00d0504ea6e21b183d4eaea9aa0ad0d3b97a3640b718fa7053429c7e7430c3b9fa
 ```
 
 The blobs of the other hops, for completeness:
 
 ```text
-blob_1 = 86acda87f68a2d9f32b8e6bc8e656b6f2b59de8873242323d5ecd1816e7d3777b64eb8033c6e41d77e0b8ca22d6226184bd16fa5e9f2b2011251e6d1460dd3bea8113471c8b299c0ad43cfdf55e52710b2cc73ad9024d609807d57b72dd146f3e50c850c4137ecb33574b3ba413e703eed8b6388a3d4d4c19eb9c6ed194405b1eb6ca17116d59ea27a0f3ed0fe463042326bdc9e0761eebdc755adceea08571a104195d1a80798fbbc36391f6754b2b6edc16d81efc73df82d47a0e6bd976eda9c94986ef6adcc4da96ad5910fbf9f62f5b47aadf5fc31f50e87e2993006849e6f1b7e1bf445246e3033f292cb00fbd1d3cd32abe90b885e7273e8d6786e797eb736ee449d2b22edf31ec4df46570c3c8b31cc7ba419738498e52a13e19e9a2692e832d3fc58882283732e878d5599f05933e8edaecb4d680fbba60983de26adc8d0520567374be2292e6183ac74e8c3fc355153a8bcba48f3bdf7abc587f532a30ed46fa3a70b1ec4bc54034f6fb924c4dfa27621e226edc828ec936e67c32e5c269e6b5474b43fce975c3a4d36cc1d566bbf0879cf866faa69fbd01ef62b9c445d9e543e2625bb30dd40664fe20606207dc4026ea2baa3df9ecf26c959bfabcb20b674ecf59115de165548f6747fdbcfc104fddd6eff8bcaea6ca8e3ed2ae081a349a5a8859e6eae1afc90f08b0bee562487550270038fd051b239cf5731cf9fc19424546562d2704ef1ac7f4f31fa7e5369ac93ab8ae4a18e7b3613bee6864432e77f2d3c71c2506a0cb1ced6
-blob_2 = 55d91d2ac946d5eb37549012d29d4d0d8fb4efa170cfd286caa83210470f864372346710e9da80c042e0e6bf39f6a06057e7725c5d35460fff3046842de4fca99ef807af4e488a63e54b9fbf92012b97d4af4c7fa37a2ff925fe26a4c2a095e9f50c58e12b085436ae1083cc954ce138005be897e0580963e4f4b0030e4cb78eed7eabb35ce29baa354fca16de03558bc31f458801e14691af049bc8283c7de498fb12052965b3076c01574706627196a288c6511318594df7c480d1
+blob_1 = 7442bcbaa231e83237ec7b057c2e7911101974ff7b8c9a3901d0ebd0db865c2b0a4d9456e71a7e2c634e714b79acb51fafbb020f538d05f674da395d3e412a637ab0dd353f0c082b995be01d9949097e7fced017b59fc316fa9fdaaade832efca51d474b0e7b8341a0da547ccaf2dca5235b079e54987f389791ae126ea370892d600fcffdd2ee773f1265a88ee9c0e0822f9b6fd70b5b60f6fb731b1bb511649c6ba281ae539d94b4b742c375988e36ff02c81c633a509eb0fd8162c739f557c7086259208d08bebedcb214fbd9c7a5a820038d9104555a8eead67af79b13887e764d80b72262900948cb89fa4def40ed92e379effef44f5a0bd5caea3f445e8bc3ad69e29d7ae17ad1476d8df95ca42c02597c487d5616de9e4deb1c76a3580b2cd3531fb4faeb663d4065cacd5760d73f853cb13c924d4ec28e51cbaf2a4dda259883fbf881ce18900a524a9afc69f37e30a83c95b20b6b75f96006b49bf5308a98204bc4e7b875004de0947adafb7e909c738bc9db7678d4d6f6a7024f73ffa5bd8a0a2065d79e9db960262965607458ad2891c406f46958e78ab5899e1c7c566fefe77789a5b67d2be876d9bffdbcd54a8ff35254053ff9dadbfac617bc38066c78d7a35c3a804cdee385e72e5d7d59e6ad725fdd1519dd612c3d3f13b26a211ac577d42bc24defeb7bbd39de92c4a3d8dc51098c7e92b9e724371d5cdce0d929727d9539de763ace8fe19b509834c5228d7a5db1fd16024376e711b9dc9a5d628e0bb615e1cd4d86a3f09f8518fd6879df0ccd6064b418186624989fd6688f087cb3bf6e9dfbcbb0b8886a6b8b58623b5c4182b257b38d69d524f3639803e739119d8b50135a5d9cdfff800860c32a5a70eddf4c156b49d69fa8892c469611db9e0aaa1c0bf1463905e7c2e94842ae20a1efa7fe3f1d7c8b0c4cb42c6e4695501a7f6e484295278902600620c27336cba56ea3282b692380b1101e9d3ce15cd726c597344607eec4c3cfeee1a5786859916054dc2b41e7e7451933491b0207d64a7aaad140d8bb81a97c8bd152c1d8d9558838ac7d5ac8d9e1a295fd01bb4798f7b6a1c16678223adb65fcf0af96fa827684b8019b2c8fda8a67eda52a3ee5bbbe101a99c6829ee4fb2f88c3abb06daa62e453e486ca9b87fc5a23c1192f11bc297d692983c1448c08d30b2d7ae65d04a9fba13996052d2b354bfe0e0095549e2cd64ee1e42980516f51788c54e740f887bc57a4845f2b6bc1cf31bcd85f0ce3ec9db1
+blob_2 = cd8a39c17e54098b0d854c275e99d72c48d2a61cfc032ad65f64f56d582ffff488704785ca4d0b53b4036435f9979684d96cf316149b75d1c0b84d6c66869e6bf2ea71316f08e0593940d060696381d361105a1962b5ab66d39cf924e4c001c4e761b17051b369e22deb220a0f476e3d1df9cc0bc8f3f84c13b8c710351c9c0b1ccf358877ca6e0b2504f3d295f379f62c4892d4a76f6a801321e6d5c56b3fa9d33050b3c5142f62b4059ed911ba757a08e3c9b6ecc902d9b19631e75199253230b30be4f37e2797d02a2d4d67dc24a603640fa9b52ec27321817e58be3d639c41f8dbc822e70e1c6fe462cfb686ba980ebf76eb906fb0824f980ff05d956c7b80cf80644b8878eb9f96729651da39a19ac088e32e4ae5ef7b970039b049a036d633c743cbae55073a6c41f2c53252ff6a8d9972b7b817ea0b0e2f74cd9915c719c1659e72f64fbeeb9ea46d5e995803dfb95990294caf346f271ad8abcee8b014553bfc4913fb13
 ```
 
 and the other two hop records:
 
 ```text
-hop_record_1 = 000103030303030303030303030303030303030303030303030303030303030303030d80efa730f03253af3523e7017b9809b7cc66204865e8c24dbeca7b41a2b469a321a5eb8a19555ca59190cf2c7722c4cc3f68c5f64bcf777080916e500e035a644639272fe8577088f65101bd591d0b141456b88bd214f66783b826c1865f4437c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b000000000000000000000000000000000000000000000000000000000000000045a7ce82a5552d55ff145c6b3ed2fefa292e0e15a6f724d9e95a62c6255adf5952a7b31a0b01fb5bf55b4db2cf69c77fe8f1b3ec5339754ed0bcc56ad6f616efbf93d3f7436f7ba37ef9e8c9da2fd43027b0b3240650ec18eb3167cd2363b00bd7b8d77eaa20543211cb0084fd0b3bb500000000000000000000000000000000bc52f6dcb10c621a7ff234ca9afab8bbb3eba4d3f3d2baccdfc5fe06c3876a15
-hop_record_2 = 000204040404040404040404040404040404040404040404040404040404040404040f3255645fcfcfe2c8047294042837e8817eeb7895595cef449798fa73e5456b8365c8e1fe69ca35ce8cd4a5e7770e05880f6e25986610c630f0aeed60839b2d8abcc37c3ec4676a11c72145de33e3274a63ffb81f077e061e7fee20850c310cb3cfa7e2d74328960e13d5c539244f7d3612cd86fc881fbf1e2f533e2422829b00000000000000000000000000000000000000000000000000000000000000008734c88ef0c1517c49363c5fc0bc41866aa0f3e0b4ee5082ebabc710c3bcbc9050297e8535efb6c5d9d00284d29004df5d1959702eaa39da24380ebd257998e589fb32f1c54571fd6657d0600e4afa226028dc4add60df6638c09f90a40117bbda5ee599c415f75a20e857b86e30179700000000000000000000000000000000251acf1c8ddc56a03e04133e9a3499f53723ff98b48eb5fe151967f1273e6fa9
+hop_record_1 = 000103030303030303030303030303030303030303030303030303030303030303030d80efa730f03253af3523e7017b9809b7cc66204865e8c24dbeca7b41a2b4693000e2a7a368c566c17d84f84cc482b6394f8ef88cae9b2a829812ce7c81907e644639272fe8577088f65101bd591d0b141456b88bd214f66783b826c1865f4437c6e8489eaef607c085bea95f382093cef29f5bfb62d59a659d3c1e191fb32b0000000000000000000000000000000000000000000000000000000000000000a8b7943470122f00f302afd8f449d1e1fa2519bd3803f1b541ce9184dae711092851b13ea458276f7e63dde9cb124688ac14965ce3b5396a1c75b7ca1bb2abaea7f33c8180f64ea025d21dc615d20f86feb421917d63572b2f2f90a6ecafc8c92987ac7f112c681818fdb430dfbb32f8000000000000000000000000000000009ecefff97dd86e4f87df5f953b6066f5eace01fb030ec444cd4cb33b03b62e97
+hop_record_2 = 000204040404040404040404040404040404040404040404040404040404040404040f3255645fcfcfe2c8047294042837e8817eeb7895595cef449798fa73e5456b711921897048647a7bf027e5180371c539af17c9dcf15aff96e16984f8711b7c8abcc37c3ec4676a11c72145de33e3274a63ffb81f077e061e7fee20850c310cb3cfa7e2d74328960e13d5c539244f7d3612cd86fc881fbf1e2f533e2422829b000000000000000000000000000000000000000000000000000000000000000004d67d9306b7b04ae6dd5f62660db0cc983b9d2362c08501401ae1a8e3f1af9ec4f63d9f59fe8a51cb3a201c5031158ae947ffe3379ba1c78692723d4bacb8b84681950ed85626aad15284b8cf9f1280d4278ccae986bf414664a7a3236251a8d2466d05cd4e14fa5d286aab464ae5fe0000000000000000000000000000000006fcee9d1044b1047e645437ee92a3135e9f0141387c427a293f01bcf0c79259
 ```
 
 The whole envelope is `outer_header || hop_record_0 || blob_0`, which is
-**1454 bytes** — and `320 + 370 × 3 + 24 = 1454`, as §2.7.5 requires.
+**1970 bytes** — and `320 + 542 × 3 + 24 = 1970`, as §2.7.5 requires.
 
 ### Vector 10 — the destination descriptor and the destination layer
 
@@ -14514,9 +14515,9 @@ id, the message id, the destination's ephemeral public key and the layered route
 inside it, and **no** hop descriptor and **no** inclusion path do:
 
 ```text
-destination_descriptor = 97cc2f5f0fc7158b0a96b6838aa7c62fbe3bc2e0073775e9a08b39e33a23fa7a7effc1c1b1d9a6965420b547b0161347010707d419d5b8f26fcb29d94ecadc3b4859db240fcbf1c27020d3090dc10da40bf05e8d1d340694a36a4f9fcaf48605d06837a6d6e581892637de52329214e7a5c4a4a9c89d898f1cf98e76d10e08150000001800112233445566778899aabbccddeeff0102030405060708
+destination_descriptor = d1fdd28f2f1c4b32e83de994d80de5b0e678e23372fd5bc8a0698861a7480f084f8148eda9f5d8afc0227230e8a986c37a44c53f55098db1b2f17fbf7b23ac8333758a68298259548f8f61177794344d222e08b8fadec488232485201f6a560fd094e3ed4e7feb0f4b1d87325b4a75f687298c391337184063cd514669b994940000001800112233445566778899aabbccddeeff0102030405060708
                    (156 bytes = 132 + 24)
-destination_layer_ciphertext = 7682988603af7a2bb56e4834d98b49d6d5788ffbcd015fb1fb921d9fb4c10f0685e4af0c450c586dffc94a74ab9449af72420b3aee9e45bfbe378ddb38c0a80435da0a78d91a13adb9628c06b276107e6cd32290d3f817f949c0825adc535056cbcd804e7c136d83868177106baea3b8791599599e0f2a0d7f35337c1b2d9d1cbcae0dbc7411ea4482c61f11ae7cde8d90099552b8c4387e5a3453ef262b195bdac42efd98155c255f8555ff
+destination_layer_ciphertext = 536bc6ac58a2d8e47bd52c511095cb705577399b9cad90d3e44156af50307e549cfb95ae2a3937c542dddeda29e5f5956f66eded90e13de9f0163415001c539e6e4a8ae63d9e7bb633573781706ebb71ba680e1db5db4efb3ecd625aaa169d8d2a81bbba1834fade60f07ebfa0b00f940f65defe5186774a60940b705f01e852a3792ab6711750bb9a2d13e6177e9dfaf1cc0af9559779e87214aedac3239b133bcb39f4f983a2aaaef28b92
                    (172 bytes = 156 + 16)
 ```
 
@@ -15180,6 +15181,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.98.0 | 2026-12-06 | **The mark-poisoning CRITICAL is CLOSED, by removing the high-water mark.** Round 99 opened the defect in v1.94.0, v1.95.0 bounded it, and v1.96.0 corrected that bound's inverted cost arithmetic, its undefined first-envelope case and its unstated refusal side effects. **v1.98.0 removes the mark.** A relay MUST NOT keep any per-(route_id, hop_index) monotonic value derived from an envelope's freshness_witness, MUST NOT compare a witness against a remembered mark, and MUST NOT advance one on any path. Such a value is attacker-controlled state: hop_mac_preimage covers freshness_witness, but the MAC key derives from x25519_agree(relay_static_private, record.ephemeral_public_key) where ephemeral_public_key is cleartext and attacker-supplied, so an outsider holding the relay's published static public key derives the MAC key, mints a layer that verifies and opens under a victim's route id with a witness of their choosing, and one forged envelope at u64::MAX made every later legitimate witness a replay — killing the route at that relay for its epoch. **With no mark there is nothing to poison.** RelayReplayState::record now inserts the replay key and stops, and peel no longer consults a mark, so there is no step 6a. Replay protection is the replay cache alone, keyed by replay_key(route_id, message_id, hop_index) and checked before any decryption, which gives the relay no attacker-influenced per-route monotonic state. **Attribution, the original F16 remedy, was never achievable without breaking the property:** making the hop MAC authenticate a sender would mean the relay learns who sent, which is the onion's sender-anonymity property, and no per-route secret was available because any ECDH against the relay's published static key is attacker-derivable. **The mark was never load-bearing for security** — it rejected a stale witness under a new message id, which is an ordering and early-rejection property, and it provided the age-based eviction rule m >= e + ORR_REPLAY_WINDOW. Both go with it; replay-cache eviction is now insertion order, oldest first, which is the rule the destination's duplicate set already uses. **F16 is closed by removal rather than built, and no wire amendment or version byte is needed.** Verified by execution: a_minted_witness_cannot_poison_a_route records an envelope carrying freshness_witness = u64::MAX under a victim's route id and asserts no mark exists afterwards and that witnesses 0, 5 and u64::MAX - 1 all still open; the full octo-network suite passes with zero failures. The residual is item 13 — a captured genuine envelope replaying after cache eviction, needing both a capture and eviction pressure against a 65536-entry cache — which is tracked by F18. **This amendment changes no envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant. The wire version stays 0x0105.** |
 | 1.99.0 | 2026-12-06 | **The `route_nonce` mitigation named by F19 has landed, and Vector 7 is regenerated.** §Future Work F19 recorded that `route_nonce` is hop-invariant cleartext re-emitted byte-for-byte by every relay, that an adversary at a route's entry and at its exit therefore joins their two observations on it with **no timing analysis at all**, and that no code path reads it and no MAC covers it — so zeroing it on the wire is a **rule change with no wire change and no version byte**. **v1.99.0 implements it.** `OuterHeader::to_bytes` now writes the 32 bytes at offset 132 as zero, which is the single point every emitter passes through, so no constructor can leak a real nonce by forgetting. The source still draws a real per-route-instance nonce and still feeds it to the route id's preimage (§2.1) and to the cover-traffic disjointness check (§6.1); it simply never travels. **Vector 7 is regenerated** — every other byte of the 172-byte header is unchanged, and the route id, message id, layered route root, `dest_ephemeral_public` and witness still match their published values. This closes one of the two fields §Per-Hop Header Blinding left linkable; `dest_ephemeral_public` is per-message unique and is closed by F19, which remains specified and unbuilt. **Also corrected in this revision:** the sentence in Vector 7's prose that told a reader a peer checks the witness "against the relay's own high-water mark" described a mechanism v1.98.0 removed; a peer now checks the replay key against its replay cache. The wire stays `0x0105` |
 | 1.100.0 | 2026-12-07 | **The relay-side high-water mark is swept out of the normative body.** v1.98.0 removed the relay's per-`(route_id, hop_index)` high-water mark, and §10.2 states the rules that replaced it — a relay MUST NOT keep such a mark, MUST NOT compare a witness against a remembered one, and MUST NOT advance one on any path; the replay cache, keyed by `replay_key(route_id, message_id, hop_index)` and checked before any decryption, is the whole of replay protection. **Roughly forty sites elsewhere in the normative body still described the removed mark as a live mechanism**, so the document contradicted itself: §3.2 still carried **step 6a, FRESHNESS-WITNESS CHECK, as a numbered normative step**, and §10.1 still carried the bare MUST "The relay MUST maintain, per (`route_id`, `hop_index`), a high-water mark", which §10.2 inverts into a MUST NOT. A document that states a false model is itself the defect, so this revision corrects every one of those sites in place — §3.2's step 6 and step 15, §2.4's `ReplayDetected` and `HighWaterStateLost` doc comments, §2.7.1's outer-header table, §3.1, §3.4's bounds, §6.1's cover envelope, §10.1, §10.2, the §RFC-0008 execution class mapping, §Roles and Authorities, §Implicit Assumptions Audit A6, A7, A10 and A11, §Lifecycle Requirements, §Determinism Requirements, §Error Handling, §Operational Requirements, §Security Considerations, §Implementation Phases and §Key Files to Modify — so that an implementer reading any normative section sees the mechanism that exists. `HighWaterStateLost` is **retained** and stated to be unreachable by construction, not deleted. **`ORR_REPLAY_WINDOW` has no consumer rule left**: the mark's age-based eviction predicate `m >= e + ORR_REPLAY_WINDOW` went with the mark, so replay-cache eviction is insertion order, oldest first, and the value is unused for eviction. The **source-side** durable counter high-water mark is unaffected and is untouched. **No rule changes and the wire is unchanged: this is a consistency repair, not a protocol change.** No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0105`. |
+| 1.101.0 | 2026-12-07 | **F19 lands: the per-hop outer header is implemented, and the wire moves to `0x0106`.** §Per-Hop Outer Headers specified the mechanism and left it unbuilt; this revision records that it is built and republishes every vector it changes. `OrrTransportBridge::outgoing_wire_form` now emits `peeled.plaintext` alone, and the source places the next hop's own 172-byte outer header at the front of each inner plaintext layer, so a relay consumes its own header and forwards one addressed to the hop below it. **Every hop's key material is now derived from its own per-hop pair**: `route_id_i = BLAKE3-keyed(source_onion_secret, "ocrypt:onion:v2:hop_route_id" ‖ route_id ‖ hop_index_be)`, `message_id_i = message_id(source_onion_secret, route_id_i, counter)`, and the destination uses the same pair at `DESTINATION_HOP_INDEX`. The observer who sees `route_id_i` cannot compute `route_id_j`, which is what closes §What This Protocol Does Not Do item 12. `layered_route_root` carries `root_i = BLAKE3(root ‖ hop_index_be)` and §3.2 step 13 compares `per_hop_root(recomputed, hop_index)`. `freshness_witness` is per-hop via `hop_witness`. Relay hops carry their own ephemeral public in `dest_ephemeral_public`; only the destination's own value is meaningful, and the destination reads it from its own header. **`RELAY_PLAINTEXT_FLOOR` moves 518 to 690**; `EXIT_PLAINTEXT_FLOOR` is unchanged at 148. `max_envelope_len(h)` becomes `320 + 542*h + MAX_PAYLOAD`. **The envelope for the common route is 1970 bytes, not 1454** — `320 + 542 x 3 + 24`. **Vectors 2, 2b, 2c, 3, 4, 7, 9 and 10 are republished**: every hop's ephemeral key, shared secret, session key, nonces, MAC key and AAD are re-derived from the per-hop pair, the outer header carries `0x0106` and per-hop fields, the exit's payload plaintext is now the destination's header followed by the destination layer (344 bytes, so `corrected_ct_payload` is 360), `blob_0` is 1444 bytes, and the destination descriptor carries the destination's per-hop ids and root. **Two defects in this revision's own specification are corrected.** §Per-Hop Outer Headers stated the relay's inner plaintext as `next_outer_header (172) ‖ next_hop_record (370)`; `HOP_RECORD_LEN` is **354** and 370 was the record plus its 16-byte tag, so the published arithmetic did not describe the wire. The 690 floor and the 518-to-690 move were computed from the correct 354 and are unaffected. **Second:** the conformance suite carried five vectors — 2, 2b, 2c, 3 and 10 — that still derived key material from the **canonical** `(route_id, message_id)`. They passed, because the derivation functions are pure and still return those values, while no hop's bytes were produced from those inputs any more: a gate that cannot fail is not a gate, in a file whose own header claims to be the proof that the implementation is the specification. They are re-pointed at the per-hop pair and their constants republished. **§2.7.1, §2.7.6, §Future Work and §Compatibility move together**, as §Per-Hop Outer Headers required: the outer-header table's fields are per-hop, the version gate speaks `0x0106`, F19 is built, and this is a wire incompatibility. The wire version is `0x0106`. |
 
 ## Related RFCs
 
@@ -15600,7 +15602,7 @@ Under this amendment the relay emits `peeled.plaintext` alone, and the inner
 plaintext for a relay hop becomes:
 
 ```text
-next_outer_header (172) ‖ next_hop_record (370) ‖ next_payload_blob
+next_outer_header (172) ‖ next_hop_record (354) ‖ next_payload_blob
 ```
 
 The relay's own header is **consumed and never forwarded**. §3.2 step 16 changes
@@ -15703,3 +15705,39 @@ core privacy property does not depend on closing item 12; closing item 12 remove
 the cheapest attack against a **colluding pair**. This section is worth doing
 because it is cheap and because "cheapest attack in the protocol" is a real
 ranking, not because the stated property is broken.
+
+## F19 lands in v1.101.0 — the amendments that move with it
+
+§Per-Hop Outer Headers recorded that §2.7.1, §2.7.6, §Future Work and §Compatibility
+**must be updated together when it lands**. This section is that update, and it is
+normative.
+
+### §2.7.1 — the outer header's fields are per-hop
+
+Every field of the 172-byte outer header except `hop_count` and `protocol_version`
+is now **per-hop**, as §Per-Hop Outer Headers specifies: `route_id`, `message_id`,
+`dest_ephemeral_public`, `route_nonce` (already zero on the wire since v1.99.0),
+`freshness_witness` and `layered_route_root`. A reader of §2.7.1's table MUST read
+each of those rows as describing the value **for the hop that header is addressed
+to**, not a route-wide constant. The header is still 172 bytes and no field moves,
+widens or narrows.
+
+### §2.7.6 — the version gate speaks `0x0106`
+
+`PROTOCOL_VERSION` is `0x0106`. A peer MUST reject `0x0105` at the version gate,
+before parsing anything else. The move is required rather than cosmetic: a `0x0105`
+relay would use `route_id_0` for every derivation and every hop MAC would fail
+silently rather than refuse.
+
+### §Future Work — F19 is built
+
+F19 is no longer specified-and-unbuilt. What remains open is unchanged: mark
+poisoning is narrowed to same-hop, and §What This Protocol Does Not Do item 13 is
+untouched by this revision.
+
+### §Compatibility — a wire incompatibility
+
+`v1.101.0` breaks the wire. `0x0105` and `0x0106` peers do not interoperate, and
+the tree is pre-production, so the old shape is deleted rather than dual-written.
+The kind is the version: there is no window and no rollback analysis for a fleet
+that does not exist.

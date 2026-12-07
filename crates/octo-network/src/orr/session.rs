@@ -59,6 +59,10 @@ pub const LABEL_HOP_LEAF: &str = "ocrypt:onion:v2:hop_leaf";
 pub const LABEL_REPLAY: &str = "ocrypt:onion:v2:replay";
 /// The message id's prefixed-hash label.
 pub const LABEL_MESSAGE_ID: &str = "ocrypt:onion:v2:message_id";
+/// The per-hop route id's prefixed-hash label (F19).
+pub const LABEL_HOP_ROUTE_ID: &str = "ocrypt:onion:v2:hop_route_id";
+/// The per-hop freshness witness's prefixed-hash label (F19).
+pub const LABEL_HOP_WITNESS: &str = "ocrypt:onion:v2:hop_witness";
 /// The cover domain key's prefixed-hash label.
 pub const LABEL_COVER_DOMAIN: &str = "ocrypt:onion:v2:cover_domain";
 /// The AEAD AAD's prefix.
@@ -356,6 +360,76 @@ pub fn replay_key(route_id: &[u8; 32], message_id: &[u8; 32], hop_index: u16) ->
     hasher.update(message_id);
     hasher.update(&hop_index.to_be_bytes());
     *hasher.finalize().as_bytes()
+}
+
+/// The **per-hop** route id (RFC-0858 §Per-Hop Outer Headers, F19):
+///
+/// ```text
+/// route_id_i = BLAKE3-keyed(source_onion_secret,
+///                           "ocrypt:onion:v2:hop_route_id" || route_id || hop_index)
+/// ```
+///
+/// Before F19 every hop's header carried the **same** `route_id`, which is what
+/// let an adversary at a route's entry and at its exit join their two
+/// observations with no timing analysis at all — §What This Protocol Does Not
+/// Do item 12, the cheapest attack in the protocol. This derives a distinct id
+/// per hop.
+///
+/// It is a **keyed** digest, so an observer who sees `route_id_i` cannot
+/// compute `route_id_j` and cannot link the two. The source is the only party
+/// that derives these: a relay and the destination read their own id from the
+/// header they received, and every derivation they perform already takes its
+/// `route_id` from that header, so no relay-side change is required.
+///
+/// The canonical `route_id` this is derived from stays the source-side route
+/// identity: it is what `OnionRoute` carries, what `route_commitment` binds,
+/// and what the cover-traffic disjointness check uses.
+pub fn hop_route_id(
+    source_onion_secret: &[u8; 32],
+    route_id: &[u8; 32],
+    hop_index: u16,
+) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new_keyed(source_onion_secret);
+    hasher.update(LABEL_HOP_ROUTE_ID.as_bytes());
+    hasher.update(route_id);
+    hasher.update(&hop_index.to_be_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+/// The **per-hop** freshness witness (RFC-0858 §Per-Hop Outer Headers, F19):
+///
+/// ```text
+/// witness_i = BLAKE3-keyed(source_onion_secret,
+///                          "ocrypt:onion:v2:hop_witness"
+///                          || route_id_i || counter || hop_index)[0..8]
+/// ```
+///
+/// The witness has to differ per hop for the same reason the route id does: a
+/// hop-invariant witness is a 64-bit constant an entry+exit adversary joins
+/// with no timing analysis, so leaving it shared would have left item 12 half
+/// open while claiming to close it.
+///
+/// It is keyed for the same reason. Since v1.98.0 removed the high-water mark,
+/// a relay does **nothing** with the witness beyond binding it into the hop
+/// MAC, so deriving it rather than passing the counter through costs no
+/// security property — and the nonce-uniqueness argument of §10.1 does not
+/// depend on it, because that argument is carried by the per-hop `route_id_i`
+/// and `message_id_i` the nonce derivations actually take.
+pub fn hop_witness(
+    source_onion_secret: &[u8; 32],
+    hop_route_id: &[u8; 32],
+    counter: u64,
+    hop_index: u16,
+) -> u64 {
+    let mut hasher = blake3::Hasher::new_keyed(source_onion_secret);
+    hasher.update(LABEL_HOP_WITNESS.as_bytes());
+    hasher.update(hop_route_id);
+    hasher.update(&counter.to_be_bytes());
+    hasher.update(&hop_index.to_be_bytes());
+    let digest = hasher.finalize();
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&digest.as_bytes()[0..8]);
+    u64::from_be_bytes(bytes)
 }
 
 /// The transport vector root: the unkeyed digest over the vector's five
@@ -1109,7 +1183,8 @@ mod replay_tests {
         }
         // The last pair is still held, and is in both.
         let mut last = [0u8; 32];
-        last[0..8].copy_from_slice(&((MAX_DUPLICATE_SET_ENTRIES + overflow - 1) as u64).to_be_bytes());
+        last[0..8]
+            .copy_from_slice(&((MAX_DUPLICATE_SET_ENTRIES + overflow - 1) as u64).to_be_bytes());
         assert!(set.contains(&route(9), &last));
         assert!(set.entries.contains(&(route(9), last)));
     }

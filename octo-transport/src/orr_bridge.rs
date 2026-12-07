@@ -44,19 +44,28 @@ impl OrrTransportBridge {
 
     /// The bytes a relay forwards after peeling one layer.
     ///
-    /// §3.2 step 16 gives the two outgoing wire forms: a relay forwards
-    /// `outer_header || next record || next blob`, and an exit forwards
-    /// `outer_header || destination layer`. Both are the outer header
-    /// followed by the decrypted inner layer, so the forwarded bytes are
-    /// `header || plaintext` in either case.
+    /// **F19 reversed this.** Before RFC-0858's §Per-Hop Outer Headers this
+    /// built `peeled.header.to_bytes() ‖ peeled.plaintext` — the relay
+    /// re-emitted **its own** outer header. That is precisely what made every
+    /// header field hop-invariant, and therefore what let an adversary at a
+    /// route's entry and at its exit join their two observations with no
+    /// timing analysis at all: `route_id`, `message_id`,
+    /// `dest_ephemeral_public`, `freshness_witness` and `layered_route_root`
+    /// were the same 32-byte constants at both ends. §What This Protocol Does
+    /// Not Do item 12, the cheapest attack in the protocol.
     ///
-    /// Forwarding the plaintext alone would strip the 172-byte outer header,
-    /// and the next hop could not parse the envelope it received.
+    /// The relay now emits the decrypted inner layer **verbatim**. That layer
+    /// already begins with the next hop's own outer header, which the source
+    /// placed there, so the next hop parses a header addressed to it rather
+    /// than one addressed to the relay that forwarded it. The relay's own
+    /// header is consumed and never forwarded.
+    ///
+    /// This **removes** a step from the forwarding path rather than adding
+    /// one: there is no header substitution to perform, no derivation the
+    /// relay must make, and nothing to fit into the instruction block's 26
+    /// reserved bytes.
     pub fn outgoing_wire_form(peeled: &PeeledLayer) -> Vec<u8> {
-        let mut wire = Vec::with_capacity(types::OUTER_HEADER_LEN + peeled.plaintext.len());
-        wire.extend_from_slice(&peeled.header.to_bytes());
-        wire.extend_from_slice(&peeled.plaintext);
-        wire
+        peeled.plaintext.clone()
     }
 
     /// The ceiling the carrier of `transport_type` places on the onion's own
@@ -323,10 +332,16 @@ mod tests {
         assert_eq!(sender.payloads.lock().unwrap().len(), 1);
     }
 
-    /// The forwarded bytes must be the outer header followed by the inner
-    /// layer: §3.2 step 16's `outer_header || next record || next blob`.
+    /// F19: the relay forwards its decrypted inner layer **verbatim**. That
+    /// layer already begins with the next hop's own outer header, which the
+    /// source placed there, so the next hop parses a header addressed to it.
+    ///
+    /// The relay's own header is consumed and never re-emitted: re-emitting
+    /// it is precisely what made every header field hop-invariant before F19,
+    /// and therefore what let an entry+exit adversary join two observations
+    /// with no timing analysis at all.
     #[tokio::test]
-    async fn forward_hop_sends_the_outer_header_with_the_inner_layer() {
+    async fn forward_hop_sends_the_inner_layer_verbatim() {
         let sender = Arc::new(MockSender::new("webhook", true, Some(WEBHOOK)));
         let bridge = make_bridge(vec![sender.clone() as Arc<dyn NetworkSender>]);
         let peeled = PeeledLayer {
@@ -336,15 +351,16 @@ mod tests {
         bridge.forward_hop(&peeled, &[0xAB; 32]).await.unwrap();
 
         let sent = sender.payloads.lock().unwrap()[0].clone();
-        assert_eq!(sent.len(), types::OUTER_HEADER_LEN + 4);
-        assert_eq!(&sent[..types::OUTER_HEADER_LEN], &peeled.header.to_bytes());
-        assert_eq!(&sent[types::OUTER_HEADER_LEN..], &[0xDE, 0xAD, 0xBE, 0xEF]);
+        assert_eq!(sent, vec![0xDE, 0xAD, 0xBE, 0xEF]);
+        // The relay's own header must not be prepended.
+        assert!(!sent.starts_with(&peeled.header.to_bytes()));
     }
 
-    /// The wire form is the same for the exit hop: `outer_header ||
-    /// destination layer`.
+    /// The wire form is the same at the exit: the destination's own outer
+    /// header followed by the still-sealed destination layer. Both are
+    /// already inside the layer the exit decrypted, so the exit adds nothing.
     #[tokio::test]
-    async fn forward_hop_at_the_exit_sends_the_outer_header_with_the_destination_layer() {
+    async fn forward_hop_at_the_exit_sends_the_destination_layer_verbatim() {
         let sender = Arc::new(MockSender::new("webhook", true, Some(WEBHOOK)));
         let bridge = make_bridge(vec![sender.clone() as Arc<dyn NetworkSender>]);
         let peeled = PeeledLayer {
@@ -355,8 +371,8 @@ mod tests {
         bridge.forward_hop(&peeled, &[0xAB; 32]).await.unwrap();
 
         let sent = sender.payloads.lock().unwrap()[0].clone();
-        assert_eq!(sent.len(), types::OUTER_HEADER_LEN + 1);
-        assert_eq!(&sent[..types::OUTER_HEADER_LEN], &peeled.header.to_bytes());
+        assert_eq!(sent, vec![0x01]);
+        assert!(!sent.starts_with(&peeled.header.to_bytes()));
     }
 
     /// An envelope the named carrier cannot carry is refused, not sent.

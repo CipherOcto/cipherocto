@@ -7792,6 +7792,7 @@ dependencies = [
  "ed25519-dalek",
  "octo-algo-ed25519",
  "octo-ident",
+ "octo-scope",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -8011,6 +8012,7 @@ dependencies = [
  "octo-ident-storage",
  "octo-protocol",
  "octo-reputation",
+ "octo-scope",
  "octo-storage-core",
  "octo-sync",
  "parking_lot 0.12.5",
@@ -8230,6 +8232,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "octo-scope"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "borsh",
+]
+
+[[package]]
 name = "octo-settlement"
 version = "0.1.0"
 dependencies = [
@@ -8288,6 +8298,7 @@ dependencies = [
  "octo-coordinator-types",
  "octo-ident",
  "octo-protocol",
+ "octo-scope",
  "octo-sync",
  "parking_lot 0.12.5",
  "proptest",

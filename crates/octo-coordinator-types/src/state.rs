@@ -199,7 +199,7 @@ pub struct ElectionTally {
     /// The mission path constructs `ScopeId::new(ScopeKind::MISSION, mission_id)`,
     /// which is lossless: a mission id identifies its own scope. The
     /// role-agnostic paths carry the scope they were given.
-    pub scope: crate::candidacy::ScopeId,
+    pub scope: octo_scope::ScopeId,
     /// Epoch the election opened.
     pub election_epoch: u64,
     /// Epoch the election closed (quorum reached or timeout).

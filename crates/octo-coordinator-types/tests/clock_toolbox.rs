@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use octo_coordinator_types::candidacy::{ScopeId, ScopeKind};
+use octo_scope::{ScopeId, ScopeKind};
 use octo_coordinator_types::clock::{
     BoundedLocalClock, ClockCapabilities, ClockError, ClockId, ClockRegistry, CounterClock,
     EpochReading, EpochSource, FixedClock, Provided, RealTimeRelation, Requirements, TimeBounds,

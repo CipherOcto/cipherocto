@@ -70,6 +70,9 @@ octo-protocol = { path = "../crates/octo-protocol" }
 # `WriterIdentity` to a `SeatBinding`. One-way: the core must never depend on
 # octo-sync, which is a leaf workspace that exists to break a cycle.
 octo-coordinator-types = { path = "../crates/octo-coordinator-types" }
+# The scope discriminator (Layer B), now its own crate — see
+# `crates/octo-scope/src/lib.rs`.
+octo-scope = { path = "../crates/octo-scope" }
 
 [dev-dependencies]
 # Property-based testing (RFC-0862 §Test Vectors)

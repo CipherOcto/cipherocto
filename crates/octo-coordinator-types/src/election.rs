@@ -36,7 +36,9 @@
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
-use crate::candidacy::{CandidateSet, ScopeId};
+use octo_scope::{ScopeId, ScopeKind};
+
+use crate::candidacy::CandidateSet;
 use crate::governance::{ElectionError, ElectionInput, GovernanceModelId, GovernanceRegistry};
 use crate::state::{CoordinatorId, ElectionBallot, ElectionTally, GenesisState};
 use crate::weighted::VoterWeight;
@@ -123,7 +125,7 @@ pub fn tie_break(candidates: &[CoordinatorId]) -> CoordinatorId {
 /// `scope` field records it rather than changing it.
 #[must_use]
 pub const fn mission_scope(mission_id: &[u8; 32]) -> ScopeId {
-    ScopeId::new(crate::candidacy::ScopeKind::MISSION, *mission_id)
+    ScopeId::new(ScopeKind::MISSION, *mission_id)
 }
 
 /// Fold a [`GenesisState`] into the canonical [`CoordinatorLifecycle`] for
@@ -298,7 +300,8 @@ impl WriterElectionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::candidacy::{CandidateRecord, ScopeKind};
+    use crate::candidacy::CandidateRecord;
+    use octo_scope::ScopeKind;
 
     fn ballot(voter: [u8; 32], candidate: [u8; 32], epoch: u64) -> ElectionBallot {
         ElectionBallot {

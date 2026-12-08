@@ -65,7 +65,7 @@ use std::sync::{Arc, RwLock};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
-use crate::candidacy::ScopeId;
+use octo_scope::ScopeId;
 
 /// Clock id — an open `u16` discriminator.
 ///

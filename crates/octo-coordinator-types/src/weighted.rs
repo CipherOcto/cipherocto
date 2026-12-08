@@ -46,7 +46,9 @@ use std::collections::BTreeMap;
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
-use crate::candidacy::{CandidateSet, ScopeId};
+use octo_scope::ScopeId;
+
+use crate::candidacy::CandidateSet;
 use crate::election::tie_break;
 use crate::state::{CoordinatorId, ElectionBallot, ElectionTally};
 

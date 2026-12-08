@@ -1,0 +1,28 @@
+[package]
+name = "octo-scope"
+version = "0.1.0"
+edition = "2021"
+description = "The scope discriminator (ScopeKind + ScopeId) as a Layer B substrate type. A scope is the unit that both the clock registry and the election substrate are keyed by, so it lives below both."
+license = "MIT OR Apache-2.0"
+authors = ["CipherOcto"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# Canonical encoding for the scope discriminator (RFC-0126 deterministic
+# canonical serialization). The scope appears inside signed records
+# (`CandidateRecord`, `SeatBinding`), so its encoding is part of what is
+# signed and must not drift between crates.
+borsh = { version = "=1.6.0", features = ["derive"] }
+# BLAKE3-256 for the scoped election id derivation (Layer A primitive,
+# years-stable). The domain separator below is the reason this derivation
+# cannot collide with the mission-scoped `compute_election_id`.
+blake3 = { version = "1.5" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+empty_line_after_doc_comments = "allow"
+doc_lazy_continuation = "allow"

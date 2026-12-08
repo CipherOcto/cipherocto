@@ -26,7 +26,7 @@
 //! the core has no dependency on this crate and must never acquire one.
 
 use octo_coordinator_types::binding::{BindingError, SeatBinding};
-use octo_coordinator_types::candidacy::{ScopeId, ScopeKind};
+use octo_scope::{ScopeId, ScopeKind};
 
 use super::ids::ShardKey;
 use super::state::WriterIdentity;

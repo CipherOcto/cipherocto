@@ -7,7 +7,8 @@
 //! would pass every count-only assertion, so the first vector below is
 //! deliberately one where counts and weights point at different candidates.
 
-use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
+use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet};
+use octo_scope::{ScopeId, ScopeKind};
 use octo_coordinator_types::governance::GovernanceModelId;
 use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
 use octo_coordinator_types::weighted::{
@@ -448,7 +449,7 @@ fn the_discriminant_is_outside_the_canonical_model_range() {
 /// could not be attributed to the seat it was elected for.
 #[test]
 fn a_tally_records_the_scope_it_was_elected_for() {
-    use octo_coordinator_types::candidacy::ScopeKind;
+    use octo_scope::ScopeKind;
     use octo_coordinator_types::election::mission_scope;
 
     let shard = scope();

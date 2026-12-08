@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
+use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet};
 use octo_coordinator_types::election::VoterEligibility;
 use octo_coordinator_types::governance::{
     ElectionError, ElectionInput, ElectionPolicy, GovernanceModelId, GovernanceRegistry,
@@ -14,6 +14,7 @@ use octo_coordinator_types::governance::{
 };
 use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
 use octo_coordinator_types::weighted::{VoterWeight, WeightedElectionError};
+use octo_scope::{ScopeId, ScopeKind};
 
 fn id(b: u8) -> [u8; 32] {
     [b; 32]

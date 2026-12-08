@@ -35,7 +35,9 @@
 //! hypothetical; it was never constructed, and it was the only thing coupling
 //! this module to the mission-specific election.
 
-use crate::candidacy::{CandidateSet, ScopeId};
+use octo_scope::ScopeId;
+
+use crate::candidacy::CandidateSet;
 use crate::state::{CoordinatorId, ElectionTally};
 
 /// The governance-model discriminant a root-authority tally carries.

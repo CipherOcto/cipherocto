@@ -16,13 +16,14 @@
 //! - **TV-EL-5** was a `CoordinatorError::ElectionTimeout`. A quorum failure is
 //!   now a weighted-tally refusal carrying its figures, not a timeout.
 
-use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
+use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet};
 use octo_coordinator_types::election::{mission_scope, tie_break, VoterEligibility};
 use octo_coordinator_types::governance::{
     ElectionError, ElectionInput, GovernanceModelId, GovernanceRegistry, StakeWeightedPolicy,
 };
 use octo_coordinator_types::state::ElectionBallot;
 use octo_coordinator_types::weighted::{VoterWeight, WeightedElectionError};
+use octo_scope::{ScopeId, ScopeKind};
 
 fn ballot(voter: [u8; 32], candidate: [u8; 32], epoch: u64) -> ElectionBallot {
     ElectionBallot {

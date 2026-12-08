@@ -77,11 +77,11 @@
 
 use std::sync::Arc;
 
-use octo_coordinator_types::candidacy::ScopeId;
 use octo_coordinator_types::clock::{
     ClockCapabilities, ClockError, ClockId, ClockRegistry, EpochReading, EpochSource, Provided,
     RealTimeRelation, Requirements, TimeBounds,
 };
+use octo_scope::ScopeId;
 
 /// The minimum epoch length RFC-0858 §Operational Requirements permits, in
 /// milliseconds: "at least **1 hour**".
@@ -680,10 +680,7 @@ mod tests {
     use octo_coordinator_types::clock::ClockRegistry;
 
     fn scope() -> ScopeId {
-        ScopeId::new(
-            octo_coordinator_types::candidacy::ScopeKind::MISSION,
-            [0x42; 32],
-        )
+        ScopeId::new(octo_scope::ScopeKind::MISSION, [0x42; 32])
     }
 
     fn agreeing(ms: u64) -> Arc<dyn Fn() -> Option<u64> + Send + Sync> {

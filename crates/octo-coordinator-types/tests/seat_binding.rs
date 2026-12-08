@@ -6,12 +6,13 @@
 //! elects *into* a binding rather than being one.
 
 use octo_coordinator_types::binding::{BindingError, SeatBinding};
-use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet, ScopeId, ScopeKind};
+use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet};
 use octo_coordinator_types::governance::GovernanceModelId;
 use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
 use octo_coordinator_types::weighted::{
     elect_weighted, VoterWeight, WeightedElectionError, REPUTATION_WEIGHTED_MODEL,
 };
+use octo_scope::{ScopeId, ScopeKind};
 
 /// The reputation-weighted model, as the id `elect_weighted` now takes.
 fn elect_w(

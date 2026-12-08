@@ -10,7 +10,7 @@
 //! solve it: it forces a wildcard arm at match sites, but **nobody outside the
 //! crate can register a model**.
 //!
-//! [`ScopeKind`](crate::candidacy::ScopeKind) already got this right — a `u16`
+//! [`ScopeKind`](octo_scope::ScopeKind) already got this right — a `u16`
 //! newtype with named constants and an extension namespace. This module applies
 //! the same discipline to governance, and separates the two things the enum
 //! conflated:
@@ -56,7 +56,9 @@ use std::sync::{Arc, RwLock};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
-use crate::candidacy::{CandidateSet, ScopeId};
+use octo_scope::ScopeId;
+
+use crate::candidacy::CandidateSet;
 use crate::state::{CoordinatorId, ElectionBallot, ElectionTally};
 use crate::weighted::{elect_weighted, VoterWeight, WeightedElectionError};
 

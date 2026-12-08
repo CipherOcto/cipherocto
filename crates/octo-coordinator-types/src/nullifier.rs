@@ -15,7 +15,7 @@
 //! [`ScopeId`] — the same open, extension-friendly identity that selects a
 //! clock and a governance policy — and a caller picks:
 //!
-//! - [`ScopeKind::DOMAIN`](crate::candidacy::ScopeKind::DOMAIN) — the epoch
+//! - [`ScopeKind::DOMAIN`](octo_scope::ScopeKind::DOMAIN) — the epoch
 //!   only has to be agreed inside one domain. `OnionDomain` already scopes
 //!   anonymity and is already the unit of governance policy, so this is the
 //!   smallest design that satisfies all four ORR uses.
@@ -53,7 +53,7 @@
 //!
 //! Layer B: a pure derivation. No I/O, no storage, no clock.
 
-use crate::candidacy::ScopeId;
+use octo_scope::ScopeId;
 
 /// Domain-separation label for the nullifier derivation.
 pub const NULLIFIER_LABEL: &[u8] = b"cipherocto/nullifier/v1";

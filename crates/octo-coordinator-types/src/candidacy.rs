@@ -21,99 +21,11 @@
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
+// The scope discriminator lives in its own Layer B crate: the clock registry
+// keys by scope and so does the election substrate, so neither may own it.
+use octo_scope::ScopeId;
+
 use crate::state::CoordinatorId;
-
-/// Scope kind discriminator. A `u16` newtype rather than a closed enum, per the
-/// extension-over-enumeration discipline: the canonical kinds are named
-/// constants and `0x0100..=0xFFFF` is the RFC-allocated extension namespace, so
-/// a new scope kind is an allocation rather than a central edit.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, BorshSerialize, BorshDeserialize,
-)]
-pub struct ScopeKind(pub u16);
-
-impl ScopeKind {
-    /// A mission overlay's coordinator scope.
-    pub const MISSION: ScopeKind = ScopeKind(0x0001);
-    /// A physical broadcast domain's coordinator scope.
-    pub const DOMAIN: ScopeKind = ScopeKind(0x0002);
-    /// A replicated shard's writer scope.
-    pub const SHARD: ScopeKind = ScopeKind(0x0003);
-    /// First allocated extension slot. `0x0100..=0xFFFF` is the extension
-    /// namespace; a value in `0x0004..=0x00FF` is reserved.
-    pub const FIRST_EXTENSION: u16 = 0x0100;
-
-    /// Whether this is one of the three canonical kinds.
-    #[must_use]
-    pub const fn is_canonical(self) -> bool {
-        self.0 >= 0x0001 && self.0 <= 0x0003
-    }
-
-    /// Whether this is in the extension namespace.
-    #[must_use]
-    pub const fn is_extension(self) -> bool {
-        self.0 >= Self::FIRST_EXTENSION
-    }
-
-    /// Whether this is in the reserved range — neither canonical nor extension.
-    #[must_use]
-    pub const fn is_reserved(self) -> bool {
-        !self.is_canonical() && !self.is_extension()
-    }
-}
-
-/// A scope: which kind of coordinator seat, and for which subject.
-///
-/// The subject key is opaque 32 bytes. For a shard it is a `ShardKey`, for a
-/// domain a domain binding hash, for a mission a mission id — the substrate
-/// does not interpret it, so a scope-specific layer keeps its own derivation.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, BorshSerialize, BorshDeserialize,
-)]
-pub struct ScopeId {
-    /// Which kind of seat.
-    pub kind: ScopeKind,
-    /// The subject the seat is over. Opaque to the substrate.
-    pub subject: [u8; 32],
-}
-
-impl ScopeId {
-    /// Construct a scope.
-    #[must_use]
-    pub const fn new(kind: ScopeKind, subject: [u8; 32]) -> Self {
-        Self { kind, subject }
-    }
-
-    /// The election identifier for this scope at an epoch.
-    ///
-    /// # Why this exists rather than `compute_election_id`
-    ///
-    /// [`crate::election::compute_election_id`] hashes the subject alone, because
-    /// RFC-0855p-b's election is mission-scoped and a mission id identifies its
-    /// own scope. A role-agnostic seat has no such luxury: a mission scope and a
-    /// shard scope may legitimately carry the same 32-byte subject, and hashing
-    /// the subject alone gives them the **same** election id. Two seats would
-    /// then share an identifier, and a tally persisted under it could not be
-    /// attributed to the seat it was elected for.
-    ///
-    /// So the kind is covered here, and it is covered in the same position as
-    /// [`CandidateRecord::signing_preimage`] covers it — the two derivations
-    /// agree on whether a scope kind is part of what identifies a scope.
-    ///
-    /// The preimage is domain-separated from `compute_election_id`, so a
-    /// mission-scoped id produced by this function cannot collide with one
-    /// produced by the RFC-0855p-b path for the same subject and epoch.
-    #[must_use]
-    pub fn election_id(&self, election_epoch: u64, nonce: u8) -> [u8; 32] {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(b"cipherocto/scoped-election-id/v1");
-        hasher.update(&self.kind.0.to_be_bytes());
-        hasher.update(&self.subject);
-        hasher.update(&election_epoch.to_be_bytes());
-        hasher.update(&[nonce]);
-        *hasher.finalize().as_bytes()
-    }
-}
 
 /// Why a candidacy was refused.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

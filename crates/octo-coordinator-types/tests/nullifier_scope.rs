@@ -5,8 +5,8 @@
 //! subject cannot collide — and the scope a nullifier is derived under must be
 //! the scope its epoch came from.
 
-use octo_coordinator_types::candidacy::{ScopeId, ScopeKind};
 use octo_coordinator_types::nullifier::{nullifier, nullifier_checked, NullifierError};
+use octo_scope::{ScopeId, ScopeKind};
 
 fn secret(b: u8) -> [u8; 32] {
     [b; 32]

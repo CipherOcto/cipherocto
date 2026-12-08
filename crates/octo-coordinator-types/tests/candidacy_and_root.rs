@@ -4,12 +4,11 @@
 //! convenience rather than a backdoor: the designator must be a bound
 //! candidate, and a root tally must be distinguishable from a voted one.
 
-use octo_coordinator_types::candidacy::{
-    CandidacyError, CandidateRecord, CandidateSet, ScopeId, ScopeKind,
-};
+use octo_coordinator_types::candidacy::{CandidacyError, CandidateRecord, CandidateSet};
 use octo_coordinator_types::root::{
     designate_unilaterally, RootAuthority, RootAuthorityError, ROOT_AUTHORITY_MODEL,
 };
+use octo_scope::{ScopeId, ScopeKind};
 
 fn candidate(byte: u8) -> [u8; 32] {
     [byte; 32]

@@ -43,8 +43,8 @@
 
 use borsh::{BorshDeserialize, BorshSerialize};
 
-use crate::candidacy::ScopeId;
 use crate::state::{CoordinatorId, ElectionTally};
+use octo_scope::ScopeId;
 
 /// Why a binding was refused, or two bindings could not be ranked.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

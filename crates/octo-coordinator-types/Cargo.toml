@@ -10,6 +10,10 @@ authors = ["CipherOcto"]
 crate-type = ["rlib"]
 
 [dependencies]
+# The scope discriminator (ScopeKind + ScopeId). Its own Layer B crate because
+# both the clock registry and the election substrate key by scope, so neither
+# may own it — see `crates/octo-scope/src/lib.rs`.
+octo-scope = { path = "../octo-scope" }
 # Ed25519 public key 32-byte wrapper (RFC-0009 identity substrate Layer A).
 ed25519-dalek = { version = "2.1", features = ["serde"] }
 # RFC-0009 AC#11: slash-proof adjudication verifies under the algorithm the

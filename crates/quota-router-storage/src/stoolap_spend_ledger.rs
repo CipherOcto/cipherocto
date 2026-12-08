@@ -42,13 +42,15 @@
 //!
 //! ## Clock injection (mission 0862-c2)
 //!
-//! `updated_at_unix_ms` is sourced from an injected [`crate::clock::Clock`]
-//! trait (default impl: `SystemClock`). Production deployments use
-//! `SystemClock`; tests pin a deterministic `FixedClock` to validate
-//! the column without time-mocking. Trait re-uses the
-//! RFC-0957-A1 §Algorithms `Clock` already exported from
-//! `crates/quota-router-storage/src/clock.rs` (mission 0957-c); this
-//! mission only rewires the spend-ledger call sites.
+//! `updated_at_unix_ms` is sourced from an injected
+//! [`WallClock`](octo_time::wall::WallClock) trait (default impl:
+//! `SystemClock`). Production deployments use `SystemClock`; tests pin a
+//! deterministic `FixedClock` to validate the column without time-mocking.
+//! The trait is the canonical one in `octo_time::wall`; this crate used to
+//! name a `crate::clock::Clock` that does not exist here and a
+//! `src/clock.rs` that never did, and it no longer re-exports the clock at
+//! all — consumers import `octo_time::wall` directly. This mission only
+//! rewires the spend-ledger call sites.
 //!
 //! ## Cross-process atomicity (mission 0862-c3)
 //!

@@ -119,8 +119,6 @@ rfcs/accepted/economics/0910-pricing-table-registry.md	1059: row has 6 cell(s), 
 rfcs/accepted/economics/0917-dual-mode-query-router.md	4473: row has 6 cell(s), the table has 4
 rfcs/accepted/economics/0917-dual-mode-query-router.md	4478: row has 8 cell(s), the table has 4
 rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md	4834: row has 8 cell(s), the table has 4
-rfcs/accepted/economics/0957-a1-holder-registry.md	733: row has 5 cell(s), the table has 4
-rfcs/accepted/economics/0957-a1-holder-registry.md	1308: row has 3 cell(s), the table has 4
 rfcs/accepted/economics/0957-capability-token-format.md	682: row has 9 cell(s), the table has 7
 rfcs/accepted/economics/0957-capability-token-format.md	689: row has 9 cell(s), the table has 7
 rfcs/accepted/economics/0957-capability-token-format.md	1136: row has 3 cell(s), the table has 6
@@ -171,7 +169,6 @@ rfcs/accepted/networking/0862-stoolap-data-sync.md	107: row has 8 cell(s), the t
 rfcs/accepted/networking/0862-stoolap-data-sync.md	201: row has 11 cell(s), the table has 5
 rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md	728: row has 9 cell(s), the table has 5
 rfcs/accepted/networking/0873-did-string-forms-and-migration.md	293: row has 2 cell(s), the table has 5
-rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md	1133: row has 4 cell(s), the table has 3
 rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md	1255: row has 3 cell(s), the table has 4
 rfcs/accepted/networking/0971-destination-node-role-consolidation.md	105: row has 5 cell(s), the table has 4
 rfcs/accepted/networking/0971-destination-node-role-consolidation.md	296: row has 8 cell(s), the table has 7
@@ -227,7 +224,6 @@ rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md	437: row has 
 rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md	452: row has 7 cell(s), the table has 5
 rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md	828: row has 7 cell(s), the table has 5
 rfcs/accepted/process/0012-audit-substrate.md	554: row has 5 cell(s), the table has 4
-rfcs/accepted/process/0013-governance-substrate.md	633: row has 5 cell(s), the table has 4
 rfcs/accepted/process/0014-settlement-substrate.md	521: row has 5 cell(s), the table has 3
 rfcs/accepted/process/0014-settlement-substrate.md	796: row has 5 cell(s), the table has 4
 rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md	948: row has 6 cell(s), the table has 4

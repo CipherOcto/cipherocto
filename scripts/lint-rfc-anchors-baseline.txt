@@ -335,7 +335,7 @@ output envelope: outputenvelope<t>	rfcs/accepted/process/0011-e-vault-operations
 output envelope: vaultbalanceoutput	rfcs/accepted/process/0011-e-vault-operations.md:339
 output envelope: vaultlistoutput	rfcs/accepted/process/0011-e-vault-operations.md:328
 output envelope: vaulttransferoutput	rfcs/accepted/process/0011-e-vault-operations.md:353
-overlay cryptography	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1290
+overlay cryptography	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1291
 overlay cryptography	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:42
 overlay cryptography (blake3	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:27
 pairing discipline (paired keep +	rfcs/accepted/process/0015-wallet-agent-operations.md:90
@@ -392,13 +392,13 @@ rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-even
 rfc-0962 §4	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1439
 role token economics	rfcs/accepted/process/0011-d-role-provisioning.md:1662
 role/authority egress module	rfcs/accepted/economics/0957-capability-token-format.md:1134
-roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1476
+roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1477
 roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:163
 roles /	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 roles marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:997
-roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1472
-roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1470
-roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1255
+roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1473
+roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1471
+roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1256
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:630
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:634
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:638

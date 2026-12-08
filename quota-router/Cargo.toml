@@ -27,3 +27,32 @@ proptest = "1"
 # dev-dependency so the tests can keep validating the 0870h acceptance
 # criteria against the new location.
 quota-router-core = { path = "../crates/quota-router-core" }
+
+# This package is a workspace of its own: the root manifest lists
+# `quota-router` under `exclude`, so **none of the root manifest's `[patch]`
+# tables apply here**. That is not a detail — the cipherocto stoolap fork
+# declares `octo-sync` as a git dep against `cipherocto/cipherocto@next`, and
+# without a patch this workspace resolves that git checkout *in addition to*
+# the local path crate it already gets through `quota-router-core`. Two copies
+# of `octo_sync::adapter::DatabaseSyncAdapter` are two distinct traits, and
+# `octo-storage-core` then fails to compile:
+#
+#   error[E0308]: mismatched types
+#     --> crates/octo-storage-core/src/database.rs:97:27
+#      |  expected trait `DatabaseSyncAdapter`,
+#      |         found trait `octo_sync::adapter::DatabaseSyncAdapter`
+#      = note: there are multiple different versions of crate `octo_sync`
+#
+# The three entries below mirror the root manifest's
+# `[patch."https://github.com/CipherOcto/cipherocto"]` table for the same
+# reasons, stated there at length: one copy of `octo-sync` and `octo-protocol`
+# (two copies of `octo-protocol` would mean two encodings, and the substrate
+# would refuse a genuine revocation in a way that looks exactly like a
+# forgery), and the local `octo-determin` path override.
+#
+# Keep this table in step with the root manifest's. A patch table that only
+# one of the two workspaces carries is how the duplicate came back.
+[patch."https://github.com/CipherOcto/cipherocto"]
+octo-sync = { path = "../octo-sync" }
+octo-protocol = { path = "../crates/octo-protocol" }
+octo-determin = { path = "../determin" }

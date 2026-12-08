@@ -1160,6 +1160,14 @@ name = "cipherocto-fs-perms"
 version = "0.1.0"
 
 [[package]]
+name = "cipherocto-hkdf-blake3"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "cipherocto-zkp-canonical"
 version = "0.1.0"
 dependencies = [
@@ -3278,9 +3286,10 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "octo-algo-ed25519",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-protocol",
+ "octo-time",
  "rand 0.9.4",
  "serde",
  "serde_bytes",
@@ -3298,6 +3307,8 @@ dependencies = [
  "ed25519-dalek",
  "octo-algo-ed25519",
  "octo-ident",
+ "octo-scope",
+ "octo-time",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -3334,22 +3345,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "octo-determin"
-version = "0.1.0"
-source = "git+https://github.com/CipherOcto/cipherocto?branch=next#743a4f22d9bc2df59806ac72771068798e7318e1"
-dependencies = [
- "blake3",
- "borsh",
- "hex",
- "num-bigint",
- "num-integer",
- "num-traits",
- "serde",
- "sha2",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "octo-governance-core"
 version = "0.1.0"
 dependencies = [
@@ -3366,11 +3361,28 @@ dependencies = [
  "blake3",
  "borsh",
  "bs58",
+ "cipherocto-hkdf-blake3",
  "hex",
- "octo-determin 0.1.0",
+ "octo-determin",
  "parking_lot",
  "serde",
  "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
+name = "octo-ident-storage"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "octo-cap-macaroon",
+ "octo-ident",
+ "octo-protocol",
+ "octo-storage-core",
+ "octo-time",
+ "quota-router-storage",
+ "thiserror 2.0.18",
+ "tracing",
  "uuid",
 ]
 
@@ -3382,6 +3394,7 @@ dependencies = [
  "bitflags",
  "blake3",
  "chacha20poly1305",
+ "cipherocto-hkdf-blake3",
  "ed25519-dalek",
  "futures",
  "hex",
@@ -3390,8 +3403,12 @@ dependencies = [
  "octo-coordinator-types",
  "octo-governance-core",
  "octo-ident",
+ "octo-ident-storage",
  "octo-reputation",
+ "octo-scope",
+ "octo-storage-core",
  "octo-sync",
+ "octo-time",
  "parking_lot",
  "rand 0.9.4",
  "serde",
@@ -3415,7 +3432,7 @@ dependencies = [
  "cipherocto-encoding",
  "hex",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-vault",
  "serde",
  "thiserror 2.0.18",
@@ -3433,7 +3450,9 @@ dependencies = [
  "ed25519-dalek",
  "hkdf",
  "octo-algo-ed25519",
+ "octo-determin",
  "octo-ident",
+ "octo-time",
  "parking_lot",
  "serde",
  "sha2",
@@ -3450,11 +3469,20 @@ dependencies = [
  "futures-lite",
  "hex",
  "octo-algo-ed25519",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
+ "octo-time",
  "serde",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "octo-scope"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "borsh",
 ]
 
 [[package]]
@@ -3482,6 +3510,7 @@ dependencies = [
 name = "octo-storage-core"
 version = "2.0.0"
 dependencies = [
+ "octo-sync",
  "stoolap",
  "thiserror 2.0.18",
 ]
@@ -3494,15 +3523,28 @@ dependencies = [
  "blake3",
  "borsh",
  "chacha20poly1305",
+ "cipherocto-hkdf-blake3",
  "crc32fast",
  "dashmap 5.5.3",
  "ed25519-dalek",
  "futures",
  "lz4_flex",
+ "octo-coordinator-types",
  "octo-ident",
+ "octo-protocol",
+ "octo-scope",
  "parking_lot",
  "rand 0.8.6",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "octo-time"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "octo-scope",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3531,7 +3573,7 @@ dependencies = [
  "hex",
  "octo-algo-ed25519",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-storage-core",
  "serde",
@@ -3559,9 +3601,10 @@ dependencies = [
  "octo-algo-ed25519",
  "octo-audit",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-policy",
+ "octo-time",
  "octo-transport",
  "quota-router-storage",
  "rand 0.9.4",
@@ -4227,12 +4270,13 @@ dependencies = [
  "octo-algo-ed25519",
  "octo-cap-macaroon",
  "octo-core",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-network",
  "octo-protocol",
  "octo-reputation",
  "octo-storage-core",
+ "octo-time",
  "octo-transport",
  "octo-wallet",
  "opentelemetry",
@@ -4300,9 +4344,10 @@ dependencies = [
  "fs2",
  "octo-algo-ed25519",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-storage-core",
+ "octo-time",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -5383,7 +5428,7 @@ dependencies = [
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#cb646e02b28ca5a7186deea1262b14569edea966"
+source = "git+https://github.com/CipherOcto/stoolap?rev=a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a#a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a"
 dependencies = [
  "ahash",
  "anyhow",
@@ -5407,7 +5452,9 @@ dependencies = [
  "lz4_flex",
  "memchr",
  "memmap2",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
+ "octo-protocol",
+ "octo-sync",
  "ordered-float",
  "parking_lot",
  "radsort",
@@ -5424,6 +5471,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "thiserror 2.0.18",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",

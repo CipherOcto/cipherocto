@@ -101,7 +101,7 @@ impl SeatBinding {
     /// # Errors
     /// [`BindingError::ZeroEpoch`] when `epoch` is zero.
     pub fn new(scope: ScopeId, holder: CoordinatorId, epoch: u64) -> Result<Self, BindingError> {
-        if epoch == 0 {
+        if octo_time::epoch::is_reserved_epoch(epoch) {
             return Err(BindingError::ZeroEpoch);
         }
         Ok(Self {

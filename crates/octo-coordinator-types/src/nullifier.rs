@@ -133,7 +133,7 @@ pub fn nullifier_checked(
             epoch_scope: *epoch_scope,
         });
     }
-    if epoch == 0 {
+    if octo_time::epoch::is_reserved_epoch(epoch) {
         return Err(NullifierError::ZeroEpoch);
     }
     Ok(nullifier(nullifier_scope, epoch, token_secret))

@@ -47,3 +47,8 @@
 /// [`clock::ClockRegistry`], and built-in sources that each declare honestly
 /// what they cannot do.
 pub mod clock;
+
+/// Epoch sources over agreed state, and the epoch-numbering rule the tree's
+/// epoch-consuming types require. The minimum epoch length is the **caller's**
+/// policy, not this crate's.
+pub mod epoch;

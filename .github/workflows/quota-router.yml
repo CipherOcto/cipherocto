@@ -44,6 +44,28 @@ jobs:
         working-directory: octo-transport
         run: cargo build
 
+      # octo-transport is a workspace-excluded leaf, so `lint.yml` and `ci.yml`
+      # never see it: their `cargo clippy` / `cargo test` run against the root
+      # workspace only. Until these three steps existed it was **built** here
+      # and nothing else — no test, no lint, no format check — while it
+      # implements the traits the node-path plan changes. A crate that nothing
+      # verifies is a crate that drifts.
+      #
+      # `--all` is deliberately absent from the fmt check. With `--all`, cargo
+      # fmt reaches the root workspace's path dependencies and reports diffs in
+      # files this job does not own, so the step failed on unrelated crates.
+      - name: Test octo-transport
+        working-directory: octo-transport
+        run: cargo test
+
+      - name: Clippy octo-transport
+        working-directory: octo-transport
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Format check octo-transport
+        working-directory: octo-transport
+        run: cargo fmt -- --check
+
       - name: Run tests
         working-directory: quota-router
         run: cargo test --verbose

@@ -10915,9 +10915,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "ef86cd5876211988985292b91c96a8f2d298df24e75989a43a3c73f2d4d8168b"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -12324,7 +12324,7 @@ dependencies = [
  "serde_with",
  "tdlib-rs-gen",
  "tdlib-rs-parser",
- "ureq 3.6.0",
+ "ureq 3.3.0",
  "zip 8.6.0",
 ]
 
@@ -13245,11 +13245,11 @@ dependencies = [
 
 [[package]]
 name = "ureq"
-version = "3.6.0"
+version = "3.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+checksum = "dea7109cdcd5864d4eeb1b58a1648dc9bf520360d7af16ec26d0a9354bafcfc0"
 dependencies = [
- "base64 0.23.1",
+ "base64 0.22.1",
  "flate2",
  "log",
  "percent-encoding",
@@ -13262,9 +13262,9 @@ dependencies = [
 
 [[package]]
 name = "ureq-proto"
-version = "0.7.2"
+version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
+checksum = "841583fc36089d7d59419568ae157f43a5a03a2e5a81ba87c77d1596ef46e922"
 dependencies = [
  "base64 0.23.1",
  "http",
@@ -14158,7 +14158,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "tokio",
- "ureq 3.6.0",
+ "ureq 3.3.0",
  "wacore",
 ]
 

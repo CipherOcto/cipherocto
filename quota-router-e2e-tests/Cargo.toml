@@ -25,6 +25,26 @@ async-trait = "0.1"
 bincode = "1"
 blake3 = "1.5"
 rand = "0.8"
+# **Not used by this crate's own code.** This is a graph constraint, and it
+# is here because this package's `Cargo.lock` is gitignored (`.gitignore:86`,
+# `**/Cargo.lock`) and therefore **untracked** — so CI resolves fresh rather
+# than from a committed set.
+#
+# `cairo-vm 3.2.0` calls `serde_json::Number::from_string_unchecked`, which is
+# an inherent `pub fn` in 1.0.149-1.0.154 and moved to the `NumberTestingExt`
+# trait in **1.0.157**. A fresh resolve picks the newest compatible 1.0.x, so
+# `cairo-vm` fails to compile with E0599 and this suite cannot be built at
+# all. That is exactly what the first run of `.github/workflows/quota-router-e2e.yml`
+# hit.
+#
+# The root workspace avoids this by tracking its lock; this package cannot, so
+# the constraint goes in the manifest where it survives a fresh resolve. The
+# same reasoning put the `borsh = "=1.6.0"` pin in `crates/zk-vendor/stwo-sys`
+# rather than in that crate's untracked lock.
+#
+# `serde_with` is deliberately NOT pinned here: it is absent from this graph,
+# and pinning a crate that is not present would be noise.
+serde_json = "=1.0.150"
 
 [dev-dependencies]
 hex = "0.4"

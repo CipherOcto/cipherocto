@@ -10,6 +10,9 @@ name = "octo-matrix-onboard"
 path = "src/main.rs"
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate's wall-clock helper
+# delegates to it rather than reading the operating system here.
+octo-time = { path = "../octo-time" }
 # Library half — auth flows, session capture, QR rendering, listener
 octo-matrix-onboard-core = { path = "../octo-matrix-onboard-core" }
 # Matrix SDK (must match the core lib's pin). Upgraded from

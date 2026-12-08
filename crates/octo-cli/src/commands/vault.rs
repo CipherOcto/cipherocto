@@ -77,6 +77,7 @@ use crate::error::{sanitize_substrate_error, OctoCliError};
 use crate::home;
 use crate::output::{OutputEnvelope, RedactedString};
 use crate::Octo;
+use octo_time::wall::WallClock;
 
 /// CLI-facing vault subcommand enum (Layer C; delegates to the
 /// `octo_vault` substrate for decisions). `#[non_exhaustive]` per F-14
@@ -1440,10 +1441,8 @@ fn vault_transfer_cmd(args: TransferArgs, cli: &Octo) -> Result<(), OctoCliError
 /// Wall-clock unix seconds, monotonically non-decreasing.
 /// Used only for the `broadcast_at_unix` envelope field.
 fn unix_now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Render a [`ChainId`] as 64-char lowercase hex for error payloads.

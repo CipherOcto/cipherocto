@@ -24,11 +24,10 @@
 //! adapter at the substrate boundary per `docs/architecture/design-principles.md`
 //! §Push complexity to edges.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde::{Deserialize, Serialize};
 
 use crate::dot::binding::{BindingError, GroupBinding, GroupState};
+use octo_time::wall::WallClock;
 
 /// Maximum age of an attestation (per mission spec).
 pub const MAX_ATTEST_AGE_EPOCHS: u64 = 100;
@@ -181,10 +180,8 @@ pub fn attest_topic(domain_id: &str, platform: Platform) -> String {
 /// value stored in a `signed_at_epoch` field that participates
 /// in freshness checks like `MAX_ATTEST_AGE_EPOCHS`.
 pub fn now_unix_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Deprecated alias for [`now_unix_seconds`]. Returns Unix

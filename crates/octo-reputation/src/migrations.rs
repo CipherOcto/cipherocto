@@ -8,7 +8,7 @@
 //! tooling (status scripts, dashboards) continues to enumerate
 //! `Vec<String>` names.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use octo_time::wall::WallClock;
 
 #[cfg(feature = "stoolap")]
 use crate::error::ReputationError;
@@ -198,19 +198,22 @@ pub use substrate_runner::{applied_versions, apply};
 /// for tests that do not depend on the stoolap feature.
 #[allow(dead_code)]
 pub fn now_unix() -> u64 {
-    // R14 review (LOW) + R15 review (HIGH): unwrap_or_default()
+    // R14 review (LOW) + R15 review (HIGH): a fail-soft clock read
     // silently returned 0 if the system clock is before UNIX_EPOCH
     // (BIOS reset, sandbox frozen clock, restored pre-1970 image).
     // At now_unix=0 the reputation freshness gate (`is_fresh(0)`)
     // returns true for ANY snapshot — re-introducing the CRITICAL
     // pre-R13 bypass. A frozen clock AT 1970 (now_unix=0) is the
-    // same bypass via a different root cause. Reject both: panic on
-    // either pre-epoch OR zero result. The generic panic message
+    // same bypass via a different root cause. Reject both.
+    //
+    // The read itself now comes from the canonical clock, which is
+    // fail-soft by default; `try_unix_millis` is the refusing form and
+    // is what keeps this gate's property. The generic panic message
     // avoids leaking architectural primitives into crash logs.
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("internal time error: clock out of range")
-        .as_secs();
+    let millis = octo_time::wall::SystemClock
+        .try_unix_millis()
+        .expect("internal time error: clock out of range");
+    let secs = millis / 1_000;
     assert!(secs > 0, "internal time error: clock out of range");
     secs
 }
@@ -218,6 +221,10 @@ pub fn now_unix() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // These tests read the OS clock independently of the canonical clock on
+    // purpose: they are the oracle for `now_unix`, so they must not go through
+    // the same read the function under test uses.
+    use std::time::UNIX_EPOCH;
 
     #[test]
     fn builtin_migrations_are_unique_and_versioned() {

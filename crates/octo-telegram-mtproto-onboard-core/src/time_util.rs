@@ -13,15 +13,18 @@
 //! stable (returns `i64` seconds since the Unix epoch; `0` if
 //! the system clock is set before 1970 — a degenerate case
 //! that should never happen on a real server).
+//!
+//! The read itself now comes from `octo_time::wall`, the canonical
+//! clock, rather than from `SystemTime` directly.
+
+use octo_time::wall::WallClock;
 
 /// Unix-epoch timestamp in seconds. Returns `0` if the
 /// system clock is set before the epoch (anomalous but
 /// recoverable).
 pub fn unix_now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 #[cfg(test)]

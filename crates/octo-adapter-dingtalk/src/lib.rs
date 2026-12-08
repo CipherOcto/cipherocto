@@ -32,6 +32,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_time::wall::WallClock;
 
 // ── Configuration ──────────────────────────────────────────────────
 
@@ -283,10 +284,8 @@ impl PlatformAdapter for DingTalkAdapter {
 }
 
 fn epoch_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis()
 }
 
 // ── Plugin ABI ─────────────────────────────────────────────────────

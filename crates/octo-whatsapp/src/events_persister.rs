@@ -53,6 +53,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::events::InboundEvent;
 use crate::events_buffer::EventsBuffer;
+use octo_time::wall::WallClock;
 
 /// One queued event. The actor receives `InboundEvent` directly; ids
 /// are assigned by the buffer (single-writer) and the persister writes
@@ -378,10 +379,8 @@ fn chrono_day_ymd(now_secs: i64) -> String {
 struct SystemTimeNow;
 impl SystemTimeNow {
     fn now() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
+        // Wall-clock read delegated to the canonical clock.
+        octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
     }
 }
 

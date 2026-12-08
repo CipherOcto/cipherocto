@@ -20,6 +20,7 @@ use crate::identity::IdentityKey;
 use crate::identity_record::{Did, IdentityRecord};
 use crate::identity_store::WalletStore;
 use crate::lifecycle::LifecycleState;
+use octo_time::wall::WallClock;
 
 /// Look up an identity record by DID. The store holds `(DID, IdentityRecord)`
 /// pairs; the CLI composes `IdentityShowOutput` from this +
@@ -142,10 +143,8 @@ pub fn register_agent(
 /// uses `SystemTime::now()`; Phase 2 will route through the substrate
 /// monotonic clock for cross-replica determinism (RFC-0008 Class B).
 pub(crate) fn now_unix_secs() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 // The UUIDv5 namespace for `agent_id` derivation, and the derivation

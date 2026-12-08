@@ -33,6 +33,7 @@ use super::store::StoolapStore;
 // wacore re-exports `MediaType` and `Downloadable` via
 // `whatsapp_rust::download`; `UploadOptions`/`UploadResponse` live in
 // `whatsapp_rust::upload`. Mission 0850 (RFC-0850 §8.6/§9.4) uses both.
+use octo_time::wall::WallClock;
 use whatsapp_rust::download::MediaType;
 use whatsapp_rust::upload::{UploadOptions, UploadResponse};
 
@@ -230,10 +231,8 @@ fn compute_retry_delay(attempt: u32) -> u64 {
 // ── Helper functions ───────────────────────────────────────────────
 
 fn epoch_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis()
 }
 
 fn transport_err(msg: impl Into<String>) -> PlatformAdapterError {

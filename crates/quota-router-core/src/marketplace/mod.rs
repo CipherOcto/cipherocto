@@ -32,6 +32,7 @@ pub mod reputation_compat;
 pub mod scoring;
 pub mod slashing;
 
+use octo_time::wall::WallClock;
 use serde::{Deserialize, Serialize};
 
 /// Marketplace entry (serialization shape for clients).
@@ -927,10 +928,8 @@ fn build_unit_consumed(ask: &Ask, axes: &[PricingAxis]) -> Vec<(String, u64)> {
 }
 
 fn current_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Org policy attachment (PR-Q4, W5).

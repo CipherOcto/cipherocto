@@ -256,6 +256,7 @@ pub fn dispatch(action: &AgentAction, cli: &Octo) -> Result<(), OctoCliError> {
 pub(crate) mod common {
     use crate::error::{map_hsm_error, sanitize_substrate_error, OctoCliError};
     use crate::redact::RedactionContext;
+    use octo_time::wall::WallClock;
 
     /// Resolve the active identity DID via the wallet store.
     ///
@@ -462,11 +463,8 @@ pub(crate) mod common {
     /// `register_agent` helper (RFC-0008 Class B: Phase 2 routes through
     /// the monotonic substrate clock for cross-replica determinism).
     pub(crate) fn now_unix_secs() -> u64 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
+        // Wall-clock read delegated to the canonical clock.
+        octo_time::wall::SystemClock.unix_millis() / 1_000
     }
 
     /// POSIX 0o600 token-file write primitive. Layer C dispatch

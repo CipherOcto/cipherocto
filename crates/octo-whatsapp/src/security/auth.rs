@@ -48,6 +48,7 @@ use serde_json::Value;
 
 use super::tokens::{TokenError, TokenStore};
 use crate::ipc::protocol::{RpcError, RpcErrorCode, RpcRequest, RpcResponse};
+use octo_time::wall::WallClock;
 
 /// Maximum failures per second per IP. Exceeding this triggers
 /// fail-closed short-circuit.
@@ -309,10 +310,8 @@ pub fn unauthorized_error(reason: &str) -> RpcError {
 }
 
 fn unix_secs_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 /// Wrap an `Arc<AuthBackoff>` for use as a sub-resource on

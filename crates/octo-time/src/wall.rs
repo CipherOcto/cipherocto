@@ -26,16 +26,49 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Wall-clock abstraction. Returns Unix time in milliseconds.
+///
+/// # Why there are three methods
+///
+/// [`unix_millis`](WallClock::unix_millis) is fail-soft and is what a caveat
+/// evaluator wants: a misconfigured host clock should make a token refuse,
+/// not abort the process.
+///
+/// [`try_unix_millis`](WallClock::try_unix_millis) is the refusing form. It
+/// exists because one consumer needs the difference between "the clock says
+/// 1970" and "the clock is unusable": `octo-reputation`'s freshness gate
+/// treats a zero timestamp as fresh for any snapshot, so a frozen or
+/// pre-epoch clock is a security bypass there and must not be silently
+/// smoothed into a zero. That refusal belongs in the canonical home rather
+/// than in each consumer that needs it.
+///
+/// [`unix_nanos`](WallClock::unix_nanos) is the same question at a finer
+/// unit. The tree reads sub-millisecond time in one named helper; a clock
+/// that can only answer in milliseconds would leave that consumer reading
+/// the operating system itself.
 pub trait WallClock: Send + Sync {
-    /// Current Unix time in milliseconds.
+    /// Current Unix time in milliseconds. `0` when the host clock is before
+    /// the Unix epoch.
     fn unix_millis(&self) -> u64;
+
+    /// Current Unix time in milliseconds, or `None` when the clock cannot
+    /// answer — a host clock set before the Unix epoch.
+    ///
+    /// A clock that always knows the time (a pinned or manually driven one)
+    /// always answers `Some`.
+    fn try_unix_millis(&self) -> Option<u64>;
+
+    /// Current Unix time in nanoseconds. `0` when the host clock is before
+    /// the Unix epoch. Saturates rather than wrapping.
+    fn unix_nanos(&self) -> u64;
 }
 
 /// System clock backed by `std::time::SystemTime`.
 ///
 /// A clock that reads a value before the Unix epoch returns `0` rather than
 /// panicking: a caveat evaluator asked whether a token expired should refuse,
-/// not abort the process, because the host clock is misconfigured.
+/// not abort the process, because the host clock is misconfigured. A consumer
+/// that must distinguish that case calls
+/// [`try_unix_millis`](WallClock::try_unix_millis) instead.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemClock;
 
@@ -44,6 +77,20 @@ impl WallClock for SystemClock {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    fn try_unix_millis(&self) -> Option<u64> {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_millis() as u64)
+    }
+
+    fn unix_nanos(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
             .unwrap_or(0)
     }
 }
@@ -66,6 +113,14 @@ impl FixedClock {
 impl WallClock for FixedClock {
     fn unix_millis(&self) -> u64 {
         self.millis
+    }
+
+    fn try_unix_millis(&self) -> Option<u64> {
+        Some(self.millis)
+    }
+
+    fn unix_nanos(&self) -> u64 {
+        self.millis.saturating_mul(1_000_000)
     }
 }
 
@@ -122,6 +177,14 @@ impl WallClock for ManualClock {
     fn unix_millis(&self) -> u64 {
         self.millis.load(Ordering::SeqCst)
     }
+
+    fn try_unix_millis(&self) -> Option<u64> {
+        Some(self.unix_millis())
+    }
+
+    fn unix_nanos(&self) -> u64 {
+        self.unix_millis().saturating_mul(1_000_000)
+    }
 }
 
 #[cfg(test)]
@@ -171,5 +234,31 @@ mod tests {
         // an expired caveat read as live.
         assert_eq!(c.advance(1_000), u64::MAX);
         assert_eq!(c.unix_millis(), u64::MAX);
+    }
+
+    #[test]
+    fn a_clock_that_always_knows_the_time_always_answers_some() {
+        // The refusing form exists for a host clock that cannot answer. A
+        // pinned or manually driven clock always can, so it must never report
+        // the clock as unusable.
+        assert_eq!(FixedClock::new(0).try_unix_millis(), Some(0));
+        assert_eq!(ManualClock::new(7).try_unix_millis(), Some(7));
+        // A live system clock is after the epoch, so it answers too. If this
+        // ever fails the host clock is wrong, which is the case the method
+        // exists to surface.
+        assert!(SystemClock.try_unix_millis().is_some());
+    }
+
+    #[test]
+    fn nanos_are_millis_scaled_and_saturating() {
+        assert_eq!(FixedClock::new(1_500).unix_nanos(), 1_500_000_000);
+        // A pinned clock at the end of time must not wrap to a small value.
+        assert_eq!(FixedClock::new(u64::MAX).unix_nanos(), u64::MAX);
+        assert_eq!(ManualClock::new(2).unix_nanos(), 2_000_000);
+    }
+
+    #[test]
+    fn system_clock_nanos_are_after_2021() {
+        assert!(SystemClock.unix_nanos() > 1_609_459_200_000_000_000);
     }
 }

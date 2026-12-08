@@ -36,6 +36,7 @@ pub mod schema;
 pub mod store;
 
 pub use models::{LoginType, SessionRow};
+use octo_time::wall::WallClock;
 pub use schema::init_schema;
 pub use store::{SessionStore, SessionStoreError, StoolapSessionStore};
 
@@ -60,11 +61,8 @@ pub use store::{SessionStore, SessionStoreError, StoolapSessionStore};
 /// earlier than `UNIX_EPOCH` would otherwise produce a negative
 /// duration and a panic on `as_secs`).
 pub fn now_epoch() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 /// Default on-disk location of the store: per-platform project data

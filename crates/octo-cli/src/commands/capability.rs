@@ -39,6 +39,7 @@ use crate::error::{sanitize_substrate_error, OctoCliError};
 use crate::output::{Hex32, OutputEnvelope};
 use crate::redact::{redact_string, RedactedHex};
 use crate::Octo;
+use octo_time::wall::WallClock;
 
 // ---------------------------------------------------------------------------
 // Parser clamps — RFC-0011 §Caveat Catalog
@@ -90,11 +91,8 @@ const SUBSTRATE_CATALOG_MARKER: &str = "catalog:";
 /// abstraction (e.g., for test fixtures or a sandboxed clock) only
 /// touches this one function.
 fn now_unix() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 // ---------------------------------------------------------------------------

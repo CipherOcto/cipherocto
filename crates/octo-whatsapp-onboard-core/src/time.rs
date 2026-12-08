@@ -8,7 +8,7 @@
 //!
 //! Mirrors `octo-matrix-onboard/src/logging.rs:82-95` `format_rfc3339_secs`.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use octo_time::wall::WallClock;
 
 /// Format a Unix epoch (seconds since 1970-01-01) as an RFC 3339 UTC
 /// string with no sub-second precision: `YYYY-MM-DDTHH:MM:SSZ`.
@@ -36,10 +36,7 @@ pub fn format_rfc3339_secs(epoch_secs: u64) -> String {
 /// Get the current wall-clock time as an RFC 3339 UTC string.
 /// Convenience wrapper over `format_rfc3339_secs(now)`.
 pub fn now_as_rfc3339_secs() -> String {
-    let epoch_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let epoch_secs = octo_time::wall::SystemClock.unix_millis() / 1_000;
     format_rfc3339_secs(epoch_secs)
 }
 

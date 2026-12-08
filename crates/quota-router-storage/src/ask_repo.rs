@@ -20,6 +20,7 @@ use thiserror::Error;
 
 use crate::ask::{settlement_cost, Ask, AxisConsumption, ModelRateTable, ModelRef, PricingAxis};
 use crate::migrations;
+use octo_time::wall::WallClock;
 
 /// Maximum candidates to fetch for `cheapest()` query before sorting in Rust.
 /// Keeps memory bounded + index-friendly (no full table scan).
@@ -176,10 +177,8 @@ impl TryFrom<AskRow> for Ask {
 
 /// Current Unix timestamp in seconds (clock-best-effort).
 fn now_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Read-side trait for the `asks` table (mission

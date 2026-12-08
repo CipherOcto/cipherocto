@@ -23,9 +23,8 @@
 //! `beacon_randomness = hash(slash_events_of_epoch)` (one-shot
 //! beacon; hard to predict, easy to verify).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use blake3::Hasher;
+use octo_time::wall::WallClock;
 use serde::{Deserialize, Serialize};
 
 /// EPOCH_DURATION_SECONDS = 60 (per mission spec).
@@ -233,10 +232,8 @@ pub fn run_election(
 /// WARNING: this is the Unix time in seconds, not a network
 /// consensus epoch.
 pub fn now_unix_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Deprecated alias for [`now_unix_seconds`].

@@ -32,6 +32,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_time::wall::WallClock;
 
 // ── NIP-01 Event ──────────────────────────────────────────────────
 
@@ -584,10 +585,8 @@ fn base64_decode(s: &str) -> Result<Vec<u8>, ()> {
 }
 
 fn epoch_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis()
 }
 
 // ── Tests ──────────────────────────────────────────────────────────

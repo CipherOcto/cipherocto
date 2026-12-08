@@ -12,6 +12,9 @@ description = "Stoolap-backed cross-process revocation ledger for RFC-0011-c §F
 # `install_revocation_store_default_with(octo_runtime_revocation_store::install_default)`.
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate's wall-clock helper
+# delegates to it rather than reading the operating system here.
+octo-time = { path = "../octo-time" }
 # Layer B sibling dep — `RevocationStore` trait + `AttachError` +
 # `SessionId` + `install_revocation_store_default_with` factory façade.
 octo-runtime = { path = "../octo-runtime", version = "0.1.0" }

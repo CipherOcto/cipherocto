@@ -20,8 +20,6 @@
 //! `require_confirm` gate shared with `role select` and `identity
 //! rotate/revoke`. `peer list` is read-only and bypasses the gate.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use clap::Subcommand;
 use octo_mesh::{
     add_peer as substrate_add_peer, list_peers as substrate_list_peers,
@@ -34,6 +32,7 @@ use crate::error::{sanitize_substrate_error, OctoCliError};
 use crate::home;
 use crate::output::OutputEnvelope;
 use crate::Octo;
+use octo_time::wall::WallClock;
 
 /// CLI-facing peer subcommand enum (Layer C; delegates to
 /// `octo_mesh` substrate for decisions). `#[non_exhaustive]` per F-14.
@@ -151,10 +150,8 @@ pub fn dispatch(action: &PeerAction, cli: &Octo) -> Result<(), OctoCliError> {
 /// at the dispatch boundary so operator-visible `added_at_unix` /
 /// `removed_at_unix` matches the substrate record.
 fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 /// `octo mesh peer list [--filter-trust <LEVEL>]...`.

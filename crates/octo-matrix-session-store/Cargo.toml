@@ -6,6 +6,9 @@ edition = "2021"
 [lib]
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate's wall-clock helper
+# delegates to it rather than reading the operating system here.
+octo-time = { path = "../octo-time" }
 # Persistence convention (project-wide, RFC-0914-a / 0914-a-stoolap-persistence):
 # ALL new persistence uses CipherOcto's stoolap fork on
 # `feat/blockchain-sql`, never raw SQLite. The crate API is

@@ -31,6 +31,9 @@ real-network = ["octo-adapter-telegram-mtproto/real-network"]
 test-mock = ["octo-adapter-telegram-mtproto/test-mock"]
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate's wall-clock helper
+# delegates to it rather than reading the operating system here.
+octo-time = { path = "../octo-time" }
 # `default-features = false` because we manage our own feature
 # surface (`real-network` and `test-mock` are passthroughs to
 # the upstream crate). The adapter's `default` feature is empty

@@ -25,11 +25,11 @@
 //! denominator (the global score actually recovers).
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::compat::LegacyReputationStore;
 use crate::store::ReputationStore;
 use crate::types::{RecorderDid, ReputationLayer, SignalKind};
+use octo_time::wall::WallClock;
 
 /// Parity threshold. Per mission 0968-b Phase D dual-read retirement gate,
 /// legacy stores retire only when `parity_score >= 0.999` for 24 consecutive
@@ -252,21 +252,22 @@ pub fn parity_gate_deadline_unix(now_unix_seconds: i64) -> u64 {
 /// `bin/reputation-parity` CLI) share a single read at startup.
 #[must_use]
 pub fn now_unix_seconds() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Independent OS-clock read: the oracle for the deadline arithmetic, so it
+    // deliberately does not go through the canonical clock.
     use crate::compat::SlashReputationStore;
     use crate::store::InMemoryReputationStore;
     use crate::types::{ReputationLayer, SignalKind};
     use crate::ControllerId;
     use crate::{EventId, SignalEvent};
     use octo_determin::Dfp;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn ev(seed: u64, did: RecorderDid, score: f64, ts: u64) -> SignalEvent {
         SignalEvent {

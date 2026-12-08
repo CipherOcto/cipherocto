@@ -10,6 +10,7 @@ use crate::adapter::{upload_to_cdn, WhatsAppWebAdapter};
 use crate::media_ref::{encode_base64url, MediaRef};
 use crate::PlatformAdapterError;
 use crate::{PollOptionResultSnapshot, StickerPackItemSnapshot, StickerPackSnapshot};
+use octo_time::wall::WallClock;
 use wacore_binary::JidExt;
 use whatsapp_rust::download::MediaType;
 use whatsapp_rust::prelude::{MessageBuilderExt, MessageExt};
@@ -18,10 +19,8 @@ use whatsapp_rust::upload::UploadOptions;
 /// Local copy of `adapter.rs::epoch_millis` (module-private there; duplicated
 /// here to keep the wiring self-contained without widening visibility).
 fn epoch_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis()
 }
 
 // ── Group A: send.* with file (Tasks 4-8: image, video, audio, voice, sticker) ──

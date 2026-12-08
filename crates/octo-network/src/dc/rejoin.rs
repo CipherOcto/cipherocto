@@ -14,8 +14,7 @@
 //!
 //! - `REJOIN_TICKET_VALID_EPOCHS = 100` (~100 minutes)
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
+use octo_time::wall::WallClock;
 use serde::{Deserialize, Serialize};
 
 /// Cooldown between rejoin requests per peer (per mission spec).
@@ -114,10 +113,8 @@ impl RejoinCooldown {
 /// should pass a consensus-epoch clock (or convert at the
 /// call site).
 pub fn now_unix_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 /// Deprecated alias for [`now_unix_seconds`].

@@ -33,11 +33,12 @@ What is deliberately NOT reported:
 - **Anything inside `crates/octo-time`.** The canonical home declares the
   trait; that is what makes it the home.
 
-The baseline starts EMPTY for the two abstraction rules because the tree
-was just cleaned: they are green today and fail on the first new parallel
-clock. The third rule below is baselined with a measured backlog, which
-may only shrink. In every rule a stale entry FAILS, so an entry cannot be
-left behind to silently absorb a future finding.
+The baseline is EMPTY for all three rules, because the tree has been
+cleaned: the gate is green today and fails on the first new parallel
+clock. The 38 named helpers it found were folded onto the canonical clock
+and the baseline was shrunk to nothing. A baseline entry may only shrink,
+and a stale entry FAILS, so an entry cannot be left behind to silently
+absorb a future finding.
 
 Run: python3 scripts/lint-parallel-clock.py [--root ROOT] [--write-baseline]
 """
@@ -60,8 +61,9 @@ CANONICAL_CRATE = "octo-time"
 # wall clock in unix units is always an integer.
 TIME_METHOD = re.compile(
     r"^\s*fn\s+"
-    r"(now|now_unix|now_unix_ms|now_unix_secs|unix_millis|unix_secs|unix_ms|current_unix\w*)"
-    r"\s*\(\s*&?\s*self\s*\)\s*->\s*(u64|i64|u32|i32)\b"
+    r"(now|now_unix|now_unix_ms|now_unix_secs|unix_millis|unix_secs|unix_ms|"
+    r"try_unix_millis|unix_nanos|current_unix\w*)"
+    r"\s*\(\s*&?\s*self\s*\)\s*->\s*(u64|i64|u32|i32|Option<u64>)\b"
 )
 
 TRAIT_DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+(\w+)")

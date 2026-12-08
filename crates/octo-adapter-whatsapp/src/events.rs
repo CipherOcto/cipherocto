@@ -36,15 +36,13 @@ use serde::{Deserialize, Serialize};
 // Re-export wacore's event types so consumers do not need a second
 // wacore pin. Used by the adapter for `serde_json::to_value(event)` and
 // by the catch-all `discriminant_label(event)` helper below.
+use octo_time::wall::WallClock;
 pub use wacore::types::events as wacore_events;
 
 /// Build a fresh monotonic-clock sample in nanoseconds.
 pub fn now_mono_ns() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_nanos()
 }
 
 /// Parse one NDJSON envelope into a single [`InboundEvent`]. Used by

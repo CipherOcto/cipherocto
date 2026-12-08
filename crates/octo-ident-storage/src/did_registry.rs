@@ -65,6 +65,7 @@ use uuid::Uuid;
 // quota-router-storage (sole source of truth for `cipherocto_schema_version`).
 // The StoolapDidRegistry constructors call `apply_pending` from that
 // crate to set up the `did_registry` table.
+use octo_time::wall::WallClock;
 use quota_router_storage::migrations;
 
 /// Namespace for verification-method ids derived while migrating a legacy row.
@@ -322,15 +323,16 @@ impl StoolapDidRegistry {
 }
 
 /// Helper: current Unix epoch in milliseconds (`i64`; saturates).
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::map_unwrap_or,
-    reason = "u128→i64 truncation saturates at year ~500_000_000; map_unwrap_or is the idiomatic conversion here"
-)]
 fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+    // Wall-clock read delegated to the canonical clock.
+    //
+    // The conversion saturates rather than casting. An `as i64` cast wraps,
+    // and a wrapped value in a stored timestamp column would read as a date
+    // before the epoch — which this column's readers treat as "not yet
+    // registered". The bound is unreachable in practice (i64::MAX ms is
+    // year ~292_000_000), so saturation costs nothing and removes the
+    // wrap entirely.
+    i64::try_from(octo_time::wall::SystemClock.unix_millis()).unwrap_or(i64::MAX)
 }
 
 impl DidRegistry for StoolapDidRegistry {

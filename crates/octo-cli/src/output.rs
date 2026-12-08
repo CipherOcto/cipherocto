@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 pub use crate::redact::RedactionContext;
+use octo_time::wall::WallClock;
 
 /// 32-byte hex value (RFC-0011 §Hex32 newtype).
 ///
@@ -264,10 +265,8 @@ impl<T> OutputEnvelope<T> {
 /// substrate monotonic clock for cross-replica determinism
 /// (RFC-0008 Class B).
 fn now_unix_secs() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 impl<T: Serialize> OutputEnvelope<T> {

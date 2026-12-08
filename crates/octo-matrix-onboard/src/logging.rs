@@ -24,8 +24,8 @@
 //! `fmt::Layer`. `RedactLayer` is a thin marker; if you remove it,
 //! the redaction still works.
 
+use octo_time::wall::WallClock;
 use std::fmt::{self};
-use std::time::{SystemTime, UNIX_EPOCH};
 use tracing::field::{Field, Visit};
 use tracing::Event;
 use tracing_subscriber::fmt::format::{FormatEvent, FormatFields, Writer};
@@ -53,12 +53,16 @@ const REDACT_KEYS: &[&str] = &[
 /// falls back to `<unknown-ts>` so a logging bug never breaks
 /// startup.
 fn format_rfc3339_now() -> String {
-    let now = match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d,
-        Err(_) => return "<unknown-ts>".to_string(),
-    };
-    let secs = now.as_secs();
-    let nanos = now.subsec_nanos();
+    // The read comes from the canonical clock. Its refusing form is what
+    // preserves this function's `<unknown-ts>` fallback: a host clock before
+    // the Unix epoch cannot produce a sane log prefix, and rendering 1970
+    // would be a lie in a log line.
+    if octo_time::wall::SystemClock.try_unix_millis().is_none() {
+        return "<unknown-ts>".to_string();
+    }
+    let total_nanos = octo_time::wall::SystemClock.unix_nanos();
+    let secs = total_nanos / 1_000_000_000;
+    let nanos = (total_nanos % 1_000_000_000) as u32;
     // Days since epoch → year/month/day using the proleptic
     // Gregorian calendar (1970-01-01 = day 0). This is sufficient
     // for log timestamps; we don't need a full date library.

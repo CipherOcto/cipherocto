@@ -32,10 +32,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use octo_runtime::handle::error::AttachError;
 use octo_runtime::persistence::{RevocationStore, SessionId};
+use octo_time::wall::WallClock;
 
 /// Stoolap-backed `RevocationStore` impl (RFC-0011-c §F.7.5
 /// paired amendment).
@@ -255,10 +255,8 @@ fn bootstrap_schema(db: &octo_storage_core::Database) -> Result<(), AttachError>
 
 /// Current Unix epoch seconds as `i64` for the audit column.
 fn current_unix_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() as i64 / 1_000
 }
 
 #[cfg(test)]

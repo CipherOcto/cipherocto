@@ -57,6 +57,9 @@ live-whatsapp = ["test-helpers"]
 tracing = ["wacore/tracing"]
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate's wall-clock helper
+# delegates to it rather than reading the operating system here.
+octo-time = { path = "../octo-time" }
 # WhatsApp Web protocol (oxidezap/whatsapp-rust fork at mmacedoeu/whatsapp-rust).
 # b637129 = S6.7 IK ClientHello extended-fields patch (Phase 7.J).
 # parent: e32b51a. tip of patch/connect-failure-tracing.

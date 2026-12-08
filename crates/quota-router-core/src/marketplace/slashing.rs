@@ -17,15 +17,14 @@
 /// persistence write-through to stamp `last_updated_unix`. Inlined to
 /// avoid leaking the marketplace-private `current_unix`.
 fn now_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    // Wall-clock read delegated to the canonical clock.
+    octo_time::wall::SystemClock.unix_millis() / 1_000
 }
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use octo_time::wall::WallClock;
 use quota_router_storage::slash_store::DEFAULT_CHAIN_ID;
 
 /// Slashing reason classification (RFC-0900 §Dispute Evidence Challenge).

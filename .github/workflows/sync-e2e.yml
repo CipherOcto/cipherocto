@@ -39,7 +39,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: CipherOcto/stoolap
-          ref: feat/blockchain-sql
+          # **Pinned to a rev, not to `feat/blockchain-sql`.**
+          #
+          # This job's stated purpose is to check "the code the e2e suite
+          # depends on". The suite depends on stoolap at the rev the root
+          # `Cargo.toml` pins, so a branch ref here means the job's green is
+          # not evidence about the stoolap code L3/L4 actually build against:
+          # the moment the fork's branch advances, this job silently starts
+          # testing different code while still reporting the same result.
+          #
+          # Today the two happen to agree — `feat/blockchain-sql` is at this
+          # exact SHA — which is precisely why the drift was invisible. A pin
+          # that agrees with a branch today and diverges tomorrow is not a pin.
+          #
+          # **The two must move together.** When the root manifest's stoolap
+          # `rev` is bumped, this ref must be bumped in the same change; a
+          # mismatch re-creates the defect this comment records.
+          ref: a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a
           path: stoolap
       - uses: dtolnay/rust-toolchain@stable
       # The **replication surface**, scoped the way the fork's own branch

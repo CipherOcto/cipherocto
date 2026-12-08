@@ -51,7 +51,7 @@ that drifts.
 All of that is now replaced by `octo_time::wall`, and more than thirty crates
 depend on `octo-time`. The design is real but was **unowned**: the placement
 criteria lived in the crate's own doc comment, the `WallClock` contract in the
-same place, and the enforced rules in a linter's docstring. Seven RFCs were
+same place, and the enforced rules in a linter's docstring. Eight RFCs were
 individually amended to name `octo_time::wall`, which is the signature of a
 concept with no owning document — each amendment had to re-point its own
 reader, because there was nothing to point at.

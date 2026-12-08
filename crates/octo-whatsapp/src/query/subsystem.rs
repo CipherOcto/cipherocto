@@ -32,11 +32,10 @@ use crate::events::InboundEvent;
 /// as the recorded-at timestamp when the inbound event doesn't
 /// carry an event-internal ts (Receipt / Presence / Unknown).
 fn now_unix_ms() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    // Delegates to the canonical wall clock rather than reading `SystemTime`
+    // here. Other crates still read the OS clock directly; this one no longer
+    // adds a wall-clock helper of its own.
+    octo_time::wall::SystemClock.unix_millis() as i64
 }
 use crate::events_router::EventsSubscriber;
 use crate::query::embedder::Embedder;
@@ -47,6 +46,7 @@ use crate::query::ingester::{QueryError, QueryIngester};
 use crate::query::schema;
 use crate::query::tantivy_sidecar::{IndexedMessage, TantivyError, TantivySidecar};
 use octo_storage_core::Database;
+use octo_time::wall::WallClock;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 

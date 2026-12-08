@@ -40,11 +40,10 @@
 //! (ask_id IS NOT NULL) are uniquely keyed by (ask_id, kind).
 
 use octo_cap_macaroon::revocation::{RevocationAttribution, RevocationEvent, RevocationEventId};
-use octo_cap_macaroon::{
-    Clock, HolderKind, HolderRecord, HolderRegistry, LookupAnswer, RegistryError,
-};
+use octo_cap_macaroon::{HolderKind, HolderRecord, HolderRegistry, LookupAnswer, RegistryError};
 use octo_protocol::revocation::RevocationRecord;
 use octo_protocol::staleness::{FreshnessSource, Staleness};
+use octo_time::wall::WallClock;
 
 use crate::migrations::apply_pending;
 use crate::unattributed_report::{UnattributedReportSummary, UnattributedReporter};
@@ -748,7 +747,7 @@ impl HolderRegistry for StoolapHolderRegistry {
     fn lookup_active(
         &self,
         cap_root_hash: &[u8; 32],
-        clock: &dyn Clock,
+        clock: &dyn WallClock,
     ) -> Result<LookupAnswer, RegistryError> {
         // The verdict is read **first**, and it rides on every answer this
         // method returns — including the answers that carry no record. A caller
@@ -1062,9 +1061,10 @@ mod tests {
     use super::*;
     use crate::unattributed_report::MAX_REPORTED_CAPABILITIES;
     use ed25519_dalek::{Signer, SigningKey};
-    use octo_cap_macaroon::{BearerCapsule, FixedClock};
+    use octo_cap_macaroon::BearerCapsule;
     use octo_ident::did_forms::canonical_did_from_key;
     use octo_protocol::authorization::Ed25519SignatureBytes;
+    use octo_time::wall::FixedClock;
 
     fn bearer() -> BearerCapsule {
         BearerCapsule::new([0x42; 32], vec![0x01], [0x55; 64])

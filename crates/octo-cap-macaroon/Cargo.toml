@@ -16,6 +16,11 @@ crate-type = ["rlib"]
 # `AlgorithmRegistry` instead of naming dalek (RFC-0009 AC#11). Layer E
 # extension over Layer B. `octo-ident` was previously a dev-dependency of
 # this crate only, which a lib-side dispatch needs promoted.
+# The canonical wall clock (Layer B). This crate used to hand-roll its own
+# `Clock` trait because the RFC it implements referenced one that did not
+# exist on disk; two clock traits in one tree is one too many, so the trait,
+# `SystemClock` and `FixedClock` now come from the canonical home.
+octo-time = { path = "../octo-time" }
 octo-ident = { path = "../octo-ident" }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 

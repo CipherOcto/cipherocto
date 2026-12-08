@@ -53,6 +53,8 @@ octo-attach-key-rotation = ["octo-runtime/octo-attach-key-rotation"]
 hex-ids = ["octo-cap-macaroon/hex-ids"]
 
 [dependencies]
+# The canonical wall clock (Layer B) — the governance session's clock.
+octo-time = { path = "../octo-time" }
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

@@ -30,8 +30,9 @@ use octo_governance::{
     attest::EnvelopeSigner, attest_v2, snapshot, vote_v2, AttestationReceipt, CapabilityToken,
     GovernanceError, GovernanceSession, GovernanceSnapshotError, OctoGovernanceSnapshotCache,
     ProposalFilter, ProposalState as SubstrateProposalState, ProposalSummary, QuorumProjection,
-    SnapshotView, SystemClock, VoteChoice, VoteReceipt,
+    SnapshotView, VoteChoice, VoteReceipt,
 };
+use octo_time::wall::SystemClock;
 use uuid::Uuid;
 
 use crate::error::{map_hsm_error, sanitize_substrate_error, OctoCliError};

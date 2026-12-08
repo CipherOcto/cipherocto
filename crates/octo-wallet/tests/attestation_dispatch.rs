@@ -15,12 +15,12 @@ use std::sync::Arc;
 use octo_cap_macaroon::attestation::{AttestationEnvelope, AttestationTypeId};
 use octo_cap_macaroon::macaroon::Macaroon;
 use octo_ident_storage::StoolapHolderRegistry;
+use octo_time::wall::FixedClock;
+use octo_time::wall::WallClock;
 use octo_wallet::capability::attestation::{attach_envelope, DispatchRejection, PermissivePolicy};
 use octo_wallet::capability::verify::{
     verify_attestation_for_verified_token, VerifyContext, VerifyError,
 };
-use quota_router_storage::Clock;
-use quota_router_storage::FixedClock;
 
 fn tid(n: u8) -> AttestationTypeId {
     let mut b = [0u8; 16];
@@ -32,7 +32,7 @@ fn registry() -> Arc<dyn quota_router_storage::HolderRegistry> {
     Arc::new(StoolapHolderRegistry::open_in_memory().unwrap())
 }
 
-fn clock() -> Arc<dyn Clock> {
+fn clock() -> Arc<dyn WallClock> {
     Arc::new(FixedClock::new(1_700_000_000_000))
 }
 

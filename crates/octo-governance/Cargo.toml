@@ -10,6 +10,9 @@ authors = ["CipherOcto"]
 crate-type = ["rlib"]
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate used to declare its own
+# seconds-based `Clock`; the wire fields stay seconds, the trait does not.
+octo-time = { path = "../octo-time" }
 # Layer B facade → Layer A substrate (RFC-0013 §Module Layout).
 octo-governance-core = { path = "../octo-governance-core" }
 # Layer B identity substrate — the RFC-0873 DID-form vocabulary

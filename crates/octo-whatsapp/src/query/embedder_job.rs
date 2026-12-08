@@ -34,6 +34,7 @@ use crate::query::embedder::Embedder;
 use crate::query::ingester::{QueryError, QueryIngester};
 use octo_storage_core::stoolap::Value;
 use octo_storage_core::Database;
+use octo_time::wall::WallClock;
 use thiserror::Error;
 
 /// Errors the job queue can surface at construction or in tests.
@@ -341,11 +342,10 @@ fn process_batch(
 }
 
 fn now_unix_ms() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    // Delegates to the canonical wall clock rather than reading `SystemTime`
+    // here. Other crates still read the OS clock directly; this one no longer
+    // adds a wall-clock helper of its own.
+    octo_time::wall::SystemClock.unix_millis() as i64
 }
 
 #[cfg(test)]

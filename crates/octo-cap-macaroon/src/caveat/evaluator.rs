@@ -54,7 +54,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::Caveat;
-use crate::clock::Clock;
+use octo_time::wall::WallClock;
 
 // ---------------------------------------------------------------------------
 // Operation facts
@@ -273,7 +273,7 @@ pub struct CaveatEvalCtx<'a> {
     pub operation: &'a ProposedOperation,
     /// Wall clock. Always present — no evaluator may capture its own time
     /// source, or two nodes would disagree about expiry.
-    pub clock: &'a dyn Clock,
+    pub clock: &'a dyn WallClock,
 }
 
 /// Why a caveat was refused.
@@ -550,7 +550,7 @@ pub fn evaluate_all(
     registry: &CaveatEvaluatorRegistry,
     caveats: &[Caveat],
     operation: &ProposedOperation,
-    clock: &dyn Clock,
+    clock: &dyn WallClock,
 ) -> Result<(), CaveatRefusal> {
     for caveat in caveats {
         evaluate_one(registry, caveat, operation, clock)?;
@@ -566,7 +566,7 @@ pub fn evaluate_one(
     registry: &CaveatEvaluatorRegistry,
     caveat: &Caveat,
     operation: &ProposedOperation,
-    clock: &dyn Clock,
+    clock: &dyn WallClock,
 ) -> Result<(), CaveatRefusal> {
     let key = caveat.evaluator_key();
     let evaluator = registry
@@ -633,7 +633,7 @@ pub fn evaluate_registered<'a, I>(
     registry: &CaveatEvaluatorRegistry,
     caveats: I,
     operation: &ProposedOperation,
-    clock: &dyn Clock,
+    clock: &dyn WallClock,
 ) -> Result<(), CaveatRefusal>
 where
     I: IntoIterator<Item = &'a Caveat>,
@@ -836,8 +836,8 @@ pub mod core {
 mod tests {
     use super::*;
     use crate::caveat::CaveatName;
-    use crate::clock::FixedClock;
     use crate::vault_lookup::{VaultLookup, VaultRowSnapshot};
+    use octo_time::wall::FixedClock;
     use std::collections::BTreeMap;
 
     struct StubVaults(BTreeMap<[u8; 32], VaultRowSnapshot>);

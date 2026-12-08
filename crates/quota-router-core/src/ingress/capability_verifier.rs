@@ -53,8 +53,8 @@
 
 use std::sync::Arc;
 
-use octo_cap_macaroon::clock::Clock;
 use octo_cap_macaroon::holder_registry::HolderRegistry;
+use octo_time::wall::WallClock;
 use octo_wallet::capability::dispatch::{CapError, CapabilityVerification};
 use octo_wallet::capability::verify::{verify_with_resolve, VerifyContext, VerifyError};
 
@@ -76,7 +76,7 @@ impl ProductionCapabilityVerifier {
     /// takes `holder_did` and `holder_pub` from it rather than from the wire,
     /// so a token cannot assert its own holder.
     #[must_use]
-    pub fn new(clock: Arc<dyn Clock>, registry: Arc<dyn HolderRegistry>) -> Self {
+    pub fn new(clock: Arc<dyn WallClock>, registry: Arc<dyn HolderRegistry>) -> Self {
         Self {
             ctx: VerifyContext::with_registry(clock, registry),
         }
@@ -170,8 +170,8 @@ mod tests {
     const ASK: [u8; 32] = [0xA5; 32];
     const OTHER_ASK: [u8; 32] = [0x5A; 32];
 
-    fn clock() -> Arc<dyn Clock> {
-        Arc::new(octo_cap_macaroon::clock::FixedClock::new(NOW_MS))
+    fn clock() -> Arc<dyn WallClock> {
+        Arc::new(octo_time::wall::FixedClock::new(NOW_MS))
     }
 
     /// Hermetic registry: a map plus an explicit revoked set, so a test can
@@ -226,7 +226,7 @@ mod tests {
         fn lookup_active(
             &self,
             cap_root_hash: &[u8; 32],
-            _clock: &dyn Clock,
+            _clock: &dyn WallClock,
         ) -> Result<LookupAnswer, RegistryError> {
             let rec = self.lookup(cap_root_hash)?;
             if self.revoked.lock().unwrap().contains_key(cap_root_hash) {

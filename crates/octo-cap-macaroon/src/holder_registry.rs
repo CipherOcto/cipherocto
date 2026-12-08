@@ -35,12 +35,12 @@
 
 use thiserror::Error;
 
-use crate::clock::Clock;
 use crate::holder_kind::HolderKind;
 use crate::holder_record::HolderRecord;
 use crate::revocation::{RevocationAttribution, RevocationEventId};
 use octo_protocol::revocation::RevocationRecord;
 use octo_protocol::staleness::Staleness;
+use octo_time::wall::WallClock;
 
 /// Registry errors.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -211,7 +211,7 @@ pub trait HolderRegistry: Send + Sync {
     fn lookup_active(
         &self,
         cap_root_hash: &[u8; 32],
-        clock: &dyn Clock,
+        clock: &dyn WallClock,
     ) -> Result<LookupAnswer, RegistryError>;
 
     /// Insert a new record. Fails with `RegistryError::AlreadyExists` on PK collision.

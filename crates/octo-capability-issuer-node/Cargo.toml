@@ -11,6 +11,9 @@ name = "octo_capability_issuer_node"
 path = "src/lib.rs"
 
 [dependencies]
+# The canonical wall clock (Layer B). Imported directly rather than
+# through a re-export: one trait, one import path.
+octo-time = { path = "../octo-time" }
 # Layer 1 stable substrate (RFC-0871 §Data Structures)
 octo-protocol = { path = "../octo-protocol" }
 # Layer B identity + wallet core (RFC-0009 HsmAdapter, RFC-0957 macaroon)

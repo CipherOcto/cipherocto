@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use quota_router_storage::Clock;
+use octo_time::wall::WallClock;
 use quota_router_storage::HolderRegistry;
 
 use super::attestation::{AcceptanceSet, AttestationRegistry, PermissivePolicy, PolicySource};
@@ -19,7 +19,7 @@ use super::CapabilityToken;
 /// Holds the `Clock` + `HolderRegistry` slots needed for `verify_with_resolve`.
 /// Existing slots preserved from prior versions (clock, etc.).
 pub struct VerifyContext {
-    clock: Arc<dyn Clock>,
+    clock: Arc<dyn WallClock>,
     registry: Arc<dyn HolderRegistry>,
     /// RFC-0973: the attestation registry. `None` means no attestation
     /// subsystem is configured, which is fail-closed for an attested token and
@@ -34,7 +34,7 @@ pub struct VerifyContext {
 impl std::fmt::Debug for VerifyContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VerifyContext")
-            .field("clock", &"<dyn Clock>")
+            .field("clock", &"<dyn WallClock>")
             .field("registry", &"<dyn HolderRegistry>")
             .field(
                 "strategies",
@@ -53,7 +53,7 @@ impl VerifyContext {
     /// empty acceptance set. That is fail-closed for an attested token — an
     /// attestation id cannot resolve — and a no-op for an unattested one, so
     /// pre-RFC callers keep working unchanged.
-    pub fn with_registry(clock: Arc<dyn Clock>, registry: Arc<dyn HolderRegistry>) -> Self {
+    pub fn with_registry(clock: Arc<dyn WallClock>, registry: Arc<dyn HolderRegistry>) -> Self {
         Self {
             clock,
             registry,
@@ -96,7 +96,7 @@ impl VerifyContext {
     }
 
     /// Access the clock.
-    pub fn clock(&self) -> &dyn Clock {
+    pub fn clock(&self) -> &dyn WallClock {
         self.clock.as_ref()
     }
 
@@ -353,7 +353,7 @@ pub use super::attestation::AcceptanceSet as Rfc0973AcceptanceSet;
 mod tests {
     use super::*;
     use octo_ident_storage::StoolapHolderRegistry;
-    use quota_router_storage::FixedClock;
+    use octo_time::wall::FixedClock;
     use quota_router_storage::HolderKind;
     use quota_router_storage::{CapabilityClass, CapabilityTokenLike, HolderRecord};
 

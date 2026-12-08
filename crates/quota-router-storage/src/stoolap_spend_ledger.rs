@@ -133,7 +133,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use crate::migrations;
-use octo_cap_macaroon::{Clock, SystemClock};
+use octo_time::wall::{SystemClock, WallClock};
 // `CanonicalCodec`'s `wire_to_raw` is a trait method of `octo_ident::DidCodec`.
 use octo_ident::DidCodec as _;
 // RFC-0976 Phase 3: the ledger's unverified marker. The marker types are
@@ -300,7 +300,7 @@ pub struct StoolapSpendLedger {
     /// Injected per mission 0862-c2 (RFC-0862 §StoolapSpendLedger
     /// substrate §Clock subsection). Default: `SystemClock`.
     /// Tests substitute `FixedClock` (mission 0862-c2 TV-0862-10).
-    clock: Arc<dyn Clock>,
+    clock: Arc<dyn WallClock>,
     /// Cross-process advisory file lock. Held on the underlying
     /// stoolap DB file (only populated when `open_path` /
     /// `open_path_with_clock` succeeded; `None` for
@@ -354,7 +354,7 @@ impl StoolapSpendLedger {
     /// by mission 0862-c2 TV-0862-10 to pin `updated_at_unix_ms`.
     /// # Errors
     /// Returns `SpendLedgerError::Storage` on DB open / migration failure.
-    pub fn open_in_memory_with_clock(clock: Arc<dyn Clock>) -> Result<Self, SpendLedgerError> {
+    pub fn open_in_memory_with_clock(clock: Arc<dyn WallClock>) -> Result<Self, SpendLedgerError> {
         let db = octo_storage_core::Database::open_in_memory()
             .map_err(|e| SpendLedgerError::Storage(format!("open_in_memory: {e}")))?;
         migrations::apply_pending(&db)
@@ -401,7 +401,7 @@ impl StoolapSpendLedger {
     /// exclusive lock — fail-closed per mission 0862-c3 AC-1).
     pub fn open_path_with_clock(
         path: &str,
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn WallClock>,
     ) -> Result<Self, SpendLedgerError> {
         let db = octo_storage_core::Database::open(path)
             .map_err(|e| SpendLedgerError::Storage(format!("open({path}): {e}")))?;

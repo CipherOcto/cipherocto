@@ -15,7 +15,7 @@ use octo_protocol::error::ProtocolError;
 use octo_protocol::payload_kind::IDENTITY_RESOLVE;
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
-use octo_protocol::time::MockClock;
+use octo_time::wall::ManualClock;
 
 use ed25519_dalek::Signer;
 use ed25519_dalek::SigningKey;
@@ -51,7 +51,7 @@ fn tv2_rejects_expired_envelope() {
 
     let dispatcher = ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(1_735_689_600_000)),
+        Box::new(ManualClock::new(1_735_689_600_000)),
         DispatcherConfig::permissive(),
     );
 

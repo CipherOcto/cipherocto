@@ -15,6 +15,9 @@ name = "octo_wallet"
 path = "src/lib.rs"
 
 [dependencies]
+# The canonical wall clock (Layer B). Imported directly rather than
+# through a re-export: one trait, one import path.
+octo-time = { path = "../octo-time" }
 # Canonical filesystem permission primitives (private-from-birth file/dir
 # creation). Lives in its own dependency-free crate so secret-bearing writers
 # OUTSIDE the wallet (WhatsApp session dumps H-6, session export H-7) share

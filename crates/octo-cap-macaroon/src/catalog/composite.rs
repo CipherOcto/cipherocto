@@ -127,10 +127,10 @@ impl CapabilityGossip for CompositeGossip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clock::Clock;
     use crate::holder_kind::HolderKind;
     use crate::holder_record::HolderRecord;
     use crate::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
+    use octo_time::wall::WallClock;
 
     /// Storage mock that returns a fixed `Macaroon` for one id.
     struct FixedStorage {
@@ -302,7 +302,7 @@ mod tests {
         fn lookup_active(
             &self,
             _: &[u8; 32],
-            _: &dyn Clock,
+            _: &dyn WallClock,
         ) -> Result<LookupAnswer, RegistryError> {
             Ok(LookupAnswer::authoritative(None))
         }

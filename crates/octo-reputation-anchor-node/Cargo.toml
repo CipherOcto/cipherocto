@@ -11,6 +11,9 @@ name = "octo_reputation_anchor_node"
 path = "src/lib.rs"
 
 [dependencies]
+# The canonical wall clock (Layer B). Imported directly rather than
+# through a re-export: one trait, one import path.
+octo-time = { path = "../octo-time" }
 serde_json = "1"
 # Layer 1 stable substrate (RFC-0871 §Data Structures)
 octo-protocol = { path = "../octo-protocol" }

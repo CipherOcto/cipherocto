@@ -10,6 +10,11 @@ authors = ["CipherOcto"]
 crate-type = ["rlib"]
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate used to declare its own
+# `Clock` trait and its own mutable test clock; both are now the canonical
+# `WallClock` and `ManualClock`, so TTL computation and enforcement ask the
+# same question of the same trait as every other crate.
+octo-time = { path = "../octo-time" }
 # BLAKE3-256 per RFC-0853 — envelope_id derivation + signature preimage domain separation.
 blake3 = "1.5"
 # Canonical serialization per RFC-0126 (Class A determinism required for envelope_id parity).

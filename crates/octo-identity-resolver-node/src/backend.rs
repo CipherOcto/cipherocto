@@ -305,9 +305,9 @@ impl ResolverBackend for RemoteResolverBackend {
         })?;
         let from_did = octo_protocol::node::signature_did_from_key(&pk);
         let expires_at_unix_ms = {
-            use octo_protocol::time::Clock;
-            octo_protocol::SystemClock
-                .now_unix_ms()
+            use octo_time::wall::WallClock;
+            octo_time::wall::SystemClock
+                .unix_millis()
                 .saturating_add(HOP_REQUEST_TTL_MS)
         };
         let mut envelope = NodeEnvelope::build(

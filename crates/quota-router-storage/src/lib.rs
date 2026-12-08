@@ -72,9 +72,12 @@ pub use marketplace::{MarketplaceIndex, ACTIVE_ASK_CAP};
 // Sole source of truth lives in `octo_cap_macaroon` per
 // RFC-0206 §Layer B.
 pub use migrations::{apply_pending, list_migrations, MigrationError, BUILTIN_MIGRATIONS};
+// The wall clock is deliberately NOT re-exported here. It used to be, which
+// gave the tree a fourth import path for one trait. Consumers import
+// `octo_time::wall::{WallClock, FixedClock, SystemClock}` directly.
 pub use octo_cap_macaroon::{
-    BearerCapsule, CapabilityClass, CapabilityTokenLike, Clock, FixedClock, HolderKind,
-    HolderRecord, HolderRegistry, LookupAnswer, RegistryError, SystemClock,
+    BearerCapsule, CapabilityClass, CapabilityTokenLike, HolderKind, HolderRecord, HolderRegistry,
+    LookupAnswer, RegistryError,
 };
 pub use settlement_event_repo::{
     PersistedSettlementEvent, SettlementEventInsert, SettlementEventRepository,

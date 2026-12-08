@@ -27,7 +27,7 @@ use octo_protocol::error::{ProtocolError, SignerBinding};
 use octo_protocol::payload_kind::IDENTITY_RESOLVE;
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
-use octo_protocol::time::MockClock;
+use octo_time::wall::ManualClock;
 
 /// A registry that holds documents in memory, keyed the way the trait
 /// requires: by the canonical hash of the document's own key.
@@ -118,7 +118,7 @@ fn envelope_signed_by(
 fn dispatcher_with(registry: InMemoryRegistry) -> ReferenceDispatcher {
     ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(1_735_689_500_000)),
+        Box::new(ManualClock::new(1_735_689_500_000)),
         // A dispatcher with no node id refuses every envelope (RFC-0875 Rule
         // G5.12); these vectors exercise check 10, so the node id is set and
         // the envelope is addressed to it.

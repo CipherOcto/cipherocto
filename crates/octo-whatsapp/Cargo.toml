@@ -15,6 +15,9 @@ name = "octo_whatsapp"
 path = "src/lib.rs"
 
 [dependencies]
+# The canonical wall clock (Layer B). This crate read `SystemTime`
+# directly in six places; the OS clock is now read in one place in the tree.
+octo-time = { path = "../octo-time" }
 # Internal - adapter is the only thing we depend on for protocol; onboard-core
 # is for delegation; network is for trait types only (we use them through the
 # adapter); runtime is for the supervisor primitive if it exists.

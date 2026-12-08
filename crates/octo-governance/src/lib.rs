@@ -49,7 +49,7 @@ pub use octo_governance_core::GovernancePolicy;
 pub use octo_governance_core::GovernanceProposal;
 pub use octo_governance_core::ProposalState;
 pub use octo_governance_core::VoteReceipt;
-pub use session::{Clock, FixedClock, GovernanceSession, SystemClock};
+pub use session::GovernanceSession;
 pub use snapshot::{
     snapshot, ProposalFilter, ProposalSummary, SnapshotRef, SnapshotView, TTL_SNAPSHOT_SECONDS,
 };

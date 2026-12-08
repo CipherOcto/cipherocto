@@ -28,7 +28,7 @@ use octo_protocol::node::signature_did_from_key;
 use octo_protocol::payload_kind::{IDENTITY_RESOLVE, WALLET_MINT_CAPABILITY};
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
-use octo_protocol::time::MockClock;
+use octo_time::wall::ManualClock;
 
 /// The node the dispatcher under test stands in for.
 const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
@@ -46,7 +46,7 @@ fn dispatcher() -> ReferenceDispatcher {
 fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
     ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(NOW)),
+        Box::new(ManualClock::new(NOW)),
         DispatcherConfig::permissive().with_node_id(node_id),
     )
 }
@@ -171,7 +171,7 @@ fn tv_0875_4a_admit_refuses_an_envelope_when_the_receiver_has_no_node_id() {
     let env = signed_request(RecipientRef::Direct(LOCAL_NODE_ID), [0x16; 32]);
     let no_node_id = ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(NOW)),
+        Box::new(ManualClock::new(NOW)),
         DispatcherConfig::permissive(),
     );
     let err = no_node_id.admit(&env).expect_err("no node id");
@@ -193,7 +193,7 @@ fn tv_0875_5_admit_refuses_an_unserved_payload_kind() {
     );
     let wallet_only = ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(NOW)),
+        Box::new(ManualClock::new(NOW)),
         DispatcherConfig {
             max_ttl_secs: 3600,
             served_kinds: vec![WALLET_MINT_CAPABILITY],

@@ -18,8 +18,8 @@
 
 use std::sync::Arc;
 
-use octo_cap_macaroon::clock::Clock;
 use octo_cap_macaroon::holder_registry::HolderRegistry;
+use octo_time::wall::WallClock;
 use octo_wallet::capability::dispatch::{
     parse_auth_headers, AuthError, AuthHeader, BearerError, BearerVerification, CapError,
     CapabilityVerification, DispatchSet, LinkageResult,
@@ -119,7 +119,7 @@ impl std::fmt::Debug for AuthenticatedRequest {
 /// - `CapabilityCatalog` (this crate) for catalog extension access.
 #[allow(missing_debug_implementations)]
 pub struct GatewayAuthenticator {
-    pub clock: Arc<dyn Clock>,
+    pub clock: Arc<dyn WallClock>,
     pub holder_registry: Arc<dyn HolderRegistry>,
     pub bearer_verifier: Arc<dyn BearerVerifier>,
     pub cap_verifier: Arc<dyn CapabilityVerifier>,
@@ -150,7 +150,7 @@ pub enum AuthOutcome {
 impl GatewayAuthenticator {
     /// Construct a new authenticator with all dependencies injected.
     pub fn new(
-        clock: Arc<dyn Clock>,
+        clock: Arc<dyn WallClock>,
         holder_registry: Arc<dyn HolderRegistry>,
         bearer_verifier: Arc<dyn BearerVerifier>,
         cap_verifier: Arc<dyn CapabilityVerifier>,
@@ -363,10 +363,10 @@ pub use octo_wallet::capability::dispatch::evaluate_linkage;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use octo_cap_macaroon::clock::{Clock, FixedClock};
     use octo_cap_macaroon::holder_kind::HolderKind;
     use octo_cap_macaroon::holder_record::HolderRecord;
     use octo_cap_macaroon::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
+    use octo_time::wall::{FixedClock, WallClock};
     use octo_wallet::capability::dispatch::{
         BearerError, BearerVerification, CapError, CapabilityVerification, LinkageResult,
         ParseError,
@@ -444,7 +444,7 @@ mod tests {
         fn lookup_active(
             &self,
             _pk: &[u8; 32],
-            _clock: &dyn Clock,
+            _clock: &dyn WallClock,
         ) -> Result<LookupAnswer, RegistryError> {
             Ok(LookupAnswer::authoritative(None))
         }

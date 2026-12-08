@@ -22,7 +22,7 @@ pub use octo_protocol::node::derive_network_key;
 use std::sync::{Arc, Mutex};
 
 use octo_protocol::recipient::RecipientRef;
-use octo_protocol::time::Clock;
+use octo_time::wall::WallClock;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext};
 
@@ -604,7 +604,7 @@ impl QuotaRouterNode {
             octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
             payload_body,
             60,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .map_err(|e| octo_transport::sender::TransportError::EnvelopeConstruction(e.to_string()))?;
         if let Some(m) = &self.metrics {
@@ -630,7 +630,7 @@ impl QuotaRouterNode {
                 // The router advertises a default pricing policy. Drain = 0
                 // (rate-limit-only) until the economic policy module lands.
                 .pricing_policy(Some(announce::PricingPolicy::default()))
-                .timestamp_ms(octo_protocol::SystemClock.now_unix_ms())
+                .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
                 .build(&self.network_key());
         // The announce body is borsh-encoded (RFC-0871 §Algorithms) — one
         // codec for one struct. It used to be bincode here and JSON in the
@@ -645,7 +645,7 @@ impl QuotaRouterNode {
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             payload_body,
             ANNOUNCE_TTL_SECS,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .map_err(|e| octo_transport::sender::TransportError::EnvelopeConstruction(e.to_string()))?;
         if let Some(m) = &self.metrics {
@@ -779,7 +779,7 @@ impl QuotaRouterNode {
                     octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                     fwd_body,
                     u64::from(self.config.forwarding.max_ttl),
-                    octo_protocol::SystemClock.now_unix_ms(),
+                    octo_time::wall::SystemClock.unix_millis(),
                 )
                 .map_err(|e| RouterNodeError::Serialization(e.to_string()))?;
                 if let Some(m) = &self.metrics {

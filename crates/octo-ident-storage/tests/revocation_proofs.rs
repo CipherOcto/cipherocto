@@ -25,8 +25,9 @@ use std::sync::Arc;
 use ed25519_dalek::{Signer, SigningKey};
 use octo_cap_macaroon::revocation::RevocationAttribution;
 use octo_cap_macaroon::{
-    BearerCapsule, FixedClock, HolderRecord, HolderRegistry, LookupAnswer, RegistryError,
+    BearerCapsule, HolderRecord, HolderRegistry, LookupAnswer, RegistryError,
 };
+use octo_time::wall::FixedClock;
 use octo_ident::did_forms::canonical_did_from_key;
 use octo_ident_storage::holder_registry::StoolapHolderRegistry;
 use octo_protocol::authorization::Ed25519SignatureBytes;

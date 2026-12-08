@@ -23,7 +23,7 @@ use octo_protocol::node::{canonical_did_from_key, signature_did_from_key};
 use octo_protocol::payload_kind::{IDENTITY_RESOLVE, IDENTITY_RESOLVE_RESPONSE};
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
-use octo_protocol::time::MockClock;
+use octo_time::wall::ManualClock;
 
 /// The node the dispatcher under test stands in for.
 const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
@@ -36,7 +36,7 @@ const NOW: u64 = 1_735_689_600_000;
 fn dispatcher() -> ReferenceDispatcher {
     ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(NOW)),
+        Box::new(ManualClock::new(NOW)),
         DispatcherConfig::permissive().with_node_id(LOCAL_NODE_ID),
     )
 }

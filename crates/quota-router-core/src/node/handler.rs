@@ -2,7 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 
-use octo_protocol::time::Clock;
+use octo_time::wall::WallClock;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::{SendContext, TransportError};
 
@@ -357,7 +357,7 @@ impl QuotaRouterHandler {
                         octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                         body,
                         u64::from(node.config.forwarding.max_ttl),
-                        octo_protocol::SystemClock.now_unix_ms(),
+                        octo_time::wall::SystemClock.unix_millis(),
                     )
                     .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?
                 };
@@ -468,7 +468,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
             body,
             60,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -510,7 +510,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_FORWARD_RESPONSE,
             body,
             60,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -537,7 +537,7 @@ impl QuotaRouterHandler {
             octo_protocol::payload_kind::QUOTA_FORWARD_REJECT,
             body,
             60,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         node.transport
@@ -555,7 +555,7 @@ mod tests {
     use crate::node::{
         envelope, DISC_CAPACITY_GOSSIP, DISC_FORWARD_REQUEST, DISC_FORWARD_RESPONSE,
     };
-    use octo_protocol::time::Clock;
+    use octo_time::wall::WallClock;
     use std::sync::Arc;
 
     fn make_node() -> Arc<QuotaRouterNode> {
@@ -772,7 +772,7 @@ mod tests {
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             body,
             60,
-            octo_protocol::SystemClock.now_unix_ms(),
+            octo_time::wall::SystemClock.unix_millis(),
         )
         .expect("envelope")
     }

@@ -19,11 +19,14 @@
 //! ## Layer discipline
 //!
 //! This module is **Layer B (RFC-driven additive only)**. It
-//! owns no IO, no randomness, no storage; the `Clock` trait is
-//! the only abstraction over time. The substrate uses
-//! `Arc<dyn Clock>` so the CLI can swap in a `SystemClock` in
-//! production and a `FixedClock` in tests / audit replays
-//! without touching the substrate callers.
+//! owns no IO, no randomness, no storage; the canonical
+//! [`WallClock`](octo_time::wall::WallClock) is the only abstraction over
+//! time. The substrate uses `Arc<dyn WallClock>` so the CLI can swap in a
+//! `SystemClock` in production and a `ManualClock` in tests / audit replays
+//! without touching the substrate callers. This crate used to declare its own
+//! seconds-based `Clock`; it now consumes the canonical millisecond one and
+//! converts at [`GovernanceSession::now_unix`], which is where the seconds
+//! wire shape belongs.
 //!
 //! ## Caller-owned
 //!
@@ -33,86 +36,13 @@
 //! "stateless substrate" promise intact: every substrate call is
 //! pure w.r.t. its arguments + the session the caller provided.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use octo_governance_core::GovernanceError;
+use octo_time::wall::WallClock;
 
 use crate::attest::AttestationLog;
 use crate::vote::{CapabilityRegistry, VoteLog};
-
-/// Trait abstraction over the substrate clock. The substrate
-/// uses this to read `now_unix` for envelope canonicalization
-/// and receipt timestamps. `Send + Sync` so the trait object
-/// lives behind `Arc<dyn Clock>` and is shareable across the
-/// CLI's worker threads.
-///
-/// Per RFC-0011-g §Clock, the substrate MUST NOT call
-/// `SystemTime::now()` directly; the clock is injected via the
-/// `GovernanceSession`. This keeps the substrate deterministic
-/// in tests + auditable in replay scenarios.
-pub trait Clock: Send + Sync {
-    /// Current unix epoch seconds. The substrate assumes the
-    /// clock returns a non-decreasing sequence — clock
-    /// regressions are surfaced by the operator at the OS layer,
-    /// not in the substrate.
-    fn now_unix(&self) -> u64;
-}
-
-/// Production clock backed by `std::time::SystemTime`. The CLI
-/// constructs one of these per session in production paths and
-/// the substrate consults it on every receipt mint.
-///
-/// Returns `0` if the system clock is before unix epoch (which
-/// "cannot happen" on a sane host, but the substrate fails-soft
-/// rather than panicking — the audit ledger records the anomaly).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now_unix(&self) -> u64 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    }
-}
-
-/// Deterministic clock for tests + audit replays. Holds a
-/// `Mutex<u64>` so multiple substrate calls in the same test
-/// can advance the clock forward (or hold it fixed) by calling
-/// [`FixedClock::set`].
-#[derive(Debug)]
-pub struct FixedClock {
-    now: Mutex<u64>,
-}
-
-impl FixedClock {
-    /// Construct a `FixedClock` that initially returns `start_unix`.
-    #[must_use]
-    pub fn new(start_unix: u64) -> Self {
-        Self {
-            now: Mutex::new(start_unix),
-        }
-    }
-
-    /// Advance the clock to `now_unix`. Panics if the mutex is
-    /// poisoned (substrate invariant: never poison the clock).
-    pub fn set(&self, now_unix: u64) {
-        *self.now.lock().expect("fixed clock mutex poisoned") = now_unix;
-    }
-
-    /// Read the current clock value without advancing.
-    #[must_use]
-    pub fn current(&self) -> u64 {
-        *self.now.lock().expect("fixed clock mutex poisoned")
-    }
-}
-
-impl Clock for FixedClock {
-    fn now_unix(&self) -> u64 {
-        self.current()
-    }
-}
 
 /// Caller-owned governance substrate state container. Holds
 /// the append-only ledgers, the capability registry, the
@@ -141,9 +71,9 @@ pub struct GovernanceSession {
     /// EnvelopeSigner>`. The CLI populates this at session
     /// construction from the wallet's capability set.
     capability_registry: CapabilityRegistry,
-    /// Substrate clock (deterministic for tests via `FixedClock`,
+    /// Substrate clock (deterministic for tests via `ManualClock`,
     /// system clock in production via `SystemClock`).
-    clock: Arc<dyn Clock>,
+    clock: Arc<dyn WallClock>,
     /// Operator's active local DID. Surfaced to substrate
     /// functions for prereq gates + audit ledger stamps.
     active_did: String,
@@ -153,7 +83,7 @@ impl GovernanceSession {
     /// Construct a fresh session. `active_did` is the operator's
     /// local DID; `clock` is the substrate clock abstraction.
     #[must_use]
-    pub fn new(active_did: impl Into<String>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(active_did: impl Into<String>, clock: Arc<dyn WallClock>) -> Self {
         Self {
             vote_log: VoteLog::new(),
             attestation_log: AttestationLog::new(),
@@ -201,43 +131,59 @@ impl GovernanceSession {
         &self.active_did
     }
 
-    /// Read the substrate clock. Convenience accessor so
-    /// callers can stamp receipts / audit logs without holding
-    /// the `Arc<dyn Clock>` separately.
+    /// Read the substrate clock **in unix seconds**.
+    ///
+    /// The canonical [`WallClock`] speaks milliseconds; this substrate's
+    /// receipt fields (`recorded_at_unix`, `appended_at_unix`) are seconds on
+    /// the wire, and that wire shape is what the conversion preserves. The
+    /// truncation is deliberate and lossy: a receipt minted twice inside one
+    /// second carries the same stamp, which is what the seconds field has
+    /// always meant here.
     #[must_use]
     pub fn now_unix(&self) -> u64 {
-        self.clock.now_unix()
+        self.clock.unix_millis() / 1_000
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use octo_time::wall::{ManualClock, SystemClock};
 
     #[test]
-    fn fixed_clock_starts_at_seed_value() {
-        let clk = FixedClock::new(1_700_000_000);
-        assert_eq!(clk.now_unix(), 1_700_000_000);
-        assert_eq!(clk.current(), 1_700_000_000);
+    fn manual_clock_starts_at_seed_value() {
+        let clk = ManualClock::new(1_700_000_000_000);
+        assert_eq!(clk.unix_millis(), 1_700_000_000_000);
     }
 
     #[test]
-    fn fixed_clock_set_advances_value() {
-        let clk = FixedClock::new(1_700_000_000);
-        clk.set(1_700_000_500);
-        assert_eq!(clk.now_unix(), 1_700_000_500);
-        assert_eq!(clk.current(), 1_700_000_500);
+    fn manual_clock_set_advances_value() {
+        let clk = ManualClock::new(1_700_000_000_000);
+        clk.set(1_700_000_500_000);
+        assert_eq!(clk.unix_millis(), 1_700_000_500_000);
     }
 
     #[test]
     fn system_clock_returns_nonzero() {
         // Smoke test: SystemClock must return a sane unix
         // timestamp (well past the year 2000 = 946_684_800).
-        let now = SystemClock.now_unix();
+        let now = SystemClock.unix_millis() / 1_000;
         assert!(
             now > 946_684_800,
             "SystemClock returned pre-2000 timestamp: {now}"
         );
+    }
+
+    #[test]
+    fn a_session_reports_seconds_not_milliseconds() {
+        // The canonical clock speaks milliseconds and this substrate's wire
+        // fields are seconds. Without the conversion a receipt would carry a
+        // stamp a thousand times too large.
+        let session = GovernanceSession::new(
+            "did:octo:test",
+            Arc::new(ManualClock::new(1_700_000_000_999)),
+        );
+        assert_eq!(session.now_unix(), 1_700_000_000);
     }
 
     #[test]
@@ -265,7 +211,7 @@ mod tests {
             }
         }
 
-        let session = GovernanceSession::new("did:octo:test", Arc::new(FixedClock::new(0)));
+        let session = GovernanceSession::new("did:octo:test", Arc::new(ManualClock::new(0)));
         assert_eq!(session.capability_registry().len().expect("unpoisoned"), 0);
         session
             .register_capability("cap-001", Arc::new(DummySigner))
@@ -275,8 +221,10 @@ mod tests {
 
     #[test]
     fn governance_session_with_fixed_clock_is_deterministic() {
-        let session =
-            GovernanceSession::new("did:octo:test", Arc::new(FixedClock::new(1_700_000_000)));
+        let session = GovernanceSession::new(
+            "did:octo:test",
+            Arc::new(ManualClock::new(1_700_000_000_000)),
+        );
         assert_eq!(session.now_unix(), 1_700_000_000);
     }
 }

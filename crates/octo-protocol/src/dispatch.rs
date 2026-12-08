@@ -63,7 +63,7 @@ use crate::envelope::NodeEnvelope;
 use crate::error::ProtocolError;
 use crate::payload_kind::PayloadKindId;
 use crate::signing::signature_preimage;
-use crate::time::Clock;
+use octo_time::wall::WallClock;
 
 /// Output of dispatching a validated envelope to its payload handler.
 ///
@@ -313,7 +313,7 @@ pub trait EnvelopeDispatcher {
 /// Reference dispatcher with injectable cache + clock + config.
 pub struct ReferenceDispatcher {
     cache: parking_lot::Mutex<ValidationCache>,
-    clock: Box<dyn Clock>,
+    clock: Box<dyn WallClock>,
     config: DispatcherConfig,
     /// Algorithm that incoming `Authorization::Signature` signers are
     /// verified under (RFC-0009 AC#11).
@@ -349,7 +349,11 @@ pub struct ReferenceDispatcher {
 impl ReferenceDispatcher {
     /// Build a reference dispatcher.
     #[must_use]
-    pub fn new(cache: ValidationCache, clock: Box<dyn Clock>, config: DispatcherConfig) -> Self {
+    pub fn new(
+        cache: ValidationCache,
+        clock: Box<dyn WallClock>,
+        config: DispatcherConfig,
+    ) -> Self {
         Self {
             cache: parking_lot::Mutex::new(cache),
             clock,
@@ -405,7 +409,7 @@ impl ReferenceDispatcher {
 
     /// Borrow the inner clock.
     #[must_use]
-    pub fn clock(&self) -> &dyn Clock {
+    pub fn clock(&self) -> &dyn WallClock {
         &*self.clock
     }
 
@@ -602,7 +606,7 @@ impl ReferenceDispatcher {
     /// envelope id is admissible again — a forged envelope never consumes a
     /// legitimate envelope's id.
     pub fn admit(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
-        let now_unix_ms = self.clock.now_unix_ms();
+        let now_unix_ms = self.clock.unix_millis();
 
         // Check 1 — the wire-version gate (RFC-0871 §14.1). A received
         // envelope is borsh-decoded and bypasses the construction-time
@@ -884,7 +888,7 @@ fn truncate_did(did: &str) -> String {
     out
 }
 
-/// Convenience constructor for `ReferenceDispatcher` with a `MockClock` and
+/// Convenience constructor for `ReferenceDispatcher` with a `ManualClock` and
 /// permissive config. Public so integration tests in `tests/` can use it.
 ///
 /// **The dispatcher stands in for the node whose id is `[0x01; 32]`** — the
@@ -901,7 +905,7 @@ pub fn test_dispatcher(now_unix_ms: u64) -> ReferenceDispatcher {
     test_dispatcher_for([0x01; 32], now_unix_ms)
 }
 
-/// Convenience constructor for `ReferenceDispatcher` with a `MockClock` and a
+/// Convenience constructor for `ReferenceDispatcher` with a `ManualClock` and a
 /// permissive config, standing in for the node whose id is `node_id`.
 ///
 /// Public so integration tests in `tests/` can use it.
@@ -912,10 +916,10 @@ pub fn test_dispatcher(now_unix_ms: u64) -> ReferenceDispatcher {
 )]
 #[allow(deprecated)] // this helper is the one place `permissive()` is still the right shape.
 pub fn test_dispatcher_for(node_id: [u8; 32], now_unix_ms: u64) -> ReferenceDispatcher {
-    use crate::time::MockClock;
+    use octo_time::wall::ManualClock;
     ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(now_unix_ms)),
+        Box::new(ManualClock::new(now_unix_ms)),
         DispatcherConfig::permissive().with_node_id(node_id),
     )
 }
@@ -929,11 +933,11 @@ mod tests {
     use crate::authorization::Ed25519SignatureBytes;
     use crate::payload_kind::{IDENTITY_RESOLVE, WALLET_MINT_CAPABILITY};
     use crate::recipient::RecipientRef;
-    use crate::time::MockClock;
     use ed25519_dalek::Signer;
     use ed25519_dalek::SigningKey;
     use octo_ident::CanonicalCodec;
     use octo_ident::DidCodec;
+    use octo_time::wall::ManualClock;
 
     fn sample_did(seed: u8) -> octo_ident::WireDid {
         let mut pk = [0u8; 32];
@@ -1391,7 +1395,7 @@ mod tests {
         );
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_500_000)),
+            Box::new(ManualClock::new(1_735_689_500_000)),
             DispatcherConfig {
                 node_id: None,
                 max_ttl_secs: 3600,
@@ -1407,7 +1411,7 @@ mod tests {
         let env = signed_envelope(7, WALLET_MINT_CAPABILITY, [0xff; 32], 1_735_689_600_000);
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_500_000)),
+            Box::new(ManualClock::new(1_735_689_500_000)),
             DispatcherConfig {
                 node_id: None,
                 max_ttl_secs: 3600,
@@ -1509,7 +1513,7 @@ mod tests {
     fn an_envelope_addressed_to_another_node_is_rejected() {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_600_000)),
+            Box::new(ManualClock::new(1_735_689_600_000)),
             DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let env = signed_envelope_for(
@@ -1529,7 +1533,7 @@ mod tests {
     fn a_domain_addressed_envelope_is_rejected() {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_600_000)),
+            Box::new(ManualClock::new(1_735_689_600_000)),
             DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let env = signed_envelope_for(
@@ -1549,7 +1553,7 @@ mod tests {
     fn an_envelope_addressed_to_this_node_is_accepted() {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_600_000)),
+            Box::new(ManualClock::new(1_735_689_600_000)),
             DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let env = signed_envelope_for(
@@ -1565,7 +1569,7 @@ mod tests {
     fn a_response_without_authorization_is_rejected() {
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_600_000)),
+            Box::new(ManualClock::new(1_735_689_600_000)),
             DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let mut env = signed_envelope_for(
@@ -1588,7 +1592,7 @@ mod tests {
         // are the sender's business.
         let dispatcher = ReferenceDispatcher::new(
             ValidationCache::new(),
-            Box::new(MockClock::new(1_735_689_600_000)),
+            Box::new(ManualClock::new(1_735_689_600_000)),
             DispatcherConfig::permissive().with_node_id([0x77; 32]),
         );
         let env = signed_envelope_for(

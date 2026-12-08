@@ -571,7 +571,7 @@ impl Macaroon {
             op_chain_id,
             vault_lookup,
             &evaluators,
-            &crate::clock::SystemClock,
+            &octo_time::wall::SystemClock,
         )
     }
 
@@ -610,7 +610,7 @@ impl Macaroon {
         op_chain_id: &[u8; 32],
         vault_lookup: std::sync::Arc<dyn crate::vault_lookup::VaultLookup>,
         evaluators: &crate::caveat::evaluator::CaveatEvaluatorRegistry,
-        clock: &dyn crate::clock::Clock,
+        clock: &dyn octo_time::wall::WallClock,
     ) -> Result<(), crate::VaultVerifyError> {
         // Steps 1 + 2: standard chain re-derivation + wrapped-chain integrity.
         self.verify_signature(root_secret)?;
@@ -2577,7 +2577,7 @@ mod tests {
                 &chain,
                 rows,
                 &crate::caveat::evaluator::CaveatEvaluatorRegistry::empty(),
-                &crate::clock::SystemClock,
+                &octo_time::wall::SystemClock,
             );
             // One body, so the results are not merely agreeing on the decision
             // — they are the same value, variant included.
@@ -2608,7 +2608,7 @@ mod tests {
                 &[0x33u8; 32],
                 rows,
                 &crate::caveat::evaluator::CaveatEvaluatorRegistry::empty(),
-                &crate::clock::SystemClock,
+                &octo_time::wall::SystemClock,
             ),
             Err(VaultVerifyError::WrappedChainHasNoVault)
         );
@@ -2671,7 +2671,7 @@ mod tests {
                 &chain,
                 rows,
                 &reg,
-                &crate::clock::SystemClock,
+                &octo_time::wall::SystemClock,
             )
             .unwrap_err();
         assert!(
@@ -2689,13 +2689,13 @@ mod tests {
 mod holder_registry_accessor_tests {
     use super::CapabilityCatalog;
     use crate::caveat::Caveat;
-    use crate::clock::{Clock, FixedClock};
     use crate::holder_kind::HolderKind;
     use crate::holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
     use crate::holder_registry::{HolderRegistry, LookupAnswer, RegistryError};
     use crate::signer::{CapabilitySigner, CapabilitySignerError};
     use crate::token::CapabilityToken;
     use ed25519_dalek::{Signer as _, SigningKey};
+    use octo_time::wall::{FixedClock, WallClock};
 
     const NOW_MS: u64 = 1_700_000_000_000;
 
@@ -2727,7 +2727,7 @@ mod holder_registry_accessor_tests {
         fn lookup_active(
             &self,
             h: &[u8; 32],
-            _: &dyn Clock,
+            _: &dyn WallClock,
         ) -> Result<LookupAnswer, RegistryError> {
             Ok(LookupAnswer::authoritative(self.lookup(h)?))
         }

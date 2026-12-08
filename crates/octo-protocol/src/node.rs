@@ -34,7 +34,7 @@
 //!   to be *the set of payload kinds it serves*. There is no role name on
 //!   the wire and no central role enum.
 //! - **`timestamp_ms`** — unix milliseconds, from the injected
-//!   [`crate::time::Clock`]. Every announce timestamp in the tree is unix
+//!   [`octo_time::wall::WallClock`]. Every announce timestamp in the tree is unix
 //!   milliseconds; the earlier mix of unix seconds and a process-local
 //!   logical counter is gone.
 //! - **`extensions`** — typed-discriminator escape hatch. Node-role-specific
@@ -63,8 +63,8 @@ use subtle::ConstantTimeEq;
 
 use crate::error::ProtocolError;
 use crate::payload_kind::PayloadKindId;
-use crate::time::{Clock, SystemClock};
 use crate::WireDid;
+use octo_time::wall::{SystemClock, WallClock};
 
 /// Wire version of [`RouterAnnouncePayload`].
 ///
@@ -274,12 +274,12 @@ impl NodeAnnounceBuilder {
 
     /// Start a builder, stamping the announce with an injected clock.
     #[must_use]
-    pub fn with_clock(node_id: NodeId, network_id: NetworkId, clock: &dyn Clock) -> Self {
+    pub fn with_clock(node_id: NodeId, network_id: NetworkId, clock: &dyn WallClock) -> Self {
         Self {
             node_id,
             network_id,
             served_payload_kinds: Vec::new(),
-            timestamp_ms: clock.now_unix_ms(),
+            timestamp_ms: clock.unix_millis(),
             extensions: Vec::new(),
         }
     }
@@ -394,7 +394,7 @@ where
     // the dispatcher's nonce-reuse check rejects it.
     let nonce = *blake3::hash(&body).as_bytes();
     let expires_at_unix_ms = SystemClock
-        .now_unix_ms()
+        .unix_millis()
         .saturating_add(ttl_secs.saturating_mul(1000));
     let mut envelope = crate::NodeEnvelope::build(
         from_did.clone(),
@@ -561,7 +561,7 @@ pub fn build_response_envelope<F>(
     response_payload_kind: PayloadKindId,
     response_payload: Vec<u8>,
     ttl_secs: u64,
-    clock: &dyn Clock,
+    clock: &dyn WallClock,
     sign: F,
 ) -> Result<crate::NodeEnvelope, ProtocolError>
 where
@@ -581,7 +581,7 @@ where
     );
 
     let expires_at_unix_ms = clock
-        .now_unix_ms()
+        .unix_millis()
         .saturating_add(ttl_secs.saturating_mul(1000));
 
     // Phase 1: assemble the unsigned response. `NodeEnvelope::build`
@@ -811,7 +811,7 @@ mod tests {
     #[test]
     fn a_response_envelope_is_addressed_to_the_requester_and_signed() {
         use crate::payload_kind::IDENTITY_RESOLVE_RESPONSE;
-        use crate::time::MockClock;
+        use octo_time::wall::ManualClock;
 
         let requester_key = pk(11);
         let responder_key = pk(12);
@@ -834,7 +834,7 @@ mod tests {
             IDENTITY_RESOLVE_RESPONSE,
             b"response".to_vec(),
             60,
-            &MockClock::new(1_735_689_600_000),
+            &ManualClock::new(1_735_689_600_000),
             |msg| Ok(signing_key.sign(msg).to_bytes().to_vec()),
         )
         .expect("response envelope");
@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn two_different_answers_to_one_request_carry_distinct_nonces() {
         use crate::payload_kind::IDENTITY_RESOLVE_RESPONSE;
-        use crate::time::MockClock;
+        use octo_time::wall::ManualClock;
 
         let requester_key = pk(21);
         let responder_key = pk(22);
@@ -885,7 +885,7 @@ mod tests {
                 IDENTITY_RESOLVE_RESPONSE,
                 body.to_vec(),
                 60,
-                &MockClock::new(1_735_689_600_000),
+                &ManualClock::new(1_735_689_600_000),
                 |msg| Ok(signing_key.sign(msg).to_bytes().to_vec()),
             )
             .expect("response envelope")

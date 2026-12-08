@@ -20,6 +20,7 @@ use crate::rules::{
 use crate::security::TokenStore;
 use crate::triggers::TriggerStore;
 
+use octo_time::wall::WallClock;
 use octo_whatsapp_onboard_core::{AccountEntry, CoreError, MultiAccountStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -858,10 +859,10 @@ impl DaemonHandle {
     }
 
     pub fn now_unix_ms() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0)
+        // Delegates to the canonical wall clock rather than reading
+        // `SystemTime` here. Other crates still read the OS clock directly;
+        // this one no longer adds a wall-clock helper of its own.
+        octo_time::wall::SystemClock.unix_millis() as i64
     }
 
     /// Phase 5 Part F: shared `reqwest::Client` used by the
@@ -1497,11 +1498,7 @@ fn random_label_secret() -> Vec<u8> {
 }
 
 fn unix_epoch_ms_now() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    octo_time::wall::SystemClock.unix_millis() as i64
 }
 
 // ---- Phase 5 Part C: persister plumbing ----

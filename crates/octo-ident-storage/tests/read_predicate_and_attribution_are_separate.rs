@@ -24,12 +24,13 @@
 
 use ed25519_dalek::{Signer, SigningKey};
 use octo_cap_macaroon::revocation::RevocationAttribution;
-use octo_cap_macaroon::{BearerCapsule, FixedClock, HolderRecord, HolderRegistry};
+use octo_cap_macaroon::{BearerCapsule, HolderRecord, HolderRegistry};
 use octo_ident::did_forms::canonical_did_from_key;
 use octo_ident_storage::holder_registry::StoolapHolderRegistry;
 use octo_protocol::authorization::Ed25519SignatureBytes;
 use octo_protocol::revocation::RevocationRecord;
 use octo_storage_core::Database;
+use octo_time::wall::FixedClock;
 
 const NOW_MILLIS: u64 = 1_700_000_000_000;
 

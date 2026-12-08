@@ -6,6 +6,9 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+# The canonical wall clock (Layer B). Imported directly rather than
+# through a re-export: one trait, one import path.
+octo-time = { path = "../octo-time" }
 # Async
 tokio = { version = "1.35", features = ["full"], optional = true }
 async-trait.workspace = true

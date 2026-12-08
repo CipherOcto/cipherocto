@@ -28,15 +28,17 @@
 //!    `preimage = blake3::derive_key("OCTO_NODEENVELOPE_V1_SIGNATURE", envelope_id || from_did_wire || payload).as_bytes()` (32 bytes, domain-separated).
 //! 4. Sign via `HsmAdapter::sign(preimage)` (Layer B wallet-core owns HSM routing;
 //!    this crate only consumes `ed25519_dalek` directly for Layer-1 test fixtures).
-//! 5. Set `nonce`, `expires_at_unix_ms = clock.now_unix_ms() + TTL`.
+//! 5. Set `nonce`, `expires_at_unix_ms = clock.unix_millis() + TTL`.
 //! 6. Serialize via borsh; ship via `octo_transport::NodeTransport`.
 //!
 //! ## Clock injection
 //!
 //! Sender (TTL computation) and receiver (TTL enforcement) MUST obtain current
-//! time via the injected [`time::Clock`] trait, not via direct
+//! time via the injected [`octo_time::wall::WallClock`] trait, not via direct
 //! `SystemTime::now()` calls. Required for byte-exact reproducibility of test
-//! vectors and for deterministic simulation runs.
+//! vectors and for deterministic simulation runs. The trait is **not** declared
+//! here: this crate used to hand-roll its own `Clock`, which made two wall
+//! clocks in one tree, so it now consumes the canonical one.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -52,7 +54,6 @@ pub mod recipient;
 pub mod revocation;
 pub mod signing;
 pub mod staleness;
-pub mod time;
 
 pub use authorization::{Authorization, BlsSignature, CapabilityToken, ProofBundle};
 pub use dispatch::{DispatcherConfig, EnvelopeDispatcher, HandlerOutput, ValidationCache};
@@ -76,7 +77,6 @@ pub use signing::{
     DOMAIN_RESPONSE_NONCE, DOMAIN_SIGNATURE,
 };
 pub use staleness::{FreshnessSource, Staleness};
-pub use time::{Clock, SystemClock};
 
 /// Re-export of `octo_ident::WireDid` for downstream crate convenience.
 /// Envelope types embed `WireDid` directly; this re-export lets consumers

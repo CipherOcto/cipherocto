@@ -10,7 +10,8 @@ use std::sync::Arc;
 use octo_scope::{ScopeId, ScopeKind};
 use octo_time::clock::{
     BoundedLocalClock, ClockCapabilities, ClockError, ClockId, ClockRegistry, CounterClock,
-    EpochReading, EpochSource, FixedClock, Provided, RealTimeRelation, Requirements, TimeBounds,
+    EpochReading, EpochSource, PinnedEpochSource, Provided, RealTimeRelation, Requirements,
+    TimeBounds,
 };
 
 fn scope() -> ScopeId {
@@ -136,10 +137,10 @@ fn an_unregistered_clock_is_refused() {
 fn a_duplicate_clock_is_refused_even_when_byte_identical() {
     let registry = ClockRegistry::new();
     registry
-        .register(Arc::new(FixedClock::new(1)))
+        .register(Arc::new(PinnedEpochSource::new(1)))
         .expect("first registers");
     let err = registry
-        .register(Arc::new(FixedClock::new(1)))
+        .register(Arc::new(PinnedEpochSource::new(1)))
         .expect_err("duplicate");
     assert_eq!(
         err,
@@ -412,7 +413,7 @@ fn a_window_wider_than_the_declared_precision_is_refused() {
 #[test]
 fn a_regressed_epoch_is_refused_by_the_fence() {
     let registry = ClockRegistry::new();
-    let fixed = Arc::new(FixedClock::new(10));
+    let fixed = Arc::new(PinnedEpochSource::new(10));
     registry
         .register(Arc::clone(&fixed) as Arc<dyn EpochSource>)
         .expect("registers");
@@ -446,7 +447,7 @@ fn a_regressed_epoch_is_refused_by_the_fence() {
 #[test]
 fn the_fence_is_per_scope() {
     let registry = ClockRegistry::new();
-    let fixed = Arc::new(FixedClock::new(10));
+    let fixed = Arc::new(PinnedEpochSource::new(10));
     registry
         .register(Arc::clone(&fixed) as Arc<dyn EpochSource>)
         .expect("registers");

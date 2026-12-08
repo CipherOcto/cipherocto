@@ -34,7 +34,7 @@ use octo_protocol::dispatch::ReferenceDispatcher;
 use octo_protocol::payload_kind::PayloadKindId;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
-use octo_protocol::SystemClock;
+use octo_time::wall::SystemClock;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::TransportError;
 use octo_transport::NodeTransport;
@@ -74,7 +74,7 @@ pub struct CapabilityIssuerNodeConfig {
     /// than reading one internally (RFC-0957-A1 §HolderRegistry). Injecting it
     /// here is what lets revocation tests pin a timestamp instead of reading
     /// the wall clock.
-    pub clock: Arc<dyn octo_cap_macaroon::Clock>,
+    pub clock: Arc<dyn octo_time::wall::WallClock>,
     /// HSM-routed identity (mission 0959 placeholder-identity-binding).
     /// `broadcast_announce` derives the node id from
     /// `identity.public_key_bytes()` and signs the announce envelope with
@@ -568,7 +568,7 @@ impl octo_protocol::node::SpecializedNode for CapabilityIssuerNode {
             response_kind,
             body,
             RESPONSE_TTL_SECS,
-            &octo_protocol::time::SystemClock,
+            &octo_time::wall::SystemClock,
             move |preimage| {
                 identity
                     .sign(preimage)
@@ -592,8 +592,8 @@ mod tests {
             .expect("runtime")
     }
 
-    use octo_cap_macaroon::FixedClock;
     use octo_ident_storage::StoolapHolderRegistry;
+    use octo_time::wall::FixedClock;
 
     fn test_transport() -> Arc<NodeTransport> {
         let senders: Vec<Arc<dyn octo_transport::sender::NetworkSender>> = vec![];
@@ -639,8 +639,8 @@ mod tests {
 
     /// A live expiry: now plus a minute (the RFC-0875 fixture contract).
     fn live_expiry() -> u64 {
-        use octo_protocol::time::Clock;
-        octo_protocol::SystemClock.now_unix_ms() + 60_000
+        use octo_time::wall::WallClock;
+        octo_time::wall::SystemClock.unix_millis() + 60_000
     }
 
     /// A fresh nonce per fixture, so two fixtures never collide on the

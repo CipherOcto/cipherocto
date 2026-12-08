@@ -38,8 +38,8 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use octo_time::wall::WallClock;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
@@ -509,10 +509,10 @@ fn clamp_grace(grace_ms: i64) -> i64 {
 }
 
 pub fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    // Delegates to the canonical wall clock rather than reading `SystemTime`
+    // here. Other crates still read the OS clock directly; this one no longer
+    // adds a wall-clock helper of its own.
+    octo_time::wall::SystemClock.unix_millis() as i64
 }
 
 /// Atomic write: tempfile in the same directory as `target`, fsync,

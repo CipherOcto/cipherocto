@@ -17,6 +17,7 @@ use super::super::server::RpcHandler;
 use crate::daemon::{DaemonHandle, DaemonPhase};
 #[cfg(feature = "query")]
 use crate::query::ReplayState;
+use octo_time::wall::WallClock;
 
 #[derive(Debug)]
 pub struct StatusGet;
@@ -204,10 +205,10 @@ fn bot_state_label(bs: crate::daemon::BotStateMirror) -> &'static str {
 }
 
 fn now_unix_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    // Delegates to the canonical wall clock rather than reading `SystemTime`
+    // here. Other crates still read the OS clock directly; this one no longer
+    // adds a wall-clock helper of its own.
+    octo_time::wall::SystemClock.unix_millis() as i64
 }
 
 fn daemon_api_version() -> &'static str {

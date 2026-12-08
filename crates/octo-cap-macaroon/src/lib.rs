@@ -76,12 +76,13 @@ pub mod vault_lookup;
 pub mod vault_verify_error;
 
 // Mission 0206-003 v3.0 trait move: HolderRegistry + RegistryError +
-// the domain types (Clock, HolderKind, HolderRecord, BearerCapsule,
+// the domain types (HolderKind, HolderRecord, BearerCapsule,
 // CapabilityTokenLike, CapabilityClass) all moved here from
 // `crates/quota-router-storage/`. Sole source of truth for the
-// capability-macaroon domain types per RFC-0206 §Layer B.
+// capability-macaroon domain types per RFC-0206 §Layer B. The clock those
+// types take is NOT here: it is `octo_time::wall::WallClock`, the canonical
+// home for wall-clock observation.
 pub mod bearer_capsule_stub;
-pub mod clock;
 pub mod holder_kind;
 pub mod holder_persist;
 pub mod holder_record;
@@ -123,7 +124,6 @@ pub use chain_parent::{
 };
 pub use cli_fns::{attenuate, list_active, mint};
 pub use cli_summary::{CapabilitySummary, CaveatSummary};
-pub use clock::{Clock, FixedClock, SystemClock};
 pub use discharge::{
     verify_discharges, ChannelProvider, ChannelProviderRegistry, ChannelProviderResolver,
     DischargeChannel, DischargeError, DischargeRequest, DischargeVerification, EscrowBalance,

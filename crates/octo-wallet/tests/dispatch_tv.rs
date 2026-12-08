@@ -25,9 +25,9 @@ use quota_router_core::ingress::authenticator::{
     BearerVerifier, CapabilityVerifier, GatewayAuthenticator, RoutingDecision,
 };
 
+use octo_time::wall::{FixedClock, WallClock};
 use quota_router_storage::HolderKind;
 use quota_router_storage::HolderRecord;
-use quota_router_storage::{Clock, FixedClock};
 use quota_router_storage::{HolderRegistry, LookupAnswer, RegistryError};
 
 // =========================================================================
@@ -133,7 +133,7 @@ impl HolderRegistry for NoopHolderRegistry {
     fn lookup_active(
         &self,
         _pk: &[u8; 32],
-        _clock: &dyn Clock,
+        _clock: &dyn WallClock,
     ) -> Result<LookupAnswer, RegistryError> {
         Ok(LookupAnswer::authoritative(None))
     }

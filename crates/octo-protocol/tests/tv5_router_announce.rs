@@ -30,7 +30,7 @@ use octo_protocol::payload_kind::{
 };
 use octo_protocol::recipient::RecipientRef;
 use octo_protocol::signing::signature_preimage;
-use octo_protocol::time::MockClock;
+use octo_time::wall::ManualClock;
 
 use ed25519_dalek::Signer;
 use ed25519_dalek::SigningKey;
@@ -71,7 +71,7 @@ fn tv5_wallet_node_advertises_served_kinds() {
     // A wallet-node dispatcher advertises its wallet-specific payload kinds.
     let wallet_dispatcher = ReferenceDispatcher::new(
         ValidationCache::new(),
-        Box::new(MockClock::new(1_735_689_500_000)),
+        Box::new(ManualClock::new(1_735_689_500_000)),
         DispatcherConfig {
             max_ttl_secs: 3600,
             served_kinds: vec![WALLET_SIGN_ED25519, WALLET_MINT_CAPABILITY],

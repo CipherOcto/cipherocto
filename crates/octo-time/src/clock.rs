@@ -370,7 +370,7 @@ impl ClockRegistry {
 
     /// A registry holding the three built-in sources.
     ///
-    /// `FixedClock` starts at epoch 1 and is not advanced; `CounterClock`
+    /// `PinnedEpochSource` starts at epoch 1 and is not advanced; `CounterClock`
     /// starts at 1 and advances on every read; `BoundedLocalClock` needs a time
     /// function and so is **not** registered here — see
     /// [`BoundedLocalClock::new`].
@@ -378,7 +378,7 @@ impl ClockRegistry {
     pub fn with_builtins() -> Self {
         let registry = Self::new();
         registry
-            .register(Arc::new(FixedClock::new(1)))
+            .register(Arc::new(PinnedEpochSource::new(1)))
             .expect("built-in Fixed registers");
         registry
             .register(Arc::new(CounterClock::new(1)))
@@ -543,21 +543,28 @@ fn validate_reading(
 }
 
 // -----------------------------------------------------------------------------
-// Built-in: FixedClock
+// Built-in: PinnedEpochSource
 // -----------------------------------------------------------------------------
 
-/// A clock that returns a value the caller set.
+/// An epoch source that returns a value the caller set.
 ///
 /// For deterministic tests and replay. It declares
 /// [`RealTimeRelation::None`] and [`monotonic: false`](ClockCapabilities)
 /// because it has no source at all — the registry's fence is what stops it
 /// regressing, not the source.
+///
+/// **Named for what it is.** This used to be called `FixedClock`, which
+/// collided with the wall-clock [`FixedClock`](crate::wall::FixedClock) once
+/// both lived in this crate. The two are unrelated — one answers "what epoch
+/// does the network agree on", the other "what time does this node think it
+/// is" — and a shared name invited exactly the confusion this crate exists to
+/// remove.
 #[derive(Debug)]
-pub struct FixedClock {
+pub struct PinnedEpochSource {
     epoch: AtomicU64,
 }
 
-impl FixedClock {
+impl PinnedEpochSource {
     /// A clock pinned at `epoch`.
     #[must_use]
     pub fn new(epoch: u64) -> Self {
@@ -573,7 +580,7 @@ impl FixedClock {
     }
 }
 
-impl EpochSource for FixedClock {
+impl EpochSource for PinnedEpochSource {
     fn id(&self) -> ClockId {
         ClockId::FIXED
     }

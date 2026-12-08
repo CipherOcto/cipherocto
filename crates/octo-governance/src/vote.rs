@@ -560,7 +560,7 @@ mod tests {
 
     use super::*;
     use crate::attest::EnvelopeSigner;
-    use crate::session::FixedClock;
+    use octo_time::wall::ManualClock;
 
     /// Test `EnvelopeSigner` impl that returns a fixed 64-byte
     /// signature. Distinct from the attest test signer to avoid
@@ -683,7 +683,8 @@ mod tests {
         // binding added in mission `0009-e9` would also reject it and the
         // vector would pass for the wrong reason.
         const SUBGROUP: &str = "did:octo:subgroup:abc123";
-        let session = GovernanceSession::new(SUBGROUP, Arc::new(FixedClock::new(1_700_000_000)));
+        let session =
+            GovernanceSession::new(SUBGROUP, Arc::new(ManualClock::new(1_700_000_000 * 1_000)));
         session
             .register_capability("voter-cap-001", Arc::new(TestSigner::with_did(SUBGROUP)))
             .expect("register unpoisoned");
@@ -778,7 +779,10 @@ mod tests {
 
     #[test]
     fn vote_v19_tally_snapshot_aggregation() {
-        let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_000)));
+        let session = GovernanceSession::new(
+            voter_did(),
+            Arc::new(ManualClock::new(1_700_000_000 * 1_000)),
+        );
         // One signer per voter: a single key cannot attest to two DIDs,
         // which the mission `0009-e9` binding enforces.
         let did_a = canonical_did_for(0x61);
@@ -834,7 +838,7 @@ mod tests {
     // ---- vote_v2 tests (RFC §7.4 stateless caller-owned session) ----
 
     fn session_with_cap(did: &str, cap_id: &str, clock_unix: u64) -> GovernanceSession {
-        let session = GovernanceSession::new(did, Arc::new(FixedClock::new(clock_unix)));
+        let session = GovernanceSession::new(did, Arc::new(ManualClock::new(clock_unix * 1_000)));
         session
             .register_capability(cap_id, Arc::new(TestSigner::new()))
             .expect("register unpoisoned");
@@ -1007,7 +1011,10 @@ mod tests {
         // large is malformed input, not a proposal that lost. The
         // quorum verdict is never reached, so no quorum_bps is
         // reported.
-        let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_888)));
+        let session = GovernanceSession::new(
+            voter_did(),
+            Arc::new(ManualClock::new(1_700_000_888 * 1_000)),
+        );
         for i in 0..10 {
             let cap_id = format!("voter-cap-{i:02}");
             let did = canonical_did_for(i as u8 + 0x20);
@@ -1238,7 +1245,10 @@ mod tests {
     /// must be refused, and must not leave a receipt behind.
     #[test]
     fn vote_v14_token_issuer_must_match_the_signing_key() {
-        let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_900)));
+        let session = GovernanceSession::new(
+            voter_did(),
+            Arc::new(ManualClock::new(1_700_000_900 * 1_000)),
+        );
         let cap_id = "cap-forged".to_string();
         let real_did = canonical_did_for(0x41);
         let forged_did = canonical_did_for(0x42);
@@ -1281,7 +1291,10 @@ mod tests {
     /// would pass the forgery test and break governance.
     #[test]
     fn vote_v15_matching_token_issuer_still_votes() {
-        let session = GovernanceSession::new(voter_did(), Arc::new(FixedClock::new(1_700_000_901)));
+        let session = GovernanceSession::new(
+            voter_did(),
+            Arc::new(ManualClock::new(1_700_000_901 * 1_000)),
+        );
         let cap_id = "cap-matching".to_string();
         let match_did = canonical_did_for(0x43);
         session
@@ -1333,7 +1346,10 @@ mod tests {
         let legacy = octo_ident::did_forms::legacy_unmarked_hex_did_from_key(&key);
         let canonical = canonical_did_for_key(&key);
 
-        let session = GovernanceSession::new(&canonical, Arc::new(FixedClock::new(1_700_000_903)));
+        let session = GovernanceSession::new(
+            &canonical,
+            Arc::new(ManualClock::new(1_700_000_903 * 1_000)),
+        );
         let cap_id = "cap-spelling".to_string();
         session
             .register_capability(&cap_id, Arc::new(TestSigner::with_did(&canonical)))
@@ -1427,7 +1443,10 @@ mod tests {
         );
         let canonical = canonical_did_for_key(&key);
 
-        let session = GovernanceSession::new(&canonical, Arc::new(FixedClock::new(1_700_000_902)));
+        let session = GovernanceSession::new(
+            &canonical,
+            Arc::new(ManualClock::new(1_700_000_902 * 1_000)),
+        );
         let cap_id = "cap-b0".to_string();
         session
             .register_capability(&cap_id, Arc::new(TestSigner::with_did(&canonical)))

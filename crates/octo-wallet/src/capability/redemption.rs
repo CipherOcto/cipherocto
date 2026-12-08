@@ -44,7 +44,7 @@ use super::CapabilityToken;
 use octo_cap_macaroon::caveat::evaluator::{
     evaluate_registered, CaveatEvaluatorRegistry, ProposedOperation,
 };
-use octo_cap_macaroon::clock::FixedClock;
+use octo_time::wall::FixedClock;
 
 /// Capability redemption against a policy catalog (RFC-0967 §5).
 ///

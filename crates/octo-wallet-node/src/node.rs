@@ -24,8 +24,8 @@ use octo_protocol::dispatch::ReferenceDispatcher;
 use octo_protocol::payload_kind::PayloadKindId;
 use octo_protocol::NodeEnvelope;
 use octo_protocol::ProtocolError;
-use octo_protocol::SystemClock;
 use octo_protocol::WireDid;
+use octo_time::wall::SystemClock;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::TransportError;
 use octo_transport::NodeTransport;
@@ -631,7 +631,7 @@ impl octo_protocol::node::SpecializedNode for WalletNode {
             response_kind,
             body,
             RESPONSE_TTL_SECS,
-            &octo_protocol::time::SystemClock,
+            &octo_time::wall::SystemClock,
             move |preimage| {
                 identity
                     .sign(preimage)
@@ -712,8 +712,8 @@ mod tests {
 
     /// A live expiry: now plus a minute (the RFC-0875 fixture contract).
     fn live_expiry() -> u64 {
-        use octo_protocol::time::Clock;
-        octo_protocol::SystemClock.now_unix_ms() + 60_000
+        use octo_time::wall::WallClock;
+        octo_time::wall::SystemClock.unix_millis() + 60_000
     }
 
     /// A fresh nonce per fixture, so two fixtures never collide on the

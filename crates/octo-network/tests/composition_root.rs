@@ -20,7 +20,7 @@
 use std::path::Path;
 
 use ed25519_dalek::{Signer, SigningKey};
-use octo_cap_macaroon::{BearerCapsule, FixedClock, HolderRecord, HolderRegistry};
+use octo_cap_macaroon::{BearerCapsule, HolderRecord, HolderRegistry};
 use octo_ident::did_forms::canonical_did_from_key;
 use octo_network::sync::composition::{
     advertisement_record_path, open_replicating_registry, open_unsynced_registry, CompositionError,
@@ -32,6 +32,7 @@ use octo_protocol::staleness::Staleness;
 use octo_sync::config::{SyncConfig, SyncRole};
 use octo_sync::envelope::WalTailChunk;
 use octo_sync::identity::SyncPeerId;
+use octo_time::wall::FixedClock;
 
 const MISSION: [u8; 32] = [0xAB; 32];
 const ROOT_KEY: [u8; 32] = [0xCD; 32];

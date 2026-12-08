@@ -57,3 +57,7 @@ pub mod epoch;
 /// depth comparison. The depth itself is the **caller's** policy, not this
 /// crate's.
 pub mod finality;
+
+/// Wall-clock observation — what time this node thinks it is. Distinct from
+/// the epoch sources: this one is local and never agreed.
+pub mod wall;

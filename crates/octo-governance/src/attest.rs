@@ -704,8 +704,12 @@ mod tests {
         clock_unix: u64,
     ) -> (GovernanceSession, Arc<FixedSigner>) {
         let signer = Arc::new(FixedSigner::new());
-        let session =
-            GovernanceSession::new(did, Arc::new(crate::session::FixedClock::new(clock_unix)));
+        // `clock_unix` is seconds, the unit this substrate's receipt fields
+        // carry; the canonical clock speaks milliseconds.
+        let session = GovernanceSession::new(
+            did,
+            Arc::new(octo_time::wall::ManualClock::new(clock_unix * 1_000)),
+        );
         (session, signer)
     }
 

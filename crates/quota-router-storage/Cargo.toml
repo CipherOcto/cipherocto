@@ -7,6 +7,9 @@ license.workspace = true
 description = "Cipherocto-side persistence for the quota-router domain (Ask + AskRepository + migrations + sync subscription). Owns consumer schema per [[stoolap-general-purpose-db]]; fork stays untouched."
 
 [dependencies]
+# The canonical wall clock (Layer B). Imported directly rather than
+# through a re-export: one trait, one import path.
+octo-time = { path = "../octo-time" }
 # Mission 0010-f8-rich-did-storage: borsh encoding for rich-document columns
 # (matches `octo-ident/borsh` feature + the `CapabilityBundleV2` borsh
 # precedent from mission 0957-f-v2-bundle).

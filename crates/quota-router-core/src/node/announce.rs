@@ -29,7 +29,7 @@ pub use octo_protocol::node::{RouterAnnouncePayload, SignedPayload};
 use octo_protocol::payload_kind::{
     PayloadKindId, QUOTA_CAPACITY_GOSSIP, QUOTA_CAPACITY_REQUEST, QUOTA_FORWARD_REQUEST,
 };
-use octo_protocol::time::Clock;
+use octo_time::wall::WallClock;
 
 use super::provider::{ProviderCapacity, RouterNodeId};
 
@@ -227,7 +227,7 @@ pub fn build_announce_envelope(
         *payload_kind,
         body,
         ttl_secs,
-        octo_protocol::SystemClock.now_unix_ms(),
+        octo_time::wall::SystemClock.unix_millis(),
     )?;
     Ok(envelope)
 }

@@ -212,9 +212,10 @@ mod tests {
     use std::sync::Arc;
 
     use octo_cap_macaroon::holder_record::{CapabilityClass, CapabilityTokenLike, HolderRecord};
-    use octo_cap_macaroon::{FixedClock, HolderKind};
+    use octo_cap_macaroon::HolderKind;
     use octo_ident::did_forms::canonical_did_from_key;
     use octo_protocol::authorization::Ed25519SignatureBytes;
+    use octo_time::wall::FixedClock;
     use octo_wallet::ed25519_dalek::{Signer, SigningKey};
 
     fn sample_registry() -> Arc<dyn HolderRegistry> {

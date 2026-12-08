@@ -61,3 +61,7 @@ pub mod finality;
 /// Wall-clock observation — what time this node thinks it is. Distinct from
 /// the epoch sources: this one is local and never agreed.
 pub mod wall;
+
+/// Calendar arithmetic over Unix time — the day-count to year/month/day rule.
+/// Formatting stays with the caller; see the module doc.
+pub mod calendar;

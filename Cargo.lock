@@ -9752,6 +9752,7 @@ dependencies = [
  "blake3",
  "clap",
  "directories",
+ "ed25519-dalek",
  "hex",
  "http-body-util",
  "hyper",
@@ -9766,6 +9767,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "quota-router-core",
  "quota-router-storage",
+ "rand 0.8.6",
  "reqwest 0.13.1",
  "rustls",
  "rustls-pemfile",
@@ -9875,6 +9877,7 @@ dependencies = [
  "bincode",
  "blake3",
  "borsh",
+ "ed25519-dalek",
  "hex",
  "octo-adapter-tcp",
  "octo-network",
@@ -11662,7 +11665,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?branch=feat%2Fblockchain-sql#a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a"
+source = "git+https://github.com/CipherOcto/stoolap?rev=a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a#a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a"
 dependencies = [
  "ahash",
  "anyhow",

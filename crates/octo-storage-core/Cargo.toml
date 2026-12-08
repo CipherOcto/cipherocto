@@ -24,7 +24,10 @@ strict-typed-query = []
 # Layer A → substrate SQL engine. Workspace-wide pin matches the audit
 # (`docs/audits/stoolap-fork-stability-2026-08-16.md` — `Cargo.toml` root
 # [patch.crates-io] block). Never bypass with a raw SQLite dep.
-stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql", features = ["sync"] }
+# Pinned by rev: a `branch` entry re-resolves to the branch tip on any manifest
+# change, and the tip requires a newer `octo-sync` than this tree carries. This
+# declaration is direct, so the root `[patch.crates-io]` does not apply to it.
+stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a", features = ["sync"] }
 # The sync protocol's trait and identity types (Layer B, RFC-0862). The
 # substrate's sync-aware open hands back the adapter the sync engine drives,
 # so the substrate's consumers hold one trait object of this type. The

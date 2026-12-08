@@ -44,7 +44,9 @@ path = "src/main.rs"
 
 [dependencies]
 # The substrate, from the fork's replication branch. See the note above.
-stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql", features = ["sync"] }
+# Pinned by rev: a `branch` entry re-resolves to the branch tip, and the tip
+# requires a newer `octo-sync` than this tree carries.
+stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a", features = ["sync"] }
 octo-sync = { path = "../../octo-sync" }
 octo-network = { path = "../../crates/octo-network" }
 octo-transport = { path = "../../octo-transport" }

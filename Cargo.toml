@@ -180,7 +180,13 @@ glass_pumpkin = { path = "vendor/glass_pumpkin" }
 # `octo-storage-core` — not here: a patch entry names the source, not the
 # features a consumer asks for.
 #
-stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql" }
+# Pinned by **rev**, not branch. The comment above says "Pinned commit must
+# match the ask-settlement migration expectations", and a `branch` entry does
+# not pin anything: any manifest change makes cargo re-resolve to the branch
+# tip, and the tip now requires a newer `octo-sync` than this tree carries, so
+# the workspace stopped compiling in CI with a `DatabaseSyncAdapter` trait
+# mismatch. A `rev` cannot drift.
+stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a" }
 
 # The cipherocto fork of stoolap (`cipherocto/stoolap@feat/blockchain-sql`)
 # declares `octo-sync` as a git dep against `cipherocto/cipherocto@next`.

@@ -29,7 +29,10 @@ octo-wallet = { path = "../octo-wallet", version = "0.1.0" }
 octo-network = { path = "../octo-network", version = "0.2.0" }
 # Layer D adapter — Stoolap BEGIN IMMEDIATE tx primitive (RFC-0010)
 # Per [[feedback_stoolap_persistence]] — CipherOcto fork, never raw SQLite.
-stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockchain-sql" }
+# Pinned by rev for the same reason as `octo-storage-core`: a `branch` entry
+# re-resolves to the branch tip, and the tip requires a newer `octo-sync` than
+# this tree carries.
+stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a" }
 
 # Serialization + JSON Schema export (RFC-0011-d §Key Files row "JSON Schema export")
 serde = { version = "1.0", features = ["derive"] }

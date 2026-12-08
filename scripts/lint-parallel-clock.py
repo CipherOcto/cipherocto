@@ -33,10 +33,11 @@ What is deliberately NOT reported:
 - **Anything inside `crates/octo-time`.** The canonical home declares the
   trait; that is what makes it the home.
 
-The baseline starts EMPTY because the tree was just cleaned: the gate is
-green today and fails on the first new parallel clock. The baseline may
-only shrink, and a stale entry FAILS, so an entry cannot be left behind to
-silently absorb a future finding.
+The baseline starts EMPTY for the two abstraction rules because the tree
+was just cleaned: they are green today and fail on the first new parallel
+clock. The third rule below is baselined with a measured backlog, which
+may only shrink. In every rule a stale entry FAILS, so an entry cannot be
+left behind to silently absorb a future finding.
 
 Run: python3 scripts/lint-parallel-clock.py [--root ROOT] [--write-baseline]
 """
@@ -65,6 +66,33 @@ TIME_METHOD = re.compile(
 
 TRAIT_DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+(\w+)")
 
+# Rule 3. A free function whose NAME says it answers "what time is it" and
+# whose BODY reads the operating system clock.
+#
+# This is the lesser form of the same defect, and it is why a survey was run
+# before deciding to gate it: the tree has 269 direct `SystemTime::now()`
+# calls, and they are not one population. Most are inline reads in adapters,
+# rate limiters and storage rows, some measure an elapsed duration, some seed
+# an RNG, 32 are in test files and 24 are comments. A gate over all of them
+# would either over-report or need an exemption list longer than the rule.
+#
+# What IS the same defect as a parallel trait is a NAMED helper: a function
+# called `now_unix`, `epoch_millis` or `unix_secs_now` that reads the clock
+# itself. That is a second place a caller can ask what time it is, and it
+# drifts the same way the three traits did. The name is what makes it a
+# finding — an inline read has no name to answer to, a helper does.
+#
+# A helper that DELEGATES to the canonical clock is not a finding: it reads
+# the operating system in exactly one place, which is the whole point. That
+# is how `octo-whatsapp`'s helpers were fixed.
+HELPER_FN = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+"
+    r"((?:now|now_\w+|\w+_now|\w*unix_now\w*|current_unix\w*|unix_millis|"
+    r"epoch_millis|now_ms|unix_secs_now|format_rfc3339_now))"
+    r"\s*\("
+)
+OS_CLOCK = re.compile(r"SystemTime::now\(\)")
+
 # The canonical clock's type names, re-exported from somewhere that is not
 # the canonical crate.
 CLOCK_TYPES = r"(?:WallClock|SystemClock|FixedClock|ManualClock|Clock)"
@@ -86,6 +114,9 @@ def scan(root: Path) -> list[str]:
             continue
         parts = relative.parts
         if len(parts) > 1 and parts[1] == CANONICAL_CRATE:
+            continue
+        # An integration-test file is a fixture, not a substrate.
+        if "tests" in parts:
             continue
 
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -110,6 +141,44 @@ def scan(root: Path) -> list[str]:
                 # One finding per trait is enough; the reader does not need
                 # the same trait reported once per method.
                 open_trait = None
+
+        # Rule 3: a named wall-clock helper that reads the OS clock itself.
+        # Test scope is excluded: a test that reads the clock is a fixture, not
+        # a second answer to "what time is it" that a caller can depend on.
+        test_lines: set[int] = set()
+        for index, line in enumerate(lines):
+            if line.strip() != "#[cfg(test)]":
+                continue
+            for follow in range(index + 1, min(index + 4, len(lines))):
+                if "mod " in lines[follow] and lines[follow].rstrip().endswith("{"):
+                    indent = len(lines[follow]) - len(lines[follow].lstrip())
+                    for close in range(follow + 1, len(lines)):
+                        if lines[close].strip() == "}" and (
+                            len(lines[close]) - len(lines[close].lstrip())
+                        ) == indent:
+                            test_lines.update(range(follow, close + 1))
+                            break
+                    break
+
+        for index, line in enumerate(lines):
+            if index in test_lines:
+                continue
+            match = HELPER_FN.match(line)
+            if not match:
+                continue
+            indent = len(line) - len(line.lstrip())
+            body: list[str] = []
+            for follow in lines[index + 1 : index + 40]:
+                stripped = follow.strip()
+                if stripped == "}" and (len(follow) - len(follow.lstrip())) == indent:
+                    break
+                body.append(follow)
+            if any(OS_CLOCK.search(b) for b in body):
+                findings.append(
+                    f"{relative}:{index + 1}: fn `{match.group(1)}` is a named "
+                    f"wall-clock helper that reads the OS clock outside "
+                    f"{CANONICAL_CRATE}"
+                )
 
         # Rule 2: a second import path for the canonical clock.
         for index, line in enumerate(lines):

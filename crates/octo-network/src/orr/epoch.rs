@@ -28,6 +28,22 @@
 //!
 //! Both refuse when their observation is absent.
 //!
+//! # Epoch zero is reserved, so the series starts at 1
+//!
+//! Two Layer B types make epoch 0 **unrepresentable**, and one of them encodes a
+//! substrate rule in it: `SeatBinding` refuses a zero epoch because "the
+//! advertisement rule is that an advertisement is admissible only when the
+//! writer is real, which the substrate expresses as `epoch != 0`", and
+//! `nullifier_checked` refuses it for the same reason — an uninitialised epoch
+//! would otherwise produce a value indistinguishable from a real one.
+//!
+//! So a source that reported epoch 0 at genesis would hand its consumer a value
+//! the consumer is built to read as *unset*: an unreal writer could be
+//! advertised, which is precisely what making zero unrepresentable exists to
+//! prevent. **Both sources therefore number the first epoch 1**, and neither can
+//! ever report 0. This is not a remap bolted on to dodge a sentinel — it is the
+//! epoch numbering the tree's own epoch-consuming types require.
+//!
 //! # It refuses in this tree, and that is the point
 //!
 //! Nothing in this tree produces an agreed time. RFC-0850 §R-Epoch says so
@@ -187,7 +203,16 @@ impl EpochSource for NetworkEpochSource {
             });
         };
         Ok(EpochReading {
-            epoch: now / self.epoch_length_ms,
+            // The series starts at 1: epoch 0 is **reserved** as the "unset"
+            // encoding across the tree's epoch-consuming types, so no source may
+            // ever report it. See the module documentation.
+            //
+            // The `+ 1` cannot overflow. `epoch_length_ms` is at least
+            // `MIN_EPOCH_LENGTH_MS`, so `now / epoch_length_ms` is at most
+            // `u64::MAX / 3_600_000`, which is about 5.12e12 — eleven orders of
+            // magnitude below `u64::MAX`. No refusal branch is written for it,
+            // because a branch that cannot be reached is not a gate.
+            epoch: now / self.epoch_length_ms + 1,
             real_time: Some(TimeBounds {
                 earliest_ms: now.saturating_sub(self.precision_ms),
                 latest_ms: now.saturating_add(self.precision_ms),
@@ -397,8 +422,21 @@ impl EpochSource for ChainEpochSource {
                     .to_string(),
             });
         };
+        // The series starts at 1, because epoch 0 is reserved as the "unset"
+        // encoding. Unlike the time-derived source, this `+ 1` **can** overflow:
+        // `blocks_per_epoch` of 1 is admissible (with a one-hour block time and a
+        // declared reorg depth of 0), so a height of `u64::MAX` yields
+        // `u64::MAX + 1`. The refusal is real, and it is a refusal rather than a
+        // wrap: a wrapped epoch would be a small number, and a small epoch is
+        // exactly what a wrap would silently hand back.
+        let Some(epoch) = (height / self.blocks_per_epoch).checked_add(1) else {
+            return Err(ClockError::SourceRefused {
+                clock: CHAIN_EPOCH_CLOCK,
+                reason: "the finalized height yields an epoch above u64::MAX".to_string(),
+            });
+        };
         Ok(EpochReading {
-            epoch: height / self.blocks_per_epoch,
+            epoch,
             real_time: None,
         })
     }
@@ -678,7 +716,8 @@ mod tests {
         )
         .expect("at the minimum");
         let reading = source.read(&scope()).expect("an agreed observation exists");
-        assert_eq!(reading.epoch, 7);
+        // The series starts at 1, so seven elapsed epochs is epoch 8.
+        assert_eq!(reading.epoch, 8);
         assert_eq!(
             reading.real_time,
             Some(TimeBounds {
@@ -826,9 +865,14 @@ mod tests {
         ]
     }
 
+    /// A registry whose time-derived source **reports** `epoch`.
+    ///
+    /// The series starts at 1, so reporting epoch `e` means `e - 1` elapsed
+    /// epoch lengths. Callers assert against the reported epoch, not the
+    /// elapsed count.
     fn registry_reading_epoch(epoch: u64) -> ClockRegistry {
         let source = NetworkEpochSource::new(
-            agreeing(epoch * MIN_EPOCH_LENGTH_MS),
+            agreeing((epoch - 1) * MIN_EPOCH_LENGTH_MS),
             MIN_EPOCH_LENGTH_MS,
             5,
         )
@@ -1021,7 +1065,8 @@ mod tests {
     fn the_chain_epoch_follows_the_finalized_height() {
         let source = ChainEpochSource::new(height(1_500), 600, 6_000, 12).expect("one hour");
         let reading = source.read(&scope()).expect("a finalized height exists");
-        assert_eq!(reading.epoch, 2);
+        // 1500 / 600 is two elapsed epochs, which is epoch 3.
+        assert_eq!(reading.epoch, 3);
         assert_eq!(
             reading.real_time, None,
             "a height carries no real-time relation"
@@ -1080,9 +1125,9 @@ mod tests {
         assert_eq!(
             registry
                 .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
-                .expect("epoch 2")
+                .expect("epoch 3")
                 .epoch,
-            2
+            3
         );
 
         // The chain reorgs to a lower finalized height.
@@ -1136,13 +1181,13 @@ mod tests {
             ..Provided::NOTHING
         };
 
-        // Epoch 2 is read once, and becomes the high-water mark.
+        // Epoch 3 is read once, and becomes the high-water mark.
         assert_eq!(
             registry
                 .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
-                .expect("epoch 2")
+                .expect("epoch 3")
                 .epoch,
-            2
+            3
         );
 
         // The chain reorgs down. Every read below the mark is refused, and
@@ -1165,7 +1210,49 @@ mod tests {
                 .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
                 .expect("the chain has caught up")
                 .epoch,
-            2
+            3
+        );
+    }
+
+    /// Epoch 0 is reserved as the "unset" encoding by `SeatBinding` and
+    /// `nullifier_checked`, so neither source may ever report it — not even at
+    /// genesis, where the raw division would yield zero.
+    #[test]
+    fn neither_source_ever_reports_epoch_zero() {
+        let chain = ChainEpochSource::new(height(0), 600, 6_000, 12).expect("one hour");
+        assert_eq!(
+            chain
+                .read(&scope())
+                .expect("height zero is still an epoch")
+                .epoch,
+            1,
+            "the chain's first epoch is 1, not 0"
+        );
+
+        let time =
+            NetworkEpochSource::new(agreeing(0), MIN_EPOCH_LENGTH_MS, 5).expect("at the minimum");
+        assert_eq!(
+            time.read(&scope())
+                .expect("time zero is still an epoch")
+                .epoch,
+            1,
+            "the first elapsed period is epoch 1, not 0"
+        );
+    }
+
+    /// The chain source's `+ 1` can overflow where the time source's cannot, so
+    /// it is a real refusal rather than a dead branch: one block per epoch is
+    /// admissible, and then a height of `u64::MAX` yields `u64::MAX + 1`.
+    #[test]
+    fn an_epoch_that_would_overflow_is_refused_not_wrapped() {
+        let source = ChainEpochSource::new(height(u64::MAX), 1, MIN_EPOCH_LENGTH_MS, 0)
+            .expect("one block per epoch at a one-hour block time is admissible");
+        let err = source
+            .read(&scope())
+            .expect_err("u64::MAX + 1 does not exist");
+        assert!(
+            matches!(err, ClockError::SourceRefused { .. }),
+            "expected SourceRefused, got {err:?}"
         );
     }
 

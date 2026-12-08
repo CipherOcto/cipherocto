@@ -14,8 +14,9 @@ metadata:
 
 ## Status
 
-Open. No live defect: the duplicated copies are behaviourally identical today.
-This is a design question, not a bug fix.
+Partly closed. The two duplicated copies are **gone**: `epoch_days_to_ymd` now
+has one home in `octo_time::calendar` (commit `c9d3df899`). The inverse
+direction and the leniency question remain open.
 
 ## The finding
 
@@ -49,20 +50,26 @@ That is the reason this is a mission rather than a fix. A duplication with no
 observed drift is a design question, and changing it without deciding the
 ownership question would be a refactor in search of a defect.
 
-## The decision to make
+## The decision, now made
 
-Whether `octo-time` should own calendar conversion.
+`octo-time` owns the **arithmetic**, not the **formatting**.
 
-**For:** RFC-0980 now owns the tree's time vocabulary, and calendar conversion
-is time vocabulary. Two copies of one algorithm in two crates is the shape the
-placement criteria exist to prevent. The conversion is pure — no I/O, no clock
-— so it does not violate that crate's stated discipline.
+The placement criteria settle it without argument, and the resolution is
+narrower than either side of the argument above: the day-count to
+year/month/day rule is a _rule_, and rules move down to the canonical home;
+whether a zero renders as `<unknown>`, and whether the parameter is `u64` or
+`i64`, is _presentation policy_, and criterion 2 keeps policy with its owner.
 
-**Against:** both crates deliberately avoid a direct `chrono` dependency, and
-RFC-0850p-a records that choice as the reason the helper was hand-rolled in the
-first place. Centralising the arithmetic does not reintroduce `chrono`, but it
-does move a formatting concern into a substrate crate whose stated scope is
-"types, a registry, and pure validation".
+So `epoch_days_to_ymd` moved to `octo_time::calendar` and both copies were
+deleted, while each crate kept its own RFC 3339 wrapper. The two wrappers made
+different choices on purpose — `octo-whatsapp-onboard-core` takes `u64` and
+renders zero as `<unknown>`, `octo-matrix-onboard` takes `i64` and renders both
+zero and negatives as `<unknown>` — and forcing them to agree would have
+changed a behaviour neither caller asked to change.
+
+The "against" argument is answered rather than ignored: centralising the
+arithmetic does not reintroduce `chrono`, and it does not move a formatting
+concern into the substrate crate, because formatting stayed behind.
 
 ## A separate observation on the inverse
 
@@ -73,20 +80,32 @@ the caller falls back to `0`, so this is deliberate leniency rather than a bug �
 but it is worth an explicit decision if the function is ever reused outside
 best-effort discovery.
 
+This site is still hand-rolled and still has a home of its own. It is the
+remaining half of the original finding.
+
 ## Acceptance criteria
 
-- [ ] A decision is recorded on whether `octo-time` owns calendar conversion,
+- [x] A decision is recorded on whether `octo-time` owns calendar conversion,
       with the reason.
-- [ ] If yes: one implementation, the two copies deleted, and both crates'
-      tests still pinning the same known values.
-- [ ] If no: the duplication is recorded as knowingly accepted, and the two
-      copies' tests are noted as the thing that keeps them from drifting.
+- [x] One implementation, the two copies deleted, and both crates' tests still
+      pinning the same known values.
+- [x] The boundary is stated: arithmetic is canonical, formatting is the
+      caller's policy.
 - [ ] `parse_iso8601_to_unix`'s leniency on impossible dates is confirmed as
       intended or tightened.
+- [ ] Whether the inverse direction should also move down is decided, or
+      recorded as knowingly accepted.
 
 ## Notes
 
 This is the same class of defect as the clock duplication, in the same domain,
 found by looking for it after consolidating the clock rather than by being
 asked. The clock case had drifted and was worth fixing immediately. This one
-has not, and is recorded instead.
+had not — but the ownership question was still worth settling, because a
+function with two homes has no owner, and the first change to one copy is the
+last moment the two agree.
+
+Three of the tests now in `octo_time::calendar` are new rather than carried
+over: a day before the epoch, a leap day, and a century non-leap year. The two
+crates' copies tested only the epoch and one known date, so neither would have
+caught a month-length table that forgets leap years.

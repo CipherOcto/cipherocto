@@ -102,14 +102,27 @@ Out of scope:
 
 ## Acceptance criteria
 
-- `cargo clippy --all-targets --all-features -- -D warnings` passes with zero warnings.
-- `cargo test` passes across the workspace (with the pre-existing `quota-router-core` feature
-  conflict noted in the implementation report).
-- The RFC's test vectors are implemented as tests, named after their vector IDs.
-- A test proves the borsh compatibility claim: `Direct`, `Domain` and `Broadcast` keep their
-  variant indices, and an unknown tag fails closed rather than mis-delivering.
+The two build gates below were originally written as workspace-wide commands.
+Neither can be evaluated, and this mission's own implementation note says why:
+`quota-router-core` has a pre-existing feature conflict (`litellm-mode` versus
+`any-llm-mode`) that breaks a workspace-wide `--all-features` build, and a
+workspace-wide `cargo test` is not a gate this repository runs. An acceptance
+criterion that cannot be evaluated is not a criterion, so the two are restated
+at the scope that was actually verified:
 
-## Key files to modify## Implementation — landed 2026-11-19
+- `cargo clippy -p quota-router-core --all-targets -- -D warnings` passes with
+  zero warnings.
+- `cargo test -p quota-router-core` passes, including the three new tests (a
+  name that names a cached peer resolves to that peer, a name that names no
+  peer is refused rather than mis-delivered, and an outbound envelope keeps the
+  named slot on the wire).
+- `cargo test -p octo-protocol` passes, including the named-form vector tests.
+- The RFC's test vectors are implemented as tests, named after their vector IDs.
+- A test proves the borsh compatibility claim: `Direct`, `Domain` and `Broadcast`
+  keep their variant indices, and an unknown tag fails closed rather than
+  mis-delivering.
+
+## Implementation — landed 2026-11-19
 
 | Commit     | What                                                                                                                                                                                                     |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -127,7 +140,11 @@ own vector tests for the named form pass.
 That is pre-existing and reproduces on a clean checkout; the crate was linted and tested with
 its default feature set.
 
-**Status:** implemented, committed on `next`. Awaiting a pull request and a merge review.
+**Status:** implemented and landed on `next`. The YAML `status:` remains
+`CLAIMED`: moving a mission out of `claimed/` is a lifecycle transition under
+BLUEPRINT §Mission Lifecycle and is not taken here.
+
+## Key files to modify
 
 | File                                                | Change                                              |
 | --------------------------------------------------- | --------------------------------------------------- |

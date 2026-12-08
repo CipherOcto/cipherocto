@@ -30,7 +30,12 @@ fn make_fwd_request(request_id: [u8; 32], model: &str, ttl: u8) -> ForwardReques
 async fn l2_reject_ttl_expired() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let req = make_fwd_request([1u8; 32], "gpt-4o", 0);
+    let mut req = make_fwd_request([1u8; 32], "gpt-4o", 0);
+    // `ff0ea7293` made HMAC verification the default: a sender the transport
+    // did not identify must present a valid HMAC. With a zeroed `hmac` this
+    // request is refused at authentication and never reaches the TTL check,
+    // which is not what this test is about.
+    req.hmac = req.compute_hmac(&cluster.network_key);
     let framed = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
     let ctx = ReceiveContext {
         source_transport: "test".into(),
@@ -49,7 +54,10 @@ async fn l2_reject_ttl_expired() {
 async fn l2_reject_no_provider() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let req = make_fwd_request([2u8; 32], "nonexistent-model", 3);
+    let mut req = make_fwd_request([2u8; 32], "nonexistent-model", 3);
+    // Same reason as above: authenticate so the request reaches the provider
+    // lookup this test is about.
+    req.hmac = req.compute_hmac(&cluster.network_key);
     let framed = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
     let ctx = ReceiveContext {
         source_transport: "test".into(),

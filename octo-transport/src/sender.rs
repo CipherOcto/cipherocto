@@ -97,10 +97,20 @@ pub trait NetworkSender: Send + Sync {
     /// names. This comment used to say the receiver echoes the request's id
     /// and that `NodeTransport::dispatch_response` matches by id; an
     /// implementer following it would extract the reply's own id and conclude
-    /// the diagnosis was wrong. `dispatch_response`'s own doc still describes
-    /// the echo contract, and `request_response`'s module doc does too — three
-    /// documents, one of which is right; the correlation contract is stated
-    /// once, in RFC-0872 Rules G5.5 and G5.7.
+    /// the diagnosis was wrong.
+    ///
+    /// All three documents now state the same contract, so this note no
+    /// longer needs to name a disagreement. `dispatch_response`'s doc says a
+    /// caller MUST NOT pass the inbound reply's `envelope.envelope_id`, and
+    /// `request_response`'s module doc says the reply does not echo the
+    /// request's id. The contract is stated once, in RFC-0872 Rules G5.5 and
+    /// G5.7.
+    ///
+    /// `dispatch_response` is still unwired: `NodeTransport::dispatch` hands
+    /// every inbound payload to the receivers and never consults the pending
+    /// registry, so an asynchronous reply is never delivered and this method
+    /// can only succeed through a sender whose `send_request` returns the
+    /// reply bytes synchronously.
     ///
     /// `timeout` bounds the total time waiting for the response. On
     /// expiry, returns `Err(TransportError::AllTransportsFailed)` (the

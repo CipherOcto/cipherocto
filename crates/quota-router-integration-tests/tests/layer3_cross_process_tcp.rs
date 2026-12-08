@@ -21,6 +21,29 @@ use octo_transport::node_transport::NodeTransport;
 use octo_transport::receiver::ReceiveContext;
 use std::sync::Arc;
 
+/// Signs the carrier envelope the bridge under test puts on the wire.
+/// `octo-transport` owns no key and takes an injected `EnvelopeSigner`.
+struct TestSigner {
+    key: ed25519_dalek::SigningKey,
+}
+
+impl octo_transport::signer::EnvelopeSigner for TestSigner {
+    fn public_key(&self) -> [u8; 32] {
+        self.key.verifying_key().to_bytes()
+    }
+
+    fn sign(&self, msg: &[u8]) -> Result<[u8; 64], octo_transport::sender::TransportError> {
+        use ed25519_dalek::Signer;
+        Ok(self.key.sign(msg).to_bytes())
+    }
+}
+
+fn test_signer() -> Arc<dyn octo_transport::signer::EnvelopeSigner> {
+    Arc::new(TestSigner {
+        key: ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]),
+    })
+}
+
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
@@ -117,7 +140,7 @@ async fn build_tcp_node(node_id: RouterNodeId, remote_addr: SocketAddr) -> Arc<Q
 
     let adapter: Arc<dyn octo_network::dot::adapters::PlatformAdapter> = Arc::new(tcp_adapter);
     let domain = BroadcastDomainId::new(PlatformType::Tcp, &hex::encode(node_id.0));
-    let bridge = PlatformAdapterBridge::new(adapter, domain);
+    let bridge = PlatformAdapterBridge::new(adapter, domain, test_signer());
     let sender: Arc<dyn octo_transport::sender::NetworkSender> = Arc::new(bridge);
     let transport = Arc::new(NodeTransport::new(vec![sender]));
 

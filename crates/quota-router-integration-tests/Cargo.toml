@@ -21,3 +21,7 @@ rand = "0.8"
 [dev-dependencies]
 hex = "0.4"
 tempfile = "3"
+# Test-only carrier-envelope signer. `octo-transport` takes an injected
+# `EnvelopeSigner` and owns no key, so a test that builds a
+# `PlatformAdapterBridge` supplies one here.
+ed25519-dalek = "2.1"

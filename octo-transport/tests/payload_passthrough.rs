@@ -18,7 +18,33 @@ use octo_network::dot::BroadcastDomainId;
 
 use octo_transport::adapter_bridge::PlatformAdapterBridge;
 use octo_transport::node_transport::NodeTransport;
-use octo_transport::sender::{NetworkSender, SendContext};
+use octo_transport::sender::{NetworkSender, SendContext, TransportError};
+use octo_transport::signer::EnvelopeSigner;
+
+/// A real Ed25519 signer for the bridge.
+///
+/// Integration tests cannot reach the crate's `#[cfg(test)]` helpers, so this
+/// is the same shape a consumer implements over its own Layer-B identity.
+struct TestSigner {
+    key: ed25519_dalek::SigningKey,
+}
+
+impl EnvelopeSigner for TestSigner {
+    fn public_key(&self) -> [u8; 32] {
+        self.key.verifying_key().to_bytes()
+    }
+
+    fn sign(&self, msg: &[u8]) -> Result<[u8; 64], TransportError> {
+        use ed25519_dalek::Signer;
+        Ok(self.key.sign(msg).to_bytes())
+    }
+}
+
+fn test_signer() -> Arc<dyn EnvelopeSigner> {
+    Arc::new(TestSigner {
+        key: ed25519_dalek::SigningKey::from_bytes(&[0x5Au8; 32]),
+    })
+}
 
 /// In-memory adapter that records every payload it receives.
 ///
@@ -105,6 +131,7 @@ fn make_bridge(
     let bridge: Arc<dyn NetworkSender> = Arc::new(PlatformAdapterBridge::new(
         adapter as Arc<dyn PlatformAdapter>,
         BroadcastDomainId::new(platform, "test.example.com"),
+        test_signer(),
     ));
     (bridge, captured)
 }

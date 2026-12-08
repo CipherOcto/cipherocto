@@ -5,6 +5,7 @@ use octo_network::dot::BroadcastDomainId;
 
 use crate::adapter_bridge::PlatformAdapterBridge;
 use crate::sender::NetworkSender;
+use crate::signer::EnvelopeSigner;
 
 /// Factory that creates `NetworkSender`s from the platform adapter registry.
 ///
@@ -17,10 +18,13 @@ impl AdapterFactory {
     ///
     /// Consumes the registry (via `drain`) since `dyn PlatformAdapter`
     /// cannot be cloned. Filters out unhealthy adapters. Each adapter is
-    /// wrapped in a `PlatformAdapterBridge` with the given default domain.
+    /// wrapped in a `PlatformAdapterBridge` with the given default domain and
+    /// signing key — every bridge built here signs, because an unsigned
+    /// carrier frame is refused by every verifying adapter.
     pub fn from_registry(
         mut registry: AdapterRegistry,
         default_domain: BroadcastDomainId,
+        signer: Arc<dyn EnvelopeSigner>,
     ) -> Vec<Arc<dyn NetworkSender>> {
         registry
             .drain()
@@ -31,7 +35,8 @@ impl AdapterFactory {
             .map(|(_platform_type, entry)| {
                 let adapter: Arc<dyn octo_network::dot::adapters::PlatformAdapter> =
                     Arc::from(entry.adapter);
-                let bridge = PlatformAdapterBridge::new(adapter, default_domain);
+                let bridge =
+                    PlatformAdapterBridge::new(adapter, default_domain, Arc::clone(&signer));
                 Arc::new(bridge) as Arc<dyn NetworkSender>
             })
             .collect()
@@ -50,7 +55,8 @@ mod tests {
     #[test]
     fn from_registry_empty() {
         let registry = AdapterRegistry::new(vec![]);
-        let senders = AdapterFactory::from_registry(registry, make_domain());
+        let signer = crate::signer::testing::TestSigner::shared([7u8; 32]);
+        let senders = AdapterFactory::from_registry(registry, make_domain(), signer);
         assert!(senders.is_empty());
     }
 }

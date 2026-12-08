@@ -13,6 +13,7 @@ pub mod orr_bridge;
 pub mod receiver;
 pub mod request_response;
 pub mod sender;
+pub mod signer;
 
 pub use adapter_bridge::PlatformAdapterBridge;
 pub use adapter_factory::AdapterFactory;
@@ -27,3 +28,4 @@ pub use orr_bridge::OrrTransportBridge;
 pub use receiver::{NetworkReceiver, ReceiveContext};
 pub use request_response::{PendingRequests, PendingRequestsError, RequestResponseConfig};
 pub use sender::{NetworkSender, SendContext, TransportError};
+pub use signer::EnvelopeSigner;

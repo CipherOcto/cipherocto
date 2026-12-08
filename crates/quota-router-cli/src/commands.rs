@@ -264,8 +264,43 @@ pub async fn serve(
         octo_network::dot::domain::PlatformType::Tcp,
         &hex::encode(node_id.0),
     );
-    let bridge =
-        octo_transport::adapter_bridge::PlatformAdapterBridge::new(adapter.clone(), domain);
+    /// Signs the carrier envelope this daemon's bridge puts on the wire.
+    ///
+    /// This daemon parses only a public `node_id` from its config and holds no
+    /// node signing key, so the transport key is ephemeral and per-process.
+    /// That is a **transport identity**: it proves the holder of the key named
+    /// in `source_peer` wrote the frame, which is exactly what the adapters
+    /// check. It does not claim the node's origin identity, and no peer
+    /// registry binds this key to a known peer yet, so it is not peer
+    /// authentication. Signing with the node's own key is the follow-up once
+    /// this daemon holds one.
+    struct TransportSigner {
+        key: ed25519_dalek::SigningKey,
+    }
+
+    impl octo_transport::signer::EnvelopeSigner for TransportSigner {
+        fn public_key(&self) -> [u8; 32] {
+            self.key.verifying_key().to_bytes()
+        }
+
+        fn sign(&self, msg: &[u8]) -> Result<[u8; 64], octo_transport::sender::TransportError> {
+            use ed25519_dalek::Signer;
+            Ok(self.key.sign(msg).to_bytes())
+        }
+    }
+
+    let mut seed = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut seed);
+    let transport_signer: Arc<dyn octo_transport::signer::EnvelopeSigner> =
+        Arc::new(TransportSigner {
+            key: ed25519_dalek::SigningKey::from_bytes(&seed),
+        });
+
+    let bridge = octo_transport::adapter_bridge::PlatformAdapterBridge::new(
+        adapter.clone(),
+        domain,
+        transport_signer,
+    );
     let sender: Arc<dyn octo_transport::sender::NetworkSender> = Arc::new(bridge);
 
     // Create a new transport with the TCP sender

@@ -20,6 +20,29 @@ use octo_transport::broadcaster::NodeTransportBroadcaster;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::sender::{NetworkSender, SendContext, TransportError};
 
+/// Signs the carrier envelope the bridge under test puts on the wire.
+/// `octo-transport` owns no key and takes an injected `EnvelopeSigner`.
+struct TestSigner {
+    key: ed25519_dalek::SigningKey,
+}
+
+impl octo_transport::signer::EnvelopeSigner for TestSigner {
+    fn public_key(&self) -> [u8; 32] {
+        self.key.verifying_key().to_bytes()
+    }
+
+    fn sign(&self, msg: &[u8]) -> Result<[u8; 64], TransportError> {
+        use ed25519_dalek::Signer;
+        Ok(self.key.sign(msg).to_bytes())
+    }
+}
+
+fn test_signer() -> Arc<dyn octo_transport::signer::EnvelopeSigner> {
+    Arc::new(TestSigner {
+        key: ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]),
+    })
+}
+
 fn stoolap_node_bin() -> String {
     let candidates = [
         {
@@ -151,7 +174,11 @@ async fn l4_transport_chain_commit_to_adapter() {
     // Create adapter, hold reference for inspection, pass to bridge
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
     let bridge =
-        PlatformAdapterBridge::new(adapter.clone() as Arc<dyn PlatformAdapter>, test_domain());
+        PlatformAdapterBridge::new(
+            adapter.clone() as Arc<dyn PlatformAdapter>,
+            test_domain(),
+            test_signer(),
+        );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(bridge) as Arc<dyn NetworkSender>
@@ -177,9 +204,17 @@ async fn l4_multi_transport_broadcast() {
     let adapter2 = RecordingAdapter::new(PlatformType::Quic);
 
     let bridge1 =
-        PlatformAdapterBridge::new(adapter1.clone() as Arc<dyn PlatformAdapter>, test_domain());
+        PlatformAdapterBridge::new(
+            adapter1.clone() as Arc<dyn PlatformAdapter>,
+            test_domain(),
+            test_signer(),
+        );
     let bridge2 =
-        PlatformAdapterBridge::new(adapter2.clone() as Arc<dyn PlatformAdapter>, test_domain());
+        PlatformAdapterBridge::new(
+            adapter2.clone() as Arc<dyn PlatformAdapter>,
+            test_domain(),
+            test_signer(),
+        );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(bridge1) as Arc<dyn NetworkSender>,
@@ -213,7 +248,11 @@ async fn l4_failover_skips_unhealthy_adapter() {
 
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
     let bridge =
-        PlatformAdapterBridge::new(adapter.clone() as Arc<dyn PlatformAdapter>, test_domain());
+        PlatformAdapterBridge::new(
+            adapter.clone() as Arc<dyn PlatformAdapter>,
+            test_domain(),
+            test_signer(),
+        );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(UnhealthySender) as Arc<dyn NetworkSender>,
@@ -248,7 +287,11 @@ async fn l4_broadcast_count_matches_healthy_senders() {
 
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
     let bridge =
-        PlatformAdapterBridge::new(adapter.clone() as Arc<dyn PlatformAdapter>, test_domain());
+        PlatformAdapterBridge::new(
+            adapter.clone() as Arc<dyn PlatformAdapter>,
+            test_domain(),
+            test_signer(),
+        );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(FailingSender) as Arc<dyn NetworkSender>,

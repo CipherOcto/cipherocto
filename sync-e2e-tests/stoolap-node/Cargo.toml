@@ -48,6 +48,10 @@ stoolap = { git = "https://github.com/CipherOcto/stoolap", branch = "feat/blockc
 octo-sync = { path = "../../octo-sync" }
 octo-network = { path = "../../crates/octo-network" }
 octo-transport = { path = "../../octo-transport" }
+# The carrier-envelope signing key for `PlatformAdapterBridge`. `octo-transport`
+# is Layer D substrate and owns no key — it takes an injected `EnvelopeSigner` —
+# so the implementor lives here, in a crate that depends on it.
+ed25519-dalek = "2.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net", "time", "sync", "fs", "signal"] }
 clap = { version = "4", features = ["derive"] }
 tracing = "0.1"

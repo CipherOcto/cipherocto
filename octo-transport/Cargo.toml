@@ -20,6 +20,15 @@ tracing = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+# Test-only, and deliberately so: the bridge takes an injected `EnvelopeSigner`
+# so that the Layer-D substrate owns no key and never reaches past its layer to
+# a crypto crate. These two let a test produce a real signature and then make
+# the **exact** call the adapters make — `env.verify(&octo_algo_ed25519::
+# ed25519_algorithm_id(), &env.source_peer)` — so the "the frame verifies"
+# claim is measured rather than asserted. `octo-network` already carries both
+# at these versions, so nothing new enters the graph.
+ed25519-dalek = "2.1"
+octo-algo-ed25519 = { path = "../crates/octo-algo-ed25519" }
 
 # This crate is a leaf workspace (the root manifest lists it under `exclude`),
 # so it resolves the `octo-*` git dependencies on its own and does NOT inherit

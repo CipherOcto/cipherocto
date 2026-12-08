@@ -198,12 +198,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if !adapter_refs.is_empty() {
             tracing::info!(adapters = adapter_refs.len(), "transport adapters loaded");
 
+            // Signs every carrier envelope this node's bridges put on the
+            // wire. `octo-transport` owns no key and takes an injected
+            // `EnvelopeSigner`, so the implementor lives here.
+            struct NodeSigner {
+                key: ed25519_dalek::SigningKey,
+            }
+
+            impl octo_transport::signer::EnvelopeSigner for NodeSigner {
+                fn public_key(&self) -> [u8; 32] {
+                    self.key.verifying_key().to_bytes()
+                }
+
+                fn sign(
+                    &self,
+                    msg: &[u8],
+                ) -> Result<[u8; 64], octo_transport::sender::TransportError> {
+                    use ed25519_dalek::Signer;
+                    Ok(self.key.sign(msg).to_bytes())
+                }
+            }
+
+            let signer: Arc<dyn octo_transport::signer::EnvelopeSigner> = Arc::new(NodeSigner {
+                key: ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]),
+            });
+
             let senders: Vec<Arc<dyn octo_transport::sender::NetworkSender>> = adapter_refs
                 .iter()
                 .map(|(adapter, domain)| {
                     Arc::new(octo_transport::adapter_bridge::PlatformAdapterBridge::new(
                         adapter.clone(),
                         *domain,
+                        Arc::clone(&signer),
                     )) as Arc<dyn octo_transport::sender::NetworkSender>
                 })
                 .collect();

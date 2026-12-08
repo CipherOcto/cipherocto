@@ -24,6 +24,14 @@ blake3.workspace = true
 octo-transport = { path = "../../octo-transport" }
 octo-adapter-tcp = { path = "../octo-adapter-tcp" }
 octo-network = { path = "../octo-network" }
+# The carrier-envelope signing key for `PlatformAdapterBridge`. `octo-transport`
+# is Layer D substrate and deliberately owns no key — it takes an injected
+# `EnvelopeSigner` — so the implementor has to live in a crate that depends on
+# it. This daemon parses only a public `node_id` from its config and holds no
+# node signing key, so it signs with a per-process ephemeral transport key;
+# see `TransportSigner` in `commands.rs` for what that does and does not claim.
+ed25519-dalek = "2.1"
+rand = "0.8"
 
 # Mission 0010-b: test fixtures use sample_did() from octo-ident test_helpers
 octo-ident = { path = "../octo-ident" }

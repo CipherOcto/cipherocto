@@ -19,6 +19,10 @@ parking_lot = "0.12"
 async-trait = "0.1"
 octo-network = { path = "../crates/octo-network" }
 octo-transport = { path = "../octo-transport" }
+# Test-only carrier-envelope signer: `octo-transport` owns no key and takes an
+# injected `EnvelopeSigner`, so a test that builds a `PlatformAdapterBridge`
+# supplies one here.
+ed25519-dalek = "2.1"
 serde_json = "1"
 hex = "0.4"
 rand = "0.8"

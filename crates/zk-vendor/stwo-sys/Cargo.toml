@@ -63,6 +63,21 @@ cairo-lang-runner = "=2.20.0"
 cairo-lang-utils = "=2.20.0"
 cairo-lang-casm = { version = "=2.20.0", features = ["serde"] }
 
+# `borsh` is pinned tree-wide to exactly 1.6.0 because its encoding is wire
+# format, not a dependency: the envelope's payload bytes sit inside the
+# signature preimage, and the enum discriminants are load-bearing. Two borsh
+# versions across the wall means two encodings, and the substrate's bytes stop
+# matching the tree's.
+#
+# Nothing in this crate's own source names `borsh` — it arrives transitively
+# through `stwo` / `cairo-vm`. A lockfile-only pin does not survive, because
+# this crate is excluded from the root workspace and its `Cargo.lock` is
+# gitignored and untracked, so a fresh resolve would take whatever the
+# transitive requirements allow (it was resolving 1.8.1). This entry is what
+# makes the pin durable: cargo unifies semver-compatible requirements, so
+# demanding `=1.6.0` here forces the single resolved borsh to 1.6.0.
+borsh = "=1.6.0"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

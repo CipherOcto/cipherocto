@@ -74,3 +74,29 @@ ed25519-dalek = "2"
 [build-dependencies]
 # SHA256 verification for SEC-C1 supply-chain integrity check in build.rs
 sha256 = "1.5"
+
+# This package is listed under `exclude` in the root manifest, so it is a
+# workspace of its own and **none of the root manifest's `[patch]` tables apply
+# here**.
+#
+# Without this table the standalone build fails on a duplicate `octo_sync`:
+# `octo-network` reaches stoolap, whose pinned rev declares `octo-sync` and
+# `octo-determin` as git deps on `cipherocto@next`, so the git checkout is
+# resolved alongside the local path crates this tree already uses. Two copies
+# of `octo_sync::adapter::DatabaseSyncAdapter` are two distinct traits.
+#
+# `octo-determin` is patched for the reason the sibling workspaces were: that
+# git rev's `determin` manifest carries the borsh pin, and stoolap declares no
+# borsh of its own, so a lockfile naming a revision from before the
+# 1.5.0-to-1.6.0 move drags borsh 1.5.0 back in against every crate here
+# pinning `=1.6.0`.
+#
+# `octo-protocol` — two copies of the crate would mean two encodings, and the
+# substrate would refuse a genuine revocation in a way that looks exactly like
+# a forgery.
+#
+# Keep this table in step with the root manifest's.
+[patch."https://github.com/CipherOcto/cipherocto"]
+octo-sync = { path = "../../octo-sync" }
+octo-protocol = { path = "../octo-protocol" }
+octo-determin = { path = "../../determin" }

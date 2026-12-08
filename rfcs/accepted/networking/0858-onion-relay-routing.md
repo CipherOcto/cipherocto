@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.111.0
+version: 1.112.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15392,6 +15392,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.109.0 | 2026-12-07 | **The two source-side epoch gates land, and the version byte the normative body still described is corrected.** v1.108.0 wired the registry to route _rotation_ and left route _construction_ ungated: `construct` takes `route_epoch` as a caller-supplied `u64`, so a locally invented epoch flowed into the route id preimage — where no relay can recover it and check it, because the route id is a one-way digest, so the source is the only place the rule can bite. `construct_at` now reads the epoch from the registry and refuses on **any** difference in either direction: a past epoch is expired on arrival, and a future one is an epoch no relay will agree with. §3.3's "MUST rotate `source_onion_secret` per route epoch" is enforced by `SecretEpochBinding`, which records the epoch each secret has served and refuses to let one serve two; it stores a **digest** of the secret and never the secret, and it is in memory — this RFC states a durability rule for the route-nonce record in §2.1 and **none** for this one, so the type does not invent one. **Second, a defect in the body.** v1.101.0 moved the wire version to `0x0106` and was recorded as breaking the wire, but the live normative text was never updated: the Status header, §What This Protocol Does Not Do item 9, §2.7.1's field table, §2.7.6 in two places, §Upgrades drains and rollback, and §Compatibility's wire-change table all still said `0x0105` "for this revision". §Compatibility's table stopped at v1.4.3, and its summary claimed every revision from v1.4.4 onward was a rule change on one byte — which v1.101.0 contradicts. **That was not a stale comment**: an implementer following §2.7.6 would emit `0x0105`, and the shipped `PROTOCOL_VERSION = 0x0106` would drop every envelope as an unsupported-version. All ten sites are corrected in place, §Compatibility gains its v1.101.0 row, and the subsection that had recorded the contradiction as unresolved gains a resolution note. Historical version-history rows and review records are left as written — they record what a past revision said. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.110.0 | 2026-12-07 | **The epoch does not need to be a time, and the blocker is smaller than v1.108.0 stated.** §2.1 requires "a monotonically increasing u64 that the network advances on a fixed schedule" and §Operational Requirements gives it a one-hour minimum — **neither is a statement about wall time**, and all three requirements are about an agreed integer advancing on an agreed schedule. A source deriving `epoch = finalized_height / blocks_per_epoch` therefore satisfies every epoch-dependent MUST in this document, and `ChainEpochSource` is that source. It conforms to RFC-0850 §5.3 **more** strictly than a time-derived one rather than less, because a height contains no physical clock at all — which is the opposite of the worry that made a height-derived epoch look suspect. Three limits are stated rather than implied: the height MUST be finalized, because a reorg lowers the epoch, so the source declares `monotonic: false` and the fence refuses the regression; the block time is **declared, not measured**, so if the chain's real block time drifts above the declared one the epoch is shorter than promised and the source cannot detect it; and a height says nothing about wall time, so `real_time` is `None`. **The three rejected time designs were answering a harder question than this RFC asks** — PBTS is a consensus modification rather than a clock, a beacon's operator can refuse to advance it, and a quorum-attested time is attacker-chosen while no validator set exists. The question is now "which chain finalizes a height". **It still refuses in this tree**: nothing emits a finalized height, so the source returns `SourceRefused` exactly as `NetworkEpochSource` does. Both sources remain registered options, not a protocol choice. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.111.0 | 2026-12-07 | **A height-derived epoch must outlast a reorg, and the availability cost is stated.** §2.1 defines the epoch as "a monotonically increasing u64" and a chain reorg can lower a height, so v1.110.0's source resolved that tension by assumption rather than by rule — it was monotonic only while a reorg could not cross an epoch boundary, and nothing checked that. `ChainEpochSource` now takes the chain's declared `max_reorg_depth` and **refuses** any configuration in which `blocks_per_epoch` is not strictly greater than it, because an epoch the declared reorg depth could roll back entirely is not monotonically increasing and so is not an epoch this RFC's routes can be valid for. This is the one configuration in which a height-derived source can be built into a state this RFC forbids, so it is refused at construction. **The availability cost is stated rather than left for an incident**: the fence keeps a high-water mark per `(clock, scope)`, so once an epoch has been read at `e` every read below `e` is refused **until the chain advances back to `e`** — a node that read epoch 10 and sees a reorg to 9 cannot construct routes for the whole period the chain sits below 10, not for one read. That is deliberate, since accepting the regressed epoch would contradict §2.1 and a route's epoch is inside its route id where no relay can check it. `reset_fence` MUST NOT be used to paper over a reorg: it discards the fence, so a caller using it accepts an epoch the chain has rolled back. **A reorg deeper than the declared depth is outside the rule** and reaches the fence, so the declared depth is a claim the deployment stands behind, exactly as the declared block time is. No source-side rule is added: a refused read means `construct_at` constructs nothing, which is §2.1's existing MUST. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.112.0 | 2026-12-07 | **Epoch 0 is reserved, so the series starts at 1 — and both sources this RFC specified were non-conforming.** Two Layer B types make epoch zero unrepresentable, and one of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch because "the advertisement rule is that an advertisement is admissible only when the writer is real, which the substrate expresses as `epoch != 0`", and `nullifier_checked` refuses it because an uninitialised epoch would otherwise produce a value indistinguishable from a real one. `NetworkEpochSource` computed `now / epoch_length_ms` and `ChainEpochSource` computed `finalized_height / blocks_per_epoch`, and **at genesis both yield 0** — so a source handed its consumer a value the consumer is built to read as _unset_, and an unreal writer could be advertised. Both now number the first epoch 1 and neither can report 0. **This corrects a premise this RFC stated**: v1.108.0's section says `0` "is a valid epoch at genesis", which is false. §2.1's rule is unchanged and better grounded — defaulting to `0` produces a value a consumer reads as unset, which is worse than a route that is merely invalid on arrival — and the v1.108.0 section is left as written because it records what that revision said. A source MUST also **refuse rather than wrap** when its computed epoch would exceed `u64::MAX`, which is reachable for a height-derived source and not a time-derived one: one block per epoch is admissible at a one-hour block time and a reorg depth of 0, so a height of `u64::MAX` yields `u64::MAX + 1`, and a wrapped epoch would be a small number. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16381,6 +16382,48 @@ RFC can verify, and both are stated as the limits they are.
 constructs nothing, which is §2.1's existing "a source that cannot learn the
 network's epoch MUST NOT construct a route". What changed is that the epoch a
 source can be configured to read is one §2.1 can actually stand behind.
+
+**No envelope field, byte count, size, offset, key derivation, identifier,
+reason name or error variant changes, and the wire version stays `0x0106`.**
+
+## Epoch zero is reserved, so the series starts at 1 (v1.112.0)
+
+**Two Layer B types make epoch zero unrepresentable, and one of them encodes a
+substrate rule in it.** `SeatBinding` refuses a zero epoch because "the
+advertisement rule is that an advertisement is admissible only when the writer
+is real, which the substrate expresses as `epoch != 0`" — the type property
+exists so that "a binding in hand _is_ a real writer". `nullifier_checked`
+refuses it for the same reason: an uninitialised epoch would otherwise produce a
+value indistinguishable from a real one.
+
+**The two sources this RFC specified numbered the first epoch 0, and were
+therefore non-conforming.** `NetworkEpochSource` computed `now /
+epoch_length_ms` and `ChainEpochSource` computed `finalized_height /
+blocks_per_epoch`; at genesis both yield `0`. A source reporting `0` hands its
+consumer a value the consumer is built to read as **unset**, so an unreal
+writer could be advertised — precisely what making zero unrepresentable exists
+to prevent. **Both sources now number the first epoch 1**, and neither can
+report `0`. RFC-0850 §R-Epoch-9 states the rule.
+
+**This corrects a premise this RFC stated, and the conclusion survives.** The
+v1.108.0 section says a source that returned epoch zero "would be constructing
+routes that are invalid on arrival, because `0` is a valid epoch at genesis".
+The first half is right and the second half is false: `0` is **not** a valid
+epoch, it is the reserved unset encoding. §2.1's rule — a source that cannot
+learn the network's epoch MUST NOT construct a route, and MUST NOT default to
+epoch zero — is unchanged, and is better grounded than before: defaulting to
+`0` produces a value a consumer reads as _unset_, which is worse than a route
+that is merely invalid on arrival. The v1.108.0 section is left as written
+because it records what that revision said; this section corrects it.
+
+**A source MUST refuse rather than wrap when its computed epoch would exceed
+`u64::MAX`.** This is reachable for a height-derived source and not for a
+time-derived one. One block per epoch is admissible — at a one-hour block time
+and a declared reorg depth of 0 — so a height of `u64::MAX` yields
+`u64::MAX + 1`. A wrapped epoch would be a small number, and a small number is
+exactly what a wrap silently hands back. The time-derived source writes no such
+branch, because `epoch_length_ms` is at least one hour and the quotient cannot
+approach `u64::MAX`; a branch that cannot be reached is not a gate.
 
 **No envelope field, byte count, size, offset, key derivation, identifier,
 reason name or error variant changes, and the wire version stays `0x0106`.**

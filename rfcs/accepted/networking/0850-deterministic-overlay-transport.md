@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.10.0
+version: 1.11.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -1611,6 +1611,7 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.8.0   | 2026-12-07 | **R-Epoch — the overlay epoch's producer is named as absent.** §5.1 calls the epoch "consensus-derived" and §5.3 forbids consensus ordering depending on NTP, platform timestamps or the local clock, but this RFC never says what consensus derives it and the tree has no producer. RFC-0858 rests at least five normative rules on "the network's current epoch (RFC-0850 §5)", so the citation resolved to a term with no referent. `block_height` and `chain_block_height` are consumed as parameters and observed as values, never produced — so this is an architectural decision about **who is the clock**, not a wiring task. The epoch is stated to be an **input a deployment supplies**, a locally invented one is prohibited because §5.3 binds the derivation as well as the ordering, and an absent producer is a **refusal rather than epoch zero** — `0` is a valid epoch at genesis, so defaulting to it would silently construct routes that are invalid on arrival. See §R-Epoch.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 1.9.0   | 2026-12-07 | **R-Epoch-5 to R-Epoch-7 — the epoch does not need to be a time, and the missing producer is a smaller thing than v1.8.0 implied.** RFC-0858's requirements on the epoch are a monotonically increasing `u64` the network advances on a fixed schedule, with a duration of at least one hour — none of which is a statement about wall time. A consensus that agrees on a **height** therefore suffices, and a consensus that agrees on **time** is strictly stronger than this RFC's consumers need. This reframes the blocker v1.8.0 named: the question was "which consensus agrees on _when_", and the three answers considered were all rejected — PBTS is a consensus modification rather than a clock, an attested beacon's operator can refuse to advance it, and a quorum-attested time is attacker-chosen while no validator set exists. **None is needed.** The question is now "which chain finalizes a height", which is the substrate this project already intends to build. A height-derived source also conforms to §5.3 and R-Epoch-1 **more** strictly than a time-derived one, because a height contains no physical clock at all; the one-hour minimum is enforced against the chain's **declared** block time, which is a parameter and not a measurement, and that limit is stated rather than implied. The height MUST be **finalized**, because a reorg lowers the epoch, so such a source MUST declare `monotonic: false` and the registry's fence refuses the regression. **R-Epoch-2 and R-Epoch-4 are unchanged** — this RFC still specifies no chain and no source, and nothing in this tree emits a finalized height, so a height-derived source refuses exactly as a time-derived one does. **No envelope field, byte count, size, platform identifier or protocol version changed.** |
 | 1.10.0  | 2026-12-07 | **R-Epoch-8 — a height-derived epoch MUST be longer than the chain's declared reorg depth, and a reorg is stated as an availability event.** RFC-0858 §2.1 defines the epoch as "a monotonically increasing u64", and a reorg of the declared depth that crosses an epoch boundary makes a height-derived epoch not one. This is the single configuration in which a height-derived source can be built into a state RFC-0858 forbids, so it is **refused at construction** rather than discovered when the chain reorganises. The availability cost is stated rather than left for an incident: the registry's fence keeps a high-water mark per `(clock, scope)`, so once an epoch has been read at `e`, every read below `e` is refused **until the chain advances back to `e`**, and a node that has read epoch 10 and sees a reorg to epoch 9 cannot construct routes for as long as the chain sits below 10. That is deliberate, because accepting the regressed epoch would contradict "monotonically increasing". `reset_fence` MUST NOT be used to paper over a reorg — it discards the fence, so a caller using it accepts an epoch the chain has rolled back — and its purpose remains a deliberate epoch-series reset. **A reorg deeper than the declared depth is outside this rule** and reaches the fence, so the declared depth is a claim the deployment stands behind, exactly as the declared block time is in R-Epoch-6, and neither is a measurement this RFC can verify. R-Epoch-2 and R-Epoch-4 are unchanged. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                                                                                                      |
+| 1.11.0  | 2026-12-07 | **R-Epoch-9 — epoch 0 is reserved, so the series starts at 1, and R-Epoch-3's premise is corrected.** Two Layer B types make epoch zero unrepresentable, and one of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch because "the advertisement rule is that an advertisement is admissible only when the writer is real, which the substrate expresses as `epoch != 0`", and `nullifier_checked` refuses it because an uninitialised epoch would otherwise produce a value indistinguishable from a real one. **A source that reported `0` at genesis would hand its consumer a value the consumer is built to read as unset, so an unreal writer could be advertised** — precisely what making zero unrepresentable exists to prevent. Both epoch sources in this tree numbered the first epoch 0 and were therefore non-conforming; they now start at 1. **R-Epoch-3's premise is corrected in place**: it said "`0` is a valid epoch — it is the value at genesis", which is false. Its conclusion is unchanged and better grounded — defaulting to `0` produces a value a consumer reads as _unset_, which is worse than a route that is merely invalid on arrival. A source MUST also **refuse rather than wrap** when its computed epoch would exceed `u64::MAX`: that is reachable for a height-derived source, because one block per epoch is admissible at a one-hour block time and a reorg depth of 0, so a height of `u64::MAX` yields `u64::MAX + 1`, and a wrapped epoch would be a small number — exactly what a wrap silently hands back. R-Epoch-2 and R-Epoch-4 are unchanged. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                   |
 
 ## Related RFCs
 
@@ -1666,11 +1667,16 @@ specifies the registry shape that makes the selection a governance choice rather
 than a protocol constant, and the sources a deployment may register are its own.
 
 **R-Epoch-3.** A consumer MUST treat the absence of an epoch producer as a
-**refusal**, not as epoch zero. `0` is a valid epoch — it is the value at
-genesis — so an implementation that defaults to `0` when it cannot learn the
-network's epoch silently constructs routes that are invalid from the moment they
-are built. The refusal is the correct behaviour, and it is what RFC-0858's
-source-side rule already requires.
+**refusal**, not as epoch zero. An implementation that defaults to `0` when it
+cannot learn the network's epoch silently constructs routes that are invalid
+from the moment they are built. The refusal is the correct behaviour, and it is
+what RFC-0858's source-side rule already requires. (Premise corrected in
+v1.11.0: this rule previously said "`0` is a valid epoch — it is the value at
+genesis". **It is not.** `0` is the reserved "unset" encoding of the tree's
+epoch-consuming types, and R-Epoch-9 states the consequence. The rule's
+conclusion is unchanged and is now better grounded: defaulting to `0` produces
+a value a consumer is built to read as _unset_, which is worse than a route
+that is merely invalid on arrival.)
 
 **R-Epoch-4.** Until a producer exists, **no implementation of this tree can
 satisfy RFC-0858's epoch-dependent MUSTs**. That is stated here rather than left
@@ -1744,3 +1750,23 @@ declared is outside this rule. Such a reorg reaches the fence, which refuses it
 and holds until the chain catches up. The declared depth is therefore a claim
 the deployment stands behind, exactly as the declared block time is in
 R-Epoch-6, and neither is a measurement this RFC can verify.
+
+**R-Epoch-9.** A conforming epoch source MUST NOT report epoch `0`. **The epoch
+series starts at 1.** Two Layer B types make epoch zero unrepresentable, and one
+of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch
+because "the advertisement rule is that an advertisement is admissible only when
+the writer is real, which the substrate expresses as `epoch != 0`", and
+`nullifier_checked` refuses it because an uninitialised epoch would otherwise
+produce a value indistinguishable from a real one. A source that reported `0` at
+genesis would hand its consumer a value the consumer is built to read as
+**unset** — so an unreal writer could be advertised, which is exactly what
+making zero unrepresentable exists to prevent. Starting the series at 1 is the
+minimal way to honour a reservation the tree already made; it is not a remap
+bolted on to dodge a sentinel.
+
+**A source MUST refuse rather than wrap when its computed epoch would exceed
+`u64::MAX`.** This is reachable for a height-derived source and not for a
+time-derived one: with one block per epoch — admissible at a one-hour block time
+and a declared reorg depth of 0 — a height of `u64::MAX` yields `u64::MAX + 1`.
+A wrapped epoch would be a small number, and a small number is exactly what a
+wrap silently hands back, so the refusal is the correct behaviour.

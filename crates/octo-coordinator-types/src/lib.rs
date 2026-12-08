@@ -57,11 +57,6 @@ pub mod election;
 /// plus the [`governance::ElectionPolicy`] extension point.
 pub mod governance;
 
-/// The clock as a toolbox — an open [`clock::ClockId`], a
-/// [`clock::ClockRegistry`], and built-in sources that each declare honestly
-/// what they cannot do.
-pub mod clock;
-
 /// The nullifier as a labelled derivation whose scope is a **parameter**, so
 /// domain-scoped and network-scoped nullifiers are both reachable and neither
 /// is hardcoded.

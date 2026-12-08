@@ -14,6 +14,11 @@ crate-type = ["rlib"]
 # both the clock registry and the election substrate key by scope, so neither
 # may own it — see `crates/octo-scope/src/lib.rs`.
 octo-scope = { path = "../octo-scope" }
+# The canonical clock/epoch/finality substrate (Layer B). Reached for the epoch
+# vocabulary `binding` and `nullifier` state their zero-epoch rule against, and
+# for the clock readings a nullifier scope may be derived under. It depends only
+# on `octo-scope`, so this arrow never closes a cycle.
+octo-time = { path = "../octo-time" }
 # Ed25519 public key 32-byte wrapper (RFC-0009 identity substrate Layer A).
 ed25519-dalek = { version = "2.1", features = ["serde"] }
 # RFC-0009 AC#11: slash-proof adjudication verifies under the algorithm the

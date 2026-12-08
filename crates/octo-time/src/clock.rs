@@ -57,7 +57,7 @@
 //! Layer B: types, a registry, and pure validation. The built-ins take a
 //! caller-supplied time function rather than reading a clock, so this module
 //! performs no I/O and owns no clock of its own — which is the same discipline
-//! [`crate::binding`] states.
+//! the seat-binding substrate states.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -291,7 +291,9 @@ pub enum ClockError {
         provided: Provided,
     },
     /// The reading contradicts the source's own declared capabilities.
-    #[error("clock {clock} returned a reading that contradicts its declared capabilities: {reason}")]
+    #[error(
+        "clock {clock} returned a reading that contradicts its declared capabilities: {reason}"
+    )]
     InconsistentReading {
         /// The clock that produced the reading.
         clock: ClockId,

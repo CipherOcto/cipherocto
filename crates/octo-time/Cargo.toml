@@ -1,0 +1,29 @@
+[package]
+name = "octo-time"
+version = "0.1.0"
+edition = "2021"
+description = "The canonical home for clock, epoch and finality substrate (Layer B). Owns the clock registry and epoch-source vocabulary, the epoch-numbering rules, and the finality vocabulary every consumer shares."
+license = "MIT OR Apache-2.0"
+authors = ["CipherOcto"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# The scope discriminator the registry's monotonicity fence is keyed by
+# (Layer B). Its own crate because the election substrate keys by scope too, so
+# neither the clock nor the election may own it — see `octo-scope`.
+octo-scope = { path = "../octo-scope" }
+# Canonical encoding for ClockId (RFC-0126 deterministic canonical
+# serialization). The id travels in signed records, so its encoding is part of
+# what is signed.
+borsh = { version = "=1.6.0", features = ["derive"] }
+# Error derives for ClockError and the epoch-source refusals.
+thiserror = "2.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+empty_line_after_doc_comments = "allow"
+doc_lazy_continuation = "allow"

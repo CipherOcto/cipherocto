@@ -4,11 +4,11 @@
 //! live — a source's capabilities are a claim, and these assert the claim is
 //! checked against both the reading and what the caller says it can provide.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use octo_scope::{ScopeId, ScopeKind};
-use octo_coordinator_types::clock::{
+use octo_time::clock::{
     BoundedLocalClock, ClockCapabilities, ClockError, ClockId, ClockRegistry, CounterClock,
     EpochReading, EpochSource, FixedClock, Provided, RealTimeRelation, Requirements, TimeBounds,
 };
@@ -124,7 +124,12 @@ fn an_unregistered_clock_is_refused() {
     let err = registry
         .now(ClockId::BOUNDED_LOCAL, &scope(), &Provided::NOTHING)
         .expect_err("not registered");
-    assert_eq!(err, ClockError::UnregisteredClock { clock: ClockId::BOUNDED_LOCAL });
+    assert_eq!(
+        err,
+        ClockError::UnregisteredClock {
+            clock: ClockId::BOUNDED_LOCAL
+        }
+    );
 }
 
 #[test]
@@ -136,7 +141,12 @@ fn a_duplicate_clock_is_refused_even_when_byte_identical() {
     let err = registry
         .register(Arc::new(FixedClock::new(1)))
         .expect_err("duplicate");
-    assert_eq!(err, ClockError::DuplicateClock { clock: ClockId::FIXED });
+    assert_eq!(
+        err,
+        ClockError::DuplicateClock {
+            clock: ClockId::FIXED
+        }
+    );
 }
 
 #[test]
@@ -221,7 +231,9 @@ fn a_source_needing_consensus_refuses_without_one() {
 #[test]
 fn a_source_refusal_surfaces_with_its_reason() {
     let registry = ClockRegistry::new();
-    registry.register(Arc::new(RefusingClock)).expect("registers");
+    registry
+        .register(Arc::new(RefusingClock))
+        .expect("registers");
     let err = registry
         .now(ClockId(0x0301), &scope(), &Provided::NOTHING)
         .expect_err("refuses");
@@ -289,7 +301,10 @@ fn bounds_from_a_source_declaring_none_are_refused() {
     let err = registry
         .now(clock, &scope(), &Provided::NOTHING)
         .expect_err("contradicts its declaration");
-    assert!(matches!(err, ClockError::InconsistentReading { .. }), "got {err:?}");
+    assert!(
+        matches!(err, ClockError::InconsistentReading { .. }),
+        "got {err:?}"
+    );
 }
 
 /// A source declaring a bounded relation must return bounds.
@@ -318,7 +333,10 @@ fn a_bounded_source_returning_no_bounds_is_refused() {
     let err = registry
         .now(clock, &scope(), &Provided::LOCAL_CLOCK)
         .expect_err("contradicts its declaration");
-    assert!(matches!(err, ClockError::InconsistentReading { .. }), "got {err:?}");
+    assert!(
+        matches!(err, ClockError::InconsistentReading { .. }),
+        "got {err:?}"
+    );
 }
 
 #[test]
@@ -349,7 +367,10 @@ fn an_inverted_window_is_refused() {
     let err = registry
         .now(clock, &scope(), &Provided::LOCAL_CLOCK)
         .expect_err("inverted");
-    assert!(matches!(err, ClockError::InconsistentReading { .. }), "got {err:?}");
+    assert!(
+        matches!(err, ClockError::InconsistentReading { .. }),
+        "got {err:?}"
+    );
 }
 
 /// A window wider than `2 * precision` contradicts the declared precision.
@@ -381,7 +402,10 @@ fn a_window_wider_than_the_declared_precision_is_refused() {
     let err = registry
         .now(clock, &scope(), &Provided::LOCAL_CLOCK)
         .expect_err("too wide");
-    assert!(matches!(err, ClockError::InconsistentReading { .. }), "got {err:?}");
+    assert!(
+        matches!(err, ClockError::InconsistentReading { .. }),
+        "got {err:?}"
+    );
 }
 
 /// The consumer-side fence: a regressed epoch is refused.
@@ -389,7 +413,9 @@ fn a_window_wider_than_the_declared_precision_is_refused() {
 fn a_regressed_epoch_is_refused_by_the_fence() {
     let registry = ClockRegistry::new();
     let fixed = Arc::new(FixedClock::new(10));
-    registry.register(Arc::clone(&fixed) as Arc<dyn EpochSource>).expect("registers");
+    registry
+        .register(Arc::clone(&fixed) as Arc<dyn EpochSource>)
+        .expect("registers");
 
     registry
         .now(ClockId::FIXED, &scope(), &Provided::NOTHING)
@@ -421,7 +447,9 @@ fn a_regressed_epoch_is_refused_by_the_fence() {
 fn the_fence_is_per_scope() {
     let registry = ClockRegistry::new();
     let fixed = Arc::new(FixedClock::new(10));
-    registry.register(Arc::clone(&fixed) as Arc<dyn EpochSource>).expect("registers");
+    registry
+        .register(Arc::clone(&fixed) as Arc<dyn EpochSource>)
+        .expect("registers");
 
     let other = ScopeId::new(ScopeKind::DOMAIN, [0x22; 32]);
     registry

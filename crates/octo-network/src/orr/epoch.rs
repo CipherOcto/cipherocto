@@ -9,7 +9,7 @@
 //! "a monotonically increasing u64 that the network advances on a fixed
 //! schedule" — and forbids a locally invented one. RFC-0850 §5.3 forbids
 //! consensus ordering depending on NTP, platform timestamps or the local system
-//! clock. So [`BoundedLocalClock`](octo_coordinator_types::clock::BoundedLocalClock)
+//! clock. So [`BoundedLocalClock`](octo_time::clock::BoundedLocalClock)
 //! is **not** a conforming source for this RFC: it declares
 //! `requires.local_clock`, which is exactly the dependence §5.3 prohibits.
 //!
@@ -77,11 +77,11 @@
 
 use std::sync::Arc;
 
-use octo_coordinator_types::clock::{
+use octo_scope::ScopeId;
+use octo_time::clock::{
     ClockCapabilities, ClockError, ClockId, ClockRegistry, EpochReading, EpochSource, Provided,
     RealTimeRelation, Requirements, TimeBounds,
 };
-use octo_scope::ScopeId;
 
 /// The minimum epoch length RFC-0858 §Operational Requirements permits, in
 /// milliseconds: "at least **1 hour**".
@@ -305,7 +305,7 @@ pub enum ChainEpochError {
 /// "monotonically increasing" — but it is an availability cost, and it is
 /// stated here rather than discovered during an incident.
 ///
-/// [`ClockRegistry::reset_fence`](octo_coordinator_types::clock::ClockRegistry::reset_fence)
+/// [`ClockRegistry::reset_fence`](octo_time::clock::ClockRegistry::reset_fence)
 /// would re-admit a lower epoch, and it **must not** be used to paper over a
 /// reorg: it discards the fence, so a caller that uses it accepts an epoch the
 /// chain has rolled back. Its documented purpose is a deliberate epoch-series
@@ -677,7 +677,7 @@ mod tests {
     use crate::orr::onion::{HopPlan, SourcePlan};
     use crate::orr::route::{RotationConfig, RotationTrigger, RouteRotator};
     use crate::orr::types::{DiversityScores, TransportVector};
-    use octo_coordinator_types::clock::ClockRegistry;
+    use octo_time::clock::ClockRegistry;
 
     fn scope() -> ScopeId {
         ScopeId::new(octo_scope::ScopeKind::MISSION, [0x42; 32])

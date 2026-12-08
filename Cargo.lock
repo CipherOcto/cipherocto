@@ -7793,6 +7793,7 @@ dependencies = [
  "octo-algo-ed25519",
  "octo-ident",
  "octo-scope",
+ "octo-time",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -8015,6 +8016,7 @@ dependencies = [
  "octo-scope",
  "octo-storage-core",
  "octo-sync",
+ "octo-time",
  "parking_lot 0.12.5",
  "rand 0.9.4",
  "serde",
@@ -8382,6 +8384,15 @@ dependencies = [
  "tokio",
  "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "octo-time"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "octo-scope",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

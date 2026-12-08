@@ -43,7 +43,7 @@
 //!
 //! # What epoch to derive under
 //!
-//! An [`EpochReading`](crate::clock::EpochReading) may carry real-time bounds,
+//! An [`EpochReading`](octo_time::clock::EpochReading) may carry real-time bounds,
 //! so the caller picks a concrete epoch within the reading's window and derives
 //! under that. The choice is the caller's because the right answer depends on
 //! the use: a rate window wants the epoch the credential is presented in, while
@@ -115,7 +115,7 @@ pub fn nullifier(scope: &ScopeId, epoch: u64, token_secret: &[u8; 32]) -> [u8; 3
 ///
 /// The checked form of [`nullifier`], for a caller that knows which scope the
 /// epoch came from — which is every caller that obtained the epoch from
-/// [`ClockRegistry::now`](crate::clock::ClockRegistry::now), because that call
+/// [`ClockRegistry::now`](octo_time::clock::ClockRegistry::now), because that call
 /// takes a scope.
 ///
 /// # Errors

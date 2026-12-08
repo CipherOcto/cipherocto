@@ -449,8 +449,10 @@ pub enum RotationReadError {
     ///
     /// RFC-0858's source-side rule: "A source that cannot learn the network's
     /// epoch MUST NOT construct a route", and it MUST NOT default to epoch zero
-    /// either — `0` is a valid epoch at genesis, so defaulting would silently
-    /// construct routes that are invalid on arrival.
+    /// either — `0` is reserved as the "unset" encoding by `SeatBinding` and
+    /// `nullifier_checked`, so both sources number the first epoch 1 and a
+    /// default of `0` would read as "no real writer" rather than as a genesis
+    /// epoch.
     #[error("cannot learn the network's epoch, so no rotation decision may be made")]
     NoEpoch(#[from] ClockError),
 }

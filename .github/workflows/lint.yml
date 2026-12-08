@@ -350,6 +350,32 @@ jobs:
       - name: Lint asserted identity strings on protocol input types
         run: python3 scripts/lint-asserted-identity.py
 
+      # `crates/octo-time` is the canonical home for clock, epoch and
+      # finality. It got there because the tree carried THREE hand-rolled
+      # wall-clock traits plus a re-export path through
+      # `quota-router-storage`, so "what is a clock here" depended on which
+      # crate you were reading. All three were identical and each drifted.
+      #
+      # A convention violated three times needs a gate rather than another
+      # paragraph in a module doc. This one reports a trait that reads
+      # wall-clock time declared outside `octo-time`, and a re-export of the
+      # canonical clock types from another crate — the second import path is
+      # what made two names mean one thing.
+      #
+      # The baseline starts EMPTY because the tree was just cleaned: this
+      # gate is green today and fails on the first new parallel clock. It
+      # may only shrink, and a stale entry fails, so an entry cannot be left
+      # behind to absorb a future finding. It was mutation-checked in both
+      # directions: a planted trait and a planted re-export both fail it, and
+      # `octo-time` itself is never reported.
+      #
+      # A direct `SystemTime::now()` is deliberately NOT reported here. The
+      # tree has hundreds, some of which are legitimately not an abstraction
+      # concern, and folding them in would bury this signal under an
+      # unrelated backlog.
+      - name: Lint parallel clock abstractions outside octo-time
+        run: python3 scripts/lint-parallel-clock.py
+
       # RFC-0977 Rule T6: the set of tables that may live in a **synced**
       # file is an allowlist, and a lint over the migration catalogs fails
       # the build when a table is added to a synced file without being

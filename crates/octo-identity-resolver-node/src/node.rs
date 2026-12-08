@@ -1471,4 +1471,148 @@ mod tests {
             "the construction failure must name the missing identity, got {err:?}"
         );
     }
+
+    // ---- The `on_receive` seam ----
+    //
+    // **Nothing tested this.** Every test above calls `handle_envelope`
+    // directly, and `on_receive` — the only entry point `NodeTransport::dispatch`
+    // actually calls — had no test in this crate. A change to it would have
+    // landed with no signal at all.
+    //
+    // These are characterization tests: they pin what the seam does **today**,
+    // so that changing it is a visible diff rather than a silent one. What the
+    // seam exposes is exactly two outcomes — `Ok(())` and
+    // `Err(TransportError::EnvelopeConstruction(_))` — because it maps the
+    // `HandlerOutput` to `()` and the `ProtocolError` to a string.
+
+    fn receive_context() -> ReceiveContext {
+        ReceiveContext {
+            source_transport: String::new(),
+            mission_id: [0u8; 32],
+            sender_id: None,
+        }
+    }
+
+    /// A conforming envelope reaches the handler and the reply is discarded.
+    ///
+    /// `handle_envelope` returns a `HandlerOutput` carrying a resolved
+    /// `ResolveResponse`; `on_receive` maps it to `()`. There is no return
+    /// channel on `NetworkReceiver`, so the answer the node just built is
+    /// dropped here rather than sent. That is the property a reply-carrying
+    /// change has to replace, and until this test existed nothing recorded it.
+    #[tokio::test]
+    async fn on_receive_accepts_a_conforming_envelope_and_discards_the_reply() {
+        let transport = fresh_transport();
+        let cfg = IdentityResolverNodeConfig {
+            transport: transport.clone(),
+            identity: Some(active_identity()),
+            network_id: octo_protocol::node::NetworkId([1u8; 32]),
+            network_secret: [0x42u8; 32],
+            registry: None,
+            write_coordinator: None,
+            chain_id: None,
+            resolver_backend: None,
+        };
+        let node = IdentityResolverNode::new(cfg).expect("node");
+        let receiver = self_clone_to_receiver(&node);
+
+        let mut pk_bytes = [0u8; 32];
+        for (i, b) in pk_bytes.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        let raw = octo_ident::CanonicalCodec::mint(&pk_bytes);
+        let wire_str = octo_ident::CanonicalCodec::raw_to_wire(&raw)
+            .unwrap()
+            .as_str()
+            .to_owned();
+        node.registry()
+            .register(
+                &pk_bytes,
+                DidDocument {
+                    public_key: pk_bytes,
+                    revoked: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // The same envelope through `handle_envelope` DOES produce a reply —
+        // so this test is not passing because nothing happened.
+        let direct = node
+            .handle_envelope(&envelope_for(
+                octo_protocol::payload_kind::IDENTITY_RESOLVE,
+                ResolveRequest(wire_str.clone()).to_borsh().unwrap(),
+            ))
+            .await
+            .expect("the handler answers");
+        assert!(
+            direct.response_payload.is_some(),
+            "the fixture must reach a handler that builds a reply"
+        );
+
+        // A fresh fixture: the envelope id above is now reserved, and check 8
+        // would refuse the same id a second time.
+        let second = envelope_for(
+            octo_protocol::payload_kind::IDENTITY_RESOLVE,
+            ResolveRequest(wire_str).to_borsh().unwrap(),
+        );
+        let bytes = borsh::to_vec(&second).expect("the envelope is borsh-encodable");
+
+        receiver
+            .on_receive(&bytes, &receive_context())
+            .await
+            .expect("a conforming envelope is accepted at the seam");
+    }
+
+    /// Bytes that are not a borsh `NodeEnvelope` are refused at the seam.
+    #[tokio::test]
+    async fn on_receive_refuses_bytes_that_are_not_an_envelope() {
+        let node = resolver_node();
+        let receiver = self_clone_to_receiver(&node);
+
+        let err = receiver
+            .on_receive(&[0xFF, 0x00, 0x7F], &receive_context())
+            .await
+            .expect_err("undecodable bytes are refused");
+        assert!(
+            matches!(err, TransportError::EnvelopeConstruction(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// A `ProtocolError` does not survive the seam: it is flattened into
+    /// `TransportError::EnvelopeConstruction(String)`.
+    ///
+    /// The variant is gone, so a caller reading the transport error cannot
+    /// distinguish an unserved payload kind from a replay from a decode
+    /// failure — all three arrive as the same variant carrying a different
+    /// string. That is worth pinning, because it is the shape any future
+    /// reply-carrying seam inherits.
+    #[tokio::test]
+    async fn on_receive_flattens_a_protocol_refusal_into_envelope_construction() {
+        let node = resolver_node();
+        let receiver = self_clone_to_receiver(&node);
+
+        let envelope = envelope_for(PayloadKindId([0xAB; 16]), vec![0x01]);
+        // The refusal is typed on the direct path...
+        let direct = node
+            .handle_envelope(&envelope)
+            .await
+            .expect_err("an unserved kind is refused");
+        assert!(
+            matches!(direct, ProtocolError::UnknownPayloadKind(_)),
+            "got {direct:?}"
+        );
+
+        // ...and untyped on the seam.
+        let bytes = borsh::to_vec(&envelope).expect("the envelope is borsh-encodable");
+        let err = receiver
+            .on_receive(&bytes, &receive_context())
+            .await
+            .expect_err("the same refusal surfaces at the seam");
+        assert!(
+            matches!(err, TransportError::EnvelopeConstruction(_)),
+            "got {err:?}"
+        );
+    }
 }

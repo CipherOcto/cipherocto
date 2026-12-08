@@ -1093,4 +1093,113 @@ mod tests {
             "got {err:?}"
         );
     }
+
+    // ---- The `on_receive` seam ----
+    //
+    // **Nothing tested this.** Every test above calls `handle_envelope`
+    // directly, and `on_receive` — the only entry point `NodeTransport::dispatch`
+    // actually calls — had no test in this crate. A change to it would have
+    // landed with no signal at all.
+    //
+    // These are characterization tests: they pin what the seam does **today**,
+    // so that changing it is a visible diff rather than a silent one. What the
+    // seam exposes is exactly two outcomes — `Ok(())` and
+    // `Err(TransportError::EnvelopeConstruction(_))` — because it maps the
+    // `HandlerOutput` to `()` and the `ProtocolError` to a string.
+
+    fn receive_context() -> ReceiveContext {
+        ReceiveContext {
+            source_transport: String::new(),
+            mission_id: [0u8; 32],
+            sender_id: None,
+        }
+    }
+
+    /// A conforming envelope reaches the handler and the reply is discarded.
+    ///
+    /// `handle_envelope` returns a `HandlerOutput` carrying
+    /// `CAPABILITY_ISSUE_RESPONSE`; `on_receive` maps it to `()`. There is no
+    /// return channel on `NetworkReceiver`, so the capability the node just
+    /// issued is dropped here rather than sent. That is the property a
+    /// reply-carrying change has to replace, and until this test existed
+    /// nothing recorded it.
+    #[test]
+    fn on_receive_accepts_a_conforming_envelope_and_discards_the_reply() {
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
+        let receiver = self_clone_to_receiver(&node);
+
+        // The same envelope through `handle_envelope` DOES produce a reply —
+        // so this test is not passing because nothing happened.
+        let direct = node
+            .handle_envelope(&conforming_envelope(
+                octo_protocol::payload_kind::CAPABILITY_ISSUE,
+                signed_issue_request([0xab; 32]).to_borsh().unwrap(),
+            ))
+            .expect("the handler answers");
+        assert_eq!(
+            direct.response_payload_kind,
+            Some(octo_protocol::payload_kind::CAPABILITY_ISSUE_RESPONSE),
+            "the fixture must reach a handler that builds a reply"
+        );
+
+        // A fresh fixture: the envelope id above is now reserved, and check 8
+        // would refuse the same id a second time.
+        let second = conforming_envelope(
+            octo_protocol::payload_kind::CAPABILITY_ISSUE,
+            signed_issue_request([0xcd; 32]).to_borsh().unwrap(),
+        );
+        let bytes = borsh::to_vec(&second).expect("the envelope is borsh-encodable");
+
+        rt().block_on(receiver.on_receive(&bytes, &receive_context()))
+            .expect("a conforming envelope is accepted at the seam");
+    }
+
+    /// Bytes that are not a borsh `NodeEnvelope` are refused at the seam.
+    #[test]
+    fn on_receive_refuses_bytes_that_are_not_an_envelope() {
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
+        let receiver = self_clone_to_receiver(&node);
+
+        let err = rt()
+            .block_on(receiver.on_receive(&[0xFF, 0x00, 0x7F], &receive_context()))
+            .expect_err("undecodable bytes are refused");
+        assert!(
+            matches!(err, TransportError::EnvelopeConstruction(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// A `ProtocolError` does not survive the seam: it is flattened into
+    /// `TransportError::EnvelopeConstruction(String)`.
+    ///
+    /// The variant is gone, so a caller reading the transport error cannot
+    /// distinguish an unserved payload kind from a replay from a decode
+    /// failure — all three arrive as the same variant carrying a different
+    /// string. That is worth pinning, because it is the shape any future
+    /// reply-carrying seam inherits.
+    #[test]
+    fn on_receive_flattens_a_protocol_refusal_into_envelope_construction() {
+        let node = CapabilityIssuerNode::new(test_config()).expect("node");
+        let receiver = self_clone_to_receiver(&node);
+
+        let envelope = conforming_envelope(PayloadKindId([0xAB; 16]), vec![0x01]);
+        // The refusal is typed on the direct path...
+        let direct = node
+            .handle_envelope(&envelope)
+            .expect_err("an unserved kind is refused");
+        assert!(
+            matches!(direct, ProtocolError::UnknownPayloadKind(_)),
+            "got {direct:?}"
+        );
+
+        // ...and untyped on the seam.
+        let bytes = borsh::to_vec(&envelope).expect("the envelope is borsh-encodable");
+        let err = rt()
+            .block_on(receiver.on_receive(&bytes, &receive_context()))
+            .expect_err("the same refusal surfaces at the seam");
+        assert!(
+            matches!(err, TransportError::EnvelopeConstruction(_)),
+            "got {err:?}"
+        );
+    }
 }

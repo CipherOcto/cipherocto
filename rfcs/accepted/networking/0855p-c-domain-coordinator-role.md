@@ -1,7 +1,7 @@
 ---
 title: "RFC-0855p-c: DomainCoordinator Role"
 status: Accepted
-version: 1.0.0
+version: 0.1.4
 created: 2026-06-16
 updated: 2026-08-22
 authors:

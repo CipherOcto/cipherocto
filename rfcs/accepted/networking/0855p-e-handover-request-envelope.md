@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-09-02) — spec elaboration closed (v1.2); supersedes v1.1 baseline. Mission Coordinator only; DomainCoordinator uses platform-mediated handover per RFC-0855p-c §4.
+Accepted (2026-09-02) — v1.3 promoted; spec elaboration closed at v1.2; supersedes v1.1 baseline. Mission Coordinator only; DomainCoordinator uses platform-mediated handover per RFC-0855p-c §4.
 
 ## Authors
 

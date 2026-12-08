@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (v2 — Round 1 adversarial review fixes)
+Accepted (v4 — Round 3 adversarial review fixes; moved to Accepted at v4)
 
 ## Authors
 
@@ -30,12 +30,12 @@ Define a callback system for quota-router that enables logging, tracing, and thi
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1 | <1ms overhead | Callback dispatch latency (non-blocking send to channel) |
-| G2 | Non-blocking | Callback execution must not block request path |
-| G3 | LiteLLM parity | input_callback, success_callback, failure_callback, service_callback |
-| G4 | Extensible | Easy to add new callback targets |
+| Goal | Target         | Metric                                                               |
+| ---- | -------------- | -------------------------------------------------------------------- |
+| G1   | <1ms overhead  | Callback dispatch latency (non-blocking send to channel)             |
+| G2   | Non-blocking   | Callback execution must not block request path                       |
+| G3   | LiteLLM parity | input_callback, success_callback, failure_callback, service_callback |
+| G4   | Extensible     | Easy to add new callback targets                                     |
 
 ## Motivation
 
@@ -51,6 +51,7 @@ quota-router has no mechanism for external systems to receive request/response e
 ### LiteLLM Compatibility
 
 LiteLLM provides four callback lists:
+
 - `litellm.input_callback` — Fires before provider call; supports input validation, transformation, and rejection
 - `litellm.success_callback` — Fires after successful completion
 - `litellm.failure_callback` — Fires after failure (error, timeout, rate limit)
@@ -312,6 +313,7 @@ impl CallbackExecutor {
 ### Streaming Callback Semantics
 
 For streaming requests (`stream: true`):
+
 - **Start** callback: Fires at stream open (same timing as non-streaming)
 - **Input** callback: Fires before stream request is sent (same as non-streaming)
 - **Success** callback: Fires when stream completes successfully (after last chunk)
@@ -371,37 +373,37 @@ pub enum CallbackError {
 
 ### Retry Policy
 
-| Target | Retry | Backoff |
-|--------|-------|---------|
-| Webhook | 3 attempts | Exponential (1s, 2s, 4s) |
+| Target   | Retry      | Backoff                  |
+| -------- | ---------- | ------------------------ |
+| Webhook  | 3 attempts | Exponential (1s, 2s, 4s) |
 | Langfuse | 3 attempts | Exponential (1s, 2s, 4s) |
-| Datadog | 3 attempts | Exponential (1s, 2s, 4s) |
-| Logging | No retry | Best effort |
-| Custom | No retry | Best effort |
+| Datadog  | 3 attempts | Exponential (1s, 2s, 4s) |
+| Logging  | No retry   | Best effort              |
+| Custom   | No retry   | Best effort              |
 
 Retry applies to failed HTTP deliveries only. Channel overflow (event dropped) does NOT trigger retry.
 
 ## Performance Targets
 
-| Metric | Target | Notes |
-|--------|--------|-------|
-| Callback dispatch | <1ms | Non-blocking send to channel |
-| Callback execution | Async | Background worker, doesn't block request |
-| Memory overhead | <10MB | Per 1K registered callbacks |
-| Webhook latency | <100ms | Target response time |
-| Channel capacity | 10000 | Configurable via `channel_capacity` |
+| Metric             | Target | Notes                                    |
+| ------------------ | ------ | ---------------------------------------- |
+| Callback dispatch  | <1ms   | Non-blocking send to channel             |
+| Callback execution | Async  | Background worker, doesn't block request |
+| Memory overhead    | <10MB  | Per 1K registered callbacks              |
+| Webhook latency    | <100ms | Target response time                     |
+| Channel capacity   | 10000  | Configurable via `channel_capacity`      |
 
 ## Security Considerations
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| Webhook URL injection | Medium | Validate URLs, allowlist patterns |
-| Secret leakage | High | Use env vars, never log secrets |
-| PII leakage to third parties | High | No full message/response content — metadata only |
-| Callback flooding | Medium | Bounded channel (configurable), rate limit per target |
-| SSRF via webhook | High | Block internal/private IP ranges |
-| Replay attacks | Medium | Sign webhook payloads with HMAC |
-| Custom callback panic | Medium | Catch panics, log error, continue processing |
+| Threat                       | Impact | Mitigation                                            |
+| ---------------------------- | ------ | ----------------------------------------------------- |
+| Webhook URL injection        | Medium | Validate URLs, allowlist patterns                     |
+| Secret leakage               | High   | Use env vars, never log secrets                       |
+| PII leakage to third parties | High   | No full message/response content — metadata only      |
+| Callback flooding            | Medium | Bounded channel (configurable), rate limit per target |
+| SSRF via webhook             | High   | Block internal/private IP ranges                      |
+| Replay attacks               | Medium | Sign webhook payloads with HMAC                       |
+| Custom callback panic        | Medium | Catch panics, log error, continue processing          |
 
 ### Webhook Payload Signing
 
@@ -426,27 +428,27 @@ fn sign_payload(payload: &[u8], secret: &str) -> String {
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| Callback blocks request path | Critical | Async execution, bounded channel |
-| Callback memory leak | High | Bounded channel (configurable, default 10K), drop on overflow |
-| PII leakage to third-party targets | High | MessageMetadata/ResponseSummary — no content |
-| Webhook SSRF | High | URL validation, block private IPs |
-| Secret in logs | High | Redact all secret fields |
-| Callback storm | Medium | Rate limit per target (100/min) |
-| Custom callback panic | Medium | Catch panics, log error, continue |
+| Threat                             | Impact   | Mitigation                                                    |
+| ---------------------------------- | -------- | ------------------------------------------------------------- |
+| Callback blocks request path       | Critical | Async execution, bounded channel                              |
+| Callback memory leak               | High     | Bounded channel (configurable, default 10K), drop on overflow |
+| PII leakage to third-party targets | High     | MessageMetadata/ResponseSummary — no content                  |
+| Webhook SSRF                       | High     | URL validation, block private IPs                             |
+| Secret in logs                     | High     | Redact all secret fields                                      |
+| Callback storm                     | Medium   | Rate limit per target (100/min)                               |
+| Custom callback panic              | Medium   | Catch panics, log error, continue                             |
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/quota-router-core/src/callbacks/mod.rs` | New — callback types, executor, targets |
-| `crates/quota-router-core/src/callbacks/langfuse.rs` | New — Langfuse integration |
-| `crates/quota-router-core/src/callbacks/datadog.rs` | New — Datadog integration |
-| `crates/quota-router-core/src/callbacks/webhook.rs` | New — Webhook delivery with HMAC signing |
-| `crates/quota-router-core/src/config.rs` | Add CallbackConfig struct with channel_capacity |
-| `crates/quota-router-core/src/proxy.rs` | Fire callbacks at request start/end |
-| `crates/quota-router-core/src/python_sdk/mod.rs` | Add Python callback support |
+| File                                                 | Change                                          |
+| ---------------------------------------------------- | ----------------------------------------------- |
+| `crates/quota-router-core/src/callbacks/mod.rs`      | New — callback types, executor, targets         |
+| `crates/quota-router-core/src/callbacks/langfuse.rs` | New — Langfuse integration                      |
+| `crates/quota-router-core/src/callbacks/datadog.rs`  | New — Datadog integration                       |
+| `crates/quota-router-core/src/callbacks/webhook.rs`  | New — Webhook delivery with HMAC signing        |
+| `crates/quota-router-core/src/config.rs`             | Add CallbackConfig struct with channel_capacity |
+| `crates/quota-router-core/src/proxy.rs`              | Fire callbacks at request start/end             |
+| `crates/quota-router-core/src/python_sdk/mod.rs`     | Add Python callback support                     |
 
 ## Implementation Phases
 
@@ -489,6 +491,7 @@ fn sign_payload(payload: &[u8], secret: &str) -> String {
 ### Why Async Execution?
 
 Callbacks must never block the request path. Using a bounded channel + background worker ensures:
+
 1. Request latency is unaffected by callback execution
 2. Callback failures don't propagate to callers
 3. Backpressure is handled gracefully (drop events on overflow)
@@ -496,6 +499,7 @@ Callbacks must never block the request path. Using a bounded channel + backgroun
 ### Why Per-Target Retry?
 
 Different targets have different reliability characteristics:
+
 - Langfuse/Datadog: Reliable cloud services, retry makes sense
 - Webhooks: May be unreliable, retry with backoff
 - Logging: Best effort, no retry needed
@@ -511,12 +515,12 @@ WAL (RFC-0913) adds durability but also complexity and latency. For most use cas
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons |
-|----------|------|------|
-| Synchronous callbacks | Simple | Blocks request path |
-| Event bus (pub/sub) | Decoupled | Over-engineered for callbacks |
-| Message queue (Redis) | Durable | External dependency |
-| WAL-based callbacks | Durable, replayable | Higher latency, added complexity (optional via RFC-0913) |
+| Approach              | Pros                | Cons                                                     |
+| --------------------- | ------------------- | -------------------------------------------------------- |
+| Synchronous callbacks | Simple              | Blocks request path                                      |
+| Event bus (pub/sub)   | Decoupled           | Over-engineered for callbacks                            |
+| Message queue (Redis) | Durable             | External dependency                                      |
+| WAL-based callbacks   | Durable, replayable | Higher latency, added complexity (optional via RFC-0913) |
 
 ## Test Vectors
 
@@ -561,12 +565,12 @@ fn test_no_content_in_response_summary() {
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| v1 | 2026-05-17 | Initial draft |
-| v2 | 2026-05-17 | Round 1 fixes: added input/service callbacks, fixed CallbackError naming collision, removed PII from responses, added streaming semantics, fixed HMAC to use hmac crate, clarified channel capacity, added KeyMetadata, fixed G1 metric |
-| v3 | 2026-05-17 | Adversarial review Round 2 fixes — Start/End clarified as extras, LogLevel reference |
-| v4 | 2026-05-17 | Adversarial review Round 3 fixes — request_end changed to Option<DateTime<Utc>>, moved to Accepted status |
+| Version | Date       | Changes                                                                                                                                                                                                                                 |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v1      | 2026-05-17 | Initial draft                                                                                                                                                                                                                           |
+| v2      | 2026-05-17 | Round 1 fixes: added input/service callbacks, fixed CallbackError naming collision, removed PII from responses, added streaming semantics, fixed HMAC to use hmac crate, clarified channel capacity, added KeyMetadata, fixed G1 metric |
+| v3      | 2026-05-17 | Adversarial review Round 2 fixes — Start/End clarified as extras, LogLevel reference                                                                                                                                                    |
+| v4      | 2026-05-17 | Adversarial review Round 3 fixes — request_end changed to Option<DateTime<Utc>>, moved to Accepted status                                                                                                                               |
 
 ## Related RFCs
 

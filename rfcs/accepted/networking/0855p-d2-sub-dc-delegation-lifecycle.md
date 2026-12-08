@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-09-02) — spec elaboration closed (v1.3); part of 0855p-d restructure chain (d1/d2/d3). Supersedes monolithic RFC-0855p-d v1.2 §Sub-DC Delegation Protocol + relevant §Data Structure (SubDCDelegationProof + SubDCDelegationPolicy + SDCD/SDRV/SDRT envelopes) + relevant §Security Considerations + relevant §Test Vectors.
+Accepted (2026-09-02) — v1.4 promoted; spec elaboration closed at v1.3; part of 0855p-d restructure chain (d1/d2/d3). Supersedes monolithic RFC-0855p-d v1.2 §Sub-DC Delegation Protocol + relevant §Data Structure (SubDCDelegationProof + SubDCDelegationPolicy + SDCD/SDRV/SDRT envelopes) + relevant §Security Considerations + relevant §Test Vectors.
 
 ## Authors
 

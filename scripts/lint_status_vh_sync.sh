@@ -380,7 +380,7 @@ PY
     # still read by the bullet branches, since a bullet list is not a table and
     # does not terminate it.
     vh_has_rows=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next}
-        found && /^\| (A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)[ ]*\|/ {print; exit}
+        found && /^\| (\*\*?)?(A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)(\*\*?)?[ ]*\|/ {print; exit}
         found && /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {print; exit}
         found && /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {print; exit}
         found && /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {print; exit}' "$rfc_file" 2>/dev/null || true)
@@ -414,8 +414,8 @@ PY
     # reason `lint_no_vh_accepted.sh` allows it: 28 Accepted RFCs write
     # `| v2.12 |`.
     vh_latest=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next}
-        found && /^\|/ {if (match($0, /^\| (A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)[ ]*\|/)) print substr($0, RSTART, RLENGTH); next}
-        found && NF {exit}' "$rfc_file" 2>/dev/null | sed -E 's/^\| v?//; s/[ ]*\|$//' | sort -V | tail -1 || true)
+        found && /^\|/ {if (match($0, /^\| (\*\*?)?(A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)(\*\*?)?[ ]*\|/)) print substr($0, RSTART, RLENGTH); next}
+        found && NF {exit}' "$rfc_file" 2>/dev/null | sed -E 's/^\| \*{0,2}v?//; s/\*{0,2}[ ]*\|$//' | sort -V | tail -1 || true)
 
     if [ -z "$vh_latest" ]; then
         echo "NO_VH_VERSION: $rfc_file (Version History has dated rows but no version column to compare)"

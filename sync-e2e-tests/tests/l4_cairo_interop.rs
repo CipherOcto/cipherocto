@@ -202,6 +202,12 @@ impl RustWriterSide {
         let to_lsn = self.adapter.current_lsn().expect("current_lsn");
         let served = if to_lsn == 0 {
             octo_sync::types::ServedRange {
+                // The WAL is empty, so this writer's whole run is present and
+                // it names no starting point — the reading side opens its run
+                // at the first key it received, which is honest precisely
+                // because the log is whole. `None` is what `octo-sync`'s own
+                // `test_util` uses for both of its constructors.
+                published_start: None,
                 writer_epoch: 1,
                 entries: Vec::new(),
             }

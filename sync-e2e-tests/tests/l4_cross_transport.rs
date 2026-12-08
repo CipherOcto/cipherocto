@@ -173,12 +173,11 @@ fn test_domain() -> BroadcastDomainId {
 async fn l4_transport_chain_commit_to_adapter() {
     // Create adapter, hold reference for inspection, pass to bridge
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
-    let bridge =
-        PlatformAdapterBridge::new(
-            adapter.clone() as Arc<dyn PlatformAdapter>,
-            test_domain(),
-            test_signer(),
-        );
+    let bridge = PlatformAdapterBridge::new(
+        adapter.clone() as Arc<dyn PlatformAdapter>,
+        test_domain(),
+        test_signer(),
+    );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(bridge) as Arc<dyn NetworkSender>
@@ -203,18 +202,16 @@ async fn l4_multi_transport_broadcast() {
     let adapter1 = RecordingAdapter::new(PlatformType::Webhook);
     let adapter2 = RecordingAdapter::new(PlatformType::Quic);
 
-    let bridge1 =
-        PlatformAdapterBridge::new(
-            adapter1.clone() as Arc<dyn PlatformAdapter>,
-            test_domain(),
-            test_signer(),
-        );
-    let bridge2 =
-        PlatformAdapterBridge::new(
-            adapter2.clone() as Arc<dyn PlatformAdapter>,
-            test_domain(),
-            test_signer(),
-        );
+    let bridge1 = PlatformAdapterBridge::new(
+        adapter1.clone() as Arc<dyn PlatformAdapter>,
+        test_domain(),
+        test_signer(),
+    );
+    let bridge2 = PlatformAdapterBridge::new(
+        adapter2.clone() as Arc<dyn PlatformAdapter>,
+        test_domain(),
+        test_signer(),
+    );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(bridge1) as Arc<dyn NetworkSender>,
@@ -247,12 +244,11 @@ async fn l4_failover_skips_unhealthy_adapter() {
     }
 
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
-    let bridge =
-        PlatformAdapterBridge::new(
-            adapter.clone() as Arc<dyn PlatformAdapter>,
-            test_domain(),
-            test_signer(),
-        );
+    let bridge = PlatformAdapterBridge::new(
+        adapter.clone() as Arc<dyn PlatformAdapter>,
+        test_domain(),
+        test_signer(),
+    );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(UnhealthySender) as Arc<dyn NetworkSender>,
@@ -286,12 +282,11 @@ async fn l4_broadcast_count_matches_healthy_senders() {
     }
 
     let adapter = RecordingAdapter::new(PlatformType::Webhook);
-    let bridge =
-        PlatformAdapterBridge::new(
-            adapter.clone() as Arc<dyn PlatformAdapter>,
-            test_domain(),
-            test_signer(),
-        );
+    let bridge = PlatformAdapterBridge::new(
+        adapter.clone() as Arc<dyn PlatformAdapter>,
+        test_domain(),
+        test_signer(),
+    );
 
     let transport = Arc::new(NodeTransport::new(vec![
         Arc::new(FailingSender) as Arc<dyn NetworkSender>,

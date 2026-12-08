@@ -26,3 +26,31 @@ ed25519-dalek = "2.1"
 serde_json = "1"
 hex = "0.4"
 rand = "0.8"
+
+# This package is a workspace of its own: the root manifest lists
+# `sync-e2e-tests` under `exclude`, so **none of the root manifest's `[patch]`
+# tables apply here**.
+#
+# Without this table the resolve carries TWO copies of `octo-sync` and nine
+# crates sourced from the cipherocto git checkout, and warns "skipping
+# duplicate package `octo-determin`" because the git checkout shadows the local
+# `determin/` that the root manifest patches to. The path dependencies here
+# reach stoolap through `octo-network` and `octo-transport`, and stoolap
+# declares `octo-sync` as a git dep against `cipherocto@next` — so the crate
+# this package depends on by path and the crate stoolap pulls from git are
+# different crates with the same name. Two copies of a trait are two distinct
+# traits, which is what stops `octo-storage-core` compiling in the sibling
+# workspaces that have already been fixed.
+#
+# The three entries mirror the root manifest's
+# `[patch."https://github.com/CipherOcto/cipherocto"]` table for the reasons
+# stated there at length: one copy of `octo-sync` and `octo-protocol` (two
+# copies of `octo-protocol` would mean two encodings, and the substrate would
+# refuse a genuine revocation in a way that looks exactly like a forgery), and
+# the local `octo-determin` path override.
+#
+# Keep this table in step with the root manifest's.
+[patch."https://github.com/CipherOcto/cipherocto"]
+octo-sync = { path = "../octo-sync" }
+octo-protocol = { path = "../crates/octo-protocol" }
+octo-determin = { path = "../determin" }

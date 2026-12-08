@@ -14,9 +14,9 @@ metadata:
 
 ## Status
 
-Partly closed. The two duplicated copies are **gone**: `epoch_days_to_ymd` now
-has one home in `octo_time::calendar` (commit `c9d3df899`). The inverse
-direction and the leniency question remain open.
+Closed. The two duplicated copies are **gone**: `epoch_days_to_ymd` now has one
+home in `octo_time::calendar` (commit `c9d3df899`). Both remaining questions
+are decided on evidence and recorded below; neither left a defect open.
 
 ## The finding
 
@@ -83,6 +83,28 @@ best-effort discovery.
 This site is still hand-rolled and still has a home of its own. It is the
 remaining half of the original finding.
 
+## Both remaining questions, now decided
+
+**The leniency is intended and safe today.** Measured, not assumed:
+
+- It has **one** production caller, `multi_account.rs:261`, in legacy-account
+  discovery, and that caller does `.unwrap_or(0)`.
+- The gap is narrower than first recorded. The existing tests already reject
+  `2026-13-01` (bad month) and `2026-01-32` (bad day), so only **in-range but
+  calendar-impossible** dates slip through — `2026-02-31`, not `2026-13-01`.
+- The only consequence of a wrong value is a wrong `linked_at` on a discovered
+  legacy entry, which is a display and ordering field.
+
+Tightening it would turn a currently-parsed legacy date into `0` instead of a
+plausible-but-wrong timestamp. That is arguably more honest, but it changes
+behaviour for existing data with no reported defect, so it is not done here.
+
+**The inverse direction stays where it is.** Unlike `epoch_days_to_ymd`, it has
+no duplicate — one implementation, one caller. Moving it down would be
+speculative consolidation, which is the refactor-in-search-of-a-defect this
+mission was created to avoid. Its accepted input format and its leniency are
+also _policy_, and criterion 2 keeps policy with its owner.
+
 ## Acceptance criteria
 
 - [x] A decision is recorded on whether `octo-time` owns calendar conversion,
@@ -91,10 +113,10 @@ remaining half of the original finding.
       pinning the same known values.
 - [x] The boundary is stated: arithmetic is canonical, formatting is the
       caller's policy.
-- [ ] `parse_iso8601_to_unix`'s leniency on impossible dates is confirmed as
-      intended or tightened.
-- [ ] Whether the inverse direction should also move down is decided, or
-      recorded as knowingly accepted.
+- [x] `parse_iso8601_to_unix`'s leniency on impossible dates is confirmed as
+      intended, with its measured scope.
+- [x] Whether the inverse direction should also move down is decided: it does
+      not, because it has no duplicate and its policy stays with its owner.
 
 ## Notes
 

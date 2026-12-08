@@ -287,12 +287,30 @@ pub fn window_collision(existing_window: AnchorWindow, proposed_window: AnchorWi
     existing_window == proposed_window
 }
 
-/// Compute the chain-side finality gate: returns `true` iff the chain
-/// block height `finalized_at_height` is at least `MIN_FINALITY_BLOCKS`
-/// below the anchor's `submitted_at_height`.
+/// Compute the chain-side finality gate: `true` iff the chain's finalized head
+/// is at least `MIN_FINALITY_BLOCKS` blocks **above** the height the anchor was
+/// submitted at.
+///
+/// The comparison itself lives in [`octo_time::finality::depth_reached`], the
+/// canonical home for finality vocabulary. The **value** `MIN_FINALITY_BLOCKS`
+/// is RFC-0955's policy, so it stays here and is passed in.
+///
+/// # The parameter order
+///
+/// The first argument is the finalized **head**; the second is the anchor's
+/// **submission** height. The names used to be the other way round while the
+/// arithmetic already subtracted in this direction, so a caller reading the
+/// signature would have passed the pair backwards and been told a properly
+/// buried anchor was not final. No caller did — the only uses were this
+/// module's own tests — which is why the rename is a correction rather than a
+/// behaviour change.
 #[must_use]
-pub fn is_finality_reached(submitted_at_height: u64, finalized_at_height: u64) -> bool {
-    submitted_at_height.saturating_sub(finalized_at_height) >= MIN_FINALITY_BLOCKS
+pub fn is_finality_reached(finalized_head_height: u64, submitted_at_height: u64) -> bool {
+    octo_time::finality::depth_reached(
+        finalized_head_height,
+        submitted_at_height,
+        MIN_FINALITY_BLOCKS,
+    )
 }
 
 #[cfg(test)]
@@ -582,21 +600,23 @@ mod tests {
 
     #[test]
     fn finality_reached_at_minimum_depth() {
-        // chain has progressed 12 blocks past the anchor's submission height
-        assert!(is_finality_reached(100, 88));
+        // The finalized head has progressed 12 blocks past the anchor's
+        // submission height.
+        assert!(is_finality_reached(112, 100));
     }
 
     #[test]
     fn finality_unreached_below_minimum_depth() {
-        assert!(!is_finality_reached(100, 89));
+        assert!(!is_finality_reached(111, 100));
     }
 
     #[test]
     fn finality_handles_saturating_subtraction() {
-        // defensive: when finalized > submitted (reorg moved past the
-        // anchor's claimed block), saturating_sub returns 0 which is
-        // below MIN_FINALITY_BLOCKS, so the function returns false.
-        // The assertion is that this does NOT underflow.
+        // A head below the submission height means a reorg rolled the anchor's
+        // block away. saturating_sub returns 0, which is below
+        // MIN_FINALITY_BLOCKS, so the function returns false. The assertion is
+        // that this does NOT underflow into a huge depth that would read as
+        // final.
         assert!(!is_finality_reached(50, 100));
     }
 

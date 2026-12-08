@@ -52,3 +52,8 @@ pub mod clock;
 /// epoch-consuming types require. The minimum epoch length is the **caller's**
 /// policy, not this crate's.
 pub mod epoch;
+
+/// Finality vocabulary — an observation of a chain's finalized head, and the
+/// depth comparison. The depth itself is the **caller's** policy, not this
+/// crate's.
+pub mod finality;

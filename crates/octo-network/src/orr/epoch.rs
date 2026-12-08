@@ -224,6 +224,19 @@ pub enum ChainEpochError {
     /// The declared schedule overflows a `u64` of milliseconds.
     #[error("blocks_per_epoch times block_time_ms overflows u64")]
     ArithmeticOverflow,
+    /// The chain's declared reorg depth can roll back a whole epoch.
+    ///
+    /// RFC-0858 §2.1 defines the epoch as "a monotonically increasing u64". A
+    /// height-derived epoch is monotonically increasing **only** while a reorg
+    /// cannot cross an epoch boundary, so an epoch the chain can roll back
+    /// entirely is not an epoch this RFC's routes can be valid for.
+    #[error("blocks_per_epoch {blocks_per_epoch} is not greater than the declared reorg depth {max_reorg_depth}, so a reorg can roll back a whole epoch")]
+    EpochWithinReorgDepth {
+        /// How many blocks the caller wanted per epoch.
+        blocks_per_epoch: u64,
+        /// The chain's declared reorg depth.
+        max_reorg_depth: u64,
+    },
 }
 
 /// A source over an agreed **block height**, deriving the epoch as
@@ -257,6 +270,26 @@ pub enum ChainEpochError {
 /// head can be reorganised away, and a reorg lowers the epoch. The source
 /// declares `monotonic: false` for exactly that reason, and the registry's
 /// fence refuses the regression rather than trusting it (RFC-0855p-b §R-Clock-12).
+///
+/// **A regression is not a blip, and this is the cost of deriving an epoch from
+/// a chain.** The fence keeps a high-water mark per `(clock, scope)`, so once
+/// the epoch has been read at `e`, every read below `e` is refused **until the
+/// chain advances back to `e`**. A node that has read epoch 10 and sees a reorg
+/// to epoch 9 cannot construct routes for as long as the chain sits below 10.
+/// That is deliberate — accepting the regressed epoch would contradict §2.1's
+/// "monotonically increasing" — but it is an availability cost, and it is
+/// stated here rather than discovered during an incident.
+///
+/// [`ClockRegistry::reset_fence`](octo_coordinator_types::clock::ClockRegistry::reset_fence)
+/// would re-admit a lower epoch, and it **must not** be used to paper over a
+/// reorg: it discards the fence, so a caller that uses it accepts an epoch the
+/// chain has rolled back. Its documented purpose is a deliberate epoch-series
+/// reset — a test, or a migration — and a reorg is neither.
+///
+/// The constructor's `max_reorg_depth` parameter bounds how often this can
+/// happen at all: it refuses an epoch the chain's declared reorg depth could
+/// roll back entirely. It cannot bound a reorg **deeper** than the deployment
+/// declared; that case reaches the fence, which refuses.
 pub struct ChainEpochSource {
     finalized_height: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     blocks_per_epoch: u64,
@@ -277,15 +310,26 @@ impl ChainEpochSource {
     /// to check the schedule against RFC-0858's one-hour minimum; the source
     /// never reads a clock and never uses it to derive an epoch.
     ///
+    /// `max_reorg_depth` is the chain's **declared** reorg depth, in blocks.
+    /// `blocks_per_epoch` MUST be strictly greater than it: otherwise a reorg
+    /// of the declared depth crosses an epoch boundary, the epoch goes
+    /// backwards, and RFC-0858 §2.1's "monotonically increasing" is not
+    /// satisfied. This is the one place a height-derived source can be
+    /// configured into a state the RFC forbids, so it is refused here rather
+    /// than discovered when the chain reorganises.
+    ///
     /// # Errors
     /// [`ChainEpochError::ZeroBlocksPerEpoch`] when `blocks_per_epoch` is zero,
     /// [`ChainEpochError::ArithmeticOverflow`] when the span does not fit a
-    /// `u64`, and [`ChainEpochError::EpochTooShort`] when the declared span is
-    /// below [`MIN_EPOCH_LENGTH_MS`].
+    /// `u64`, [`ChainEpochError::EpochTooShort`] when the declared span is
+    /// below [`MIN_EPOCH_LENGTH_MS`], and
+    /// [`ChainEpochError::EpochWithinReorgDepth`] when the epoch is not longer
+    /// than the declared reorg depth.
     pub fn new(
         finalized_height: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
         blocks_per_epoch: u64,
         block_time_ms: u64,
+        max_reorg_depth: u64,
     ) -> Result<Self, ChainEpochError> {
         if blocks_per_epoch == 0 {
             return Err(ChainEpochError::ZeroBlocksPerEpoch);
@@ -299,6 +343,12 @@ impl ChainEpochSource {
                 block_time_ms,
                 epoch_ms,
                 minimum_ms: MIN_EPOCH_LENGTH_MS,
+            });
+        }
+        if blocks_per_epoch <= max_reorg_depth {
+            return Err(ChainEpochError::EpochWithinReorgDepth {
+                blocks_per_epoch,
+                max_reorg_depth,
             });
         }
         Ok(Self {
@@ -928,7 +978,7 @@ mod tests {
     #[test]
     fn a_chain_epoch_that_cannot_reach_one_hour_is_refused() {
         // 10 blocks at 6 seconds each is one minute.
-        let err = ChainEpochSource::new(height(0), 10, 6_000)
+        let err = ChainEpochSource::new(height(0), 10, 6_000, 0)
             .expect_err("one minute is below the RFC's minimum");
         assert_eq!(
             err,
@@ -941,7 +991,7 @@ mod tests {
         );
 
         // The boundary itself is admissible: 600 blocks at 6s is exactly one hour.
-        assert!(ChainEpochSource::new(height(0), 600, 6_000).is_ok());
+        assert!(ChainEpochSource::new(height(0), 600, 6_000, 12).is_ok());
     }
 
     /// A zero-length epoch is a division by zero, so it is refused rather than
@@ -949,7 +999,7 @@ mod tests {
     #[test]
     fn a_zero_length_chain_epoch_is_refused() {
         assert_eq!(
-            ChainEpochSource::new(height(0), 0, 6_000).expect_err("zero blocks per epoch"),
+            ChainEpochSource::new(height(0), 0, 6_000, 0).expect_err("zero blocks per epoch"),
             ChainEpochError::ZeroBlocksPerEpoch
         );
     }
@@ -959,7 +1009,7 @@ mod tests {
     #[test]
     fn an_overflowing_chain_schedule_is_refused() {
         assert_eq!(
-            ChainEpochSource::new(height(0), u64::MAX, u64::MAX)
+            ChainEpochSource::new(height(0), u64::MAX, u64::MAX, 0)
                 .expect_err("the product does not fit a u64"),
             ChainEpochError::ArithmeticOverflow
         );
@@ -969,7 +1019,7 @@ mod tests {
     /// wall time — which is what a height can honestly say.
     #[test]
     fn the_chain_epoch_follows_the_finalized_height() {
-        let source = ChainEpochSource::new(height(1_500), 600, 6_000).expect("one hour");
+        let source = ChainEpochSource::new(height(1_500), 600, 6_000, 12).expect("one hour");
         let reading = source.read(&scope()).expect("a finalized height exists");
         assert_eq!(reading.epoch, 2);
         assert_eq!(
@@ -983,7 +1033,7 @@ mod tests {
     /// refuses rather than inventing an epoch.
     #[test]
     fn an_absent_finalized_height_is_refused_not_zero() {
-        let source = ChainEpochSource::new(no_height(), 600, 6_000).expect("one hour");
+        let source = ChainEpochSource::new(no_height(), 600, 6_000, 12).expect("one hour");
         let err = source.read(&scope()).expect_err("nothing to derive from");
         assert!(
             matches!(err, ClockError::SourceRefused { .. }),
@@ -995,7 +1045,7 @@ mod tests {
     /// that has not declared one — the height is consensus-derived.
     #[test]
     fn a_node_without_a_consensus_is_refused_the_chain_source() {
-        let source = ChainEpochSource::new(height(1_500), 600, 6_000).expect("one hour");
+        let source = ChainEpochSource::new(height(1_500), 600, 6_000, 12).expect("one hour");
         let registry = ClockRegistry::new();
         registry.register(Arc::new(source)).expect("registers");
         let err = registry
@@ -1017,6 +1067,7 @@ mod tests {
             Arc::new(move || Some(observed.load(std::sync::atomic::Ordering::SeqCst))),
             600,
             6_000,
+            12,
         )
         .expect("one hour");
         let registry = ClockRegistry::new();
@@ -1042,6 +1093,79 @@ mod tests {
         assert!(
             matches!(err, ClockError::EpochRegressed { .. }),
             "expected EpochRegressed, got {err:?}"
+        );
+    }
+
+    /// RFC-0858 §2.1 defines the epoch as "a monotonically increasing u64". An
+    /// epoch the chain's declared reorg depth could roll back entirely is not
+    /// monotonically increasing, so it is refused at construction.
+    #[test]
+    fn an_epoch_the_declared_reorg_depth_can_roll_back_is_refused() {
+        // Exactly the reorg depth: a reorg that deep crosses the boundary.
+        assert_eq!(
+            ChainEpochSource::new(height(0), 12, 600_000, 12)
+                .expect_err("a reorg of the declared depth rolls this epoch back"),
+            ChainEpochError::EpochWithinReorgDepth {
+                blocks_per_epoch: 12,
+                max_reorg_depth: 12
+            }
+        );
+
+        // One block longer than the reorg depth cannot be rolled back whole.
+        assert!(ChainEpochSource::new(height(0), 13, 600_000, 12).is_ok());
+    }
+
+    /// A regression is not a blip: the fence holds until the chain advances
+    /// back to the high-water epoch. This is the availability cost of deriving
+    /// an epoch from a chain, and it is asserted rather than left implicit.
+    #[test]
+    fn a_regressed_epoch_stays_refused_until_the_chain_catches_up() {
+        let cell = Arc::new(std::sync::atomic::AtomicU64::new(1_500));
+        let observed = Arc::clone(&cell);
+        let source = ChainEpochSource::new(
+            Arc::new(move || Some(observed.load(std::sync::atomic::Ordering::SeqCst))),
+            600,
+            6_000,
+            12,
+        )
+        .expect("one hour");
+        let registry = ClockRegistry::new();
+        registry.register(Arc::new(source)).expect("registers");
+        let provided = Provided {
+            consensus: true,
+            ..Provided::NOTHING
+        };
+
+        // Epoch 2 is read once, and becomes the high-water mark.
+        assert_eq!(
+            registry
+                .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
+                .expect("epoch 2")
+                .epoch,
+            2
+        );
+
+        // The chain reorgs down. Every read below the mark is refused, and
+        // staying refused is the point — it is not a one-shot error.
+        for h in [600_u64, 599, 0] {
+            cell.store(h, std::sync::atomic::Ordering::SeqCst);
+            assert!(
+                matches!(
+                    registry.now(CHAIN_EPOCH_CLOCK, &scope(), &provided),
+                    Err(ClockError::EpochRegressed { .. })
+                ),
+                "height {h} must stay refused"
+            );
+        }
+
+        // Once the chain advances back to the high-water epoch, reads resume.
+        cell.store(1_200, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            registry
+                .now(CHAIN_EPOCH_CLOCK, &scope(), &provided)
+                .expect("the chain has caught up")
+                .epoch,
+            2
         );
     }
 

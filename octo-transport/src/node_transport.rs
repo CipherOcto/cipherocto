@@ -17,9 +17,10 @@ use crate::sender::{NetworkSender, SendContext, TransportError};
 pub struct NodeTransport {
     senders: Vec<Arc<dyn NetworkSender>>,
     receivers: std::sync::Mutex<Vec<Arc<dyn NetworkReceiver>>>,
-    /// In-flight request/response registry keyed by RFC-0871
-    /// `envelope_id`. Populated by `register_response_handler`; consumed
-    /// by `dispatch_response` (or swept by `evict_expired_pending`).
+    /// In-flight request/response registry keyed by the **request's**
+    /// RFC-0871 `envelope_id` (RFC-0872 Rule G5.7). Populated by
+    /// `register_response_handler`; consumed by `dispatch_response`
+    /// (or swept by `evict_expired_pending`).
     ///
     /// Mission 0870k-transport-request-response: generalizes the
     /// mesh-specific `PendingRequests` at
@@ -292,8 +293,9 @@ impl NodeTransport {
 
     /// Send a request via the first sender that does NOT return
     /// `TransportError::Unsupported`. Await the response until `timeout`
-    /// elapses, matching it by RFC-0871 `envelope_id` via the
-    /// `register_response_handler` / `dispatch_response` pair.
+    /// elapses, matching it by the **request's** RFC-0871 `envelope_id` —
+    /// the id passed here, which is the registry key (RFC-0872 Rule G5.7) —
+    /// via the `register_response_handler` / `dispatch_response` pair.
     ///
     /// Mission 0870k-transport-request-response: high-level API.
     /// Caller MUST compute `envelope_id` per RFC-0871 §Algorithms step 2
@@ -380,10 +382,12 @@ impl NodeTransport {
         }
     }
 
-    /// Register an expectation for a response with the given RFC-0871
-    /// `envelope_id`. Returns a `oneshot::Receiver<Vec<u8>>` that
-    /// resolves when `dispatch_response` is called with the matching
-    /// id, or the receiver is dropped (timeout / cancellation).
+    /// Register an expectation for a response to the request whose
+    /// RFC-0871 `envelope_id` is `envelope_id` — the **request's** id,
+    /// which is the registry key (RFC-0872 Rule G5.7). Returns a
+    /// `oneshot::Receiver<Vec<u8>>` that resolves when
+    /// `dispatch_response` is called with that same id, or the receiver
+    /// is dropped (timeout / cancellation).
     ///
     /// Use this when the caller wants to register a handler without
     /// going through `request_response` (e.g. intermediate nodes
@@ -399,17 +403,34 @@ impl NodeTransport {
             .map_err(|_| TransportError::AllTransportsFailed)
     }
 
-    /// Called by the inbound dispatch path when a reply envelope
-    /// arrives with `envelope_id` matching a registered handler.
-    /// Delivers the payload to the awaiting caller.
+    /// Deliver a reply to the pending request registered under
+    /// `envelope_id`, which is the **request's** RFC-0871 envelope id.
     ///
-    /// Public so test infrastructure can inject responses directly; in
-    /// production the receive loop calls it after extracting
-    /// `envelope.envelope_id` from the inbound envelope.
+    /// RFC-0872 Rule G5.7 correlates a request with its response by the
+    /// request's envelope id, not by the response's: the reply carries an
+    /// envelope id of its own, computed over its own content (Rule G5.5),
+    /// and the request's id reaches the reply only inside the response
+    /// nonce (Rule G5.2). A caller MUST NOT pass the inbound reply's
+    /// `envelope.envelope_id` here — that id is never a registry key, and
+    /// a reply handed back under it never matches a pending request.
+    /// Recovering the request's id from an inbound reply is the caller's
+    /// job; this substrate only correlates.
     ///
-    /// If no handler is registered for the given id, the reply falls
-    /// through to `NetworkReceiver::on_receive` (existing path) —
-    /// fail-closed for unknown replies.
+    /// **No inbound path calls this method today.**
+    /// [`NodeTransport::dispatch`] hands every inbound payload to the
+    /// receivers and never consults the pending registry, so an
+    /// asynchronous reply is never delivered and
+    /// [`NodeTransport::request_response`] can only succeed through a
+    /// sender whose `send_request` returns the reply bytes synchronously.
+    /// Wiring the inbound half is open work; this method is public so test
+    /// infrastructure can inject responses directly.
+    ///
+    /// Fails closed with `Err(TransportError::AllTransportsFailed)` when no
+    /// pending request is registered under `envelope_id`, or when the
+    /// awaiting caller has already cancelled. Nothing falls through to
+    /// `NetworkReceiver::on_receive` from here: an unknown reply is an
+    /// error the caller must handle, not a payload this method
+    /// re-dispatches.
     pub async fn dispatch_response(
         &self,
         envelope_id: [u8; 32],
@@ -1001,10 +1022,10 @@ mod tests {
 
     #[tokio::test]
     async fn request_response_round_trip_via_mock_sender() {
-        // Sender returns canned reply synchronously. Reply echoes the
-        // request envelope_id (caller verifies by registering their
-        // own handler bound to that id and confirming dispatch_response
-        // matched).
+        // Sender returns canned reply synchronously, so the substrate
+        // completes the pending entry itself. No reply envelope id is
+        // involved: correlation is by the request's envelope_id, which is
+        // the key registered here (RFC-0872 Rule G5.7).
         let envelope_id = [42u8; 32];
         let reply_payload = b"reply bytes";
         let t = NodeTransport::new(vec![Arc::new(MockRequestSender::new(

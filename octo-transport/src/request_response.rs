@@ -7,11 +7,17 @@
 //!
 //! ## Design
 //!
-//! - **Correlation key**: RFC-0871 `NodeEnvelope.envelope_id`
+//! - **Correlation key**: the **request's** RFC-0871
+//!   `NodeEnvelope.envelope_id`
 //!   (`BLAKE3-256(canonical_ser(envelope_without_id))`,
 //!   `octo-protocol/src/envelope.rs:200-201`). No magic-byte
-//!   discriminator; the reply envelope IS a `NodeEnvelope` whose
-//!   `envelope_id` echoes the request envelope's.
+//!   discriminator. The reply does **not** echo that id: RFC-0872
+//!   Rule G5.7 correlates a request with its response by the request's
+//!   envelope id, and the reply carries an envelope id of its own,
+//!   computed over its own content (Rule G5.5). The request's id
+//!   reaches the reply only inside the response nonce (Rule G5.2), so
+//!   a reply handed back under the reply's own id never matches a
+//!   pending request.
 //! - **Substrate layer only**: this module knows about the correlation
 //!   id and the timeout/concurrency/size envelope. It does NOT
 //!   interpret envelope semantics (signing, replay defense, payload

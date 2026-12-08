@@ -11,8 +11,8 @@
 //!   `NodeTransport::dispatch(payload, ctx)` (inbound)
 //!
 //! Without the poller, the mesh can SEND through a `PlatformAdapter` but
-//! cannot RECEIVE — a real gap in the production path. The poller closes
-//! that gap and is the receiving side of the bridge.
+//! cannot RECEIVE — a real gap. The poller closes that gap and is the
+//! receiving side of the bridge.
 //!
 //! Wire-format contract (RFC-0850 §8.8 Raw mode):
 //! - `RawPlatformMessage.payload` is `[DeterministicEnvelope wire bytes][mesh payload]`
@@ -20,6 +20,9 @@
 //! - The remainder is fed to `NodeTransport::dispatch` as the mesh payload
 //! - `envelope.source_peer` is mapped to `ReceiveContext.sender_id` so the
 //!   handler's HMAC trust check can resolve the sender's `PeerTrust`
+//! - The remainder is checked against `envelope.payload_hash` before dispatch,
+//!   so a frame whose payload bytes were altered in flight is refused rather
+//!   than handed to a receiver (RFC-0850 §Threat Model, "Tampered payload").
 
 use std::sync::Arc;
 
@@ -57,9 +60,10 @@ impl PlatformAdapterPoller {
     /// For each `RawPlatformMessage` returned by the adapter:
     ///   1. canonicalize() → `DeterministicEnvelope` (parses first
     ///      `ENVELOPE_WIRE_LEN` bytes of `raw.payload`)
-    ///   2. extract `envelope.source_peer` → `ReceiveContext.sender_id`
-    ///   3. slice `raw.payload[ENVELOPE_WIRE_LEN..]` as mesh payload
-    ///   4. `transport.dispatch(payload, ctx)` → registered receivers
+    ///   2. slice `raw.payload[ENVELOPE_WIRE_LEN..]` as mesh payload
+    ///   3. verify `BLAKE3-256(payload) == envelope.payload_hash`, else refuse
+    ///   4. extract `envelope.source_peer` → `ReceiveContext.sender_id`
+    ///   5. `transport.dispatch(payload, ctx)` → registered receivers
     pub async fn run(&self) {
         loop {
             let messages = match self.adapter.receive_messages(&self.domain).await {
@@ -109,15 +113,36 @@ impl PlatformAdapterPoller {
                 return;
             }
         };
-        let ctx = ReceiveContext {
-            source_transport: self.adapter.platform_type().name().into(),
-            mission_id: envelope.mission_id,
-            sender_id: Some(envelope.source_peer),
-        };
         let payload: &[u8] = if raw.payload.len() >= ENVELOPE_WIRE_LEN {
             &raw.payload[ENVELOPE_WIRE_LEN..]
         } else {
             &[]
+        };
+        // RFC-0850 defines `payload_hash` as "BLAKE3-256 of canonical payload
+        // bytes", and its threat table names payload-hash verification as the
+        // control for a tampered payload. Nothing on this path performed it:
+        // `canonicalize` verifies the signature over the envelope, and the
+        // signature does not cover the payload bytes, so a carrier that swapped
+        // the bytes after the 282-byte envelope produced a frame that verified
+        // and was dispatched verbatim.
+        //
+        // The check is over the payload bytes as carried, which is the only
+        // reading RFC-0850 supports — its own test vector is the unprefixed
+        // `BLAKE3-256("hello world")`. `SealedEnvelope::verify_payload_hash`
+        // hashes `encrypted_payload` for the same reason: that is the payload
+        // that envelope carries. One rule, not two conventions.
+        let computed = *blake3::hash(payload).as_bytes();
+        if computed != envelope.payload_hash {
+            tracing::warn!(
+                "PlatformAdapterPoller: payload hash mismatch on {} — refusing frame",
+                self.adapter.platform_type().name()
+            );
+            return;
+        }
+        let ctx = ReceiveContext {
+            source_transport: self.adapter.platform_type().name().into(),
+            mission_id: envelope.mission_id,
+            sender_id: Some(envelope.source_peer),
         };
         if let Err(e) = self.transport.dispatch(payload, &ctx).await {
             tracing::warn!("PlatformAdapterPoller: dispatch error: {e}");
@@ -254,9 +279,15 @@ mod tests {
     }
 
     fn make_envelope_payload() -> (DeterministicEnvelope, Vec<u8>, Vec<u8>) {
-        let envelope = DeterministicEnvelope::default();
-        let envelope_bytes = envelope.to_wire_bytes();
         let mesh_payload = b"hello from the poller".to_vec();
+        // RFC-0850: `payload_hash` is BLAKE3-256 of the canonical payload
+        // bytes. This fixture used to leave it at the `default()` zeros, which
+        // only passed because nothing on the inbound path checked it.
+        let envelope = DeterministicEnvelope {
+            payload_hash: *blake3::hash(&mesh_payload).as_bytes(),
+            ..Default::default()
+        };
+        let envelope_bytes = envelope.to_wire_bytes();
         // raw.payload is [envelope_bytes][mesh_payload]
         let mut raw_payload = envelope_bytes.clone();
         raw_payload.extend_from_slice(&mesh_payload);
@@ -329,5 +360,85 @@ mod tests {
             capture.snapshot().is_empty(),
             "short frames must not reach the receiver"
         );
+    }
+
+    /// The signature covers the envelope, not the payload bytes. A carrier that
+    /// swaps the bytes after the 282-byte envelope therefore produces a frame
+    /// whose envelope still verifies. This is the case the payload-hash check
+    /// exists for, so the test builds exactly that frame and asserts it is
+    /// refused rather than dispatched.
+    #[tokio::test]
+    async fn the_poller_refuses_a_frame_whose_payload_bytes_were_swapped() {
+        let (_envelope, _mesh_payload, mut raw_payload) = make_envelope_payload();
+        // Same length, different bytes: the envelope is untouched and still
+        // canonicalizes, so only the payload hash can catch this.
+        let tail = raw_payload.len() - 1;
+        raw_payload[tail] ^= 0xFF;
+        let raw = RawPlatformMessage {
+            platform_id: "test-peer".into(),
+            payload: raw_payload,
+            metadata: Default::default(),
+        };
+        let adapter: Arc<dyn PlatformAdapter> =
+            Arc::new(FixedAdapter::new(PlatformType::Tcp, vec![raw]));
+        let capture = Arc::new(CaptureReceiver::new());
+        let transport = Arc::new(NodeTransport::new(vec![]));
+        transport.register_receiver(capture.clone());
+
+        let poller = PlatformAdapterPoller::new(
+            adapter,
+            BroadcastDomainId::new(PlatformType::Tcp, "test.example"),
+            transport,
+        );
+        let handle = tokio::spawn(async move { poller.run().await });
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        handle.abort();
+
+        assert!(
+            capture.snapshot().is_empty(),
+            "a frame whose payload no longer matches its payload_hash must not be dispatched"
+        );
+    }
+
+    /// A payload-less frame is legitimate when the sender hashed no payload.
+    /// The check must not degrade into "any frame without a payload is refused".
+    #[tokio::test]
+    async fn the_poller_admits_a_payload_less_frame_when_the_hash_agrees() {
+        let envelope = DeterministicEnvelope {
+            payload_hash: *blake3::hash(b"").as_bytes(),
+            ..Default::default()
+        };
+        let raw = RawPlatformMessage {
+            platform_id: "test-peer".into(),
+            payload: envelope.to_wire_bytes(),
+            metadata: Default::default(),
+        };
+        let adapter: Arc<dyn PlatformAdapter> =
+            Arc::new(FixedAdapter::new(PlatformType::Tcp, vec![raw]));
+        let capture = Arc::new(CaptureReceiver::new());
+        let transport = Arc::new(NodeTransport::new(vec![]));
+        transport.register_receiver(capture.clone());
+
+        let poller = PlatformAdapterPoller::new(
+            adapter,
+            BroadcastDomainId::new(PlatformType::Tcp, "test.example"),
+            transport,
+        );
+        let handle = tokio::spawn(async move { poller.run().await });
+        let mut elapsed = 0u64;
+        while capture.snapshot().is_empty() && elapsed < 50 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            elapsed += 1;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        handle.abort();
+
+        let captured = capture.snapshot();
+        assert_eq!(
+            captured.len(),
+            1,
+            "the empty payload must still be dispatched"
+        );
+        assert!(captured[0].0.is_empty(), "with an empty mesh payload");
     }
 }

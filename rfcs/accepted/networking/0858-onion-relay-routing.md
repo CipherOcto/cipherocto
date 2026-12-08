@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.110.0
+version: 1.111.0
 created: 2026-05-25
 updated: 2026-12-07
 authors:
@@ -15391,6 +15391,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.108.0 | 2026-12-07 | **The conforming epoch source is specified and now exists, and it refuses.** `NetworkEpochSource` derives the epoch from a caller-supplied **agreed** observation and declares `requires.consensus`, so the registry refuses it on a node that has not declared one. `BoundedLocalClock` is stated as **not** conforming, because RFC-0850 §5.3 forbids consensus ordering depending on the local clock and that is exactly what it requires. The one-hour minimum is **enforced, not clamped**. A writer term is stated as not conforming for route rotation — it advances on election rather than on a fixed schedule. Because nothing in this tree produces an agreed time, the source **refuses today**, which converts the previous revision's "no implementation can satisfy these MUSTs" from prose into a runtime refusal; `should_rotate_at` is fallible by design and never converts a refusal into `false`. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.109.0 | 2026-12-07 | **The two source-side epoch gates land, and the version byte the normative body still described is corrected.** v1.108.0 wired the registry to route _rotation_ and left route _construction_ ungated: `construct` takes `route_epoch` as a caller-supplied `u64`, so a locally invented epoch flowed into the route id preimage — where no relay can recover it and check it, because the route id is a one-way digest, so the source is the only place the rule can bite. `construct_at` now reads the epoch from the registry and refuses on **any** difference in either direction: a past epoch is expired on arrival, and a future one is an epoch no relay will agree with. §3.3's "MUST rotate `source_onion_secret` per route epoch" is enforced by `SecretEpochBinding`, which records the epoch each secret has served and refuses to let one serve two; it stores a **digest** of the secret and never the secret, and it is in memory — this RFC states a durability rule for the route-nonce record in §2.1 and **none** for this one, so the type does not invent one. **Second, a defect in the body.** v1.101.0 moved the wire version to `0x0106` and was recorded as breaking the wire, but the live normative text was never updated: the Status header, §What This Protocol Does Not Do item 9, §2.7.1's field table, §2.7.6 in two places, §Upgrades drains and rollback, and §Compatibility's wire-change table all still said `0x0105` "for this revision". §Compatibility's table stopped at v1.4.3, and its summary claimed every revision from v1.4.4 onward was a rule change on one byte — which v1.101.0 contradicts. **That was not a stale comment**: an implementer following §2.7.6 would emit `0x0105`, and the shipped `PROTOCOL_VERSION = 0x0106` would drop every envelope as an unsupported-version. All ten sites are corrected in place, §Compatibility gains its v1.101.0 row, and the subsection that had recorded the contradiction as unresolved gains a resolution note. Historical version-history rows and review records are left as written — they record what a past revision said. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.110.0 | 2026-12-07 | **The epoch does not need to be a time, and the blocker is smaller than v1.108.0 stated.** §2.1 requires "a monotonically increasing u64 that the network advances on a fixed schedule" and §Operational Requirements gives it a one-hour minimum — **neither is a statement about wall time**, and all three requirements are about an agreed integer advancing on an agreed schedule. A source deriving `epoch = finalized_height / blocks_per_epoch` therefore satisfies every epoch-dependent MUST in this document, and `ChainEpochSource` is that source. It conforms to RFC-0850 §5.3 **more** strictly than a time-derived one rather than less, because a height contains no physical clock at all — which is the opposite of the worry that made a height-derived epoch look suspect. Three limits are stated rather than implied: the height MUST be finalized, because a reorg lowers the epoch, so the source declares `monotonic: false` and the fence refuses the regression; the block time is **declared, not measured**, so if the chain's real block time drifts above the declared one the epoch is shorter than promised and the source cannot detect it; and a height says nothing about wall time, so `real_time` is `None`. **The three rejected time designs were answering a harder question than this RFC asks** — PBTS is a consensus modification rather than a clock, a beacon's operator can refuse to advance it, and a quorum-attested time is attacker-chosen while no validator set exists. The question is now "which chain finalizes a height". **It still refuses in this tree**: nothing emits a finalized height, so the source returns `SourceRefused` exactly as `NetworkEpochSource` does. Both sources remain registered options, not a protocol choice. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.111.0 | 2026-12-07 | **A height-derived epoch must outlast a reorg, and the availability cost is stated.** §2.1 defines the epoch as "a monotonically increasing u64" and a chain reorg can lower a height, so v1.110.0's source resolved that tension by assumption rather than by rule — it was monotonic only while a reorg could not cross an epoch boundary, and nothing checked that. `ChainEpochSource` now takes the chain's declared `max_reorg_depth` and **refuses** any configuration in which `blocks_per_epoch` is not strictly greater than it, because an epoch the declared reorg depth could roll back entirely is not monotonically increasing and so is not an epoch this RFC's routes can be valid for. This is the one configuration in which a height-derived source can be built into a state this RFC forbids, so it is refused at construction. **The availability cost is stated rather than left for an incident**: the fence keeps a high-water mark per `(clock, scope)`, so once an epoch has been read at `e` every read below `e` is refused **until the chain advances back to `e`** — a node that read epoch 10 and sees a reorg to 9 cannot construct routes for the whole period the chain sits below 10, not for one read. That is deliberate, since accepting the regressed epoch would contradict §2.1 and a route's epoch is inside its route id where no relay can check it. `reset_fence` MUST NOT be used to paper over a reorg: it discards the fence, so a caller using it accepts an epoch the chain has rolled back. **A reorg deeper than the declared depth is outside the rule** and reaches the fence, so the declared depth is a claim the deployment stands behind, exactly as the declared block time is. No source-side rule is added: a refused read means `construct_at` constructs nothing, which is §2.1's existing MUST. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16334,6 +16335,52 @@ separate designs failed to deliver.
 §R-Clock-1 makes a clock an allocation rather than a central edit, and RFC-0850
 §R-Epoch-2 states that this RFC specifies no source. A deployment whose
 consensus genuinely agrees on time may still register `NetworkEpochSource`.
+
+**No envelope field, byte count, size, offset, key derivation, identifier,
+reason name or error variant changes, and the wire version stays `0x0106`.**
+
+## A height-derived epoch must outlast a reorg (v1.111.0)
+
+**§2.1 defines the epoch as "a monotonically increasing u64", and a chain reorg
+can lower a height.** Those two facts are in tension, and v1.110.0 resolved the
+tension by assumption rather than by rule: a height-derived epoch is
+monotonically increasing **only while a reorg cannot cross an epoch boundary**,
+and nothing checked that.
+
+`ChainEpochSource` now takes the chain's declared `max_reorg_depth` and
+**refuses** any configuration in which `blocks_per_epoch` is not strictly
+greater than it. An epoch the chain's declared reorg depth could roll back
+entirely is not monotonically increasing, so it is not an epoch this RFC's
+routes can be valid for. This is the single configuration in which a
+height-derived source can be built into a state this RFC forbids, which is why
+it is refused at construction rather than discovered when the chain reorganises.
+RFC-0850 §R-Epoch-8 states the rule.
+
+**The availability cost is stated, because it is real.** RFC-0855p-b's fence
+keeps a high-water mark per `(clock, scope)`. Once an epoch has been read at
+`e`, **every read below `e` is refused until the chain advances back to `e`**.
+A node that has read epoch 10 and sees a reorg to epoch 9 cannot construct
+routes for as long as the chain sits below 10 — not for one read, but for the
+whole period. That is deliberate: accepting the regressed epoch would contradict
+§2.1's "monotonically increasing", and a route's epoch is inside its route id
+where no relay can check it. But an implementer should learn it from this
+section and not from an incident.
+
+**`reset_fence` MUST NOT be used to paper over a reorg.** It discards the
+fence, so a caller that uses it accepts an epoch the chain has rolled back. Its
+documented purpose is a deliberate epoch-series reset — a test, or a migration —
+and a reorg is neither.
+
+**What this does not bound.** A reorg **deeper** than the deployment declared is
+outside the rule. It reaches the fence, which refuses it and holds until the
+chain catches up. So the declared reorg depth is a claim the deployment stands
+behind, exactly as the declared block time is: neither is a measurement this
+RFC can verify, and both are stated as the limits they are.
+
+**This adds no rule to the source side.** A refused read means `construct_at`
+constructs nothing, which is §2.1's existing "a source that cannot learn the
+network's epoch MUST NOT construct a route". What changed is that the epoch a
+source can be configured to read is one §2.1 can actually stand behind.
 
 **No envelope field, byte count, size, offset, key derivation, identifier,
 reason name or error variant changes, and the wire version stays `0x0106`.**

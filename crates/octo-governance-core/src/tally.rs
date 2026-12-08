@@ -92,9 +92,7 @@ pub fn voting_weight(stake_bps: u32, multiplier_bps: u32) -> Result<u32, Governa
 /// [`GovernanceError::InvalidWeight`] if any individual voter weight exceeds
 /// [`MAX_BPS`], and [`GovernanceError::TallyOverflow`] if the running sum
 /// exceeds [`TALLY_SANITY_BOUND_BPS`].
-pub fn tally_quorum(
-    votes: &BTreeMap<String, (u32, bool)>,
-) -> Result<(u32, u32), GovernanceError> {
+pub fn tally_quorum(votes: &BTreeMap<String, (u32, bool)>) -> Result<(u32, u32), GovernanceError> {
     let mut approval = 0u32;
     let mut rejection = 0u32;
     for (did, (weight, approve)) in votes {

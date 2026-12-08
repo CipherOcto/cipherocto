@@ -8,12 +8,12 @@
 //! deliberately one where counts and weights point at different candidates.
 
 use octo_coordinator_types::candidacy::{CandidateRecord, CandidateSet};
-use octo_scope::{ScopeId, ScopeKind};
 use octo_coordinator_types::governance::GovernanceModelId;
 use octo_coordinator_types::state::{ElectionBallot, ElectionTally};
 use octo_coordinator_types::weighted::{
     elect_weighted, VoterWeight, WeightedElectionError, REPUTATION_WEIGHTED_MODEL,
 };
+use octo_scope::{ScopeId, ScopeKind};
 
 /// The reputation-weighted model, as the id `elect_weighted` now takes.
 ///
@@ -102,10 +102,7 @@ fn weight_decides_against_ballot_count() {
 fn the_tally_reports_weight_units() {
     let set = set_with(&[0xAA, 0xBB]);
     let ballots = vec![ballot(0x01, 0xAA), ballot(0x02, 0xBB)];
-    let weights = vec![
-        VoterWeight::new(id(0x01), 7),
-        VoterWeight::new(id(0x02), 3),
-    ];
+    let weights = vec![VoterWeight::new(id(0x01), 7), VoterWeight::new(id(0x02), 3)];
 
     let tally = elect_w(&scope(), 100, &ballots, &weights, 5_000, &set).expect("elects");
 
@@ -199,8 +196,7 @@ fn quorum_is_inclusive_at_the_threshold() {
         VoterWeight::new(id(0x02), 60),
     ];
 
-    let tally =
-        elect_w(&scope(), 100, &ballots, &weights, 6_000, &set).expect("60% meets 60%");
+    let tally = elect_w(&scope(), 100, &ballots, &weights, 6_000, &set).expect("60% meets 60%");
 
     assert_eq!(tally.winner, id(0xBB));
 }
@@ -288,21 +284,15 @@ fn a_duplicate_weight_entry_is_refused() {
 fn zero_weight_is_counted_but_an_all_zero_tally_is_refused() {
     let set = set_with(&[0xAA, 0xBB]);
     let ballots = vec![ballot(0x01, 0xAA), ballot(0x02, 0xBB)];
-    let weights = vec![
-        VoterWeight::new(id(0x01), 0),
-        VoterWeight::new(id(0x02), 5),
-    ];
+    let weights = vec![VoterWeight::new(id(0x01), 0), VoterWeight::new(id(0x02), 5)];
 
     let tally = elect_w(&scope(), 100, &ballots, &weights, 5_000, &set).expect("elects");
     assert_eq!(tally.winner, id(0xBB));
     assert_eq!(tally.votes_total, 5);
 
-    let all_zero = vec![
-        VoterWeight::new(id(0x01), 0),
-        VoterWeight::new(id(0x02), 0),
-    ];
-    let err = elect_w(&scope(), 100, &ballots, &all_zero, 5_000, &set)
-        .expect_err("nothing was cast");
+    let all_zero = vec![VoterWeight::new(id(0x01), 0), VoterWeight::new(id(0x02), 0)];
+    let err =
+        elect_w(&scope(), 100, &ballots, &all_zero, 5_000, &set).expect_err("nothing was cast");
     assert_eq!(err, WeightedElectionError::NoWeightCast);
 }
 
@@ -318,8 +308,8 @@ fn an_overflowing_total_is_refused() {
         VoterWeight::new(id(0x02), 1),
     ];
 
-    let err = elect_w(&scope(), 100, &ballots, &weights, 5_000, &set)
-        .expect_err("MAX + 1 does not fit");
+    let err =
+        elect_w(&scope(), 100, &ballots, &weights, 5_000, &set).expect_err("MAX + 1 does not fit");
 
     assert_eq!(err, WeightedElectionError::WeightOverflow);
 }
@@ -354,8 +344,7 @@ fn an_out_of_range_quorum_is_refused() {
     let weights = vec![VoterWeight::new(id(0x01), 10)];
 
     for bps in [0u32, 10_001, u32::MAX] {
-        let err =
-            elect_w(&scope(), 100, &ballots, &weights, bps, &set).expect_err("out of range");
+        let err = elect_w(&scope(), 100, &ballots, &weights, bps, &set).expect_err("out of range");
         assert_eq!(err, WeightedElectionError::InvalidQuorum { bps });
     }
 }
@@ -449,8 +438,8 @@ fn the_discriminant_is_outside_the_canonical_model_range() {
 /// could not be attributed to the seat it was elected for.
 #[test]
 fn a_tally_records_the_scope_it_was_elected_for() {
-    use octo_scope::ScopeKind;
     use octo_coordinator_types::election::mission_scope;
+    use octo_scope::ScopeKind;
 
     let shard = scope();
     let set = set_with(&[0xAA, 0xBB]);

@@ -169,7 +169,10 @@ pub fn elect(
 
     let mut best: Option<(&CoordinatorCandidate, u64)> = None;
     for (i, c) in candidates.iter().enumerate() {
-        if candidates[..i].iter().any(|earlier| earlier.pubkey == c.pubkey) {
+        if candidates[..i]
+            .iter()
+            .any(|earlier| earlier.pubkey == c.pubkey)
+        {
             return Err(ElectError::DuplicateCandidate {
                 pubkey: c.pubkey.clone(),
             });
@@ -380,7 +383,10 @@ mod tests {
         let w = c.raw_voting_weight();
         // (2^32 - 1)^2 = 2^64 - 2^33 + 1
         assert_eq!(w, 18_446_744_065_119_617_025);
-        assert!(w < u64::MAX, "the product is below u64::MAX, so no saturation");
+        assert!(
+            w < u64::MAX,
+            "the product is below u64::MAX, so no saturation"
+        );
     }
 
     #[test]

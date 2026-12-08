@@ -294,11 +294,48 @@ impl ReputationAnchorNode {
     ///    envelope is refused at the **first** check that fails, and **no
     ///    handler is selected or invoked** for an envelope that has not
     ///    passed the set.
+    ///
+    /// **Authorization kind.** Before the handler is selected, an envelope
+    /// whose authorization vector carries no `Signature` is refused: this
+    /// node links no RFC-0957 or RFC-0958 verifier, so it cannot
+    /// authenticate a `Capability`, `Proof` or `ThresholdSignature`
+    /// authorization.
     /// 2. `payload_kind` UUID lookup → handler map.
     /// 3. Handler returns `HandlerOutput` (response envelope payload).
     pub fn handle_envelope(&self, envelope: &NodeEnvelope) -> Result<HandlerOutput, ProtocolError> {
         // 1. The acceptance check set (RFC-0875 Rule G5.9).
         self.dispatcher.admit(envelope)?;
+
+        // 1b. The authorization kind this node can actually authenticate.
+        //
+        // `verify_all` accepts `Capability`, `Proof` and `ThresholdSignature`
+        // on **presence alone** (RFC-0871 §Adversary Analysis A2), and
+        // `verify_authorization` refuses only the **empty** vector. So an
+        // envelope whose authorization vector carries no `Signature` reaches
+        // this boundary unauthenticated — and `handle_payload` would then
+        // answer it, building a signed response addressed to the node id
+        // recovered from the request's unauthenticated `from_did`. A stranger
+        // could therefore direct a signed reply at a node of its choosing.
+        //
+        // This node links no RFC-0957 or RFC-0958 verifier, so it cannot
+        // authenticate such an authorization and MUST NOT apply the effect
+        // (RFC-0875 Rule G5.10). Refusing is the conforming outcome. An
+        // envelope carrying at least one `Signature` is authenticated by
+        // check 10 and proceeds.
+        if !envelope.authorization.iter().any(|auth| {
+            matches!(
+                auth,
+                octo_protocol::authorization::Authorization::Signature { .. }
+            )
+        }) {
+            return Err(ProtocolError::AuthorizationFailed(
+                "envelope carries no Signature authorization: this node links no RFC-0957 or \
+                 RFC-0958 verifier, so it cannot authenticate a Capability, Proof or \
+                 ThresholdSignature authorization, and RFC-0875 Rule G5.10 forbids applying the \
+                 envelope's effect on the strength of such an authorization alone"
+                    .to_owned(),
+            ));
+        }
 
         // 2. Dispatch by payload kind
         match envelope.payload_kind {
@@ -930,6 +967,39 @@ mod tests {
 
     /// The same envelope delivered twice is refused the second time
     /// (check 8). The first delivery is refused by the handler — there is no
+    /// RFC-0875 Rule G5.10, enforced at this node's consuming-handler
+    /// boundary.
+    ///
+    /// An envelope whose authorization vector carries no `Signature` passes
+    /// the acceptance check set — `verify_all` accepts `Capability` and
+    /// `Proof` on presence alone — and `handle_payload` would then answer it,
+    /// building a signed response addressed to the node id recovered from the
+    /// request's unauthenticated `from_did`. This node links no RFC-0957 or
+    /// RFC-0958 verifier, so it must refuse rather than apply the effect on
+    /// an unverified authorization.
+    #[test]
+    fn a_capability_only_envelope_is_refused_before_any_effect() {
+        let node = ReputationAnchorNode::new(anchored_config()).expect("node");
+        let mut envelope = conforming_envelope(
+            octo_protocol::payload_kind::REPUTATION_ANCHOR_QUERY,
+            vec![0x01, 0x02, 0x03],
+        );
+        // Swap the signature for a capability the node cannot verify. The
+        // envelope id is computed with the authorization cleared, so the id
+        // and nonce are unchanged and the envelope still passes admit.
+        envelope.authorization = vec![octo_protocol::authorization::Authorization::Capability(
+            octo_protocol::authorization::CapabilityToken::from_bytes(vec![0x01, 0x02, 0x03]),
+        )];
+
+        let err = node
+            .handle_envelope(&envelope)
+            .expect_err("a capability-only envelope must not reach a handler");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "expected AuthorizationFailed, got {err:?}"
+        );
+    }
+
     /// reputation registry yet — but the admission step already reserved the
     /// envelope id, so the replay is caught before the handler runs again.
     #[test]

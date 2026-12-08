@@ -3299,7 +3299,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "octo-algo-ed25519",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-protocol",
  "octo-time",
@@ -3358,22 +3358,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "octo-determin"
-version = "0.1.0"
-source = "git+https://github.com/CipherOcto/cipherocto?branch=next#46da1d6a531617d6eef763859daa7929996e4b94"
-dependencies = [
- "blake3",
- "borsh",
- "hex",
- "num-bigint",
- "num-integer",
- "num-traits",
- "serde",
- "sha2",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "octo-governance-core"
 version = "0.1.0"
 dependencies = [
@@ -3392,7 +3376,7 @@ dependencies = [
  "bs58",
  "cipherocto-hkdf-blake3",
  "hex",
- "octo-determin 0.1.0",
+ "octo-determin",
  "parking_lot",
  "serde",
  "thiserror 1.0.69",
@@ -3461,7 +3445,7 @@ dependencies = [
  "cipherocto-encoding",
  "hex",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-vault",
  "serde",
  "thiserror 2.0.21",
@@ -3479,7 +3463,7 @@ dependencies = [
  "ed25519-dalek",
  "hkdf",
  "octo-algo-ed25519",
- "octo-determin 0.1.0",
+ "octo-determin",
  "octo-ident",
  "octo-time",
  "parking_lot",
@@ -3498,7 +3482,7 @@ dependencies = [
  "futures-lite",
  "hex",
  "octo-algo-ed25519",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-time",
  "serde",
@@ -3602,7 +3586,7 @@ dependencies = [
  "hex",
  "octo-algo-ed25519",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-storage-core",
  "serde",
@@ -3630,7 +3614,7 @@ dependencies = [
  "octo-algo-ed25519",
  "octo-audit",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-policy",
  "octo-time",
@@ -4341,7 +4325,7 @@ dependencies = [
  "octo-algo-ed25519",
  "octo-cap-macaroon",
  "octo-core",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-network",
  "octo-protocol",
@@ -4435,7 +4419,7 @@ dependencies = [
  "fs2",
  "octo-algo-ed25519",
  "octo-cap-macaroon",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-ident",
  "octo-storage-core",
  "octo-time",
@@ -5520,7 +5504,7 @@ dependencies = [
  "lz4_flex",
  "memchr",
  "memmap2",
- "octo-determin 0.1.0 (git+https://github.com/CipherOcto/cipherocto?branch=next)",
+ "octo-determin",
  "octo-protocol",
  "octo-sync",
  "ordered-float",

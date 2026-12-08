@@ -123,3 +123,12 @@ octo-sync = { path = "../../octo-sync" }
 # one copy, so the substrate's authority check reads the same bytes the
 # registry wrote.
 octo-protocol = { path = "../octo-protocol" }
+# `octo-determin` — Layer B deterministic floating-point (RFC-0104). The pinned
+# stoolap rev declares it as a git dep on `cipherocto@next` (its
+# `Cargo.toml:55`), which is why this lockfile resolved a SECOND
+# `octo-determin` from git alongside the local path copy the tree already
+# uses. That rev's `determin/Cargo.toml` carries the borsh pin, and stoolap
+# declares no borsh of its own, so a lockfile naming a revision from before the
+# 1.5.0-to-1.6.0 move reintroduces borsh 1.5.0 against every crate here
+# pinning `=1.6.0`. Patching to the local path makes the pin this tree's.
+octo-determin = { path = "../../determin" }

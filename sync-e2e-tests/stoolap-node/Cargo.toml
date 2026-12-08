@@ -67,3 +67,16 @@ serde_json = "1"
 # tests that drive it speak the same protocol.
 [patch."https://github.com/CipherOcto/cipherocto"]
 octo-sync = { path = "../../octo-sync" }
+# `octo-protocol` — the stoolap fork's authority check reaches the revocation
+# record's canonical bytes through it. Two copies of the crate would mean two
+# encodings, and the substrate would refuse a genuine revocation in a way that
+# looks exactly like a forgery.
+octo-protocol = { path = "../../crates/octo-protocol" }
+# `octo-determin` — the pinned stoolap rev declares it as a git dep on
+# `cipherocto@next` (its `Cargo.toml:55`), so without this entry this workspace
+# resolves determin from git at whatever rev the lockfile names. That rev's
+# `determin/Cargo.toml` is what sets the borsh pin, and stoolap declares no
+# borsh of its own, so a lockfile naming a revision before the 1.5.0-to-1.6.0
+# move drags borsh 1.5.0 back in against every crate here pinning `=1.6.0`.
+# Patching to the local path removes the drift: the pin is this tree's.
+octo-determin = { path = "../../determin" }

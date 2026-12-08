@@ -28,3 +28,36 @@ rand = "0.8"
 
 [dev-dependencies]
 hex = "0.4"
+
+# This package is a workspace of its own: the root manifest lists
+# `quota-router-e2e-tests` under `exclude`, so **none of the root manifest's
+# `[patch]` tables apply here**.
+#
+# Without this table the suite does not resolve at all. `quota-router-core`
+# declares `octo-determin` as a **git** dep against `cipherocto@next`, and that
+# checkout pins `borsh = "=1.5.0"`, while the path `octo-protocol` this package
+# depends on directly pins `borsh = "=1.6.0"`. Cargo cannot satisfy both:
+#
+#   error: failed to select a version for `borsh`.
+#     ... required by package `octo-determin v0.1.0 (...cipherocto?branch=next#30d1e00)`
+#     ... which satisfies git dependency `octo-determin` of package `quota-router-core`
+#   all possible versions conflict with previously selected packages
+#     previously selected package `borsh v1.6.0`
+#     ... which satisfies dependency `borsh = "=1.6.0"` of package `octo-protocol`
+#
+# The same resolve also emits "skipping duplicate package `octo-determin`",
+# because the git checkout shadows the local `determin/` that the root manifest
+# patches to. This suite has no CI workflow, so the failure was never visible.
+#
+# The three entries mirror the root manifest's
+# `[patch."https://github.com/CipherOcto/cipherocto"]` table for the reasons
+# stated there at length: one copy of `octo-sync` and `octo-protocol` (two
+# copies of `octo-protocol` would mean two encodings, and the substrate would
+# refuse a genuine revocation in a way that looks exactly like a forgery), and
+# the local `octo-determin` path override that resolves the borsh conflict.
+#
+# Keep this table in step with the root manifest's.
+[patch."https://github.com/CipherOcto/cipherocto"]
+octo-sync = { path = "../octo-sync" }
+octo-protocol = { path = "../crates/octo-protocol" }
+octo-determin = { path = "../determin" }

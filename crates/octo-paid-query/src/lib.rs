@@ -54,7 +54,7 @@
 //! ## Wire format
 //!
 //! `PaidQueryCaveat` + `PaidQueryDecision` wire forms are borsh-encoded
-//! (`borsh = "=1.5.0"`, matching the wallet-node envelope pin).
+//! (`borsh = "=1.6.0"`, matching the wallet-node envelope pin).
 //! The `caveat_name` field carries the RFC-0965 discriminator string
 //! (`"paid-query/v1"`) so future variants can be distinguished on
 //! decode without changing the borsh schema.

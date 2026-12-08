@@ -18,10 +18,16 @@
 //!
 //! ## Borsh version pin
 //!
-//! `borsh = "=1.5.0"` (per `Cargo.toml:50`). The precomputed bytes
-//! in this file are valid for that version only; schema drift
-//! requires regenerating via the one-shot debug helper at the bottom
-//! of the file.
+//! `borsh = "=1.6.0"`, per this crate's `[dependencies]` entry. The
+//! precomputed bytes in this file are valid for that version only;
+//! schema drift requires regenerating via the one-shot debug helper
+//! at the bottom of the file.
+//!
+//! The pin moved from 1.5.0 to 1.6.0 with the coordinated bump
+//! recorded in RFC-0862 v2.0.17, RFC-0875 v1.4 and RFC-0876 v1.4.
+//! **The encoding did not move**: those amendments record the bytes
+//! recomputed under 1.6.0 matching the 1.5.0 fixture byte for byte, so
+//! these fixtures are unchanged by the bump and were not regenerated.
 //!
 //! ## Pattern source
 //!

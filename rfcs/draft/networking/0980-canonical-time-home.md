@@ -2,7 +2,7 @@
 
 ## Status
 
-Draft (v0.1, 2026-12-08)
+Draft (v0.2, 2026-12-08)
 
 ## Authors
 
@@ -15,9 +15,10 @@ Draft (v0.1, 2026-12-08)
 ## Summary
 
 Defines `octo-time` as the single canonical home for the tree's wall-clock,
-epoch and finality vocabulary, states the four placement criteria the split was
-made on, specifies the `WallClock` contract including why it carries a refusing
-form, and records the three rules `scripts/lint-parallel-clock.py` enforces.
+epoch, finality and calendar vocabulary, states the four placement criteria the
+split was made on, specifies the `WallClock` contract including why it carries
+a refusing form, and records the three rules `scripts/lint-parallel-clock.py`
+enforces.
 
 ## Dependencies
 
@@ -145,6 +146,23 @@ and how deep it is. It holds no finality gadget: accountable finality requires
 slashable stake and a validator set, this crate has neither, and finality is
 incompatible with dynamic availability anyway.
 
+### Calendar arithmetic
+
+`octo_time::calendar` owns one rule: converting a count of days since
+1970-01-01 to a proleptic Gregorian `(year, month, day)`.
+
+It owns that rule and **not** the formatting around it. Whether a zero epoch
+renders as `<unknown>`, whether the parameter is `u64` or `i64`, and how many
+fractional digits are emitted are each crate's presentation policy, and
+criterion 2 keeps policy with its owner.
+
+This boundary is the reason the consolidation was safe. The two crates that
+carried a byte-equivalent copy of this rule also made **different** formatting
+choices on purpose — one takes `u64` and renders zero as `<unknown>`, the other
+takes `i64` and renders both zero and negatives as `<unknown>`. Centralising the
+arithmetic left both behaviours untouched; reconciling the formatting would
+have changed behaviour neither caller asked to change.
+
 ### What is deliberately not gated
 
 `scripts/lint-parallel-clock.py` reports three things: a trait that reads
@@ -227,6 +245,7 @@ list longer than the rule.
 
 - `crates/octo-time/src/wall.rs` — the `WallClock` contract.
 - `crates/octo-time/src/lib.rs` — the placement criteria.
+- `crates/octo-time/src/calendar.rs` — the day-count to year/month/day rule.
 - `scripts/lint-parallel-clock.py` — the three enforced rules.
 
 ## Future Work
@@ -253,9 +272,10 @@ consumer and is not visible from inside that consumer alone.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                        |
-| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | 2026-12-08 | Draft. Promoted from Planned: states the four placement criteria, the `WallClock` contract including the refusing form and saturating nanos, the epoch and finality vocabulary boundary, and the three rules the parallel-clock gate enforces. Records that the design was previously unowned. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                   |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | 2026-12-08 | Draft. Promoted from Planned: states the four placement criteria, the `WallClock` contract including the refusing form and saturating nanos, the epoch and finality vocabulary boundary, and the three rules the parallel-clock gate enforces. Records that the design was previously unowned.                            |
+| 0.2     | 2026-12-08 | Adds `octo_time::calendar` to the specification, and the boundary that makes it safe: the crate owns the day-count rule, the caller owns the formatting. Two crates carried a byte-equivalent copy of the rule with deliberately different formatting policies, and centralising the rule left both behaviours untouched. |
 
 ## Related RFCs
 

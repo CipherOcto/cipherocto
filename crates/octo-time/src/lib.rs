@@ -1,13 +1,18 @@
-//! The canonical home for **clock, epoch and finality** substrate (Layer B).
+//! The canonical home for **clock, epoch, finality and calendar** substrate
+//! (Layer B).
 //!
 //! # Why this crate exists
 //!
-//! These three concerns used to be spread across three crates: the clock
+//! These concerns used to be spread across three crates: the clock
 //! registry lived in `octo-coordinator-types`, the epoch sources lived in
 //! `octo-network`, and the finality vocabulary lived in `octo-reputation`. Each
 //! of those is a legitimate owner of something *else*, and none of them is the
 //! owner of time. The result was that a consumer asking "what is an epoch
 //! reading" had to know which crate it happened to live in this year.
+//!
+//! Calendar arithmetic joined later, for the same reason: two crates each
+//! carried a byte-equivalent copy of the same day-count rule. It is here
+//! because it is a *rule*, not because it is a format — see [`calendar`].
 //!
 //! # The placement rules this crate follows
 //!

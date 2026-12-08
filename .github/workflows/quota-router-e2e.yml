@@ -1,0 +1,94 @@
+name: Quota Router E2E Tests
+
+# This suite had **no workflow at all**. It is a standalone workspace, so the
+# root `cargo fmt --all`, `cargo clippy` and `cargo test` never reach it, and
+# an excluded workspace inherits no `[patch]` table either.
+#
+# That combination is not a theoretical risk. In December 2026 the suite sat
+# in a state where it **could not resolve at all**: `quota-router-core` took
+# `octo-determin` from git at a rev pinning `borsh = "=1.5.0"` while the path
+# `octo-protocol` pinned `=1.6.0`, and cargo cannot satisfy both. Nothing saw
+# it, because nothing built it. The patch table that fixes it was added by
+# hand; this workflow is what keeps the class from recurring.
+#
+# The suite is superseded for COVERAGE by
+# `crates/quota-router-integration-tests`, which lives in the main workspace
+# and runs in CI. It is not redundant: it is the only suite that proves the
+# mesh works when `quota-router-core` is consumed from OUTSIDE the main
+# workspace, with its own lockfile and dependency graph. That is a property
+# no in-workspace suite can establish.
+on:
+  push:
+    branches: [next, feat/**, agent/**, research/**, hotfix/**]
+    paths:
+      - "quota-router-e2e-tests/**"
+      - "crates/quota-router-core/**"
+      - "crates/octo-protocol/**"
+      - "crates/octo-determin/**"
+      - "octo-transport/**"
+      - "Cargo.toml"
+      - ".github/workflows/quota-router-e2e.yml"
+  pull_request:
+    branches: [main, next]
+    paths:
+      - "quota-router-e2e-tests/**"
+      - "crates/quota-router-core/**"
+      - "crates/octo-protocol/**"
+      - "crates/octo-determin/**"
+      - "octo-transport/**"
+      - "Cargo.toml"
+      - ".github/workflows/quota-router-e2e.yml"
+  merge_group:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: quota-router-e2e-tests
+
+      # libdbus-1-dev + pkg-config for the bluer/dbus transitives pulled in
+      # via octo-cable -> bluer -> dbus -> libdbus-sys. Without these,
+      # libdbus-sys' build.rs panics and the build fails before any crate
+      # compiles. Every other workflow that builds octo-transport calls this.
+      - name: Install system deps
+        run: bash scripts/ci/install-system-deps.sh
+
+      # EVERY test binary, for the reason `sync-e2e.yml`'s L3 job gives: a
+      # binary that no job builds is a binary whose green is a claim. That
+      # suite's workflow used to run one binary of eight, and the other seven
+      # accumulated a renamed trait method and an added struct field with
+      # nothing to see it.
+      #
+      # `cargo test` with no `--test` filter builds and runs all sixteen.
+      - name: Run tests
+        working-directory: quota-router-e2e-tests
+        run: cargo test
+
+      # Gating, not reporting. The suite's only prior lint was a human
+      # running it by hand, and the first hand-run found an unused import in
+      # `l2_hmac_across_nodes.rs` — drift that had accumulated unseen because
+      # nothing compiled the file.
+      - name: Clippy
+        working-directory: quota-router-e2e-tests
+        run: cargo clippy --all-targets -- -D warnings
+
+      # `--all` is deliberately absent: with it, cargo fmt reaches the root
+      # workspace's path dependencies and reports diffs in files this job
+      # does not own. Same reason `quota-router.yml` omits it for
+      # octo-transport.
+      - name: Format check
+        working-directory: quota-router-e2e-tests
+        run: cargo fmt --all -- --check

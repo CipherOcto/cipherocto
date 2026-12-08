@@ -95,6 +95,57 @@ impl NetworkSender for InProcessSender {
     fn is_healthy(&self) -> bool {
         true
     }
+
+    /// Deliver to the **one** peer named, and to no other (RFC-0876 Rule
+    /// G5.19).
+    ///
+    /// **This override is load-bearing, and its absence is why eleven
+    /// forwarding tests were failing.** The trait's default refuses with
+    /// `Unsupported`, which `NodeTransport::send_to_peer` reads as "this
+    /// sender cannot address one peer — try the next one". With a single
+    /// sender in the transport, the loop then finds nothing that attempted
+    /// and fails closed with `PeerUnbound`.
+    ///
+    /// `quota-router-core` forwards over `send_to_peer`
+    /// (`src/node/mod.rs:795`, `src/node/handler.rs:367`), so once the
+    /// forwarding path moved to the fail-closed one-peer send, every test
+    /// here that actually forwards to a peer began failing — while every
+    /// test that does not forward kept passing. The suite had no CI, so
+    /// nothing saw it.
+    ///
+    /// A peer this sender does not know is answered with `Unsupported`, NOT
+    /// with the fan-out: falling back would deliver the envelope to peers the
+    /// rule does not name, which is exactly what G5.19 forbids.
+    async fn send_to_peer(
+        &self,
+        peer: [u8; 32],
+        payload: &[u8],
+        _ctx: &SendContext,
+    ) -> Result<(), TransportError> {
+        let target = RouterNodeId(peer);
+        if target == self.self_id {
+            // Addressing ourselves is not a delivery. Refuse rather than
+            // silently succeed, so a misresolved peer surfaces as the
+            // wiring error it is.
+            return Err(TransportError::Unsupported(
+                "the in-process sender does not deliver to itself".to_owned(),
+            ));
+        }
+        let inbox = {
+            let peers = self.peers.lock().unwrap();
+            peers.get(&target).cloned()
+        };
+        let Some(inbox) = inbox else {
+            // Unknown peer: this sender cannot address it, so the next one
+            // may. Never the fan-out.
+            return Err(TransportError::Unsupported(
+                "the in-process sender does not know that peer".to_owned(),
+            ));
+        };
+        inbox
+            .try_send((self.self_id, payload.to_vec()))
+            .map_err(|e| TransportError::AdapterFailure(format!("peer inbox refused: {e}")))
+    }
 }
 
 // ── MockLocalProvider ──────────────────────────────────────────────
@@ -637,6 +688,32 @@ impl TestCluster {
     /// the `InProcessSender` has nowhere to deliver the forward.
     pub fn sever_peer(&self, node_id: RouterNodeId) {
         self._peer_map.lock().unwrap().remove(&node_id);
+    }
+
+    /// Make a peer **addressable but silent**: the forward is delivered into
+    /// an inbox that nothing ever drains, so no reply comes back and the
+    /// originator's oneshot is never fulfilled.
+    ///
+    /// This is NOT the same thing as [`Self::sever_peer`], and the difference
+    /// is the whole point. Under RFC-0876 Rule G5.19 an **unreachable** peer
+    /// makes the one-peer send fail closed with `PeerUnbound` immediately —
+    /// the transport no longer pretends to have delivered to nobody. So a
+    /// severed peer no longer produces a forward timeout; it produces a
+    /// refusal.
+    ///
+    /// A peer that is reachable and simply never answers still exercises the
+    /// timeout path, which is what a real slow or wedged destination looks
+    /// like. `l2_t8_forward_timeout` uses this; the severed case is covered
+    /// by `l2_severed_peer_fails_closed_instead_of_timing_out`.
+    ///
+    /// The receiver is deliberately leaked: it must stay alive so `try_send`
+    /// succeeds into the buffer, and dropping it would close the channel and
+    /// turn a silent peer back into a failing one. One leaked channel per
+    /// call, in a test process, is the honest cost of the distinction.
+    pub fn silence_peer(&self, node_id: RouterNodeId) {
+        let (tx, rx) = tokio::sync::mpsc::channel(1024);
+        self._peer_map.lock().unwrap().insert(node_id, tx);
+        Box::leak(Box::new(rx));
     }
 
     /// Push a raw envelope directly into `target`'s inbox. Bypasses

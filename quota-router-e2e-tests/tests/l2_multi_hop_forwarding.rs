@@ -210,11 +210,14 @@ async fn l2_t4_policy_fastest() {
 
 /// T8 — forward_timeout
 /// The destination never sends a response; `route()` must surface
-/// `ForwardTimeout` rather than hanging forever. We achieve this by
-/// evicting the peer's inbox from the shared peer_map AFTER gossip has
-/// converged. The originator still picks the peer as the destination
-/// (its gossip cache is unchanged) but the InProcessSender finds no
-/// recipient on the wire and the originator's oneshot is never fulfilled.
+/// `ForwardTimeout` rather than hanging forever.
+///
+/// The peer is **silenced**, not severed. Under RFC-0876 Rule G5.19 an
+/// unreachable peer makes the one-peer send fail closed with `PeerUnbound`
+/// straight away, so severing no longer produces a timeout — it produces a
+/// refusal, which `l2_severed_peer_fails_closed_instead_of_timing_out`
+/// covers. A peer that is reachable and simply never answers is what the
+/// timeout path is actually for.
 #[tokio::test]
 async fn l2_t8_forward_timeout() {
     let mut cluster = TestCluster::new(
@@ -232,10 +235,10 @@ async fn l2_t8_forward_timeout() {
         cluster.node_mut(0).await.config.forwarding.forward_timeout = Duration::from_millis(50);
     }
 
-    // Sever node 1 from the in-process mesh so the forward goes into
-    // the void. The originator's gossip cache is untouched, so its
-    // select_destinations still picks node 1.
-    cluster.sever_peer(RouterNodeId([2u8; 32]));
+    // Node 1 stays addressable but never drains its inbox, so the forward
+    // is delivered and no reply ever comes back. The originator's gossip
+    // cache is untouched, so its `select_destinations` still picks node 1.
+    cluster.silence_peer(RouterNodeId([2u8; 32]));
 
     let ctx = make_request("gpt-4o");
     let result = tokio::time::timeout(
@@ -247,6 +250,56 @@ async fn l2_t8_forward_timeout() {
     assert!(
         matches!(inner, Err(RouterNodeError::ForwardTimeout)),
         "expected ForwardTimeout, got {:?}",
+        inner
+    );
+}
+
+/// A peer the sender cannot address is refused, not waited on.
+///
+/// RFC-0876 Rule G5.19: a sender that cannot resolve the name to a node it
+/// knows MUST NOT deliver the envelope, and the one-peer send fails closed
+/// rather than falling back to the fan-out. So `route()` returns promptly
+/// with a transport refusal instead of timing out — the fan-out would have
+/// delivered to peers the rule does not name, and the timeout would have
+/// reported a delivery that never happened.
+///
+/// This is the half of the severed/silenced distinction that T8's original
+/// mechanism used to cover by accident.
+#[tokio::test]
+async fn l2_severed_peer_fails_closed_instead_of_timing_out() {
+    let mut cluster = TestCluster::new(
+        2,
+        vec![
+            vec!["gpt-3.5-turbo".into()],
+            vec!["gpt-3.5-turbo".into(), "gpt-4o".into()],
+        ],
+    );
+    cluster.start_all().await;
+    cluster.wait_converged(Duration::from_millis(100)).await;
+
+    {
+        cluster.node_mut(0).await.config.forwarding.forward_timeout = Duration::from_millis(50);
+    }
+
+    // The gossip cache still names node 1, so it is still selected — but the
+    // sender has nowhere to deliver.
+    cluster.sever_peer(RouterNodeId([2u8; 32]));
+
+    let ctx = make_request("gpt-4o");
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        cluster.nodes[0].route(&ctx, b"hello"),
+    )
+    .await;
+    let inner = result.expect("route() must not hang past 2s");
+    assert!(
+        !matches!(inner, Err(RouterNodeError::ForwardTimeout)),
+        "an unaddressable peer must fail closed, not time out: got {:?}",
+        inner
+    );
+    assert!(
+        inner.is_err(),
+        "the forward cannot have succeeded: got {:?}",
         inner
     );
 }

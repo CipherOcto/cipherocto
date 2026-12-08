@@ -7,9 +7,7 @@
 
 use std::time::Duration;
 
-use quota_router_core::node::announce::{
-    RouterAnnouncePayload, RouterWithdrawPayload, SignedPayload, WithdrawReason,
-};
+use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{NetworkId, RouterNodeId};
 use quota_router_e2e_tests::TestCluster;

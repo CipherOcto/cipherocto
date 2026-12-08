@@ -54,6 +54,17 @@ VH_HEADING='^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)'
 # Normalise a version to three numeric components so that `2.14` and `2.14.0`
 # compare equal. Missing components are zero, which is what they mean in every
 # version scheme this corpus uses.
+vfmt() {
+    # Report a version the way the document writes it. A `v`-prefixed version
+    # gets its `v` back (the extractor strips it); an amendment-numbered one
+    # (`A2.42`) carries no `v`, and prefixing one would print a version that
+    # appears nowhere in the document.
+    case "$1" in
+        [A-Za-z]*) printf '%s' "$1" ;;
+        *) printf 'v%s' "$1" ;;
+    esac
+}
+
 pad3() {
     local v="${1#v}" i comp
     local IFS=.
@@ -243,11 +254,14 @@ while IFS= read -r -d '' rfc_file; do
 import re, sys
 line = sys.argv[1]
 toks = []
-for m in re.finditer(r'v[0-9]+(?:\.[0-9]+)*', line):
+for m in re.finditer(r'v[0-9]+(?:\.[0-9]+)*|A[0-9]+\.[0-9]+(?:\.[0-9]+)*', line):
     pre = line[:m.start()]
     if re.search(r'RFC-[0-9]+(-[a-z0-9]+)?-$', pre, re.IGNORECASE):
         continue  # version of a different RFC, cited on this line
-    toks.append(m.group(0)[1:])  # strip the leading `v`; the report line re-adds it
+    tok = m.group(0)
+    # Strip the leading `v` the report line re-adds. An amendment-numbered
+    # version (`A2.42`) carries no `v` and is reported as it is written.
+    toks.append(tok[1:] if tok.startswith('v') else tok)
 # Count and list on separate single lines. Emitting one token per line made a
 # finding that names five versions wrap across five lines of the report, so the
 # `OUT_OF_SYNC_` line and the line after it no longer belonged together.
@@ -366,7 +380,7 @@ PY
     # still read by the bullet branches, since a bullet list is not a table and
     # does not terminate it.
     vh_has_rows=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next}
-        found && /^\| v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?[ ]*\|/ {print; exit}
+        found && /^\| (A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)[ ]*\|/ {print; exit}
         found && /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {print; exit}
         found && /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {print; exit}
         found && /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {print; exit}' "$rfc_file" 2>/dev/null || true)
@@ -400,7 +414,7 @@ PY
     # reason `lint_no_vh_accepted.sh` allows it: 28 Accepted RFCs write
     # `| v2.12 |`.
     vh_latest=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next}
-        found && /^\|/ {if (match($0, /^\| v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?[ ]*\|/)) print substr($0, RSTART, RLENGTH); next}
+        found && /^\|/ {if (match($0, /^\| (A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?)[ ]*\|/)) print substr($0, RSTART, RLENGTH); next}
         found && NF {exit}' "$rfc_file" 2>/dev/null | sed -E 's/^\| v?//; s/[ ]*\|$//' | sort -V | tail -1 || true)
 
     if [ -z "$vh_latest" ]; then
@@ -468,11 +482,11 @@ PY
 
             if [ "$status_major" -lt "$vh_major" ] 2>/dev/null || \
                { [ "$status_major" -eq "$vh_major" ] && [ "$status_minor" -lt "$vh_minor" ] 2>/dev/null; }; then
-                echo "OUT_OF_SYNC_STATUS_OLDER: $rfc_file (Status=v$status_version, VH latest=v$vh_latest$status_provenance)"
+                echo "OUT_OF_SYNC_STATUS_OLDER: $rfc_file (Status=$(vfmt "$status_version"), VH latest=$(vfmt "$vh_latest")$status_provenance)"
                 OUT_OF_SYNC_OLDER=$((OUT_OF_SYNC_OLDER + 1))
                 EXIT_CODE=1
             else
-                echo "OUT_OF_SYNC_STATUS_NEWER: $rfc_file (Status=v$status_version, VH latest=v$vh_latest$status_provenance)"
+                echo "OUT_OF_SYNC_STATUS_NEWER: $rfc_file (Status=$(vfmt "$status_version"), VH latest=$(vfmt "$vh_latest")$status_provenance)"
                 OUT_OF_SYNC_NEWER=$((OUT_OF_SYNC_NEWER + 1))
                 EXIT_CODE=1
             fi

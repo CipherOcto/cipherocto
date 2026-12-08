@@ -140,7 +140,7 @@ while IFS= read -r -d '' rfc_file; do
     # The bullet alternative is kept to a single line and uses no multi-line
     # regex: an earlier attempt spanned lines with an em-dash inside a bracket
     # expression and silently matched nothing, turning the whole linter red.
-    vh_has_rows=$(awk '/^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)/{found=1; next} /^\| v?[0-9]+/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {if (found) {print; exit}}' "$rfc_file" 2>/dev/null || true)
+    vh_has_rows=$(awk '/^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)/{found=1; next} /^\| (A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+)/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {if (found) {print; exit}}' "$rfc_file" 2>/dev/null || true)
     if [ -z "$vh_has_rows" ]; then
         echo "MISSING_VH_ROWS: $rfc_file (## Version History exists but no data rows)"
         MISSING_VH=$((MISSING_VH + 1))

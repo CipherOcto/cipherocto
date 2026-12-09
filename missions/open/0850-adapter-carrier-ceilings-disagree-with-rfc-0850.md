@@ -1,5 +1,33 @@
 # Mission: 0850 Adapter Carrier Ceilings Disagree With RFC-0850 §8.5
 
+> **Corrected against the tree at `5c513b94a` and RFC-0850 v2.1.0.** Three of this
+> mission's findings are now resolved and its decisive one is stale:
+>
+> - **Bluetooth's ceiling is 244, not 512.** The adapter declares 244 and matches
+>   the ratified ruling, so the first acceptance criterion is satisfied in code.
+>   The doc comment above the constant still narrated the old 512 state and the
+>   module doc still read "512 bytes (BLE mesh typical MTU)"; both are corrected.
+> - **LoRa's ceiling is 242, not 256.** A LoRa frame's length field is 8 bits, so
+>   the physical layer tops out at 255 bytes and the application payload at 242 at
+>   the best data rates. 256 exceeded even the physical layer's maximum. The row
+>   in this mission's table reading "LoRa | 256 | 256 | agrees" is therefore
+>   wrong: both sides were wrong together. The residual — that no constant is safe
+>   at every data rate — is now
+>   `0850-lora-ceiling-depends-on-the-data-rate.md`.
+> - **WebRTC is resolved by RFC decision, as this mission required.** A data
+>   channel's ceiling is negotiated through `a=max-message-size` (RFC 8841) and
+>   **65536 is assumed when a peer omits the attribute**, so 65536 is the interop
+>   floor rather than a fixed ceiling. The adapter declared 262,144 — a
+>   best-case-browser figure — and now declares 65536, with the negotiated
+>   `RTCSctpTransport.maxMessageSize` superseding it once a data channel is wired.
+>
+> Still open and unchanged: the column's meaning (what the number bounds), the
+> impossible Bluesky and Twitter byte estimates, RFC-0858 §2.7.7's exclusion list
+> built on them, the twelve adapters with no normative row, and the seven adapters
+> returning a character count from a field named bytes. `CapabilityReport` gains a
+> `max_payload_unit` field in the same change, which declares the unit but does
+> **not** answer what the number bounds — that remains this mission's subject.
+
 > **Updated for RFC-0850 v2.0.0.** §8.5's per-carrier "Fragment Strategy"
 > column is withdrawn, and its "Max Payload" column is replaced by a stated
 > frame budget in characters for the four carriers that fragment. The

@@ -1,5 +1,41 @@
 # Mission: 0850 Adapters Diverge on the Wire Encoding of a Whole Message
 
+> **The convention is decided: `RawPlatformMessage.payload` is always decoded
+> message bytes.** Recorded at `5c513b94a` so the adoption work is claimable
+> rather than blocked on an open choice.
+>
+> **Why this side.** §9.5's requirement — "An adapter MUST emit a reassembled
+> message as a `DOT/1/` frame, so that `canonicalize` verifies it through the
+> path that already exists rather than a second one" — fixes the frame at the
+> **reassembly boundary**, not at the `RawPlatformMessage` boundary. The two
+> options are therefore not symmetric: under "decoded bytes", that MUST is
+> satisfied by decoding after reassembly, which is what LoRa
+> (`src/lib.rs:332-341`) and IRC (`src/lib.rs:1197-1211`) already do; under
+> "always a frame", `canonicalize` gains a second parse path in every adapter
+> and the binary carriers must wrap bytes they have no reason to wrap. Ten
+> adapters already decode before `canonicalize`, including all five that
+> fragment, so this is the dominant existing behaviour rather than a new one.
+>
+> **What it costs.** Every adapter in groups B, C, D, F and G of the measured
+> classification moves its decode from `canonicalize` into `receive_messages`.
+> That is mechanical, and it removes the three sniffers (`webrtc`, `p2p`,
+> `quic`) by construction rather than by prohibition.
+>
+> **What it does not settle.** The `DOT/2/` path's payload is a *reference*, not
+> bytes — today it lives in `metadata["document_id"]`, a convention with one
+> implementor. The convention note above must state where a reference lives
+> before this is complete.
+>
+> **Measured correction to this mission's own count.** The classification below
+> says four receive-side conventions and RFC-0850 §8.6 says five. Reading all
+> twenty-five `canonicalize` bodies finds **seven** mechanically distinct
+> behaviours: raw wire bytes; `DOT/1/` text decoded in `canonicalize`; bare
+> base64 with no prefix (telegram); sniffed raw-or-text (`webrtc`, `p2p`,
+> `quic`); `envelope_wire ‖ payload` via `from_wire_prefix` (`udp`, `tcp`);
+> metadata-dispatched on `metadata["dot_mode"]` (whatsapp); and `DOT/2/` text
+> refused in `canonicalize` (`matrix-sdk`, `telegram-mtproto`). The adoption
+> work should be planned against seven, not four.
+
 > Four receive-side payload conventions and two base64 alphabets coexist across twenty-five adapters, so `canonicalize` is not interchangeable between them and no single frame codec can be shared.
 
 ## Status

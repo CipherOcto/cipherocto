@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 2.0.0
+version: 2.1.0
 created: 2026-05-25
 updated: 2026-12-09
 authors:
@@ -203,8 +203,8 @@ A broadcast domain is any shared communication surface that can carry DOT envelo
 | Webhook       | `0x0009`   | HTTP POST callback                    | Unlimited             |               |                     |
 | NativeP2P     | `0x000A`   | libp2p gossipsub                      | Unlimited             |               |                     |
 | Bluetooth     | `0x000B`   | BLE mesh                              | 244 bytes             |               |                     |
-| LoRa          | `0x000C`   | LoRa radio                            | 256 bytes             |               |                     |
-| WebRTC        | `0x000D`   | DataChannel                           | 65536 bytes           |               |                     |
+| LoRa          | `0x000C`   | LoRa radio                            | 242 bytes             |               |                     |
+| WebRTC        | `0x000D`   | DataChannel                           | 65536 bytes (negotiated) |               |                     |
 | Bluesky       | `0x000E`   | AT Protocol posts                     | 300 graphemes (~221B) | Yes           | Images (1MB)        |
 | Twitter       | `0x000F`   | Twitter API v2 tweets                 | 280 chars (~206B)     | Yes           | Images (5MB)        |
 | Reddit        | `0x0010`   | Reddit API posts/comments             | 10000 chars           | No            | Images (20MB)       |
@@ -798,7 +798,7 @@ The four carriers whose budget sits below the fixed 382-character `DOT/1/` frame
 | Carrier   | Frame budget | Frames for a bare envelope |
 | --------- | ------------ | -------------------------- |
 | Bluetooth | 244 chars    | 2                          |
-| LoRa      | 256 chars    | 2                          |
+| LoRa      | 242 chars    | 2                          |
 | Twitter   | 280 chars    | 2                          |
 | Bluesky   | 300 chars    | 2                          |
 
@@ -1667,6 +1667,8 @@ Logical timestamps provide deterministic ordering independent of physical time.
 
 | 2.0.0   | 2026-12-09 | **Universal framing — the fragment header shrinks from 68 to 20 bytes, and §8.6's mode ladder is withdrawn.** **The wire format changes, so this is a major version.** Three defects in the old design forced it. **First, the header was redundant.** It carried `envelope_hash`, a BLAKE3-256 over the complete envelope, alongside a 32-byte `envelope_id`. A reassembled message is verified by `DeterministicEnvelope::verify`, which recomputes `envelope_id` from the envelope's own canonical fields and checks the Ed25519 signature over them; an unkeyed hash over the same bytes is a strictly weaker check of the same property. Every one of the twenty-five adapters routes `canonicalize` through `verify`, which is the condition that makes the removal safe. **Second, the header was expensive.** 68 bytes base64-encodes to 98 characters — 40% of a 244-character Bluetooth frame — which forced three frames where two suffice. **Third, §8.6's ladder measured the wrong quantity and was barely used.** It compared the *mesh payload* length against a text ceiling while the frame must also carry a fixed 282-byte envelope; `dot::transport::select_mode` had exactly one non-test caller across twenty-five adapters, and its capability predicates did not mean what it assumed — `supports_fragmentation` was `true` in thirteen adapters of which five fragment, and in the rest it meant "falls back to a file upload". **§9.1 now carries `set_id: [u8; 16]` — the first 16 bytes of `envelope_id` — plus the two `u16` fields, and no hash.** 128 bits puts a set-id collision at roughly 2^128 BLAKE3 evaluations; that bound matters because a collision would merge two messages' fragments into bytes that then fail verification, so a *reachable* collision would be a denial of service against an in-flight message rather than a mere correctness bug. An 8-byte id would have kept every carrier at the same frame count, so 16 bytes buys the margin at no cost. **§9.5's layout, header size and minimum budget change accordingly: 20 bytes, and a 34-character minimum frame budget.** **§8.6's mode ladder is withdrawn and replaced by one entry point.** An adapter MUST obtain frames from `frame_message` and MUST NOT construct a frame itself; it supplies the message bytes and one number, the carrier's frame budget in characters, and receives `DOT/1/` when the message fits one frame and `DOT/F/` fragments when it does not. A budget comparison cannot fail the way a capability ladder can. **`RAW/{binary}` is withdrawn**: no adapter ever emitted it and `detect_mode` had no branch for it. Binary carriers carry the same message bytes under their own framing, which is a transport concern and not a DOT encoding mode. **§8.5's per-carrier "Fragment Strategy" column is withdrawn** — it described five mechanisms of which the tree implemented one, and implied bespoke per-carrier strategies to discover. **What is framed is now stated**: a DOT message is `envelope_wire || payload`, so `payload_hash` is a commitment a receiver can actually check. Measured effect on a bare 282-byte envelope: Bluetooth, LoRa and Twitter each drop from 3 frames to 2; Bluesky stays at 2 and IRC at 1. **The envelope's own fields, byte count, signature and `envelope_id` derivation are unchanged**, as are §9.2's ordering and timeout rules. |
 
+| 2.1.0   | 2026-12-09 | **Two carrier ceilings corrected, and the unit of a ceiling is now declared.** **LoRa is 242 bytes, not 256.** A LoRa frame's length field is 8 bits, so the physical layer tops out at 255 bytes, and the application payload is smaller again because the MAC adds 8: 242 is the best case, at the fastest data rates. The old 256 exceeded even the physical layer's maximum, so it could only ever have produced frames the radio cannot send. **No constant is safe at every data rate** — the application payload falls to 51 bytes in EU868 at SF10-SF12 and to 11 bytes at US915 DR0 — so 242 is an upper bound rather than a guarantee, and reading the modem's configured data rate remains open work. A bare 282-byte envelope still needs two frames, so no carrier's frame count changes. **WebRTC's 65536 is the assumed default, not a fixed ceiling.** A data channel's ceiling is negotiated per connection through the `a=max-message-size` SDP attribute (RFC 8841), and the W3C algorithm takes the smaller of the remote's declared size and the local send buffer; **when a peer omits the attribute, 65536 is assumed**. The adapter declared 262,144 — a best-case-browser figure — which both refuses sends a modern peer would accept and permits sends that fail at runtime against a peer that said nothing. It now declares 65536, and the negotiated `RTCSctpTransport.maxMessageSize` supersedes that constant once a data channel is wired. **`CapabilityReport` gains `max_payload_unit`** (`Bytes`, `Chars`, `Utf16Units`, `Graphemes`), because `max_payload_bytes` alone was ambiguous: seven adapters returned a character count from a field named bytes, and `PayloadTooLargeError` reported it as a byte ceiling. This is a minor version: `CapabilityReport` is an in-process struct, not a wire format. **What the column measures is still undecided** — payload ceiling, carrier line limit, or whole-event size — and that question is owned by a mission, not settled here. |
+
 ## Related RFCs
 
 - RFC-0843 (Networking): OCTO-Network Protocol — native P2P foundation
@@ -2004,7 +2006,7 @@ ceilings sit below the fixed envelope length simply could not transmit:
 | Carrier   | Ceiling   | Fixed frame it must fit | Before v1.13.0              |
 | --------- | --------- | ----------------------- | --------------------------- |
 | Bluetooth | 244 bytes | 282 bytes               | rejected every envelope     |
-| LoRa      | 256 bytes | 282 bytes               | rejected every envelope     |
+| LoRa      | 242 bytes | 282 bytes               | rejected every envelope     |
 | Twitter   | 280 chars | 382 chars               | posted an over-limit frame  |
 | Bluesky   | 300 chars | 382 chars               | posted an over-limit frame  |
 

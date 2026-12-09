@@ -13,6 +13,33 @@ metadata:
 
 # Mission `the-trust-default-means-no-sender-is-ever-authenticated` v1.0
 
+> **Reconciled against the tree at `5c513b94a`.** The plan's "four unmet R3-2
+> conditions" counts a different list from this mission's six ACs: the plan's list
+> matches this mission's **"What must be true when this closes"** bullets, not its
+> `## Acceptance criteria`. Measured state of each acceptance criterion:
+>
+> - **AC1 — met.** An unknown sender is refused, with
+>   `handle_forward_request_without_a_valid_hmac_is_refused`
+>   (`crates/quota-router-core/src/node/handler.rs:655-673`).
+> - **AC2 — deliberately not met, and the reason is recorded in code.**
+>   `PeerTrust` is parsed from operator configuration and the CLI, so renaming a
+>   variant changes that surface; the inversion is documented at
+>   `handler.rs:213-258` instead. This is a decision already taken, and it belongs
+>   here rather than only in a code comment.
+> - **AC3 — met.** The `sender_id: None` branch requires a valid HMAC
+>   (`handler.rs:252-256`), and the test above exercises exactly that path:
+>   `make_ctx()` sets `sender_id: None` (`handler.rs:587-593`).
+> - **AC4 — open.** `check_consumer(&req.context.consumer_id)` remains
+>   attacker-chosen.
+> - **AC5 — open.** The relay forward branch still has no concurrency cap.
+> - **AC6 — open, and the cheapest item here.** A mutation-checked gate against a
+>   new `unwrap_or(PeerTrust::…)` default on an authentication decision is exactly
+>   the rule that would have caught the original defect.
+>
+> This mission's `## Status` line reads "Open" without recording that its
+> headline defect is gone, while the plan records it as fixed. The two documents
+> were stale in opposite directions.
+
 ## Status
 
 Open. Found by the round-3 self-pass and confirmed by the independent round-3

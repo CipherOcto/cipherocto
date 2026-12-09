@@ -45,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 use crate::dot::domain::PlatformType;
+use crate::dot::envelope::ENVELOPE_WIRE_LEN;
 
 use super::types::{
     TransportVector, MAX_HOP_COUNT, MIN_HOP_COUNT, ONION_FIXED_OVERHEAD, ONION_PER_HOP_OVERHEAD,
@@ -52,7 +53,16 @@ use super::types::{
 
 /// The DOT envelope's overhead in bytes: the serialised RFC-0850
 /// `DeterministicEnvelope` without its payload.
-pub const DOT_OVERHEAD: usize = 282;
+///
+/// This is [`ENVELOPE_WIRE_LEN`] by reference, not a restatement of its value.
+/// The module comment above records that restating a constant here once caused
+/// route selection to admit carriers whose real envelope exceeds their ceiling,
+/// and `onion_overhead` was fixed to derive its terms rather than restate them.
+/// The same reasoning applies to this constant, and it is not hypothetical:
+/// the wire length is a Layer-A value that a post-quantum migration changes
+/// with the signature size. Restating it would leave route selection silently
+/// computing against the superseded length. Do not restore the literal.
+pub const DOT_OVERHEAD: usize = ENVELOPE_WIRE_LEN;
 
 /// The onion's overhead in bytes, for a route of `hop_count` hops: everything
 /// except the payload.

@@ -14,15 +14,18 @@
 
 use crate::error::{Result, TelegramError};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-/// R7 CRYPTO-L2: compile-time assertion that ENVELOPE_WIRE_LENGTH matches upstream.
-/// If upstream changes SIGNING_LEN or SIGNATURE_LEN, this will fail to compile
-/// and the adapter's constant must be updated.
-#[allow(dead_code)]
-const _: [(); 282] = [(); crate::envelope::ENVELOPE_WIRE_LENGTH];
-
-/// The canonical wire-format byte length of a serialised DeterministicEnvelope:
-/// 218-byte signing payload + 64-byte signature = 282 bytes.
-pub const ENVELOPE_WIRE_LENGTH: usize = 282;
+/// The canonical wire-format byte length of a serialised `DeterministicEnvelope`.
+///
+/// Re-exported from the substrate that owns it rather than restated here. This
+/// module previously declared `ENVELOPE_WIRE_LENGTH = 282` alongside a
+/// compile-time assertion documented as proving it "matches upstream", but the
+/// assertion compared the local constant against the literal `282`, not against
+/// [`octo_network::dot::envelope::ENVELOPE_WIRE_LEN`]. It could therefore never
+/// fail: had the substrate's wire length moved — which a post-quantum migration
+/// does, with the signature size — the assertion would still have compiled and
+/// `decode_envelope` would have rejected every valid envelope. A re-export
+/// cannot drift, so no assertion is needed to keep the two in step.
+pub use octo_network::dot::envelope::ENVELOPE_WIRE_LEN as ENVELOPE_WIRE_LENGTH;
 
 /// Encode an envelope as base64 with DOT prefix.
 /// 0850f lib.rs:225 — `pub fn encode_envelope(envelope_bytes: &&[u8]) -> String`

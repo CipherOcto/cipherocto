@@ -161,12 +161,21 @@ impl DotGateway {
     /// 0. Validate protocol version (fail-fast)
     /// 1. Verify envelope_id derivation (Class A)
     /// 2. Verify signature against source peer's public key (Class A)
-    /// 3. Check replay cache (Class A)
-    /// 4. Forward to all adapters
+    /// 3. Verify the payload against the envelope's `payload_hash` (Class A)
+    /// 4. Check replay cache (Class A)
+    /// 5. Forward to all adapters
     ///
     /// The `source_peer_key` is the public key of the envelope's source peer,
     /// resolved from the identity registry (RFC-0009). The gateway verifies
     /// the envelope was signed by its actual source, NOT by itself.
+    ///
+    /// `payload` is the message body the envelope commits to. RFC-0850 §8.6
+    /// states a DOT message is `envelope_wire || payload`, and `payload_hash`
+    /// is a BLAKE3-256 over exactly those bytes, so step 3 is what makes that
+    /// commitment checkable. Before this parameter existed the gateway
+    /// forwarded a hardcoded `b"test"`, which meant `payload_hash` was a field
+    /// nothing verified and `DotError::PayloadHashMismatch` — declared in
+    /// `dot::error` — was never constructed anywhere in the tree.
     pub async fn process_envelope(
         &self,
         envelope: &DeterministicEnvelope,
@@ -175,6 +184,7 @@ impl DotGateway {
         source_peer_algorithm: &octo_ident::AlgorithmId,
         source_peer_key: &[u8; 32],
         current_epoch: u64,
+        payload: &[u8],
     ) -> Result<ProcessingResult, DotError> {
         // 0. Version validation — RFC MUST: reject unsupported versions
         if envelope.version != DOT_PROTOCOL_VERSION {
@@ -197,6 +207,24 @@ impl DotGateway {
         // 1. Verify envelope_id derivation (Class A)
         envelope.verify(source_peer_algorithm, source_peer_key)?;
 
+        // 1b. Verify the payload against the envelope's commitment.
+        //
+        // This runs *after* the signature check, not before: `payload_hash` is
+        // covered by the signature, so the commitment is only meaningful once
+        // the envelope is known to be authentic. Checking first would act on
+        // an unauthenticated value.
+        //
+        // This is the same rule `SealedEnvelope::verify_payload_hash` applies
+        // to a ciphertext; it is stated here rather than delegated so the
+        // gateway does not depend on a sealing type to carry a plain payload.
+        let computed_payload_hash = *blake3::hash(payload).as_bytes();
+        if computed_payload_hash != envelope.payload_hash {
+            return Err(DotError::PayloadHashMismatch {
+                expected: envelope.payload_hash,
+                actual: computed_payload_hash,
+            });
+        }
+
         // 2. TTL check — reject expired envelopes before forwarding
         if envelope.ttl_hops == 0 {
             return Err(DotError::TtlExpired { ttl: 0, hops: 0 });
@@ -210,8 +238,8 @@ impl DotGateway {
         //
         // Limitation: This iterates ALL adapters regardless of domain match.
         // Each adapter receives the envelope with a domain derived from the
-        // adapter's own platform type. In production, a domain registry would
-        // route envelopes only to adapters that handle the matching domain.
+        // adapter's own platform type. A domain registry would route envelopes
+        // only to adapters that handle the matching domain.
         //
         // Current behavior: try every adapter, log failures, continue.
         // This is safe (fail-open with logging) but inefficient. A future
@@ -221,7 +249,7 @@ impl DotGateway {
                 adapter.platform_type(),
                 &format!("{:02x?}", &envelope.source_peer[..8]),
             );
-            match adapter.send_message(&domain, envelope, b"test").await {
+            match adapter.send_message(&domain, envelope, payload).await {
                 Ok(_receipt) => {}
                 Err(_e) => {
                     // Adapter failed — continue to next adapter.
@@ -237,6 +265,7 @@ impl DotGateway {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    use std::sync::Arc;
 
     fn test_gateway() -> (DotGateway, SigningKey) {
         let signing_key = SigningKey::from_bytes(&[42u8; 32]);
@@ -283,6 +312,7 @@ mod tests {
                 &octo_algo_ed25519::ed25519_algorithm_id(),
                 &signing_key.verifying_key().to_bytes(),
                 100,
+                b"test",
             )
             .await;
         assert!(result.is_ok());
@@ -314,6 +344,7 @@ mod tests {
                 &octo_algo_ed25519::ed25519_algorithm_id(),
                 &signing_key.verifying_key().to_bytes(),
                 100,
+                b"test",
             )
             .await;
         assert!(matches!(
@@ -351,6 +382,7 @@ mod tests {
                 &octo_algo_ed25519::ed25519_algorithm_id(),
                 &wrong_pubkey,
                 100,
+                b"test",
             )
             .await;
         assert!(matches!(result, Err(DotError::InvalidSignature { .. })));
@@ -383,7 +415,8 @@ mod tests {
                 &envelope,
                 &octo_algo_ed25519::ed25519_algorithm_id(),
                 &peer_key,
-                100
+                100,
+                b"test"
             )
             .await
             .is_ok());
@@ -394,10 +427,138 @@ mod tests {
                     &envelope,
                     &octo_algo_ed25519::ed25519_algorithm_id(),
                     &peer_key,
-                    101
+                    101,
+                    b"test"
                 )
                 .await,
             Err(DotError::ReplayDetected { .. })
         ));
+    }
+
+    // ── Payload commitment ─────────────────────────────────────────
+
+    fn envelope_for(payload: &[u8]) -> DeterministicEnvelope {
+        DeterministicEnvelope {
+            version: 1,
+            network_id: 1,
+            message_type: MessageType::Message as u16,
+            envelope_id: [0u8; 32],
+            mission_id: [0u8; 32],
+            source_peer: [1u8; 32],
+            origin_gateway: [2u8; 32],
+            logical_timestamp: 1000,
+            ttl_hops: 10,
+            payload_hash: *blake3::hash(payload).as_bytes(),
+            route_trace_root: [0u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        }
+    }
+
+    /// Records the payload each `send_message` receives, so a test can prove
+    /// the gateway forwards the real payload rather than a hardcoded literal.
+    struct RecordingAdapter {
+        sent: Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl PlatformAdapter for RecordingAdapter {
+        async fn send_message(
+            &self,
+            _domain: &BroadcastDomainId,
+            _envelope: &DeterministicEnvelope,
+            payload: &[u8],
+        ) -> Result<DeliveryReceipt, PlatformAdapterError> {
+            self.sent
+                .lock()
+                .expect("test mutex is not poisoned")
+                .push(payload.to_vec());
+            Ok(DeliveryReceipt {
+                platform_message_id: "recorded".into(),
+                delivered_at: 0,
+            })
+        }
+
+        async fn receive_messages(
+            &self,
+            _domain: &BroadcastDomainId,
+        ) -> Result<Vec<RawPlatformMessage>, PlatformAdapterError> {
+            Ok(Vec::new())
+        }
+
+        fn canonicalize(
+            &self,
+            _raw: &RawPlatformMessage,
+        ) -> Result<DeterministicEnvelope, PlatformAdapterError> {
+            Err(PlatformAdapterError::Unimplemented {
+                platform: "recording".into(),
+                action: "canonicalize".into(),
+            })
+        }
+
+        fn capabilities(&self) -> CapabilityReport {
+            CapabilityReport::default()
+        }
+
+        fn domain_id(&self, platform_id: &str) -> BroadcastDomainId {
+            BroadcastDomainId::new(PlatformType::Webhook, platform_id)
+        }
+
+        fn platform_type(&self) -> PlatformType {
+            PlatformType::Webhook
+        }
+    }
+
+    /// `payload_hash` used to be a field nothing verified, and
+    /// `DotError::PayloadHashMismatch` was declared but never constructed
+    /// anywhere in the tree. This is the test that makes both real.
+    #[tokio::test]
+    async fn process_envelope_rejects_a_payload_that_does_not_match_the_commitment() {
+        let (gateway, signing_key) = test_gateway();
+        let mut envelope = envelope_for(b"the committed payload");
+        sign_envelope(&mut envelope, &signing_key);
+
+        let result = gateway
+            .process_envelope(
+                &envelope,
+                &octo_algo_ed25519::ed25519_algorithm_id(),
+                &signing_key.verifying_key().to_bytes(),
+                100,
+                b"a different payload",
+            )
+            .await;
+        assert!(
+            matches!(result, Err(DotError::PayloadHashMismatch { .. })),
+            "a payload the envelope does not commit to must be refused, got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn process_envelope_forwards_the_real_payload_to_adapters() {
+        let (mut gateway, signing_key) = test_gateway();
+        let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+        gateway.add_adapter(Box::new(RecordingAdapter { sent: sent.clone() }));
+
+        let payload = b"the actual message body";
+        let mut envelope = envelope_for(payload);
+        sign_envelope(&mut envelope, &signing_key);
+
+        gateway
+            .process_envelope(
+                &envelope,
+                &octo_algo_ed25519::ed25519_algorithm_id(),
+                &signing_key.verifying_key().to_bytes(),
+                100,
+                payload,
+            )
+            .await
+            .expect("a matching payload is accepted");
+
+        let recorded = sent.lock().expect("test mutex is not poisoned");
+        assert_eq!(recorded.len(), 1, "one adapter received the message");
+        assert_eq!(
+            recorded[0], payload,
+            "the adapter must receive the real payload, not a hardcoded literal"
+        );
     }
 }

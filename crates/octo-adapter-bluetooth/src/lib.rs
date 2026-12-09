@@ -32,6 +32,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_network::dot::fragment_frame;
 
 // ── Configuration ──────────────────────────────────────────────────
 
@@ -216,24 +217,30 @@ impl PlatformAdapter for BluetoothAdapter {
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         let wire_bytes = envelope.to_wire_bytes();
 
-        if wire_bytes.len() > Self::max_payload_bytes() {
-            return Err(transport_err(format!(
-                "Envelope too large: {} > {}",
-                wire_bytes.len(),
-                Self::max_payload_bytes()
-            )));
-        }
+        // A DOT envelope is a fixed 282 bytes, which is larger than this
+        // adapter's ratified 244-byte per-advertisement ceiling. Rejecting it
+        // left BLE unable to transmit anything at all. RFC-0850 §8.5's
+        // strategy for BLE is "Multi-advertisement reassembly", so the
+        // envelope is split into §9 fragments and each one is queued as its
+        // own advertisement-sized frame.
+        let frames = fragment_frame::frame_envelope(
+            &wire_bytes,
+            envelope.envelope_id,
+            Self::max_payload_bytes(),
+        )
+        .map_err(|e| transport_err(format!("cannot frame envelope for BLE: {e:?}")))?;
 
-        // Stub: queue the message for BLE transmission.
-        let encoded = Self::encode_envelope(&wire_bytes);
+        // Stub: queue the frames for BLE transmission.
         let mut outgoing = self.outgoing.lock().await;
-        outgoing.push(encoded.into_bytes());
+        for frame in &frames {
+            outgoing.push(frame.clone().into_bytes());
+        }
         drop(outgoing);
 
         // No receipt. This adapter has no radio link, so nothing was
         // transmitted; returning `Ok(DeliveryReceipt { … })` told the caller a
         // message was delivered, and callers record that fact for settlement
-        // and audit. A queued frame is not a delivery. The envelope stays in
+        // and audit. A queued frame is not a delivery. The frames stay in
         // `outgoing` for a future transmit path, and the caller learns the
         // truth by handling this error.
         Err(transport_err(
@@ -289,7 +296,13 @@ impl PlatformAdapter for BluetoothAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
-            supports_fragmentation: false,
+            // True since `send_message` splits the 282-byte envelope into §9
+            // fragments through `dot::fragment_frame`, one per
+            // advertisement-sized frame — RFC-0850 §8.5's
+            // "Multi-advertisement reassembly". This used to be `false` while
+            // the adapter rejected every envelope outright, which contradicted
+            // §8.5's strategy column.
+            supports_fragmentation: true,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),
@@ -456,7 +469,7 @@ mod tests {
         });
         let caps = adapter.capabilities();
         assert_eq!(caps.max_payload_bytes, MAX_PAYLOAD_BYTES);
-        assert!(!caps.supports_fragmentation);
+        assert!(caps.supports_fragmentation);
         assert_eq!(caps.rate_limit_per_second, 10);
     }
 
@@ -519,13 +532,11 @@ mod tests {
         );
     }
 
-    /// Characterization, not a specification: BLE's ratified ceiling is below
-    /// the fixed envelope wire length, so `send_message` rejects every
-    /// envelope and this adapter currently transmits nothing. RFC-0850 §8.5
-    /// lists "Multi-advertisement reassembly" as BLE's fragment strategy, and
-    /// this adapter declares `supports_fragmentation: false`, so the two
-    /// cannot both stand. Pinned here so the gap stays visible and so landing
-    /// reassembly has to update this deliberately rather than silently.
+    /// The ratified per-advertisement ceiling is still below the fixed
+    /// envelope wire length — that is why fragmentation is needed, and it is
+    /// what makes `supports_fragmentation: true` load-bearing rather than
+    /// decorative. If this ever stops holding, BLE can carry a bare envelope
+    /// and the fragment path should be revisited.
     #[test]
     fn the_ratified_ceiling_is_below_the_fixed_envelope_wire_length() {
         let wire_len = DeterministicEnvelope::default().to_wire_bytes().len();
@@ -535,6 +546,53 @@ mod tests {
             "BLE declares {MAX_PAYLOAD_BYTES} but every envelope is {wire_len} bytes, \
              so no envelope fits one advertisement"
         );
+    }
+
+    /// BLE's send path frames the envelope through `dot::fragment_frame`
+    /// instead of rejecting it. Every queued frame must fit the ratified
+    /// per-advertisement ceiling, and the frames must reassemble to the
+    /// original envelope.
+    #[tokio::test]
+    async fn send_message_queues_frames_that_fit_and_reassemble() {
+        let adapter = test_adapter();
+        let domain = adapter.domain_id("test");
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        // Still a stub: no radio, so no receipt.
+        adapter
+            .send_message(&domain, &env, b"hello")
+            .await
+            .expect_err("a stub must not report a delivery receipt");
+
+        let queued = adapter.outgoing.lock().await.clone();
+        assert!(
+            queued.len() >= 2,
+            "a 282-byte envelope needs several frames"
+        );
+
+        let mut reassembler = None;
+        for raw in &queued {
+            let frame = std::str::from_utf8(raw).expect("frames are ASCII");
+            assert!(
+                frame.len() <= MAX_PAYLOAD_BYTES,
+                "frame is {} bytes, over the {MAX_PAYLOAD_BYTES}-byte ceiling",
+                frame.len()
+            );
+            match reassembler.as_mut() {
+                None => {
+                    reassembler = Some(
+                        fragment_frame::FrameReassembler::new(frame, 0).expect("frame parses"),
+                    );
+                }
+                Some(r) => {
+                    r.add_frame(frame).expect("frame accepted");
+                }
+            }
+        }
+
+        let reassembled = reassembler.expect("at least one frame").finalize().unwrap();
+        assert_eq!(reassembled, wire, "frames must reassemble to the envelope");
     }
 
     // ── M-15: canonicalize must verify, not just parse ──

@@ -19,7 +19,7 @@
 //! ## Wire Format
 //!
 //! - **Send:** `PRIVMSG #channel :DOT/1/<base64>` (base64 URL-safe, no padding)
-//! - **Fragment:** `PRIVMSG #channel :DOT/1/F:<index>/<total>:<base64>`
+//! - **Fragment:** `PRIVMSG #channel :DOT/F/<base64>` (RFC-0850 §9.5)
 //! - **Receive:** Parse PRIVMSG from other users, extract DOT/1/ prefix
 //! - **Max payload:** 480 bytes (512 IRC line limit - ~32 PRIVMSG overhead)
 
@@ -51,6 +51,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_network::dot::fragment_frame::{self, FrameReassemblyStore};
 use octo_time::wall::WallClock;
 
 // ── Configuration ──────────────────────────────────────────────────
@@ -232,9 +233,6 @@ const _PING_INTERVAL_SECS: u64 = 120;
 /// DOT/1/ prefix for envelope detection.
 const DOT_PREFIX: &str = "DOT/1/";
 
-/// DOT/1/F: prefix for fragments.
-const DOT_FRAGMENT_PREFIX: &str = "DOT/1/F:";
-
 // ── Adapter ────────────────────────────────────────────────────────
 
 pub struct IrcAdapter {
@@ -257,6 +255,12 @@ pub struct IrcAdapter {
     /// listener task has died; the failing public method resets this
     /// flag to `false` so the next `ensure_connected` call respawns.
     connected: Mutex<bool>,
+    /// Partial RFC-0850 §9 fragment sets awaiting their remaining lines.
+    ///
+    /// Persists across `receive_messages` calls, because a fragmented
+    /// envelope arrives as several independent PRIVMSGs that need not land
+    /// in one drain.
+    reassembly: Mutex<FrameReassemblyStore>,
     /// RFC-0861 §4 M8: whether the IRC session has completed the
     /// NICK/USER handshake. Set to `true` in the listener's
     /// 376 (RPL_ENDOFMOTD) / 422 (ERR_NOMOTD) branch — those
@@ -328,6 +332,7 @@ impl IrcAdapter {
             tx,
             out_tx: Mutex::new(None),
             connected: Mutex::new(false),
+            reassembly: Mutex::new(FrameReassemblyStore::new()),
             is_authenticated: Arc::new(AtomicBool::new(false)),
             shutdown_tx: Mutex::new(None),
             listener_handle: Mutex::new(None),
@@ -517,49 +522,6 @@ impl IrcAdapter {
         Ok(())
     }
 
-    /// Split a message into IRC-safe chunks at UTF-8 boundaries.
-    pub fn split_message(message: &str, max_bytes: usize) -> Vec<String> {
-        if max_bytes == 0 {
-            return vec![message.to_string()];
-        }
-
-        let mut chunks = Vec::new();
-        for line in message.split('\n') {
-            let line = line.trim_end_matches('\r');
-            if line.is_empty() {
-                continue;
-            }
-
-            if line.len() <= max_bytes {
-                chunks.push(line.to_string());
-            } else {
-                // Split at safe UTF-8 boundaries
-                let mut remaining = line;
-                while !remaining.is_empty() {
-                    if remaining.len() <= max_bytes {
-                        chunks.push(remaining.to_string());
-                        break;
-                    }
-                    let mut split_at = max_bytes;
-                    while split_at > 0 && !remaining.is_char_boundary(split_at) {
-                        split_at -= 1;
-                    }
-                    if split_at == 0 {
-                        // Single character exceeds max — skip it
-                        remaining = &remaining[remaining.chars().next().unwrap().len_utf8()..];
-                        continue;
-                    }
-                    chunks.push(remaining[..split_at].to_string());
-                    remaining = &remaining[split_at..];
-                }
-            }
-        }
-        if chunks.is_empty() {
-            chunks.push(String::new());
-        }
-        chunks
-    }
-
     /// Encode envelope bytes as DOT/1/ base64.
     pub fn encode_envelope(bytes: &[u8]) -> String {
         format!(
@@ -568,30 +530,13 @@ impl IrcAdapter {
         )
     }
 
-    /// Encode a fragment as DOT/1/F:i/n: base64.
-    pub fn encode_fragment(index: u16, total: u16, bytes: &[u8]) -> String {
-        format!(
-            "DOT/1/F:{}/{}:{}",
-            index,
-            total,
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-        )
-    }
-
-    /// Decode a DOT/1/ or DOT/1/F: message.
+    /// Decode a `DOT/1/` envelope line.
+    ///
+    /// The former `DOT/1/F:i/n:` fragment branch is gone: it parsed `i/n` and
+    /// discarded it, so no fragment could be reassembled, and §9.5's `DOT/F/`
+    /// frames are decoded by `dot::fragment_frame` instead.
     pub fn decode_message(text: &str) -> Result<Vec<u8>, String> {
         let text = text.trim();
-
-        // Check for fragment prefix
-        if let Some(rest) = text.strip_prefix(DOT_FRAGMENT_PREFIX) {
-            // Format: i/n:<base64>
-            let colon_pos = rest.find(':').ok_or("Missing colon in fragment")?;
-            let _header = &rest[..colon_pos];
-            let b64 = &rest[colon_pos + 1..];
-            return base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(b64)
-                .map_err(|e| format!("Base64 decode error: {e}"));
-        }
 
         // Check for envelope prefix
         let b64 = text
@@ -1000,49 +945,57 @@ async fn irc_session(
                 // Parse PRIVMSG
                 if let Some(msg) = parse_privmsg(trimmed) {
                     // Check if it's a DOT message
-                    if msg.text.starts_with(DOT_PREFIX) || msg.text.starts_with(DOT_FRAGMENT_PREFIX) {
-                        if let Ok(payload) = IrcAdapter::decode_message(&msg.text) {
-                            let mut metadata = BTreeMap::new();
-                            metadata.insert("channel".into(), msg.channel.clone());
-                            metadata.insert("sender".into(), msg.sender.clone());
-                            // R23c N4 fix: use `try_send` instead of
-                            // `send().await`. The previous version
-                            // parked the entire select! body in
-                            // `tx.send().await` when the inbound
-                            // channel was full, which meant we
-                            // couldn't process PINGs and the
-                            // server timed us out. With `try_send`,
-                            // the worst case is a logged drop on
-                            // overload, which is visible (vs the
-                            // R1 silent-drop on `try_send`).
-                            //
-                            // The trade-off: under sustained
-                            // overload we drop envelopes rather than
-                            // disconnecting. The consumer
-                            // (`receive_messages`) is expected to
-                            // drain at ≥ IRC rate (1 msg/s default);
-                            // if it can't, the gateway has a
-                            // throughput problem.
-                            match tx.try_send(RawPlatformMessage {
-                                platform_id: format!("irc-{}", msg.id),
-                                payload,
-                                metadata,
-                            }) {
-                                Ok(()) => {}
-                                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                    tracing::warn!(
-                                        target: "octo.adapter.irc",
-                                        channel = %msg.channel,
-                                        "IRC inbound channel full; envelope dropped"
-                                    );
-                                }
-                                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                                    tracing::warn!(
-                                        target: "octo.adapter.irc",
-                                        "IRC inbound channel closed; listener exiting"
-                                    );
-                                    return Ok(());
-                                }
+                    if msg.text.starts_with(DOT_PREFIX)
+                        || msg.text.starts_with(fragment_frame::FRAGMENT_FRAME_PREFIX)
+                    {
+                        // Pass the raw line text through undecoded. A `DOT/F/`
+                        // frame is not an envelope and must reach the
+                        // reassembly store intact; decoding it here is what
+                        // previously made fragments unreassemblable. A
+                        // complete `DOT/1/` line is decoded in
+                        // `receive_messages`, so `canonicalize` still receives
+                        // envelope wire bytes.
+                        let payload = msg.text.clone().into_bytes();
+                        let mut metadata = BTreeMap::new();
+                        metadata.insert("channel".into(), msg.channel.clone());
+                        metadata.insert("sender".into(), msg.sender.clone());
+                        // R23c N4 fix: use `try_send` instead of
+                        // `send().await`. The previous version
+                        // parked the entire select! body in
+                        // `tx.send().await` when the inbound
+                        // channel was full, which meant we
+                        // couldn't process PINGs and the
+                        // server timed us out. With `try_send`,
+                        // the worst case is a logged drop on
+                        // overload, which is visible (vs the
+                        // R1 silent-drop on `try_send`).
+                        //
+                        // The trade-off: under sustained
+                        // overload we drop envelopes rather than
+                        // disconnecting. The consumer
+                        // (`receive_messages`) is expected to
+                        // drain at ≥ IRC rate (1 msg/s default);
+                        // if it can't, the gateway has a
+                        // throughput problem.
+                        match tx.try_send(RawPlatformMessage {
+                            platform_id: format!("irc-{}", msg.id),
+                            payload,
+                            metadata,
+                        }) {
+                            Ok(()) => {}
+                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                                tracing::warn!(
+                                    target: "octo.adapter.irc",
+                                    channel = %msg.channel,
+                                    "IRC inbound channel full; envelope dropped"
+                                );
+                            }
+                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                                tracing::warn!(
+                                    target: "octo.adapter.irc",
+                                    "IRC inbound channel closed; listener exiting"
+                                );
+                                return Ok(());
                             }
                         }
                     }
@@ -1167,7 +1120,6 @@ impl PlatformAdapter for IrcAdapter {
         self.ensure_connected().await?;
 
         let wire_bytes = envelope.to_wire_bytes();
-        let encoded = Self::encode_envelope(&wire_bytes);
 
         // Find the channel for this domain. The lookup is in the
         // merged set of statically-configured and runtime-joined
@@ -1203,23 +1155,25 @@ impl PlatformAdapter for IrcAdapter {
         // per-channel overhead matters: a 24-char channel name
         // overflows the 512-byte IRC line if we use the typical
         // 20-char-headroom `MAX_PAYLOAD_PER_MSG` (R23c N5).
+        //
+        // RFC-0850 §9.5 frames, sized against this channel's line budget.
+        // The previous implementation encoded the envelope to a `DOT/1/`
+        // string, split that string, then base64-encoded each chunk a second
+        // time into a `DOT/1/F:i/n:` frame — so even perfect reassembly
+        // yielded a `DOT/1/` string rather than envelope wire bytes, and the
+        // `i/n` header was discarded on decode. Nothing could reassemble.
         let max_bytes = max_payload_for_channel(&channel);
-        let chunks = Self::split_message(&encoded, max_bytes);
-        let total = chunks.len() as u16;
+        let frames = fragment_frame::frame_envelope(&wire_bytes, envelope.envelope_id, max_bytes)
+            .map_err(|e| transport_err(format!("cannot frame envelope for IRC: {e:?}")))?;
 
         // Build the PRIVMSG lines and enqueue each one on the
         // outbound channel so the listener writes them to the wire
         // (R23b C2: previously this was a no-op that returned a fake
         // DeliveryReceipt).
         let now = epoch_millis();
-        for (i, chunk) in chunks.iter().enumerate() {
-            let line = if total > 1 {
-                Self::encode_fragment(i as u16, total, chunk.as_bytes())
-            } else {
-                chunk.clone()
-            };
+        for frame in &frames {
             // PRIVMSG #channel :<line> (the listener appends CRLF)
-            let irc_msg = format!("PRIVMSG {channel} :{line}");
+            let irc_msg = format!("PRIVMSG {channel} :{frame}");
             self.send_raw_line(&irc_msg).await?;
         }
 
@@ -1235,10 +1189,36 @@ impl PlatformAdapter for IrcAdapter {
     ) -> Result<Vec<RawPlatformMessage>, PlatformAdapterError> {
         self.ensure_connected().await?;
         let mut rx = self.rx.lock().await;
-        let mut messages = Vec::new();
+        let mut inbound = Vec::new();
         while let Ok(msg) = rx.try_recv() {
-            messages.push(msg);
+            inbound.push(msg);
         }
+
+        // Collapse any completed §9 fragment sets, then decode `DOT/1/` text
+        // to envelope wire bytes so `canonicalize` is unchanged. An incomplete
+        // set is held in the store rather than emitted — a `DOT/F/` frame
+        // reaching `canonicalize` would fail there with a less specific error.
+        let now = epoch_millis() / 1000;
+        let reassembled = {
+            let mut store = self.reassembly.lock().await;
+            fragment_frame::reassemble_batch(&inbound, &mut store, now)
+        };
+
+        let mut messages = Vec::with_capacity(reassembled.len());
+        for mut message in reassembled {
+            if let Ok(text) = std::str::from_utf8(&message.payload) {
+                if text.trim().starts_with(DOT_PREFIX) {
+                    // A `DOT/1/` line that will not decode is left as-is so
+                    // `canonicalize` reports it rather than silently dropping
+                    // it here.
+                    if let Ok(wire) = Self::decode_message(text) {
+                        message.payload = wire;
+                    }
+                }
+            }
+            messages.push(message);
+        }
+
         Ok(messages)
     }
 
@@ -2090,66 +2070,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_split_short_message() {
-        let chunks = IrcAdapter::split_message("hello", 400);
-        assert_eq!(chunks, vec!["hello"]);
-    }
-
-    #[test]
-    fn test_split_long_message() {
-        let msg = "a".repeat(1000);
-        let chunks = IrcAdapter::split_message(&msg, 400);
-        assert!(chunks.len() >= 3);
-        // All chunks should be <= 400 bytes
-        for chunk in &chunks {
-            assert!(chunk.len() <= 400);
-        }
-        // Reassembled should match original (minus newlines)
-        let reassembled: String = chunks.join("");
-        assert_eq!(reassembled, msg);
-    }
-
-    #[test]
-    fn test_split_multiline() {
-        let chunks = IrcAdapter::split_message("line one\nline two\nline three", 400);
-        assert_eq!(chunks, vec!["line one", "line two", "line three"]);
-    }
-
-    #[test]
-    fn test_split_empty() {
-        let chunks = IrcAdapter::split_message("", 400);
-        assert_eq!(chunks, vec![""]);
-    }
-
-    #[test]
-    fn test_split_utf8_boundary() {
-        // 3-byte UTF-8 characters: ñ = 2 bytes, 中 = 3 bytes
-        let msg = "ññññññññññ"; // 10 * 2 = 20 bytes
-        let chunks = IrcAdapter::split_message(msg, 5);
-        // Should split at UTF-8 boundaries
-        for chunk in &chunks {
-            assert!(chunk.len() <= 5);
-            assert!(std::str::from_utf8(chunk.as_bytes()).is_ok());
-        }
-    }
-
-    #[test]
-    fn test_split_chinese_chars() {
-        let msg = "中中中中中"; // 5 * 3 = 15 bytes
-        let chunks = IrcAdapter::split_message(msg, 5);
-        // Each Chinese char is 3 bytes, so 1 per chunk (5 > 3, but 2*3=6 > 5)
-        for chunk in &chunks {
-            assert!(chunk.len() <= 5);
-        }
-    }
-
-    #[test]
-    fn test_split_crlf_handling() {
-        let chunks = IrcAdapter::split_message("hello\r\nworld\r\n", 400);
-        assert_eq!(chunks, vec!["hello", "world"]);
-    }
-
-    #[test]
     fn test_encode_decode_envelope() {
         let data = b"test envelope data for IRC";
         let encoded = IrcAdapter::encode_envelope(data);
@@ -2158,14 +2078,60 @@ mod tests {
         assert_eq!(decoded, data);
     }
 
+    /// The send and receive halves together: every frame the send path builds
+    /// fits the channel's line budget, and feeding those frames back through
+    /// the receive seam reassembles the original envelope as a `DOT/1/`
+    /// message that `decode_message` accepts.
     #[test]
-    fn test_encode_decode_fragment() {
-        let data = b"fragment payload";
-        let encoded = IrcAdapter::encode_fragment(0, 3, data);
-        assert!(encoded.starts_with("DOT/1/F:"));
-        assert!(encoded.contains("/3:"));
-        let decoded = IrcAdapter::decode_message(&encoded).unwrap();
-        assert_eq!(decoded, data);
+    fn frames_fit_the_line_budget_and_reassemble_to_the_envelope() {
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        let budget = max_payload_for_channel("#cipherocto");
+        let frames = fragment_frame::frame_envelope(&wire, env.envelope_id, budget).unwrap();
+        // A 282-byte envelope needs 350 raw bytes with the 68-byte header, which
+        // encodes to 474 characters — inside a 488-character line budget. So a
+        // bare envelope fits ONE frame here; fragmentation is what makes larger
+        // frames representable, not what rescues a bare envelope.
+        assert_eq!(frames.len(), 1, "a bare envelope fits one IRC line");
+
+        for frame in &frames {
+            assert!(
+                frame.len() <= budget,
+                "frame is {} bytes, over the {budget}-byte line budget",
+                frame.len()
+            );
+        }
+
+        let messages: Vec<RawPlatformMessage> = frames
+            .iter()
+            .map(|f| RawPlatformMessage {
+                platform_id: "irc-1".into(),
+                payload: f.clone().into_bytes(),
+                metadata: Default::default(),
+            })
+            .collect();
+
+        let mut store = FrameReassemblyStore::new();
+        let out = fragment_frame::reassemble_batch(&messages, &mut store, 0);
+        assert_eq!(out.len(), 1, "fragments collapse into one message");
+
+        let text = String::from_utf8(out[0].payload.clone()).unwrap();
+        assert!(text.starts_with("DOT/1/"), "expected DOT/1/, got {text}");
+        assert_eq!(
+            IrcAdapter::decode_message(&text).unwrap(),
+            wire,
+            "the reassembled line must carry the original envelope"
+        );
+    }
+
+    /// The removed `DOT/1/F:` format must not be accepted by anything.
+    #[test]
+    fn the_removed_fragment_format_is_not_accepted() {
+        assert!(
+            IrcAdapter::decode_message("DOT/1/F:0/3:AAAA").is_err(),
+            "the divergent fragment format must not decode"
+        );
     }
 
     #[test]

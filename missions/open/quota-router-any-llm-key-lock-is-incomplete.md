@@ -159,3 +159,21 @@ sites) and `set_var("ANY_LLM_KEY"` (four sites), which is how the unguarded
 setter at `:12150` and the unguarded absence-asserting reader at `:3467` were
 found. `Coverage` conclusions were read from the GitHub Actions run list
 across `b1ae18b81` through `ed5611866`.
+
+### What has landed (2026-12-09)
+
+The lock now covers every test in the module that writes `ANY_LLM_KEY` or
+calls `resolve_api_key`, held from before the first `set_var` to after the
+last `remove_var`. The unguarded setter and the unguarded absence-asserting
+reader named above both take the lock, as do the two readers added since.
+
+A regression gate, `any_llm_key_guard_scan_below_is_exhaustive`, scans the
+test module's own source and fails when a site touches the variable without
+holding the lock. It is a source scan rather than a timing test because the
+defect is a scheduling race: a behavioural test only observes it when the
+scheduler happens to interleave, and a gate that cannot fail is not a gate.
+It was checked in the failing direction by removing one guard and confirming
+it fails naming the unguarded site.
+
+`resolve_api_key` itself does not take the lock, per §Must Not Happen. The
+mission's status is unchanged; this records the work rather than closing it.

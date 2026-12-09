@@ -31,6 +31,19 @@ pub enum MessageType {
 /// payload after this many bytes.
 pub const ENVELOPE_WIRE_LEN: usize = 282;
 
+/// The signature length at the end of the wire form.
+///
+/// Named rather than inlined so that the struct field, the writer and the
+/// parser all state one length.
+pub const SIGNATURE_LEN: usize = 64;
+
+/// The length of the canonical signing bytes that precede the signature.
+///
+/// Derived from [`ENVELOPE_WIRE_LEN`] rather than stated independently: the
+/// parser reads the signature at this offset, so a wire-length change that did
+/// not move this offset would silently read the wrong bytes as the signature.
+pub const SIGNING_LEN: usize = ENVELOPE_WIRE_LEN - SIGNATURE_LEN;
+
 /// Deterministic Envelope for DOT
 ///
 /// All messages transported through DOT MUST use this canonical envelope.
@@ -63,7 +76,7 @@ pub struct DeterministicEnvelope {
     /// Protocol flags (bitmask)
     pub flags: u64,
     /// Ed25519 signature over canonical envelope bytes
-    pub signature: [u8; 64],
+    pub signature: [u8; SIGNATURE_LEN],
 }
 
 impl Default for DeterministicEnvelope {
@@ -154,17 +167,18 @@ impl DeterministicEnvelope {
         buf.extend_from_slice(&self.signature);
     }
 
-    /// Deserialize from wire bytes (must include 64-byte signature at end).
+    /// Deserialize from wire bytes (must include the signature at the end).
+    ///
+    /// The lengths are the module constants, not locals: the writer is already
+    /// held to [`ENVELOPE_WIRE_LEN`] by a test, and deriving the parser from the
+    /// same constants is what makes the two unable to drift. Restating them here
+    /// previously meant a wire-length change would update every adapter's slice
+    /// offset while this function kept rejecting the new length.
     pub fn from_wire_bytes(data: &[u8]) -> Result<Self, DotError> {
-        // Signing bytes: 2+4+2+32+32+32+32+8+2+32+32+8 = 218 bytes
-        const SIGNING_LEN: usize = 218;
-        const SIGNATURE_LEN: usize = 64;
-        const WIRE_LEN: usize = SIGNING_LEN + SIGNATURE_LEN;
-
-        if data.len() != WIRE_LEN {
+        if data.len() != ENVELOPE_WIRE_LEN {
             return Err(DotError::Serialization(format!(
                 "Invalid wire envelope length: expected {}, got {}",
-                WIRE_LEN,
+                ENVELOPE_WIRE_LEN,
                 data.len()
             )));
         }
@@ -215,8 +229,8 @@ impl DeterministicEnvelope {
         let route_trace_root = read_bytes(data, &mut offset, 32);
         let flags = read_u64(data, &mut offset);
 
-        let mut signature = [0u8; 64];
-        signature.copy_from_slice(&data[SIGNING_LEN..WIRE_LEN]);
+        let mut signature = [0u8; SIGNATURE_LEN];
+        signature.copy_from_slice(&data[SIGNING_LEN..ENVELOPE_WIRE_LEN]);
 
         Ok(Self {
             version,

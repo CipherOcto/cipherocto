@@ -71,6 +71,13 @@ pub struct PendingRequests {
 struct PendingEntry {
     tx: tokio::sync::oneshot::Sender<ForwardOutcome>,
     origin_node: RouterNodeId,
+    /// Monotonic second at which the entry was registered.
+    ///
+    /// Without this an entry that no timeout path removes can never be
+    /// swept at all, which is what made the registry leak: `route()`
+    /// cancelled only on the send-failure path, and the registry had no
+    /// notion of how long an entry had been waiting.
+    registered_at: u64,
 }
 
 impl Default for PendingRequests {
@@ -92,10 +99,61 @@ impl PendingRequests {
         tx: tokio::sync::oneshot::Sender<ForwardOutcome>,
         origin_node: RouterNodeId,
     ) {
-        self.inner
-            .lock()
-            .unwrap()
-            .insert(request_id, PendingEntry { tx, origin_node });
+        self.insert_at(request_id, tx, origin_node, super::gossip::monotonic_now());
+    }
+
+    /// Register a pending entry with an explicit registration second.
+    ///
+    /// `now_secs` is injected so the sweep is testable without sleeping,
+    /// the same shape `QuotaRouterNode::try_admit_relay_forward` uses.
+    pub fn insert_at(
+        &self,
+        request_id: [u8; 32],
+        tx: tokio::sync::oneshot::Sender<ForwardOutcome>,
+        origin_node: RouterNodeId,
+        now_secs: u64,
+    ) {
+        self.inner.lock().unwrap().insert(
+            request_id,
+            PendingEntry {
+                tx,
+                origin_node,
+                registered_at: now_secs,
+            },
+        );
+    }
+
+    /// How many entries are waiting.
+    pub fn len(&self) -> usize {
+        self.inner.lock().unwrap().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Drop every entry older than `max_age_secs` and wake its waiter with
+    /// [`ForwardOutcome::Timeout`]. Returns how many were dropped.
+    ///
+    /// This is the backstop for an entry no exit path removed — a `route()`
+    /// future dropped by its caller, for instance. It is not a substitute
+    /// for removing the entry on the timeout path itself; `route()` does
+    /// both.
+    pub fn evict_expired(&self, now_secs: u64, max_age_secs: u64) -> usize {
+        let mut inner = self.inner.lock().unwrap();
+        let expired: Vec<[u8; 32]> = inner
+            .iter()
+            .filter(|(_, entry)| now_secs.saturating_sub(entry.registered_at) > max_age_secs)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut dropped = 0;
+        for id in expired {
+            if let Some(entry) = inner.remove(&id) {
+                let _ = entry.tx.send(ForwardOutcome::Timeout);
+                dropped += 1;
+            }
+        }
+        dropped
     }
 
     pub fn origin(&self, request_id: [u8; 32]) -> Option<RouterNodeId> {
@@ -267,6 +325,51 @@ mod tests {
         assert_eq!(pending.origin(id_a), Some(origin_a));
         assert_eq!(pending.origin(id_b), Some(origin_b));
         assert_eq!(pending.origin([99u8; 32]), None);
+    }
+
+    /// AC3 — a sweep exists, and it wakes the waiter rather than dropping it.
+    #[tokio::test]
+    async fn evict_expired_removes_an_old_entry_and_wakes_its_waiter() {
+        let pending = PendingRequests::new();
+        let stale_id = [1u8; 32];
+        let fresh_id = [2u8; 32];
+        let (stale_tx, stale_rx) = tokio::sync::oneshot::channel();
+        let (fresh_tx, _fresh_rx) = tokio::sync::oneshot::channel();
+        pending.insert_at(stale_id, stale_tx, RouterNodeId([3u8; 32]), 100);
+        pending.insert_at(fresh_id, fresh_tx, RouterNodeId([4u8; 32]), 190);
+
+        assert_eq!(pending.len(), 2);
+        let dropped = pending.evict_expired(200, 30);
+
+        assert_eq!(dropped, 1);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.origin(stale_id), None);
+        assert!(pending.origin(fresh_id).is_some());
+        assert!(matches!(stale_rx.await.unwrap(), ForwardOutcome::Timeout));
+    }
+
+    /// AC3 — an entry inside the window is left alone.
+    #[tokio::test]
+    async fn evict_expired_leaves_an_entry_inside_the_window() {
+        let pending = PendingRequests::new();
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        pending.insert_at([7u8; 32], tx, RouterNodeId([8u8; 32]), 100);
+
+        assert_eq!(pending.evict_expired(120, 30), 0);
+        assert_eq!(pending.len(), 1);
+    }
+
+    /// AC3 — a route that timed out and cancelled leaves no entry behind.
+    #[tokio::test]
+    async fn a_cancelled_entry_leaves_nothing_for_the_sweep() {
+        let pending = PendingRequests::new();
+        let id = [5u8; 32];
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        pending.insert(id, tx, RouterNodeId([6u8; 32]));
+        pending.cancel(id);
+
+        assert_eq!(pending.len(), 0);
+        assert_eq!(pending.evict_expired(u64::MAX, 0), 0);
     }
 
     #[test]

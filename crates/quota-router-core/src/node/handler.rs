@@ -467,6 +467,17 @@ impl QuotaRouterHandler {
                 announce.version
             )));
         }
+        // The announce's own timestamp decides how long it may be cached, so
+        // it is checked against this node's clock before it is cached at all:
+        // an announce stamped far in the future would otherwise never expire,
+        // and a captured one would keep re-inserting a withdrawn peer.
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        if !super::announce_is_fresh(announce.timestamp_ms, now_ms) {
+            return Err(TransportError::AdapterFailure(format!(
+                "router announce timestamp {} is outside the freshness window",
+                announce.timestamp_ms
+            )));
+        }
         let node = self.upgrade_node()?;
         // The router extension carries the provider inventory. A node that
         // serves no router kinds (a wallet, a resolver) carries no router
@@ -901,7 +912,7 @@ mod tests {
             crate::node::provider::NetworkId([2u8; 32]),
         )
         .supported_models(vec![])
-        .timestamp_ms(100)
+        .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
         .build(&key);
         let payload = announce_envelope(&node, &announce);
         let r = node.receive(&payload, &ctx).await;
@@ -915,6 +926,194 @@ mod tests {
         assert!(
             kinds.contains(&octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP),
             "the announced served kinds must be cached, got {kinds:?}"
+        );
+    }
+
+    /// AC2 — an announce stamped outside the freshness window is refused
+    /// before it is cached, so a captured announce cannot keep re-inserting
+    /// a withdrawn peer.
+    #[tokio::test]
+    async fn handle_router_announce_outside_the_freshness_window_rejects() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let key = network_key_for(&node);
+        let stale = super::super::announce::RouterAnnounceBuilder::new(
+            RouterNodeId([6u8; 32]),
+            crate::node::provider::NetworkId([2u8; 32]),
+        )
+        .timestamp_ms(100)
+        .build(&key);
+        let payload = announce_envelope(&node, &stale);
+        assert!(
+            node.receive(&payload, &ctx).await.is_err(),
+            "an announce older than the TTL must be refused"
+        );
+
+        let ahead = super::super::announce::RouterAnnounceBuilder::new(
+            RouterNodeId([6u8; 32]),
+            crate::node::provider::NetworkId([2u8; 32]),
+        )
+        .timestamp_ms(u64::MAX)
+        .build(&key);
+        let payload = announce_envelope(&node, &ahead);
+        assert!(
+            node.receive(&payload, &ctx).await.is_err(),
+            "an announce stamped at the maximum must be refused"
+        );
+
+        assert!(
+            node.peer_cache.lock().unwrap().direct_ids().is_empty(),
+            "a refused announce must cache nothing"
+        );
+    }
+
+    /// AC4 — a route that times out leaves no pending entry.
+    ///
+    /// The sender accepts the forward and never answers, so `route()` takes
+    /// the timeout branch. Before the fix that branch left the entry and its
+    /// oneshot sender in the map for the life of the process.
+    #[tokio::test]
+    async fn a_timed_out_route_leaves_no_pending_entry() {
+        use crate::node::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
+        use std::time::Duration;
+
+        let sender = capturing_sender();
+        let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
+            sender.clone() as Arc<dyn octo_transport::sender::NetworkSender>,
+        ]));
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .policy(RoutingPolicy::Balanced)
+            .forwarding(ForwardingConfig {
+                max_ttl: 3,
+                max_concurrent_forwards: 4,
+                forward_timeout: Duration::from_millis(10),
+                max_payload_bytes: 1 << 20,
+            })
+            .transport(transport)
+            .build()
+            .unwrap();
+
+        // A peer serving a model the local provider does not, so the only
+        // destination is remote.
+        let peer = RouterNodeId([5u8; 32]);
+        node.peer_cache.lock().unwrap().add_direct(peer, vec![]);
+        node.gossip_cache.lock().unwrap().merge(
+            peer,
+            vec![ProviderCapacity {
+                provider_id: ProviderId([7u8; 32]),
+                provider_name: "anthropic".into(),
+                router_node_id: peer,
+                models: vec!["claude-3".into()],
+                requests_remaining: 10,
+                pricing: vec![ModelPricing {
+                    model: "claude-3".into(),
+                    price_per_1k_tokens: 3,
+                }],
+                status: ProviderHealth::Healthy,
+                latency_ms: 200,
+                success_rate_bps: 9500,
+                last_updated: 0,
+            }],
+        );
+
+        let context = RequestContext {
+            model: "claude-3".into(),
+            preferred_provider: None,
+            model_group: None,
+            input_tokens: None,
+            max_output_tokens: None,
+            tags: None,
+            max_price_per_1k_tokens: None,
+            max_latency_ms: None,
+            policy_override: None,
+            consumer_id: [0u8; 32],
+            priority: 0,
+            deadline: None,
+        };
+
+        let err = node.route(&context, b"payload").await.unwrap_err();
+        assert!(
+            matches!(err, crate::node::RouterNodeError::ForwardTimeout),
+            "expected the timeout branch, got {err:?}"
+        );
+        assert_eq!(
+            node.pending.len(),
+            0,
+            "the timeout branch must leave no pending entry"
+        );
+    }
+
+    /// AC3 — the sweep runs on the `route()` path, so an entry whose
+    /// `route()` future was dropped by its caller cannot occupy the registry
+    /// for ever.
+    #[tokio::test]
+    async fn route_sweeps_a_pending_entry_no_exit_path_removed() {
+        use std::time::Duration;
+
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .policy(RoutingPolicy::Balanced)
+            .forwarding(ForwardingConfig {
+                max_ttl: 3,
+                max_concurrent_forwards: 4,
+                // Zero whole seconds, so the sweep's window is "registered
+                // in an earlier second".
+                forward_timeout: Duration::from_millis(10),
+                max_payload_bytes: 1 << 20,
+            })
+            .build()
+            .unwrap();
+
+        // `monotonic_now` counts whole seconds since process start; waiting
+        // past the first second makes the registered-at-zero entry old
+        // enough to sweep whatever the process start time was.
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        node.pending
+            .insert_at([9u8; 32], tx, RouterNodeId([1u8; 32]), 0);
+        assert_eq!(node.pending.len(), 1);
+
+        let context = RequestContext {
+            model: "gpt-4o".into(),
+            preferred_provider: None,
+            model_group: None,
+            input_tokens: None,
+            max_output_tokens: None,
+            tags: None,
+            max_price_per_1k_tokens: None,
+            max_latency_ms: None,
+            policy_override: None,
+            consumer_id: [0u8; 32],
+            priority: 0,
+            deadline: None,
+        };
+        let result = node.route(&context, b"test").await;
+        assert!(
+            result.is_ok(),
+            "the local route must succeed, got {result:?}"
+        );
+
+        assert_eq!(
+            node.pending.len(),
+            0,
+            "route() must sweep an entry no exit path removed"
         );
     }
 

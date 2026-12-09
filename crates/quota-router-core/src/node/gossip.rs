@@ -24,6 +24,12 @@ struct GossipCacheInner {
 /// from the gossip cache. Default: 30s (3 × default gossip_interval).
 const STALENESS_THRESHOLD: u64 = 30;
 
+/// The most senders the cache holds.
+///
+/// `snapshot` only ever **filtered** by staleness, so the map grew with
+/// every attacker-chosen `sender_id` and nothing ever removed an entry.
+pub const MAX_GOSSIP_ENTRIES: usize = 128;
+
 impl Default for GossipCache {
     fn default() -> Self {
         Self::new()
@@ -41,10 +47,57 @@ impl GossipCache {
     }
 
     pub fn merge(&self, sender_id: RouterNodeId, capacities: Vec<ProviderCapacity>) {
-        let now = monotonic_now();
+        self.merge_at(sender_id, capacities, monotonic_now());
+    }
+
+    /// Merge with an explicit clock second, so the prune and the cap are
+    /// testable without sleeping.
+    pub fn merge_at(
+        &self,
+        sender_id: RouterNodeId,
+        capacities: Vec<ProviderCapacity>,
+        now_secs: u64,
+    ) {
         let mut inner = self.inner.write().unwrap();
         inner.entries.insert(sender_id, capacities);
-        inner.last_updated.insert(sender_id, now);
+        inner.last_updated.insert(sender_id, now_secs);
+
+        // Prune first: an entry nobody reads any more must not count
+        // against the cap, or a quiet cache would refuse fresh senders.
+        let stale: Vec<RouterNodeId> = inner
+            .last_updated
+            .iter()
+            .filter(|(_, t)| now_secs.saturating_sub(**t) > STALENESS_THRESHOLD)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in stale {
+            inner.entries.remove(&id);
+            inner.last_updated.remove(&id);
+        }
+
+        // Then cap: oldest-first eviction, the same policy `PeerCache::try_add`
+        // uses for its discovered peers.
+        while inner.entries.len() > MAX_GOSSIP_ENTRIES {
+            let Some(oldest) = inner
+                .last_updated
+                .iter()
+                .min_by_key(|(_, t)| **t)
+                .map(|(id, _)| *id)
+            else {
+                break;
+            };
+            inner.entries.remove(&oldest);
+            inner.last_updated.remove(&oldest);
+        }
+    }
+
+    /// How many senders the cache holds, stale or not.
+    pub fn len(&self) -> usize {
+        self.inner.read().unwrap().entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     pub fn snapshot(&self) -> Vec<(RouterNodeId, Vec<ProviderCapacity>)> {
@@ -178,5 +231,56 @@ mod tests {
         assert!(names.contains(&"openai"));
         assert!(names.contains(&"anthropic"));
         assert!(names.contains(&"google"));
+    }
+
+    /// AC7 — a stale entry is removed, not merely filtered out of `snapshot`.
+    #[test]
+    fn merge_prunes_entries_past_the_staleness_threshold() {
+        let cache = GossipCache::new();
+        let old = RouterNodeId([1u8; 32]);
+        let new = RouterNodeId([2u8; 32]);
+        cache.merge_at(old, vec![], 100);
+        assert_eq!(cache.len(), 1);
+
+        // Well past STALENESS_THRESHOLD (30s).
+        cache.merge_at(new, vec![], 200);
+
+        assert_eq!(cache.len(), 1, "the stale entry must be removed, not kept");
+        let snap = cache.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].0, new);
+    }
+
+    /// AC7 — attacker-chosen sender ids cannot grow the cache past the cap.
+    #[test]
+    fn merge_caps_the_entry_count_under_attacker_chosen_sender_ids() {
+        let cache = GossipCache::new();
+        for i in 0..(MAX_GOSSIP_ENTRIES as u64 + 200) {
+            let mut id = [0u8; 32];
+            id[..8].copy_from_slice(&i.to_le_bytes());
+            cache.merge_at(RouterNodeId(id), vec![], 1_000);
+        }
+
+        assert_eq!(cache.len(), MAX_GOSSIP_ENTRIES);
+    }
+
+    /// AC7 — the cap evicts oldest-first, so the newest senders survive.
+    #[test]
+    fn merge_evicts_the_oldest_sender_at_the_cap() {
+        let cache = GossipCache::new();
+        let oldest = RouterNodeId([1u8; 32]);
+        cache.merge_at(oldest, vec![], 1_000);
+        for i in 0..(MAX_GOSSIP_ENTRIES as u64) {
+            let mut id = [0u8; 32];
+            id[..8].copy_from_slice(&(i + 2).to_le_bytes());
+            cache.merge_at(RouterNodeId(id), vec![], 1_000);
+        }
+
+        assert_eq!(cache.len(), MAX_GOSSIP_ENTRIES);
+        let snap = cache.snapshot();
+        assert!(
+            !snap.iter().any(|(id, _)| *id == oldest),
+            "the oldest sender must be the one evicted"
+        );
     }
 }

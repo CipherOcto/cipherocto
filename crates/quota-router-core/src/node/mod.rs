@@ -63,6 +63,29 @@ pub const ANNOUNCE_TTL_SECS: u64 = 60;
 /// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours.
 pub const ANNOUNCE_CACHE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
+/// How far ahead of this node's clock an announce's `timestamp_ms` may be
+/// and still be admitted.
+///
+/// Without a ceiling on the future, an announce stamped at the maximum
+/// never expires: its expiry is `timestamp_ms + TTL`, so a withdrawn peer
+/// can be re-inserted for ever by replaying a captured announce.
+pub const ANNOUNCE_MAX_SKEW_MS: u64 = 5 * 60 * 1000;
+
+/// Whether an announce's own `timestamp_ms` is inside the window this node
+/// will cache: not older than [`ANNOUNCE_CACHE_TTL_MS`] and not further
+/// ahead than [`ANNOUNCE_MAX_SKEW_MS`].
+///
+/// `now_ms` is the **local** clock. The announce is HMAC'd with a
+/// network-wide key and its `node_id` is self-asserted, so this is a
+/// freshness window and not an authentication check — it bounds how long a
+/// captured announce stays usable, and nothing more.
+#[must_use]
+pub fn announce_is_fresh(timestamp_ms: u64, now_ms: u64) -> bool {
+    let not_from_the_future = timestamp_ms <= now_ms.saturating_add(ANNOUNCE_MAX_SKEW_MS);
+    let not_too_old = now_ms.saturating_sub(timestamp_ms) <= ANNOUNCE_CACHE_TTL_MS;
+    not_from_the_future && not_too_old
+}
+
 /// Wrap a serializable payload in a DOT envelope with the given
 /// discriminator byte. Wire format: `[discriminator: u8][body: bincode(payload)]`.
 ///
@@ -252,6 +275,13 @@ impl PeerCache {
     }
 
     pub fn add_direct(&mut self, node_id: RouterNodeId, _capacities: Vec<ProviderCapacity>) {
+        // A new peer may not grow the map past its bound. An announce-derived
+        // entry is displaced for it; a configured peer is never displaced, so
+        // a full cache of operator-configured peers refuses the new entry
+        // instead.
+        if !self.direct.contains_key(&node_id) && !self.make_room_for_announce() {
+            return;
+        }
         // Preserve any announce-derived state (served payload kinds,
         // announcement freshness) already recorded for this peer: a
         // direct-peer upgrade must not wipe the role declaration.
@@ -269,13 +299,29 @@ impl PeerCache {
     /// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours. An
     /// entry older than that is dropped rather than kept, so a node that
     /// has gone away stops being advertised.
+    ///
+    /// **The expiry is measured against this node's clock, never against
+    /// the announce's own `timestamp_ms`.** The purge used to run with the
+    /// announced timestamp as its `now`, so one announce carrying a
+    /// timestamp at the maximum purged every announce-derived peer this
+    /// node held: the sender chose which peers this node forgot. TV5's
+    /// rule — drop an announce whose `timestamp_ms` is more than 24 hours
+    /// old — is unchanged; what changed is the clock the comparison runs
+    /// against.
     pub fn add_announced(
         &mut self,
         node_id: RouterNodeId,
         served_payload_kinds: &[octo_protocol::payload_kind::PayloadKindId],
         timestamp_ms: u64,
     ) {
-        self.expire_stale_announcements(timestamp_ms);
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        self.expire_stale_announcements(now_ms);
+        if !self.direct.contains_key(&node_id) && !self.make_room_for_announce() {
+            // The cache is full of peers this node cannot displace. The
+            // announce is dropped rather than grown into: a cap that only
+            // applies to some insert paths is not a cap.
+            return;
+        }
         let entry = self
             .direct
             .entry(node_id)
@@ -284,6 +330,40 @@ impl PeerCache {
         entry.announced_at_ms = timestamp_ms;
         entry.announce_expires_at_ms = timestamp_ms.saturating_add(ANNOUNCE_CACHE_TTL_MS);
         entry.last_seen = monotonic_now();
+    }
+
+    /// Make room for one new announce-derived peer, or report that none can
+    /// be made.
+    ///
+    /// A **configured** peer is never displaced: the victim is the oldest
+    /// announce-derived entry, and only when there is none does a discovered
+    /// entry go. The trade is stated rather than hidden — a sender that can
+    /// forge announces can still displace announce-derived peers, which is
+    /// what the sibling authentication missions own; what this bounds is the
+    /// size of the map.
+    fn make_room_for_announce(&mut self) -> bool {
+        if self.total() < self.max_peers {
+            return true;
+        }
+        let victim = self
+            .direct
+            .iter()
+            .filter(|(_, info)| info.announce_expires_at_ms != 0)
+            .min_by_key(|(_, info)| (info.announced_at_ms, info.last_seen))
+            .map(|(id, _)| *id)
+            .or_else(|| {
+                self.discovered
+                    .iter()
+                    .min_by_key(|(_, info)| info.last_seen)
+                    .map(|(id, _)| *id)
+            });
+        match victim {
+            Some(id) => {
+                self.remove(id);
+                true
+            }
+            None => false,
+        }
     }
 
     /// The node id whose canonical DID is `domain` (RFC-0872 §Algorithms A4).
@@ -719,6 +799,15 @@ impl QuotaRouterNode {
         payload: &[u8],
     ) -> Result<Vec<u8>, RouterNodeError> {
         let started = std::time::Instant::now();
+        // Sweep first, on every path: an entry whose `route()` future was
+        // dropped by its caller is removed by no exit path, so without a
+        // sweep here it would occupy the registry for the life of the
+        // process. The window is the same `forward_timeout` the remote
+        // branch waits for.
+        self.pending.evict_expired(
+            monotonic_now(),
+            self.config.forwarding.forward_timeout.as_secs(),
+        );
         if !self
             .rate_limiter
             .lock()
@@ -850,6 +939,12 @@ impl QuotaRouterNode {
                 }
                 let outcome =
                     tokio::time::timeout(self.config.forwarding.forward_timeout, rx).await;
+                // Every exit path releases the entry. `complete` and `reject`
+                // already removed theirs, so this is a no-op on the two
+                // resolved branches; the timeout branch is the one that used
+                // to leave the entry — and its oneshot sender — in the map
+                // for the life of the process.
+                self.pending.cancel(request_id);
                 if let Some(m) = &self.metrics {
                     m.active_forwards.dec();
                 }
@@ -1420,7 +1515,11 @@ mod tests {
         // id, and the canonical DID of a cached peer is derived locally.
         let mut cache = PeerCache::new();
         let node_id = RouterNodeId([0x42; 32]);
-        cache.add_announced(node_id, &[], 1_700_000_000_000);
+        // A current timestamp: an announce more than 24 hours old is dropped
+        // against this node's clock, which is TV5's rule. The fixed
+        // 2023 stamp this test used to pass only survived because the purge
+        // ran against the announce's own timestamp.
+        cache.add_announced(node_id, &[], octo_time::wall::SystemClock.unix_millis());
 
         let domain = octo_protocol::node::canonical_did_from_key(node_id.as_bytes());
         assert_eq!(cache.node_id_for_domain(&domain), Some(node_id));
@@ -1429,6 +1528,96 @@ mod tests {
         // A domain that names no cached peer resolves to nothing.
         let unknown = octo_protocol::node::canonical_did_from_key(&[0x43; 32]);
         assert_eq!(cache.node_id_for_domain(&unknown), None);
+    }
+
+    /// AC1 — an announce carrying a maximal timestamp evicts no peer.
+    #[test]
+    fn an_announce_with_a_maximal_timestamp_evicts_no_peer() {
+        let mut cache = PeerCache::new();
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        let a = RouterNodeId([1u8; 32]);
+        let b = RouterNodeId([2u8; 32]);
+        cache.add_announced(a, &[], now_ms);
+        cache.add_announced(b, &[], now_ms);
+        assert_eq!(cache.total(), 2);
+
+        // The sender chooses this value; it must not become this node's
+        // clock for the purge.
+        cache.add_announced(RouterNodeId([3u8; 32]), &[], u64::MAX);
+
+        let ids = cache.direct_ids();
+        assert!(
+            ids.contains(&a),
+            "peer a was evicted by a sender-chosen clock"
+        );
+        assert!(
+            ids.contains(&b),
+            "peer b was evicted by a sender-chosen clock"
+        );
+    }
+
+    /// AC1 — an announce older than the TTL is dropped against the local
+    /// clock, which is TV5's rule and now has the local clock behind it.
+    ///
+    /// The purge runs *before* an insert, so an already-expired announce is
+    /// dropped by the next announce this node processes rather than at the
+    /// moment it arrives.
+    #[test]
+    fn an_announce_older_than_the_ttl_is_dropped() {
+        let mut cache = PeerCache::new();
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        let old = RouterNodeId([7u8; 32]);
+        cache.add_announced(old, &[], now_ms.saturating_sub(ANNOUNCE_CACHE_TTL_MS + 1));
+        cache.add_announced(RouterNodeId([8u8; 32]), &[], now_ms);
+
+        assert!(!cache.direct_ids().contains(&old));
+        assert!(cache.direct_ids().contains(&RouterNodeId([8u8; 32])));
+    }
+
+    /// AC2 — the freshness window, both halves.
+    #[test]
+    fn announce_is_fresh_bounds_both_directions() {
+        let now_ms = 1_000_000_000_000u64;
+        assert!(announce_is_fresh(now_ms, now_ms));
+        assert!(announce_is_fresh(now_ms - ANNOUNCE_CACHE_TTL_MS, now_ms));
+        assert!(!announce_is_fresh(
+            now_ms - ANNOUNCE_CACHE_TTL_MS - 1,
+            now_ms
+        ));
+        assert!(announce_is_fresh(now_ms + ANNOUNCE_MAX_SKEW_MS, now_ms));
+        assert!(!announce_is_fresh(
+            now_ms + ANNOUNCE_MAX_SKEW_MS + 1,
+            now_ms
+        ));
+        assert!(!announce_is_fresh(u64::MAX, now_ms));
+    }
+
+    /// A fifth instance of the same shape, found while fixing AC1: the
+    /// announce path grew the cache past its own `max_peers`.
+    #[test]
+    fn the_announce_path_honours_the_cache_bound() {
+        let mut cache = PeerCache::with_max_peers(3);
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        for i in 0..10u8 {
+            cache.add_announced(RouterNodeId([i; 32]), &[], now_ms);
+        }
+
+        assert_eq!(cache.total(), 3);
+    }
+
+    /// A configured peer is never displaced by an announce.
+    #[test]
+    fn a_configured_peer_survives_an_announce_flood() {
+        let mut cache = PeerCache::with_max_peers(2);
+        let configured = RouterNodeId([9u8; 32]);
+        cache.add_direct(configured, vec![]);
+        let now_ms = octo_time::wall::SystemClock.unix_millis();
+        for i in 0..10u8 {
+            cache.add_announced(RouterNodeId([i; 32]), &[], now_ms);
+        }
+
+        assert!(cache.direct_ids().contains(&configured));
+        assert_eq!(cache.total(), 2);
     }
 
     #[test]

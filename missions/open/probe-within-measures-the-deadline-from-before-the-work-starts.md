@@ -159,3 +159,28 @@ is a behaviour change to a live endpoint rather than to the RFC-0977/0978
 programme this was found under, and it deserves its own change with its own
 tests rather than being folded into an unrelated commit. It is filed now so the
 next red Coverage run is understood rather than rerun.
+
+### What has landed (2026-12-09)
+
+Scope items 1 through 5 are implemented. The budget is measured from the
+work's own start rather than from the spawn, so a probe that sat in the
+blocking pool's queue past its budget is waited out and reports the work's
+answer, and a probe that ran past its budget reports a dependency timeout.
+The wait for a thread is bounded separately and its expiry reports the queue
+bound that expired, so a saturated pool and a slow dependency no longer share
+a message. `ProvidersDependencyChecker`, which had the same shape with no
+start recording at all, now shares the contract.
+
+The load-independence claim on
+`stoolap_check_fails_on_the_open_and_not_on_the_timeout` is now true rather
+than false, and the sibling `#[ignore]` reason changes from environmental
+flake to the real remaining dependency, the cost of a fork `Database::open`.
+
+The gate was checked in the failing direction by measuring the budget from
+the spawn again, which reproduces this mission's defect exactly: a probe
+queued past its budget reports `queued probe timeout (50ms)` instead of the
+work's answer.
+
+§Why this is filed rather than attempted asked for its own change with its own
+tests rather than being folded into an unrelated commit, which a dedicated
+commit satisfies. The mission's status is unchanged; this records the work.

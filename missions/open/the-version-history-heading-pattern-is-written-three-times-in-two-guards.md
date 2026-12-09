@@ -89,3 +89,25 @@ prevent it.
 The fix and this mission were found in the same session. Fixing the shape
 without recording the duplication would leave the cost exactly where it was,
 with the added confidence that the shape had been checked.
+
+### The third copy (2026-12-09)
+
+The alternation is now defined once in `scripts/vh_heading_pattern.sh` and
+sourced by every guard that needs it, with the comment naming the four shapes
+living beside the definition. Each guard fails closed if the fragment is
+missing.
+
+A third guard was found carrying a copy the mission's table does not name:
+`lint_plan_yaml_vh_sync.sh` held a narrower alternation, recognising the
+numbered shape only and neither section-sign arm. It now sources the shared
+definition. Its finding set is unchanged on the observed corpus, which holds
+three plans and no Version History of any shape, so the widening is inert
+today.
+
+Two copies remain outside this change and are not covered by the criterion.
+`scripts/validate_cites.sh` carries a fourth, and is user-initiated only, so a
+change there could not be verified and was not made. `lint-version-history-order.py`
+carries a Python copy that cannot source a shell fragment; unifying it needs a
+generated or parsed definition, which is a larger design change than this
+criterion asks for. A future divergence between the shell definition and the
+Python one would still be silent.

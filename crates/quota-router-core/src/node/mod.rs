@@ -1714,10 +1714,7 @@ mod tests {
             .broadcast_announce()
             .await
             .expect("the announce envelope still builds");
-        assert_eq!(
-            announced, 0,
-            "the same must hold for an announce"
-        );
+        assert_eq!(announced, 0, "the same must hold for an announce");
     }
 
     #[tokio::test]

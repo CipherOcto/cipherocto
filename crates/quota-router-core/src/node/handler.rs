@@ -572,11 +572,7 @@ mod tests {
 
     #[async_trait]
     impl octo_transport::sender::NetworkSender for CapturingSender {
-        async fn send(
-            &self,
-            payload: &[u8],
-            _ctx: &SendContext,
-        ) -> Result<(), TransportError> {
+        async fn send(&self, payload: &[u8], _ctx: &SendContext) -> Result<(), TransportError> {
             self.sent.lock().unwrap().push(payload.to_vec());
             Ok(())
         }

@@ -4,33 +4,39 @@
 
 ## Status
 
-Open — partially resolved. A ruling and a substrate have landed; two adapters
-still transmit nothing.
+Open — all four adapters now transmit. What remains is polling.
 
 **Ruling received.** §8.5 says the gateway fragments, but `PlatformAdapter` has
 no fragment ingress, so that is impossible. The ruling is that the constrained
 carriers get a **dedicated shared substrate that adapters build on**, in the
 same way most adapters build on UDP or TCP — adapter-internal fragmentation,
-implemented once rather than per adapter. `octo-network`'s new
-`dot::fragment_frame` is that substrate: §9.1 field-order serialization, the
-§8.6 `DOT/F/{base64}` frame, and chunk sizing from a budget expressed in
-encoded frame characters. It is reachable by all twenty-five adapters with no
-new dependency edge, because they already depend on `octo-network`.
+implemented once rather than per adapter. `octo-network`'s `dot::fragment_frame`
+is that substrate, and RFC-0850 §9.5 now specifies its wire layout and frame
+budget normatively.
 
-| Adapter     | Ceiling   | State                                       |
-| ----------- | --------- | ------------------------------------------- |
-| `bluetooth` | 244 B     | **adopted** — frames, queues, reassembles   |
-| `lora`      | 256 B     | **adopted** — frames, writes lines          |
-| `twitter`   | 280 ch    | **still transmits nothing**                 |
-| `bluesky`   | 300 ch    | **still transmits nothing**                 |
+**Second ruling received — what a fragmented envelope looks like on a public
+platform.** Fragments are posted as **ordinary independent posts**. No
+reply-chaining, no thread structure, and only a DOT-aware receiver reassembles
+them. The platform's social surface is unchanged and no thread semantics are
+invented. Reassembly does not depend on the platform preserving ordering or
+structure, because §9's frames are self-describing and carry their own index,
+total and hash.
 
-Twitter and Bluesky are **not** half-adopted on purpose. Their send paths post
-to a live platform, so fragmenting the send without reassembling the receive
-would be a regression: a receiver would get frames that `canonicalize` cannot
-parse, which is worse than the single over-limit post they send today. Those
-two need send and receive adopted together, and that adoption raises a
-product question this mission should not answer alone — a single DOT envelope
-becomes a thread of two or more posts.
+**Third ruling — send and receive together.** Both halves landed in the same
+change, which is what makes the fragment mode safe: a receiver never sees a
+frame `canonicalize` cannot parse.
+
+| Adapter     | Ceiling | Send | Receive | Round-trip test |
+| ----------- | ------- | ---- | ------- | --------------- |
+| `bluetooth` | 244 B   | yes  | n/a — queues frames | yes |
+| `lora`      | 256 B   | yes  | n/a — writes lines  | yes |
+| `twitter`   | 280 ch  | yes  | yes                 | yes |
+| `bluesky`   | 300 ch  | yes  | yes                 | yes |
+
+**What is still open is polling.** `receive_messages` on Twitter and Bluesky
+still returns `Ok(vec![])` with its original TODO — the reassembly seam exists
+and is tested, but nothing feeds it until the platform timelines are polled.
+That is why this mission is still open rather than closed.
 
 ## RFC
 
@@ -280,15 +286,24 @@ at all.
       index, total or hash and could be neither reassembled nor verified. Its
       four tests asserted that `chunks()` round-trips, which is a property of
       `chunks()` and not of a fragment format.
-- [ ] **Twitter and Bluesky adopt the substrate on send and receive
-      together.** Fragmenting the send alone would leave receivers unable to
-      parse what arrives.
-- [ ] A product decision on what a fragmented envelope means on a public
-      platform: one DOT envelope becomes a thread of two or more posts.
-      Neither carrier has a §8.5 row, so nothing normative says what the
-      platform should show. This is not a transport decision.
+- [x] **Twitter and Bluesky adopt the substrate on send and receive
+      together.** Both halves landed. Each fragment is posted as an ordinary
+      independent post; `reassemble_received` collapses completed sets into a
+      `DOT/1/` message, so `canonicalize` needs no change and never sees a
+      frame it cannot parse.
+- [x] The product question is answered: fragments are **ordinary independent
+      posts**, with no reply-chaining and no thread structure. Only DOT-aware
+      receivers reassemble them, so the social surface is unchanged.
+- [x] A test proves the round trip for each of the four adapters — every frame
+      fits the carrier's ceiling, and the frames reassemble to the original
+      envelope.
+- [ ] **Twitter and Bluesky `receive_messages` poll their timelines.** Both
+      still return `Ok(vec![])` behind their original TODOs, so the reassembly
+      seam is tested but never fed by traffic. This is the remaining reason
+      the mission is open.
 - [ ] LoRa gains a `send_message` test. An adapter whose send path has no test
-      cannot be said to work.
+      cannot be said to work. Its framing is covered, but the serial write is
+      not.
 
 ## Must Not Happen
 

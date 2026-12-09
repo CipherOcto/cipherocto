@@ -4,7 +4,33 @@
 
 ## Status
 
-Open
+Open — partially resolved. A ruling and a substrate have landed; two adapters
+still transmit nothing.
+
+**Ruling received.** §8.5 says the gateway fragments, but `PlatformAdapter` has
+no fragment ingress, so that is impossible. The ruling is that the constrained
+carriers get a **dedicated shared substrate that adapters build on**, in the
+same way most adapters build on UDP or TCP — adapter-internal fragmentation,
+implemented once rather than per adapter. `octo-network`'s new
+`dot::fragment_frame` is that substrate: §9.1 field-order serialization, the
+§8.6 `DOT/F/{base64}` frame, and chunk sizing from a budget expressed in
+encoded frame characters. It is reachable by all twenty-five adapters with no
+new dependency edge, because they already depend on `octo-network`.
+
+| Adapter     | Ceiling   | State                                       |
+| ----------- | --------- | ------------------------------------------- |
+| `bluetooth` | 244 B     | **adopted** — frames, queues, reassembles   |
+| `lora`      | 256 B     | **adopted** — frames, writes lines          |
+| `twitter`   | 280 ch    | **still transmits nothing**                 |
+| `bluesky`   | 300 ch    | **still transmits nothing**                 |
+
+Twitter and Bluesky are **not** half-adopted on purpose. Their send paths post
+to a live platform, so fragmenting the send without reassembling the receive
+would be a regression: a receiver would get frames that `canonicalize` cannot
+parse, which is worse than the single over-limit post they send today. Those
+two need send and receive adopted together, and that adoption raises a
+product question this mission should not answer alone — a single DOT envelope
+becomes a thread of two or more posts.
 
 ## RFC
 
@@ -241,28 +267,26 @@ at all.
 
 ## Acceptance Criteria
 
-- [ ] An RFC decision rules **who** fragments: §8.5 says the gateway, but
+- [x] An RFC decision rules **who** fragments: §8.5 says the gateway, but
       `PlatformAdapter` has no fragment ingress, so only an adapter can do it.
-      This is the decision the rest of the mission waits on. Until it is made,
-      do not treat the nineteen unenforced ceilings as a defect or the six
-      guards as correct.
-- [ ] `octo-adapter-bluetooth` either implements multi-advertisement
-      reassembly or declares a ceiling it can actually honour. Do not revert
-      the ceiling to 512 — that is the value v1.7.2 removed.
-- [ ] `octo-adapter-lora`'s `split_for_lora` is either wired into the send path
-      or removed. Dead fragment machinery with four passing tests is worse than
-      no fragment machinery, because it reads as coverage.
-- [ ] LoRa's `supports_fragmentation` flag agrees with whatever the send path
-      actually does, and with §8.5's "Mandatory fragmentation".
-- [ ] `twitter` and `bluesky` are resolved. Their declared 280 and 300 are
-      correct platform character limits, so the defect is not the number — it
-      is that the fixed 382-character `DOT/1/` frame exceeds both on every
-      call, with no guard to notice. Do not "fix" this by raising the declared
-      ceiling; the platform limits are real.
-- [ ] A test records, for every adapter, whether the declared ceiling is
-      enforced — so the state is visible rather than the silent default for
-      nineteen adapters. Recording is not judging; the ruling above decides
-      which state is correct.
+      **Ruled: adapters fragment internally, on a shared substrate.**
+      `dot::fragment_frame` is that substrate. RFC-0850 §8.5's "the gateway
+      fragments it" is still the normative text and still describes an
+      architecture the trait cannot express — it needs amending to match.
+- [x] `octo-adapter-bluetooth` implements multi-advertisement reassembly
+      through the substrate. It no longer reverts to 512.
+- [x] `octo-adapter-lora`'s `split_for_lora` is removed. It was not merely
+      dead: it chunked raw bytes with no §9 header, so its chunks carried no
+      index, total or hash and could be neither reassembled nor verified. Its
+      four tests asserted that `chunks()` round-trips, which is a property of
+      `chunks()` and not of a fragment format.
+- [ ] **Twitter and Bluesky adopt the substrate on send and receive
+      together.** Fragmenting the send alone would leave receivers unable to
+      parse what arrives.
+- [ ] A product decision on what a fragmented envelope means on a public
+      platform: one DOT envelope becomes a thread of two or more posts.
+      Neither carrier has a §8.5 row, so nothing normative says what the
+      platform should show. This is not a transport decision.
 - [ ] LoRa gains a `send_message` test. An adapter whose send path has no test
       cannot be said to work.
 

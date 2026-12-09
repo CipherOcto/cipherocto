@@ -15,8 +15,12 @@
 //!
 //! ## Wire Format
 //!
-//! - **Send:** `DOT/1/<base64>\n` (base64 URL-safe, no padding, newline-delimited)
-//! - **Receive:** Parse DOT/1/ prefix from serial line
+//! - **Send:** `DOT/F/<base64>\n` per fragment (base64 URL-safe, no padding,
+//!   newline-delimited). A DOT envelope is a fixed 282 bytes, above LoRa's
+//!   256-byte ceiling, so every envelope is fragmented.
+//! - **Receive:** serial lines are passed through **undecoded**;
+//!   `receive_messages` reassembles fragment sets and then decodes the
+//!   resulting `DOT/1/` frame to envelope wire bytes.
 //! - **Max payload:** 256 bytes (LoRa typical max)
 //! - **Rate limit:** 1 message/second (LoRa duty cycle)
 
@@ -60,6 +64,14 @@ const MAX_PAYLOAD_BYTES: usize = 256;
 /// DOT/1/ prefix for envelope detection.
 const DOT_PREFIX: &str = "DOT/1/";
 
+/// Longest serial line retained before the buffer is dropped.
+///
+/// A LoRa frame is at most `MAX_PAYLOAD_BYTES` plus a terminator, so a line
+/// far longer than this is a peer that never terminates one. Without a bound,
+/// `line_buf` grows until a `\n` arrives — and when that arrives is the
+/// peer's decision, not this adapter's.
+const MAX_LINE_BYTES: usize = 4096;
+
 // ── Adapter ────────────────────────────────────────────────────────
 
 pub struct LoraAdapter {
@@ -70,6 +82,11 @@ pub struct LoraAdapter {
     tx: mpsc::Sender<RawPlatformMessage>,
     /// Whether the serial listener has been started.
     listener_started: Mutex<bool>,
+    /// Partial fragment sets awaiting their remaining frames.
+    ///
+    /// Bounded and keyed by set id: the id is attacker-controlled, so an
+    /// unbounded map keyed by it would be a memory-exhaustion vector.
+    reassembly: Mutex<fragment_frame::FrameReassemblyStore>,
 }
 
 impl LoraAdapter {
@@ -80,6 +97,7 @@ impl LoraAdapter {
             rx: Mutex::new(rx),
             tx,
             listener_started: Mutex::new(false),
+            reassembly: Mutex::new(fragment_frame::FrameReassemblyStore::new()),
         }
     }
 
@@ -143,6 +161,15 @@ impl LoraAdapter {
 
 // ── Serial Listener ────────────────────────────────────────────────
 
+/// Whether a trimmed serial line is a DOT frame this adapter accepts.
+///
+/// Extracted from the listener so the gate is testable without a serial
+/// device. Accepting only `DOT/1/` is what made LoRa drop every `DOT/F/`
+/// frame its own send path produces.
+fn accepts_line(trimmed: &str) -> bool {
+    trimmed.starts_with(DOT_PREFIX) || trimmed.starts_with(fragment_frame::FRAGMENT_FRAME_PREFIX)
+}
+
 /// Long-running serial listener task.
 /// Reads from the serial port line-by-line and forwards DOT-prefixed
 /// messages to the adapter channel.
@@ -177,19 +204,36 @@ async fn serial_listener(
 
                                 if let Ok(line) = std::str::from_utf8(&line_bytes) {
                                     let trimmed = line.trim();
-                                    if trimmed.starts_with(DOT_PREFIX) {
-                                        if let Ok(payload) = LoraAdapter::decode_message(trimmed) {
-                                            let mut metadata = BTreeMap::new();
-                                            metadata
-                                                .insert("serial_port".into(), serial_port.clone());
-                                            let _ = tx.try_send(RawPlatformMessage {
-                                                platform_id: format!("lora-{}", epoch_millis()),
-                                                payload,
-                                                metadata,
-                                            });
-                                        }
+                                    // Both forms are accepted and passed
+                                    // through UNDECODED. A `DOT/F/` line is one
+                                    // fragment, not an envelope: decoding it
+                                    // here is exactly what made fragments
+                                    // unreassemblable in octo-adapter-irc
+                                    // before 5f214d42d. Reassembly and
+                                    // `DOT/1/` decoding happen in
+                                    // `receive_messages`.
+                                    if accepts_line(trimmed) {
+                                        let mut metadata = BTreeMap::new();
+                                        metadata.insert("serial_port".into(), serial_port.clone());
+                                        let _ = tx.try_send(RawPlatformMessage {
+                                            platform_id: format!("lora-{}", epoch_millis()),
+                                            payload: trimmed.as_bytes().to_vec(),
+                                            metadata,
+                                        });
                                     }
                                 }
+                            }
+
+                            // Complete lines have been consumed. A buffer
+                            // still over the bound is a peer that has not
+                            // terminated a line, so the partial line is
+                            // dropped rather than grown without limit.
+                            if line_buf.len() > MAX_LINE_BYTES {
+                                eprintln!(
+                                    "LoRa line exceeded {MAX_LINE_BYTES} bytes without a \
+                                     terminator; dropping the partial line"
+                                );
+                                line_buf.clear();
                             }
                         }
                         Err(e) => {
@@ -273,11 +317,38 @@ impl PlatformAdapter for LoraAdapter {
     ) -> Result<Vec<RawPlatformMessage>, PlatformAdapterError> {
         self.ensure_listener_started().await?;
         let mut rx = self.rx.lock().await;
-        let mut messages = Vec::new();
+        let mut raw = Vec::new();
         while let Ok(msg) = rx.try_recv() {
-            messages.push(msg);
+            raw.push(msg);
         }
-        Ok(messages)
+        drop(rx);
+
+        // Collapse fragment sets into one `DOT/1/` message. Anything that is
+        // not a fragment — an already-complete `DOT/1/` line — passes through.
+        let mut store = self.reassembly.lock().await;
+        let reassembled = fragment_frame::reassemble_batch(&raw, &mut store, epoch_secs());
+        drop(store);
+
+        // `canonicalize` expects raw envelope wire bytes, so the `DOT/1/` text
+        // `reassemble_batch` emits is decoded here.
+        let mut out = Vec::with_capacity(reassembled.len());
+        for mut message in reassembled {
+            let decoded = match std::str::from_utf8(&message.payload) {
+                Ok(text) if text.trim().starts_with(DOT_PREFIX) => {
+                    Self::decode_message(text.trim()).ok()
+                }
+                _ => None,
+            };
+            // A line that is not `DOT/1/` text is either an incomplete
+            // fragment (already consumed by `reassemble_batch`) or serial
+            // noise the listener's prefix gate let through. Neither is handed
+            // to `canonicalize`, which would fail with a less specific error.
+            if let Some(bytes) = decoded {
+                message.payload = bytes;
+                out.push(message);
+            }
+        }
+        Ok(out)
     }
 
     fn canonicalize(
@@ -391,6 +462,11 @@ pub unsafe extern "C" fn destroy_adapter(adapter: *mut ()) {
 fn epoch_millis() -> u64 {
     // Wall-clock read delegated to the canonical clock.
     octo_time::wall::SystemClock.unix_millis()
+}
+
+/// Epoch seconds, the unit `FrameReassemblyStore` times partial sets in.
+fn epoch_secs() -> u64 {
+    epoch_millis() / 1000
 }
 
 // ── Tests ──────────────────────────────────────────────────────────
@@ -539,6 +615,144 @@ mod tests {
             let encoded = LoraAdapter::encode_envelope(&d);
             let decoded = LoraAdapter::decode_message(&encoded).unwrap();
             assert_eq!(decoded, d);
+        }
+    }
+
+    // ── Receive path ───────────────────────────────────────────────
+    //
+    // The defect these close: the listener accepted only `DOT/1/` lines, so
+    // every `DOT/F/` frame the send path produces was dropped on receive. The
+    // listener needs a serial device, so these drive `receive_messages` with
+    // exactly what the listener now pushes — raw line text, undecoded.
+
+    /// The listener's gate itself, which is where the defect was. Without
+    /// this test the receive-path tests below would still pass if the gate
+    /// were reverted, because they push into the channel directly.
+    #[test]
+    fn the_listener_accepts_both_frame_forms() {
+        assert!(accepts_line("DOT/1/AAAA"), "a whole message in one frame");
+        assert!(
+            accepts_line("DOT/F/AAAA"),
+            "a fragment — the form the send path emits"
+        );
+        assert!(
+            !accepts_line("just an ordinary serial line"),
+            "noise must not reach reassembly"
+        );
+        assert!(!accepts_line("DOT/2/msg-1"), "native upload is not a frame");
+    }
+
+    fn test_adapter() -> LoraAdapter {
+        LoraAdapter::new(LoraConfig {
+            // A path that cannot be opened, so the spawned listener backs off
+            // instead of competing with the test for a device.
+            serial_port: "/nonexistent-lora-test-port".into(),
+            baud_rate: 9600,
+            device_id: "test-lora".into(),
+        })
+    }
+
+    async fn push_line(adapter: &LoraAdapter, line: &str) {
+        adapter
+            .tx
+            .send(RawPlatformMessage {
+                platform_id: "lora-test".into(),
+                payload: line.as_bytes().to_vec(),
+                metadata: Default::default(),
+            })
+            .await
+            .expect("test channel has room");
+    }
+
+    #[tokio::test]
+    async fn frames_from_the_send_path_reassemble_on_the_receive_path() {
+        let adapter = test_adapter();
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        let frames =
+            fragment_frame::frame_envelope(&wire, env.envelope_id, MAX_PAYLOAD_BYTES).unwrap();
+        assert!(
+            frames.len() >= 2,
+            "a 282-byte envelope needs several frames"
+        );
+
+        for frame in &frames {
+            push_line(&adapter, frame).await;
+        }
+
+        let received = adapter
+            .receive_messages(&adapter.domain_id("test"))
+            .await
+            .unwrap();
+
+        assert_eq!(received.len(), 1, "fragments collapse into one message");
+        assert_eq!(
+            received[0].payload, wire,
+            "canonicalize expects raw envelope wire bytes"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_fragment_set_is_not_emitted() {
+        let adapter = test_adapter();
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+        let frames =
+            fragment_frame::frame_envelope(&wire, env.envelope_id, MAX_PAYLOAD_BYTES).unwrap();
+
+        // Only the first frame arrives.
+        push_line(&adapter, &frames[0]).await;
+
+        let received = adapter
+            .receive_messages(&adapter.domain_id("test"))
+            .await
+            .unwrap();
+        assert!(
+            received.is_empty(),
+            "a partial set must not reach canonicalize"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_whole_dot1_line_still_decodes() {
+        // The pre-existing single-frame path must not regress when fragments
+        // are added beside it.
+        let adapter = test_adapter();
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        push_line(&adapter, &LoraAdapter::encode_envelope(&wire)).await;
+
+        let received = adapter
+            .receive_messages(&adapter.domain_id("test"))
+            .await
+            .unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].payload, wire);
+    }
+
+    #[tokio::test]
+    async fn two_envelopes_do_not_mix() {
+        // The store is keyed by set id, so interleaved frames from two
+        // envelopes must not corrupt each other.
+        let adapter = test_adapter();
+        let wire = DeterministicEnvelope::default().to_wire_bytes();
+        let a = fragment_frame::frame_envelope(&wire, [1u8; 32], MAX_PAYLOAD_BYTES).unwrap();
+        let b = fragment_frame::frame_envelope(&wire, [2u8; 32], MAX_PAYLOAD_BYTES).unwrap();
+
+        for i in 0..a.len() {
+            push_line(&adapter, &a[i]).await;
+            push_line(&adapter, &b[i]).await;
+        }
+
+        let received = adapter
+            .receive_messages(&adapter.domain_id("test"))
+            .await
+            .unwrap();
+        assert_eq!(received.len(), 2, "both sets completed independently");
+        for message in &received {
+            assert_eq!(message.payload, wire);
         }
     }
 }

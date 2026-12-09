@@ -123,3 +123,34 @@ mission `the-quota-router-receive-path-authenticates-nothing`.
   R-9, R-13
 - `docs/plans/2026-12-06-the-node-path-the-spend-ledger-and-the-onion-route-v3.md`
   — §12 R3-2, §13 R3-H
+
+### AC6 has landed (2026-12-09)
+
+`no_defaulted_peer_trust_on_an_authentication_decision` now fails if
+`unwrap_or`, `unwrap_or_else` or `or_insert_with` is given a `PeerTrust`
+anywhere in `quota-router-core`. It scans every `.rs` file under `src/`
+rather than the handler alone, because the original defect would have been
+just as reachable from `mod.rs` or a future module.
+
+The gate forbids the **default** rather than pinning the current lookup, since
+a default is what made the defect possible. Comments are stripped before
+matching, because this file's prose and the handler's own history comment both
+name the removed expression literally, and the needles are assembled at
+runtime so the test cannot match itself. It also pins that it swept the crate,
+so a moved source root cannot make it pass vacuously.
+
+Checked in the failing direction against all three forms, each introduced
+separately: each is caught and reported with its file and line.
+
+### What remains open on this mission
+
+**AC4** — the rate limit is still keyed by the attacker-chosen
+`req.context.consumer_id` (`handler.rs:282`), so rotating `consumer_id`
+bypasses it. Keying it by an authenticated identity is a larger change than
+AC6 and touches what identity the forward path can actually attest.
+
+**AC5** — the relay forward branch still has no concurrency cap.
+
+**AC1 and AC3** are met and are recorded in the mission's own reconciliation
+banner. **AC2** is a decision already taken, recorded in code at
+`handler.rs:213-258`. The mission's status is unchanged.

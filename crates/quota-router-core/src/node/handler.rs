@@ -558,7 +558,43 @@ mod tests {
     use octo_time::wall::WallClock;
     use std::sync::Arc;
 
+    /// A sender that actually transmits, so a test whose subject is the
+    /// handler's decision is not asserting against a placeholder's lie.
+    ///
+    /// The default builder installs `LocalProviderSender`, which transmits
+    /// nothing and now **refuses** rather than answering `Ok(())`. A handler
+    /// test that ends in an outbound envelope — a forward response, a forward
+    /// reject — needs a sender that can carry what the handler decided to send,
+    /// or the test asserts that a node with no carrier is a working node.
+    struct CapturingSender {
+        sent: std::sync::Mutex<Vec<Vec<u8>>>,
+    }
+
+    #[async_trait]
+    impl octo_transport::sender::NetworkSender for CapturingSender {
+        async fn send(
+            &self,
+            payload: &[u8],
+            _ctx: &SendContext,
+        ) -> Result<(), TransportError> {
+            self.sent.lock().unwrap().push(payload.to_vec());
+            Ok(())
+        }
+        fn name(&self) -> &str {
+            "capturing-test-sender"
+        }
+        fn is_healthy(&self) -> bool {
+            true
+        }
+    }
+
     fn make_node() -> Arc<QuotaRouterNode> {
+        let sender = Arc::new(CapturingSender {
+            sent: std::sync::Mutex::new(Vec::new()),
+        });
+        let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
+            sender as Arc<dyn octo_transport::sender::NetworkSender>,
+        ]));
         QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(crate::node::provider::NetworkId([2u8; 32]))
@@ -571,6 +607,7 @@ mod tests {
             })
             .policy(RoutingPolicy::Balanced)
             .forwarding(ForwardingConfig::default())
+            .transport(transport)
             .build()
             .unwrap()
     }

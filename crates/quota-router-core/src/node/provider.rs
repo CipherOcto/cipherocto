@@ -291,6 +291,19 @@ pub enum PeerTrust {
     Untrusted,
 }
 
+/// The placeholder sender the default builder installs when no transport is
+/// supplied.
+///
+/// It exists to satisfy the `NetworkSender` type signature, and it **transmits
+/// nothing**. It therefore refuses rather than answering `Ok(())`: a sender that
+/// sends nothing and reports success makes every outbound envelope look
+/// delivered, which is how a node with no carrier came to report successful
+/// gossip, announces and forward responses while putting no byte on the wire.
+///
+/// `is_healthy` deliberately stays `true` so the refusal surfaces as
+/// [`octo_transport::sender::TransportError::Unsupported`] naming this
+/// placeholder, rather than being silently skipped as an unhealthy transport
+/// that a failover loop would move past without recording why.
 pub struct LocalProviderSender;
 
 #[async_trait]
@@ -300,7 +313,9 @@ impl octo_transport::sender::NetworkSender for LocalProviderSender {
         _payload: &[u8],
         _ctx: &octo_transport::sender::SendContext,
     ) -> Result<(), octo_transport::sender::TransportError> {
-        Ok(())
+        Err(octo_transport::sender::TransportError::Unsupported(
+            "local-provider-placeholder transmits nothing".to_owned(),
+        ))
     }
     fn name(&self) -> &str {
         "local-provider-placeholder"

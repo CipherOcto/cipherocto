@@ -1674,8 +1674,50 @@ mod tests {
             })
             .build()
             .unwrap();
-        // broadcast_gossip sends to LocalProviderSender (no-op), should not panic
+        // The default builder installs `LocalProviderSender`, which refuses
+        // rather than pretending to have sent; this asserts only that the
+        // refusal is not a panic.
         let _ = node.broadcast_gossip().await;
+    }
+
+    /// A sender that transmits nothing must not be counted as a delivery.
+    ///
+    /// The default builder installs one `LocalProviderSender` per configured
+    /// provider, and that sender puts no byte on the wire. Before it refused,
+    /// `broadcast` counted each of them as a success, so a node with no carrier
+    /// reported one delivery per provider for gossip it never sent.
+    #[tokio::test]
+    async fn a_placeholder_sender_does_not_claim_a_delivery_it_did_not_make() {
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .build()
+            .unwrap();
+
+        let gossiped = node
+            .broadcast_gossip()
+            .await
+            .expect("the gossip envelope still builds");
+        assert_eq!(
+            gossiped, 0,
+            "a sender that transmits nothing must not be counted as a delivery"
+        );
+
+        let announced = node
+            .broadcast_announce()
+            .await
+            .expect("the announce envelope still builds");
+        assert_eq!(
+            announced, 0,
+            "the same must hold for an announce"
+        );
     }
 
     #[tokio::test]

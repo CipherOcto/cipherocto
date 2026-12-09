@@ -31,6 +31,40 @@ Still open: RFC-0979's R5 names "the identity substrate" as the derivation's
 home, which the dependency graph can now reach — so R5 needs amending to say
 where the primitive lives rather than where the derivation lives.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `octo-sync/src/keyring.rs`, the new Layer A crate, and
+RFC-0979 at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "`MissionKeyRing::derive` does not call HKDF-BLAKE3. It runs a hand-rolled
+  two-stage BLAKE3 chain." It now makes one call into the RFC-0853 §1.1
+  primitive: `octo-sync/src/keyring.rs:106-123`,
+  `cipherocto_hkdf_blake3::hkdf_blake3(b"sync:v1", mission_root_key, &mission_id, &mut okm)`,
+  splitting the 64-byte OKM into `transport_key` and `execution_key`.
+- "no crate exists that `octo-ident`, `octo-sync` and `octo-network` can all
+  depend on." `crates/cipherocto-hkdf-blake3` exists; `octo-sync/Cargo.toml:57`
+  depends on it, and `octo_network::ocrypt::hkdf_blake3` delegates to it while
+  keeping its signature (`crates/octo-network/src/ocrypt/mod.rs:56-62`).
+- "the ring's `transport_key` is `76b5a1ff…937d`, while the normative derivation
+  gives `e44831c5…2fd0`." The normative value is now the one produced and
+  asserted: `octo-sync/src/keyring.rs:288-293`.
+
+**The Status's one open item has also landed, which the Status does not record.**
+"Still open: RFC-0979's R5 names 'the identity substrate' as the derivation's
+home." RFC-0979 is at **v0.3.0** and R5 has been amended:
+`rfcs/draft/networking/0979-operational-key-derivation.md:165-173` now names the
+primitive's Layer A home and the derivation's home **separately**, and the
+version-history row at `:244` records the amendment and its reason.
+
+**What remains open.** Nothing I can find in the tree. If something else is
+still owed, it is not recorded in this file.
+
+**Not verified.** I did not recompute the vectors with an independent
+implementation, so "pinned by vectors computed with the Python `blake3` package"
+is read from the file.
+
 ## The finding
 
 `octo_sync::keyring::MissionKeyRing::derive` does not call HKDF-BLAKE3. It runs

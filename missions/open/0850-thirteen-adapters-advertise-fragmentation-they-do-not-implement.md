@@ -1,4 +1,5 @@
 # Mission: 0850 Thirteen Adapters Advertise Fragmentation They Do Not Implement
+
 > **Corrected against the tree at `7ce863063` and `19b578ace`.** Five adapters
 > that declared `supports_fragmentation: true` and implemented nothing now
 > declare `false` — `p2p`, `qq`, `quic`, `slack` and `wechat` — so the count is
@@ -37,6 +38,40 @@
 
 Open
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by grepping `supports_fragmentation` across `crates/` and reading the
+gate at `8bd26ef43`. The banner's "ten, not thirteen" is confirmed.
+
+**Claims that no longer hold.**
+
+- "Thirteen adapters advertise fragmentation they do not implement." Ten adapter
+  crates declare `supports_fragmentation: true` today: `lora`, `matrix-sdk`,
+  `discord`, `matrix`, `twitter`, `irc`, `telegram`, `bluesky`,
+  `telegram-mtproto`, `bluetooth`.
+- "p2p, qq, quic, slack and wechat declare `true`." All five declare `false`
+  (`crates/octo-adapter-p2p/src/lib.rs:354`, `octo-adapter-qq:259`,
+  `octo-adapter-quic:980`, `octo-adapter-slack:269`, `octo-adapter-wechat:265`),
+  each with a test asserting the flag's value.
+- "There is no gate." The gate exists:
+  `m0850_every_adapter_declaring_fragmentation_implements_rfc_0850_section_9`
+  at `crates/octo-cli/tests/security_regressions.rs:5840`, over
+  `FRAGMENTATION_BASELINE` (`:5678`, six entries), with the shrink-only assertion
+  at `:5872` and the stale-entry assertion at `:5850`. The discovery rule is
+  separately asserted by `adapter_fragmentation_declarations_reach_beyond_lib_rs`
+  (`:5923`, floor of ten).
+
+**What genuinely remains open.**
+
+- `octo-adapter-bluetooth` is still an encode-only offender — it is a baseline
+  entry, not a fix (`crates/octo-cli/tests/security_regressions.rs:5678-5694`).
+- QUIC still drops a `FRAME_TYPE_FRAGMENT` frame rather than reassembling it
+  (`crates/octo-adapter-quic/src/lib.rs:387-395`); it is honest only because the
+  flag is now `false`.
+
+**Not verified.** I did not run the gate, so "the baseline may only shrink and
+fails on a stale entry" is verified by reading the assertions.
+
 ## RFC
 
 RFC-0850 (Networking): Deterministic Overlay Transport — **§8.6 Payload
@@ -61,15 +96,15 @@ Thirteen adapter crates declare `supports_fragmentation: true`:
 **Twelve of the thirteen contain no fragment implementation at all** — zero
 occurrences of `EnvelopeFragment`, `encode_fragment`, or any reassembly symbol:
 
-| Adapter | Declares | `fragment` mentions | Implementation symbols |
-| --- | --- | --- | --- |
-| `irc` | `true` | 17 | 5 — and not RFC-conformant |
-| `quic` | `true` | 7 | 0 — see below |
-| `slack` | `true` | 3 | 0 |
-| `matrix`, `matrix-sdk` | `true` | 1–2 | 0 — comment says "Via media upload" |
-| `bluesky`, `p2p`, `qq`, `twitter`, `wechat` | `true` | 2 | 0 |
-| `discord` | `true` | 1 | 0 |
-| `telegram`, `telegram-mtproto` | `true` | **0** | 0 |
+| Adapter                                     | Declares | `fragment` mentions | Implementation symbols              |
+| ------------------------------------------- | -------- | ------------------- | ----------------------------------- |
+| `irc`                                       | `true`   | 17                  | 5 — and not RFC-conformant          |
+| `quic`                                      | `true`   | 7                   | 0 — see below                       |
+| `slack`                                     | `true`   | 3                   | 0                                   |
+| `matrix`, `matrix-sdk`                      | `true`   | 1–2                 | 0 — comment says "Via media upload" |
+| `bluesky`, `p2p`, `qq`, `twitter`, `wechat` | `true`   | 2                   | 0                                   |
+| `discord`                                   | `true`   | 1                   | 0                                   |
+| `telegram`, `telegram-mtproto`              | `true`   | **0**               | 0                                   |
 
 `telegram` and `telegram-mtproto` declare the capability and contain the word
 "fragment" **nowhere else in the crate**.
@@ -118,7 +153,7 @@ reassembly buffer anywhere. A fragment frame is treated as a complete message.
 
 The replay key makes the consequence explicit — `DeterministicEnvelope::from_wire_bytes(&payload)`
 is attempted, and on failure the code falls back to `blake3::hash(&payload)`
-with the comment *"Not a full envelope (e.g. a FRAGMENT frame)"* (`:395-402`).
+with the comment _"Not a full envelope (e.g. a FRAGMENT frame)"_ (`:395-402`).
 So QUIC **knows** it is receiving something that is not an envelope, and
 forwards it anyway. It is then `canonicalize` that rejects it.
 

@@ -34,6 +34,39 @@ that is a new finding, not a return of this one.
 
 The findings below are kept as the record.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `.github/workflows/zk-capability-circuit.yml`, the fuzz
+target's module doc, and the developer guide at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "The scheduled job invokes `cargo fuzz run capability_zk_verify -p
+octo-wallet-fuzz`, and cargo-fuzz rejects `-p`." The job now runs
+  `cargo fuzz run capability_zk_verify -- -max_total_time=5400 -max_len=4096`
+  from `working-directory: crates/octo-wallet/fuzz`
+  (`.github/workflows/zk-capability-circuit.yml:243-246`).
+- "The same invocation is documented as the run command inside the fuzz target's
+  own module doc." All three copies now agree and none passes `-p`:
+  `crates/octo-wallet/fuzz/fuzz_targets/capability_zk_verify.rs:26-31`,
+  `docs/07-developers/zk-capability-circuit-guide.md:296-300`, and the root
+  `Cargo.toml:66-69` exclude comment. The `package.metadata.cargo-fuzz` marker the
+  Status relies on is present at `crates/octo-wallet/fuzz/Cargo.toml:8`.
+
+**A residual the Status's "all four copies of the command now match" misses.**
+
+- `.github/workflows/zk-capability-circuit.yml:257` still runs
+  `cargo fuzz list -p octo-wallet`, in the `if: failure()` crash-report step.
+  That is a fifth copy, it still passes the flag the rest of the file says is
+  rejected, and it only executes after a crash — so it will fail on the one run
+  where someone is trying to read a crash.
+
+**What remains open.** Whether the fuzzer actually runs at all: cargo-fuzz is not
+installed in this tree and the fuzz crate needs nightly plus a sanitized build.
+
+**Not verified.** That the corrected form is accepted by cargo-fuzz — **not
+verified**, since I did not run it.
+
 ## The finding
 
 `.github/workflows/zk-capability-circuit.yml` runs, on schedule:

@@ -17,6 +17,41 @@ metadata:
 Open. One defect fixed (see below). Nothing wired, nothing deleted, nothing in
 `.github/` changed — wiring is owner policy.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by grepping `.github/workflows/` for every check script in `scripts/`
+at `8bd26ef43`. The census's headline number is stale.
+
+**Claims that no longer hold.**
+
+- "Eleven scripts in `scripts/` are checks or linters. Two are referenced by a
+  workflow." `.github/workflows/lint.yml` invokes **16** check scripts today:
+  `lint-rfc-anchors.py`, `lint-rfc-type-refs.py`, `lint-version-history-order.py`,
+  `lint-markdown-tables.py`, `lint-version-record-consistency.py`,
+  `lint-markdown-links.py`, `lint-orr-review-record.py`, `lint-version-pins.py`,
+  `lint-doc-paths.py`, `lint-mission-paths.py`, `lint-orr-vector-preimages.py`,
+  `lint-orr-pointers.py`, `lint-orr-enum-reasons.py`, `lint-asserted-identity.py`,
+  `lint-parallel-clock.py`, `lint-sync-allowlist.py`. Twelve of those sixteen did
+  not exist when this census was written, so "nine check scripts are unwired"
+  describes a population that has since been wired.
+- "`lint_plan_yaml_vh_sync.sh` lints a hardcoded path outside the repository so
+  it cannot run anywhere else." It now resolves `${HOME}/.claude/plans`
+  (`scripts/lint_plan_yaml_vh_sync.sh:29`), so it runs for whoever invokes it —
+  though the corpus is still a local scratchpad, so a CI runner has nothing to
+  examine.
+
+**Claims that still hold.** These remain unwired — grep of
+`.github/workflows/` for each returns nothing: `lint_section_cites.sh`,
+`validate_cites.sh` (user-initiated only, by standing instruction),
+`lint_status_vh_sync.sh`, `lint_no_vh_accepted.sh`,
+`lint_plan_yaml_vh_sync.sh`, `cross_rfc_propagate.sh`,
+`projection_inflation_metric.sh`, `lint_frontmatter.py`, `lint-unused-deps.py`,
+`verify_canonical_blobs.py`, `mutation-verify-guards.sh`.
+
+**Not verified.** The entire "Exit today" column. I did not run any linter in
+this pass, so "two of them fail today" is **not verified**, and neither are the
+per-script finding counts.
+
 ## The census
 
 Eleven scripts in `scripts/` are checks or linters. Two are referenced by a

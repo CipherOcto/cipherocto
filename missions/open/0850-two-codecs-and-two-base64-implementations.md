@@ -14,6 +14,35 @@
 
 Open.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-network/src/dot/transport.rs` and grepping the
+tracked tree at `8bd26ef43`. Both defects are gone; `## Status` above still
+reads "Open."
+
+**Claims that no longer hold.**
+
+- "`dot::transport` carries a second pair for the same prefix."
+  `encode_fragment_ref` and `decode_fragment_ref` have **no definition** in the
+  tracked tree — the only hits are in an untracked worktree copy under
+  `.claude/worktrees/`, which git does not carry. The banner's "deleted, not
+  deprecated" is accurate.
+- "The two base64 implementations disagree on malformed input."
+  `b64url_encode` (`crates/octo-network/src/dot/transport.rs:174`) and
+  `b64url_decode` (`:179`) both delegate to
+  `base64::engine::general_purpose::URL_SAFE_NO_PAD`; the hand-rolled decoder
+  that accepted a single trailing base64 character is gone.
+- "`detect_mode`'s stale `RAW/` comment" — the comment at `:13` and the
+  doc at `:36` now describe `RAW/{binary}` consistently, and `:125` states the
+  prefix is not among the recognised modes.
+
+**What remains open.** Nothing in the mission's scope. The lifecycle move is a
+human's.
+
+**Not verified.** I did not run the crate's tests, so the banner's claim that
+`DOT/1/` and `DOT/F/` now accept exactly the same inputs is verified by reading
+the delegation, not by execution.
+
 ## RFC
 
 RFC-0850 (Networking): Deterministic Overlay Transport — **§9.5 Fragment Wire

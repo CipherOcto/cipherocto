@@ -29,6 +29,35 @@ baseline, not resolved. That remains open work on the RFCs and is recorded
 below as such; what is fixed is that CI and the working tree now agree about
 which findings exist.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lint-rfc-anchors.py` and its baseline at
+`8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "the index is built by walking the filesystem, so gitignored scratchpads supply
+  13454 of the 34406 headings." The index now prefers git-tracked files:
+  `tracked_md_under` (`scripts/lint-rfc-anchors.py:174`) runs
+  `git ls-files -z -- '*.md'` and `index_corpus_files` (`:209`) falls back to a
+  filesystem walk **only** when git cannot answer — which is what the mutation
+  harness's mktemp fixture corpus needs.
+- "the first push of the branch turns the Lint workflow red at that step." The
+  divergence the file describes no longer exists as a mechanism.
+
+**A figure in the Status that no longer matches the tree.** The Status says the
+baseline "was regenerated from 588 to 619". `scripts/lint-rfc-anchors-baseline.txt`
+has **610** entries today, so the baseline has moved again since that sentence
+was written.
+
+**What genuinely remains open — and the file says so.** The 31 findings only a
+clean checkout could see were **recorded** in the baseline, not resolved. That
+is RFC-side work and is still open.
+
+**Not verified.** I did not run the linter, so "both environments now report 619
+of 619 baselined and exit 0" is **not verified** — and the 619 figure is stale in
+any case.
+
 ## Resolution
 
 One enumeration site caused the whole divergence, and it was the index rather

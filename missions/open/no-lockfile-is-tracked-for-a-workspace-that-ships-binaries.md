@@ -16,6 +16,44 @@ metadata:
 
 Open. No lockfile has been staged, no ignore rule changed, no workflow edited.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+This mission's central claim is **false against the tree today**, and it is the
+one the audit flagged as surprising. It is cheap to confirm, so it was confirmed
+rather than assumed.
+
+**Claims that no longer hold.**
+
+- "git tracks **none** of its lockfiles" / "Tracked in git | **0**".
+  `git ls-files` returns three tracked `Cargo.lock` files — `Cargo.lock`,
+  `crates/quota-router-pyo3/Cargo.lock`, `quota-router/Cargo.lock` — plus
+  `cairo/Scarb.lock`.
+- "`.gitignore` ignores them globally." `.gitignore:86` is `**/Cargo.lock`, and
+  it is followed by three negations: `!/Cargo.lock` (`:97`),
+  `!/crates/quota-router-pyo3/Cargo.lock` (`:104`), `!/quota-router/Cargo.lock`
+  (`:111`), each with a stated reason (the yanked `zip` 0.6.x that `cairo-vm`
+  requires).
+- "The root lockfile pins 1266 packages including 12 from git sources." Today it
+  pins 1294 `[[package]]` entries, 11 of them `source = "git+"`.
+- "No lockfile has been staged, no ignore rule changed." The ignore rules were
+  changed and the lockfiles staged; that is what the negations are.
+
+**What genuinely remains open.**
+
+- No workflow uses `--locked` or `--frozen` (grep of `.github/workflows/` for
+  both: no match). The lockfile is tracked but nothing forces a build to honour
+  it.
+- The opt-in comment at `.gitignore:8-9` still cannot work by uncommenting it —
+  but the negations below it now do the job, so the instruction is stale prose
+  rather than a live defect.
+- The "only two dependencies are actually pinned" claim still holds in kind:
+  `vendor/glass_pumpkin` is tracked (27 files under `vendor/`) and patched at
+  `Cargo.toml:169-170`.
+
+**Not verified.** Whether a fresh resolve reproduces the lock, and whether the
+12-vs-11 git-source difference is a removed dependency or a reclassification —
+I did not run cargo.
+
 ## The finding
 
 This repository builds and ships binaries — `octo-cli`, `octo-reputation` and

@@ -21,6 +21,35 @@ makes it the eighth guard covered.
 This guard was the one outstanding item from the CI-wiring mission that was not
 waiting on a maintainer decision. It is a script defect, not a policy question.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lint_plan_yaml_vh_sync.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Guard 7 defaulted its corpus to `/home/mmacedoeu/.claude/plans`." It now
+  resolves relative to whoever runs it:
+  `PLAN_ROOT="${PLAN_ROOT:-${HOME:-}/.claude/plans}"`
+  (`scripts/lint_plan_yaml_vh_sync.sh:29`), with the reasoning at `:9-28`.
+- "It then read the FIRST Version History row as the latest." It reads the
+  table, extracts every version and takes `sort -V | tail -1`
+  (`scripts/lint_plan_yaml_vh_sync.sh:107-110`), bounded to the table so a later
+  pipe table is not read as history.
+- "required exactly one space around the version, so an aligned table matched
+  nothing." The row match allows `[ \t]+` on both sides (`:108`).
+
+**What genuinely remains open.**
+
+- The guard's corpus is a local scratchpad that is deliberately not in the
+  repository, so on a CI runner it still exits 1 with "no plan files were
+  examined". That is the honest answer, but it means the guard cannot be wired
+  into CI as it stands.
+- It is still unwired: grep of `.github/workflows/` for
+  `lint_plan_yaml_vh_sync` returns nothing.
+
+**Not verified.** I did not run the guard, so the mutation-verification claim and
+"the eighth guard covered" are read from the file.
+
 ## Defect one: the default corpus was one developer's home directory
 
 ```bash

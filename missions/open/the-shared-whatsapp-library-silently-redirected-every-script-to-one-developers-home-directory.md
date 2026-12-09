@@ -17,6 +17,36 @@ metadata:
 Fixed and verified with a stub daemon that reports the directory it was
 actually handed. No hardcoded personal path remains in any tracked shell script.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lib-octo-wa.sh` and grepping tracked shell scripts
+for `/home/mmacedoeu` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "`mcp_call` … passed the data directory like this: `env …
+OCTO_WHATSAPP_DATA_DIR=/home/mmacedoeu/.local/share/octo/whatsapp`."
+  `scripts/lib-octo-wa.sh:106-109` now passes
+  `OCTO_WHATSAPP_DATA_DIR="$OCTO_WHATSAPP_DATA_DIR"`, so the operator's value is
+  inherited rather than overridden.
+
+**A claim in the Status that is false against the tree.** "No hardcoded personal
+path remains in any tracked shell script."
+
+- `scripts/cablescan/build.sh:17` still defaults
+  `SDK="${ANDROID_HOME:-/home/mmacedoeu/Android/Sdk}"` — a live default in a
+  tracked shell script, in the same class as the defect this mission fixed.
+- Two further tracked scripts mention the path in **comments only**, which is a
+  different thing: `scripts/lint_plan_yaml_vh_sync.sh:9` (recording what the old
+  default was) and `scripts/telegram-onboard-qr.sh:57` (recording where a tool
+  was sourced from).
+
+**What remains open.** The `scripts/cablescan/build.sh` default. It is a
+one-line default with an env override, so it is a smaller defect than the one
+this mission fixed, but it is the same shape.
+
+**Not verified.** I did not re-run the stub-daemon check.
+
 ## The finding
 
 `scripts/lib-octo-wa.sh` is the shared library for the WhatsApp tooling. Eight

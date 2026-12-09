@@ -28,6 +28,38 @@ previously instructed agents to call `chats.list` first.
 
 The findings below are kept as the record of what was measured.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-whatsapp/src/ipc/handlers/`,
+`crates/octo-whatsapp/src/mcp_server.rs` and the two skill documents at
+`8bd26ef43`. The finding is fully landed; only the filename still says the
+defect exists.
+
+**Claims that no longer hold.** All five rows of the handler table.
+
+| Handler                | Now                                                                      |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `envelope.send`        | refuses — `handlers/envelope_send.rs:93` `RpcErrorCode::Unimplemented`   |
+| `envelope.send-native` | refuses — `handlers/envelope_send_native.rs:112`                         |
+| `actions.escalate`     | refuses, mints no token — `handlers/actions_escalate.rs:4`, `:32`, `:53` |
+| `chats.list`           | refuses — `handlers/chats_list.rs:3`, test at `:61`                      |
+| `messages.list`        | refuses — `handlers/messages_list.rs:2`, test at `:59`                   |
+| `media.info`           | refuses — `handlers/media_info.rs:5`, test at `:56`                      |
+
+The decision the file records ("stay advertised, and disclose") is implemented
+in three places, as stated: the MCP tool descriptors
+(`crates/octo-whatsapp/src/mcp_server.rs:260`, `:331`, `:590`, `:606`, `:611`,
+`:865`), `crates/octo-whatsapp/assets/skills/wa-mcp.md:237`, `:281`, `:553`,
+`:579`, `:587`, `:894`, and
+`crates/octo-whatsapp/assets/skills/wa-monitor.md:44`.
+
+**What remains open.** Nothing in the finding. The methods themselves are still
+unimplemented — that is what the refusal says, not a defect.
+
+**Not verified.** I did not run the handler tests, and I did not check whether an
+agent-facing surface outside these three places still advertises the methods as
+working.
+
 ## The finding
 
 Five handlers in `crates/octo-whatsapp/src/ipc/handlers/` return a success

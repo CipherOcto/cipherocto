@@ -21,6 +21,29 @@ This is not a hardening proposal. Three tokens were dead code and one rule
 reported on a population it never examined. Both were found by running the
 library on inputs the suite did not contain.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/wrappers/dangerous-tokens.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Defect 1 — `>`, `<` and `!` could never fire." The three arms now use anchored
+  regexes rather than a pattern that could not match:
+  `scripts/wrappers/dangerous-tokens.sh:161` (`leading>`), `:164` (`leading<`),
+  `:167` (`leading!`), each `[[ "$text" =~ (^|$'\n')\> ]]` and siblings.
+- "its base64 rule reported a verdict for the whole message while examining one
+  word." Every 32+ character run is now extracted with one `grep -oE` and each
+  candidate is decoded and re-scanned (`:244-259`), under a 64-candidate budget
+  that **fails closed** with `too-many-base64-candidates` (`:253`) rather than
+  silently stopping.
+
+**What remains open.** Nothing in the finding. The library is still the single
+source of truth for all seven layers, so a future defect here propagates to
+every layer — that is the design, not a residual.
+
+**Not verified.** I did not run the canonical suite, so "68 of 68" and "fails 8
+of the new cases against the pre-fix library" are **not verified**.
+
 ## The finding
 
 `scripts/wrappers/dangerous-tokens.sh` is described in its own header as the

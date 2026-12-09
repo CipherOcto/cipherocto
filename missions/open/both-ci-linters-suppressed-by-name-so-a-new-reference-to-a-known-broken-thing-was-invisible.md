@@ -18,6 +18,34 @@ metadata:
 proved it, because "we fixed it" is not the useful part — the useful part is
 that a plausible-looking calibration said there was no bug.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading both linters and both baseline files at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Both baselined by **name**", with `new_names = sorted(set(by_name) - baseline)`.
+  Both now key on (name, site): `scripts/lint-rfc-anchors.py:18-24` and
+  `scripts/lint-rfc-type-refs.py:24-29` state the rule, and the baseline files
+  carry the site — `scripts/lint-rfc-anchors-baseline.txt` entries look like
+  `20.3.1<TAB>rfcs/accepted/economics/0960-…md:1743`, and
+  `scripts/lint-rfc-type-refs-baseline.txt` entries like
+  `AIExecution<TAB>rfcs/accepted/networking/0851-…md`.
+- "The anchor lint separately could not see a numeric anchor at the end of a
+  sentence." `NUMBERED_ANCHOR` is now `§(\d+(?:\.\d+)*)(?![\w])`
+  (`scripts/lint-rfc-anchors.py:100`), with the word-character exclusion and the
+  reasoning at `:93-99`.
+
+**Figures in the file that have since moved.** The baselines are 610 lines
+(`scripts/lint-rfc-anchors-baseline.txt`) and 622 lines
+(`scripts/lint-rfc-type-refs-baseline.txt`) today, not the 588 and 652 the file
+records.
+
+**What remains open.** Nothing in the finding.
+
+**Not verified.** I did not run either linter, so "both exit 0 with everything
+baselined" is **not verified**.
+
 ## The finding
 
 Both linters run in CI (`.github/workflows/lint.yml`). Both suppress known

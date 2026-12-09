@@ -8,7 +8,7 @@
 > and the truncated case.
 >
 > **Two criteria remain open, and one is deliberately not done.** The
-> `payload_hash` check is *not* implemented: `DotGateway::process` passes
+> `payload_hash` check is _not_ implemented: `DotGateway::process` passes
 > `b"test"` while the envelope's `payload_hash` is zeroed, so verifying it
 > would reject every message the gateway currently sends. That is the same
 > blocker as the `b"test"` criterion — the payload's real source is a
@@ -19,6 +19,38 @@
 ## Status
 
 Open.
+
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-adapter-udp/src/lib.rs` and
+`crates/octo-network/src/dot/` at `8bd26ef43`. Every criterion has landed —
+**including the two the banner says are deliberately not done.**
+
+**Claims that no longer hold.**
+
+- "Every datagram carrying a payload is refused on receive."
+  `canonicalize` (`crates/octo-adapter-udp/src/lib.rs:186`) now calls
+  `DeterministicEnvelope::from_wire_prefix` (`:204`, defined at
+  `crates/octo-network/src/dot/envelope.rs:265`) instead of handing the whole
+  datagram to `from_wire_bytes`, and `message_payload` (`:80`) recovers the
+  trailing bytes. Three tests cover it: `a_datagram_carrying_a_payload_round_trips`
+  (`:380`), `a_datagram_with_no_payload_still_round_trips` (`:397`),
+  `a_datagram_shorter_than_an_envelope_is_refused` (`:409`).
+- The banner's "the `payload_hash` check is _not_ implemented: `DotGateway::process`
+  passes `b"test"` while the envelope's `payload_hash` is zeroed". `process` no
+  longer exists as the entry point: `DotGateway::process_envelope`
+  (`crates/octo-network/src/dot/mod.rs:179`) takes a `payload: &[u8]` parameter,
+  documents step 3 as the payload-hash check (`:164`), and constructs
+  `DotError::PayloadHashMismatch` at `:222`. The `b"test"` literals that remain
+  in that file are inside `#[cfg(test)]` fixtures (`:302`, `:334`, `:369`).
+
+**What remains open.** Nothing in the acceptance criteria. If the `b"test"`
+criterion in the original file meant "the payload's real source is a
+human-gated decision", that decision is not visible in the tree and I did not
+find a record of it.
+
+**Not verified.** I did not run the tests, and I did not check whether a
+non-test caller of `process_envelope` passes a real payload.
 
 ## RFC
 

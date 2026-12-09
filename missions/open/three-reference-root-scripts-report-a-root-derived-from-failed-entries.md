@@ -18,6 +18,38 @@ Fixed and verified in both directions. All eight scripts exit 0 on the healthy
 path, and the two reference roots they print are byte-identical to what they
 printed before the change.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading all nine `scripts/compute_*.py` at `8bd26ef43`. The three
+defective scripts are fixed; the Status above is accurate.
+
+**Claims that no longer hold.**
+
+- "`compute_bigint_probe_root.py` … `except Exception` → zero hash | **printed a
+  root**." Failures are now collected (`scripts/compute_bigint_probe_root.py:86-92`),
+  the label a reader pastes is withheld, the value is printed under
+  `NOT A REFERENCE VALUE` instead of `MERKLE ROOT:`, and the script exits 1
+  (`:103-111`).
+- "`compute_decimal_probe_root.py` … **printed a root**." Same repair at
+  `scripts/compute_decimal_probe_root.py:474-500`.
+- "`compute_decimal_config_hash.py` prints `Match: False` | **exited 0**." It now
+  prints `MISMATCH: … Do not paste the computed value into a test vector` and
+  calls `sys.exit(1)` (`scripts/compute_decimal_config_hash.py:34-43`).
+
+**New since this was filed, and not in its table.**
+
+- `scripts/compute_dcs_probe_root.py` is a ninth script the table of eight does
+  not list. It is not in the defect class: it raises on invalid input (`:160`),
+  asserts determinism (`:455`) and asserts the root (`:464`).
+
+**What remains open.** Nothing in the defect class. The scripts are still
+hand-run — nothing in `.github/` or `scripts/` invokes them — so the risk the
+mission describes (a person pasting a wrong number) is reduced but not removed.
+
+**Not verified.** I did not run any of the nine scripts, so "the two reference
+roots they print are byte-identical to what they printed before the change" is
+**not verified**.
+
 ## The finding
 
 `scripts/compute_*` are hand-run reference implementations. They compute the

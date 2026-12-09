@@ -24,6 +24,41 @@ composition root. What keeps this mission open is **not** the three gaps it was
 created for — it is one residual the implementation could not close, recorded in
 §What remains open rather than assumed away.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-ident-storage/src/unattributed_report.rs` and
+its call sites at `8bd26ef43`. The Status above is accurate; this note records
+the proof for a reader who trusts the filename.
+
+**Claims that no longer hold.**
+
+- "R19 … names no destination, no trigger and no bound." All three exist:
+  the destination is the fixed `tracing` target
+  `octo_ident_storage::unattributed_revocation`
+  (`crates/octo-ident-storage/src/unattributed_report.rs:64`, `tracing::warn!`
+  at `:163`, `:176`, `:210`, `:222`); the trigger is
+  `UnattributedReporter::record` (`:152`) and `record_duplicate` (`:199`), called
+  from `crates/octo-ident-storage/src/holder_registry.rs`; the bound is
+  `UnattributedReportSummary` (`:106`) and `summary` (`:235`).
+- "a peer holding a revocation it cannot attribute" has nowhere to report. The
+  composition root wires it:
+  `crates/octo-network/src/sync/composition.rs`.
+
+**What genuinely remains open — as the file says, and it is not the three gaps
+it was created for.**
+
+- A caller that drives the adapter directly bypasses the applied-rows observer
+  (`ReplicatingNode::session().adapter()` is reachable).
+- The classification sweep is `O(rows)` per apply and nothing bounds rows, which
+  is RFC-0957-A2's AC11 — a cost criterion, not a coverage one. The file assigns
+  it to
+  `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`.
+- The channel's state is per process, so a restart re-reports rows already
+  reported.
+
+**Not verified.** I did not run the gates listed in the file's "The gates that
+landed" table, so their mutation-check status is read from the file.
+
 ## The gap
 
 RFC-0957-A2's R19 requires a peer that holds a revocation it cannot attribute to

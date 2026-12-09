@@ -15,6 +15,38 @@
 
 Open.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-adapter-lora/src/lib.rs` at `8bd26ef43`. Every
+acceptance criterion below has landed; the `## Status` line above still reads
+"Open." and the four checkboxes are unticked, so a reader trusting the filename
+would redo finished work.
+
+**Claims that no longer hold.**
+
+- "LoRa can transmit and cannot receive." The gate is
+  `accepts_line` (`crates/octo-adapter-lora/src/lib.rs:182`), which accepts
+  `DOT_PREFIX` **and** `fragment_frame::FRAGMENT_FRAME_PREFIX`, and is called at
+  `:228` passing the trimmed line through **undecoded**.
+- "There is … no reassembly store anywhere in the crate." The adapter holds
+  `reassembly: Mutex<fragment_frame::FrameReassemblyStore>` (`:102`, constructed
+  at `:113`) and `receive_messages` (`:327`) collapses fragment sets through it
+  before decoding.
+- "The listener's `line_buf` grows without limit." It is bounded by
+  `MAX_LINE_BYTES = 4096` (`:86`) and the partial line is dropped at `:244` with
+  a message.
+- "The existing tests call `frame_envelope` directly." There are now receive-path
+  tests: `frames_from_the_send_path_reassemble_on_the_receive_path` (`:684`),
+  `an_incomplete_fragment_set_is_not_emitted` (`:713`),
+  `a_whole_dot1_line_still_decodes` (`:734`), `two_envelopes_do_not_mix` (`:752`).
+- The commit the banner names exists: `eaf99633b` "Give LoRa the receive half its
+  send path needs".
+
+**What remains open.** Nothing in the acceptance criteria. The lifecycle move
+out of `missions/open/` is a human's, so this file stays where it is.
+
+**Not verified.** I did not run the crate's tests.
+
 ## RFC
 
 RFC-0850 (Networking): Deterministic Overlay Transport — **§8.5 Carrier-Specific

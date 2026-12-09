@@ -22,6 +22,42 @@ binding; the tally and the lease stay separate mechanisms. See §The decision.
 Open. This is what the "coordinator persistence owner" blocker turned out to
 be. It is not a missing crate, and building one would have made it worse.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `octo-sync/src/substrate/seat.rs`,
+`crates/octo-coordinator-types/src/binding.rs` and both manifests at
+`8bd26ef43`. The decision is implemented, and the mission's central factual
+claim no longer holds.
+
+**Claims that no longer hold.**
+
+- "Neither references the other." `octo-sync/Cargo.toml:72` now depends on
+  `octo-coordinator-types`, with the layering rationale at `:65-71`;
+  `octo-sync/src/substrate/seat.rs:28` imports
+  `octo_coordinator_types::binding::{BindingError, SeatBinding}`; and
+  `lease_binding` (`:53`) maps a `WriterIdentity` lease into the core's
+  `SeatBinding`, while `ShardKey::scope` (`:42`) names the canonical
+  `ScopeId::new(ScopeKind::SHARD, …)`. The one-way rule is stated on the other
+  side too (`crates/octo-coordinator-types/src/binding.rs:40-41`).
+
+**Claims that still hold.**
+
+- Both mechanisms are live and separate: the tally in
+  `crates/octo-coordinator-types/src/election.rs` and the lease in
+  `octo-sync/src/substrate/cluster.rs:108-138` (`try_acquire_leader`, returning
+  `WriterIdentity`).
+- The seal comment the mission quotes survives at
+  `octo-sync/src/substrate/state.rs:86`, on `WriterElection` — the lease
+  mechanism's own extension point, which no longer claims the seat.
+
+**What remains open.** Nothing beyond the decision the file records. The
+`## Status` above carries both "Decided" and "Open"; the "Open" paragraph
+describes the blocker as it was found, not work still owed.
+
+**Not verified.** I did not build or test either crate, so the adapter's
+behaviour on a same-term-different-HLC pair (the tie-break the module doc says
+it deliberately does not perform) is **not verified**.
+
 ## The finding
 
 Two election substrates are live, and both claim the same seat.

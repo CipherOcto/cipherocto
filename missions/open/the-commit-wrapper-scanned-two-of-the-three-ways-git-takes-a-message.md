@@ -18,6 +18,33 @@ Fixed and mutation-verified. A new hermetic suite,
 `scripts/test-safe-commit.sh`, covers the wrapper's argument handling and
 fails on the pre-fix wrapper in exactly the two cases that were broken.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/wrappers/safe-commit` and
+`scripts/test-safe-commit.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "`-am MSG` | **no**." The parser now has a combined-short-flag arm at
+  `scripts/wrappers/safe-commit:39-49`: `-[a-zA-Z]*m` adds the next argument to
+  `SCAN_TARGETS` and `M_ARGS`, with the comment recording that `--amend` and
+  `--message=` must not be caught by it. `scripts/test-safe-commit.sh` exists and
+  has `must_refuse` (`:58`) / `must_commit` (`:77`) cases.
+
+**What genuinely remains open — the third way is still unscanned.**
+
+- A commit whose message comes from the **editor** (no `-m`, no `-F`) adds
+  nothing to `SCAN_TARGETS`, so `scan_text` is never called for it.
+- `-F -` is explicitly trusted rather than scanned: `scripts/wrappers/safe-commit:113`
+  is `STDIN) : # we cannot scan stdin pre-read without blocking; trust -F - caller`.
+  The header at `:13-15` states the caller must use a single-quoted heredoc.
+
+So the title's "two of the three ways" is now "two of the three ways, with the
+third and the stdin variant both unscanned by design".
+
+**Not verified.** I did not run `scripts/test-safe-commit.sh`, so "fails on the
+pre-fix wrapper in exactly the two cases that were broken" is **not verified**.
+
 ## The finding
 
 `scripts/wrappers/safe-commit` is Layer 3 of the commit-message defence. It

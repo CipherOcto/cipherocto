@@ -18,6 +18,33 @@ Fixed and mutation-verified. `scripts/install_test.sh` goes from **16 passed /
 1 failed** on its first-ever run to **17 passed**, and the suite now catches
 both defects when either is individually reverted.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/install.sh`, `scripts/install_test.sh` and their
+callers at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "`scripts/install.sh` exits 0 on an unknown flag." The parser sets
+  `BAD_FLAG=1` (`scripts/install.sh:134`) and the help path exits 2 (`:145`); the
+  header documents exit 2 as "usage error (unknown flag)" (`:35`).
+- "it passed — because a logging crash exited non-zero, not because the flag was
+  rejected." The crash is fixed: `log_error` now creates `$STATE_DIR` first and
+  never lets logging decide the exit code (`scripts/install.sh:92-99`).
+
+**A claim in the file that has since changed.** "It is referenced by
+`docs/distribution.md` as a CI snippet and by nothing else — no workflow runs it,
+no script invokes it." `scripts/run-local-checks.sh:86` now invokes it
+(`run "installer" bash scripts/install_test.sh`). Still true that **no workflow**
+runs it: grep of `.github/workflows/` for `install_test` returns nothing.
+
+**What remains open.** The suite is still unwired in CI. That is owner policy,
+not a defect.
+
+**Not verified.** I did not run `scripts/install_test.sh`, so "17 passed" and
+"the suite now catches both defects when either is individually reverted" are
+**not verified**.
+
 ## The finding
 
 `scripts/install_test.sh` is a hermetic test suite for the 529-line

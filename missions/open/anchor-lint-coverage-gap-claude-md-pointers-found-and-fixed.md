@@ -17,6 +17,35 @@ metadata:
 Partially resolved. `CLAUDE.md` is scanned and its three broken pointers are
 fixed. `docs/` and `missions/` remain unscanned, which is the open part.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lint-rfc-anchors.py` and `CLAUDE.md` at
+`8bd26ef43`. The Status above ("Partially resolved") is accurate.
+
+**Claims that no longer hold.**
+
+- "`CLAUDE.md` was in the same position." It is now scanned as well as indexed:
+  `SCAN_FILES = [ROOT / "CLAUDE.md"]` (`scripts/lint-rfc-anchors.py:71`), with the
+  reasoning at `:59-70`.
+- "`CLAUDE.md` carried three pointers to sections that do not exist." All three
+  are gone from the file. The nine `§` references remaining in `CLAUDE.md` all
+  resolve to headings that exist: `§RFC Process` → `CLAUDE.md:152`,
+  `§RFC Reference Conventions (Reaffirmed)` → `CLAUDE.md:287` (the heading now
+  carries the parenthetical), `§Architectural Principles` → `CLAUDE.md:5`,
+  `§Multi-Token Economy` / `§Dual-Stake Model` / `§The Ocean Stack` /
+  `§Mission Lifecycle` / `§Compatibility` / `§Consistency Checklist` /
+  `§Git workflow` / `§Identity` / `§Relating this to Stoolap` in their own
+  documents, and `§Multi-Mission Decomposition` appears nowhere.
+
+**What genuinely remains open — as the file says.** `docs/` and `missions/` are
+still indexed as heading sources but never scanned for references:
+`SCAN_SOURCES = [RFC_ROOT]` (`scripts/lint-rfc-anchors.py:72`). That is the
+6119-reference gap the mission describes.
+
+**Not verified.** I did not run the linter or `scripts/measure_anchor_lint.py`,
+so the 3752/9881 and 6119 figures and "re-measured with
+`scripts/measure_anchor_lint.py`" are **not verified**.
+
 ## The finding
 
 `scripts/lint-rfc-anchors.py` does two separate jobs. It builds an index of

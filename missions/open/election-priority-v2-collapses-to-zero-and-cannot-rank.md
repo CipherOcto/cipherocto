@@ -37,6 +37,40 @@ more than "in practice", and `Dfp` exposes no integer conversion that would let
 the path avoid `f64` entirely. Closing it needs a `Dfp` integer conversion in
 `determin`, which is a Layer A frozen crate.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `crates/octo-reputation/src/election.rs` at `8bd26ef43`.
+The title's defect is fixed; the Status above already says so, and this note
+records the proof so a reader does not have to take it on trust.
+
+**Claims that no longer hold.**
+
+- "The integer division by `MAX_ELECTION_STAKE × SCALE_Q` (1e15) truncates every
+  realistic numerator to zero." The divisor is gone:
+  `crates/octo-reputation/src/election.rs:174-183` computes
+  `const SCALE_Q: u128 = 1_000_000_000`, `stake_saturated = stake.min(MAX_ELECTION_STAKE)`,
+  `eff_q = (effective_score * SCALE_Q as f64) as u128` and
+  `priority = stake_saturated.saturating_mul(eff_q)`.
+- "a candidate at the DAO stake threshold of 1000 with score 1.0 gets priority 0"
+  and "1000 honest candidates … produce exactly one distinct priority value."
+  Two vectors pin the opposite: `distinct_stakes_below_the_cap_rank_distinctly`
+  (`:353`) and `a_thousand_candidates_do_not_collapse_to_one_priority` (`:377`),
+  plus `priority_saturates_above_max_election_stake` (`:399`).
+- "The test named `differential_byte_identical_to_legacy...` does not compare any
+  ordering." It is renamed, and the comment at `:436-441` states that no
+  differential ordering proof against the legacy formula exists.
+- "the module claims it proves byte-identical ordering." The module doc at
+  `:23` records that an earlier revision claimed it and no longer does.
+
+**What genuinely remains open — as the Status says.** Cross-replica determinism.
+The value still reaches fixed-point through `f64` (`Dfp::to_f64()`, a float
+multiply, then `as u128`), documented at
+`crates/octo-reputation/src/election.rs:129-137`. Closing it needs a `Dfp`
+integer conversion in `determin`, a frozen Layer A crate.
+
+**Not verified.** I did not run the tests, so the two vectors are verified by
+reading their assertions, not by execution.
+
 ## The finding
 
 `election_priority_v2` in `crates/octo-reputation/src/election.rs` is described

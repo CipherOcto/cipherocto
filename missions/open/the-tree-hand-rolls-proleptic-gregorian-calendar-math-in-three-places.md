@@ -18,6 +18,33 @@ Closed. The two duplicated copies are **gone**: `epoch_days_to_ymd` now has one
 home in `octo_time::calendar` (commit `c9d3df899`). Both remaining questions
 are decided on evidence and recorded below; neither left a defect open.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by grepping `crates/` for `epoch_days_to_ymd` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Two crates each carry a byte-equivalent copy … as `epoch_days_to_ymd`."
+  There is one definition: `crates/octo-time/src/calendar.rs:33`. The two former
+  owners now import it — `crates/octo-matrix-onboard/src/logging.rs:27` and
+  `crates/octo-whatsapp-onboard-core/src/time.rs:11`. The commit named in the
+  Status exists: `c9d3df899` "Give calendar arithmetic one home in octo-time".
+
+**What genuinely remains open — and the title now overstates it.**
+
+- The **third** site is still hand-rolled and unshared:
+  `crates/octo-whatsapp-onboard-core/src/multi_account.rs:726-740` still carries
+  the month-length table (`month_days` at `:729`) and its own leap rule
+  (`is_leap_year` at `:740`) for the y/m/d → seconds direction.
+  `octo_time::calendar` deliberately exports only the forward direction
+  (`crates/octo-time/src/calendar.rs` has a single `pub fn`), so the inverse has
+  no canonical home. The title's "three places" is therefore **one place**
+  today, and that one is a different algorithm, not a copy.
+
+**Not verified.** Whether leaving the third site was the recorded decision the
+Status refers to — I found no decision record for it in this file or in
+`crates/octo-time/src/calendar.rs`. I did not run any test.
+
 ## The finding
 
 Three sites convert between Unix time and proleptic Gregorian calendar dates,

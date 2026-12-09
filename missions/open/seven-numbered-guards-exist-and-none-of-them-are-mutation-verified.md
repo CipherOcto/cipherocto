@@ -24,6 +24,36 @@ Delivered. All seven are now covered by a re-runnable harness, after adding
 `--root` and `--baseline` to the two that computed their corpus from `__file__`.
 Both additions are additive and default to today's behaviour.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/mutation-verify-doc-guards.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "None was mutation-verified." The harness exists and drives every numbered
+  guard from a temp fixture corpus: `section_cites_guard` (`:435`),
+  `status_vh_guard` (`:436`), `no_vh_guard` (`:437`), `cites_guard` (`:438`),
+  `frontmatter_guard` (`:449`), `anchors_guard` (`:459`), `cross_rfc_guard`
+  (`:855`, Guard 5) and `inflation_guard` (`:917`, Guard 6), with
+  `plan_guard` at `:1263` (Guard 7).
+- "A guard that cannot report its finding passes an exit-code-only test." The
+  harness's assertions require the guard to **name** its finding —
+  `assert_contains` (`:102`) and `assert_red` (`:160`) — not merely to exit
+  non-zero.
+- "two guards with no corpus override" — `--root` and `--baseline` are threaded
+  through the two Python linters (`:453-460`).
+
+**A nuance the file does not state.** Guard 2's three `validate_cites` cases are
+opt-in behind `--with-cites` (`:414-415`, skipped summary at `:1565`), because
+`scripts/validate_cites.sh` is user-initiated only. So "all seven are covered"
+is true of the harness's inventory, but **a default run does not exercise Guard
+2**.
+
+**What remains open.** Nothing in the finding.
+
+**Not verified.** I did not run the harness, so "26 passed, 3 skipped" is read
+from the file.
+
 ## The gap
 
 `scripts/mutation-verify-guards.sh` mutation-verifies ten cargo-test guards in

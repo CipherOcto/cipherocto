@@ -18,6 +18,34 @@ Repaired. All 33 documents parse and `scripts/lint_frontmatter.py` reports 0
 failures. The figures recorded below describe the state when the finding was
 made and are marked where they appear.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+**Claims that no longer hold.**
+
+- "nothing in the repository checks" — half of that is now false.
+  `scripts/lint_frontmatter.py` exists: it parses frontmatter with a real YAML
+  loader, reports `SCANNED` / `WITH_FRONTMATTER` / `PARSED` as separate
+  populations (`:25-29`), takes `--tree` and `--report`, and names the fence
+  defect separately (`fence_misplaced`).
+- "33 documents do not parse." An ad-hoc scan of all 1256 mission and RFC
+  markdown files for the defect class this mission describes — a frontmatter
+  `key: "` line with an odd number of double quotes — found **0**.
+
+**What genuinely remains open.**
+
+- The checker is still **not wired into CI**. Its only callers are
+  `scripts/run-local-checks.sh:99` and `scripts/mutation-verify-doc-guards.sh:450`.
+  So the title's second half still holds: no gate in the repository runs it.
+
+**Not verified.**
+
+- I did not run `scripts/lint_frontmatter.py` — running linters is out of scope
+  for this correction pass — so the file's own "243 of 243 parsing, 0 failures"
+  is unverified, and so is the "1929 scanned, 362 with frontmatter" figure in
+  `docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md:320`.
+- My scan covers only the unterminated-quoted-scalar class, not the `: ` and `@`
+  classes the linter's docstring names.
+
 ## How this was found
 
 Not by reading frontmatter. The superseded mission

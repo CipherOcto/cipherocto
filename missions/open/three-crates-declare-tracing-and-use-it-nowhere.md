@@ -19,6 +19,53 @@ sibling mission `an-unattributed-revocation-has-no-report-sink` asserted that
 `octo-ident-storage` "has no dependency that could carry one", and the manifest
 says otherwise — which is how this surfaced.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+The audit asked for this count specifically, and **it is wrong in both
+directions**: the title says three, the file says two remain, and the tree says
+**six**.
+
+**Claims that no longer hold.**
+
+- "Two still do" / the table listing only `octo-adapter-wechat` and `octo-core`.
+  Six crates declare `tracing` as a plain dependency and reference it in **no**
+  `.rs` file anywhere in the crate — `src`, `tests`, `benches` and `examples`
+  included:
+
+  | Crate                          | Declaration                       |
+  | ------------------------------ | --------------------------------- |
+  | `crates/octo-adapter-wechat`   | `tracing = "0.1"` (Cargo.toml:23) |
+  | `crates/octo-adapter-qq`       | `tracing = "0.1"` (Cargo.toml:23) |
+  | `crates/octo-adapter-dingtalk` | `tracing = "0.1"` (Cargo.toml:23) |
+  | `crates/octo-adapter-lark`     | `tracing = "0.1"` (Cargo.toml:23) |
+  | `crates/octo-core`             | `tracing = "0.1"` (Cargo.toml:13) |
+  | `crates/octo-registry`         | `tracing = "0.1"` (Cargo.toml:13) |
+
+  None of the six has a `[features]` entry that could gate a use. 38 crates
+  declare `tracing` in total; the other 32 reference it somewhere.
+
+- "no script among the ten doc lints that reads a manifest's dependency list
+  against its source", and "it is invisible to every gate this repository runs".
+  `scripts/lint-unused-deps.py` does exactly that — it reads `cargo metadata`,
+  walks each crate's Rust sources and reports declared dependencies no source
+  names. It is a **report, not a gate**, and it is **unwired** (no
+  `.github/workflows/` reference), so the substance of the claim survives: no
+  gate reports it. But the claim that no script looks is now false.
+
+**Claim that still holds.** `octo-ident-storage` left the finding, as the file
+says: the rationale comment is at `crates/octo-ident-storage/Cargo.toml:67-71`
+and the use is `crates/octo-ident-storage/src/unattributed_report.rs`
+(`tracing::warn!` at `:163`, `:176`, `:210`, `:222`).
+
+**What remains open.** The per-crate decision the mission asks for — intended or
+vestigial — for six crates rather than two. The file's rule still applies: this
+mission records, it does not remove.
+
+**Not verified.** I did not run `scripts/lint-unused-deps.py` or
+`cargo metadata`; the count above is a direct manifest-plus-source scan, which
+over-counts use only if a crate names `tracing` in a comment or string literal —
+none of the six names it at all.
+
 ## The finding
 
 **As found, three crates declared `tracing` and referenced it nowhere. Two

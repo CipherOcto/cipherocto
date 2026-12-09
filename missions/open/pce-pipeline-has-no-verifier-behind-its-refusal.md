@@ -20,6 +20,35 @@ returned `VerificationResult::Valid` after structural checks only, with no proof
 ever verified, and now returns `PceError::NoVerifierWired`. What remains is the
 verifier that refusal is waiting for.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Checked against `8bd26ef43`. **Nothing in this mission has landed, and the
+mission is still accurate.** The note is recorded so a reader can see that the
+open work is the same open work, not because anything changed.
+
+**Claims re-verified as still true.**
+
+- `verify_pce` still refuses rather than answering:
+  `crates/octo-network/src/dot/pce/verify.rs:78` returns
+  `Err(PceError::NoVerifierWired(pce.proof_system_id))` after the five
+  structural refusals, and its doc (`:22-40`) says why.
+- `verify_via_dps` is gone — no definition, no test, no re-export anywhere under
+  `crates/`.
+- A real verifier exists and is still unwired:
+  `crates/zk-vendor/stwo-sys/src/lib.rs:653` `stwo_verify` (with
+  `stwo_prove_from_casm` at `:467` and `stwo_prove` at `:587`). Nothing in
+  `crates/octo-network/src/dot/pce/` references `stwo`.
+- Eight proof-system ids exist: `crates/octo-network/src/dot/pce/proof_type.rs:6-23`.
+
+**What remains open.** Scope items 1 and 2 — wire the STWO verifier behind step
+5, and decide the ids that have no implementation.
+
+**Not verified.** The claim that "six of the eight ids have no implementation
+anywhere in the tree". I confirmed that `verify_pce` has no backend dispatch at
+all and that no verifier module for `RiscZero`/`SP1`/`Winterfell`/`Halo2`/
+`Groth16`/`Cairo` exists under `crates/octo-network/src/dot/pce/`; I did not
+survey the whole tree for a partial implementation elsewhere.
+
 ## The finding
 
 `verify_pce` is the live verification path for a proof-carrying envelope. Its

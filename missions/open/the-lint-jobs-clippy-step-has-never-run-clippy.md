@@ -18,6 +18,40 @@ Open, with the step itself resolved. Measured on the Lint run for `7039e7f3`
 (run `47569309106`), whose clippy step is the subject of this finding; the
 backlog in the form the step now uses was measured on run `47595262008`.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `.github/workflows/lint.yml` and
+`scripts/ci/install-system-deps.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "It dies in `libdbus-sys`' build script because the job does not install
+  `libdbus-1-dev`." The Lint job now has an `Install system deps` step that runs
+  `bash scripts/ci/install-system-deps.sh`
+  (`.github/workflows/lint.yml:78-86`), and that script installs
+  `libdbus-1-dev` and `pkg-config`
+  (`scripts/ci/install-system-deps.sh:35`).
+- "the step's `|| true` swallows it." The step is now
+  `cargo clippy --all-targets -- -D warnings` with no swallow
+  (`.github/workflows/lint.yml:113`), and the comment at `:101-106` states it
+  now gates because the backlog was measured at zero warnings on run
+  `47595262008`.
+
+**A change the file does not record.** The step is **no longer
+`--all-features`**. The comment at `.github/workflows/lint.yml:89-99` records
+why: `--all-features` enables both `litellm-mode` and `any-llm-mode` on
+`quota-router-core`, which that crate refuses with a deliberate `compile_error!`
+(RFC-0917's provider-strategy exclusivity), so the all-features form can never
+compile this workspace.
+
+**What genuinely remains open.** Feature-gated code is still unlinted, for the
+reason above. The title's "has never run clippy" is no longer true of the
+default-features form; it remains true of the all-features form.
+
+**Not verified.** I did not run clippy and did not observe a CI run, so "zero
+warnings across the workspace" and "a new finding fails CI" are read from the
+workflow comments.
+
 ## The finding
 
 `lint.yml`'s "Rust clippy" step was:

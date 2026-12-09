@@ -20,6 +20,40 @@ decision is untouched and remains a maintainer's.
 
 Nothing in `.github/` was changed.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lint-rfc-anchors.py`, `CLAUDE.md` and
+`.github/workflows/lint.yml` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "`CLAUDE.md` … is never checked." It is now scanned:
+  `SCAN_FILES = [ROOT / "CLAUDE.md"]` (`scripts/lint-rfc-anchors.py:71`), with
+  the planted-anchor proof recorded at `:59-70`. Its three dangling references
+  are fixed (`§RFC Process` → `CLAUDE.md:152`,
+  `§RFC Reference Conventions (Reaffirmed)` → `CLAUDE.md:287`,
+  `§Multi-Mission Decomposition` removed).
+- "`scripts/lint-rfc-anchors.py` is one of only two check scripts wired into
+  CI." `.github/workflows/lint.yml` now invokes **16** check scripts:
+  `lint-rfc-anchors.py` (`:149`), `lint-rfc-type-refs.py` (`:152`),
+  `lint-version-history-order.py` (`:168`), `lint-markdown-tables.py` (`:186`),
+  `lint-version-record-consistency.py` (`:196`), `lint-markdown-links.py` (`:211`),
+  `lint-orr-review-record.py` (`:224`), `lint-version-pins.py` (`:243`),
+  `lint-doc-paths.py` (`:264`), `lint-mission-paths.py` (`:280`),
+  `lint-orr-vector-preimages.py` (`:295`), `lint-orr-pointers.py` (`:309`),
+  `lint-orr-enum-reasons.py` (`:323`), `lint-asserted-identity.py` (`:351`),
+  `lint-parallel-clock.py` (`:377`), `lint-sync-allowlist.py` (`:392`). The
+  title's "the only CI-wired anchor linter" is therefore true only of anchor
+  linters.
+
+**What genuinely remains open — as the file says.** `docs/` and `missions/` are
+still unscanned (`SCAN_SOURCES = [RFC_ROOT]`,
+`scripts/lint-rfc-anchors.py:72`). That is a maintainer's scope decision, and
+nothing in `.github/` was changed for it.
+
+**Not verified.** I did not run the linter, so the 6119 figure and the
+planted-anchor demonstration are **not verified** today.
+
 ## The finding
 
 `scripts/lint-rfc-anchors.py` is one of only two check scripts wired into CI,

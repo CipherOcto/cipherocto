@@ -21,6 +21,32 @@ demonstrate.
 The second defect is the more interesting one, because fixing the first created
 the evidence for it.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/lint_section_cites.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Reject 1 was written `[.,/();:\]]` … the character class never closes."
+  The class is now `[]().,;:/]$` (`scripts/lint_section_cites.sh:127`) and is
+  deliberately an **invariant assertion** rather than a rejection rule: it fires
+  only if the extractor is loosened back to a greedy class.
+- "The extractor was the real defect." It is
+  `§/?[A-Za-z0-9]+([._/][A-Za-z0-9]+)*|§"[^"]+"`
+  (`scripts/lint_section_cites.sh:76`) — every separator must have alphanumerics
+  on both sides, so the token cannot end in prose punctuation.
+
+**Work in the file that postdates the mission's description.** The extractor has
+two further arms the mission does not mention: a quoted-name arm
+(`§"Roles and Authorities"`, 264 cited sections were invisible to the earlier
+patterns) and a leading-`/` arm (`§/v1/realtime`), both explained at
+`scripts/lint_section_cites.sh:60-74`.
+
+**What remains open.** Nothing in the finding.
+
+**Not verified.** I did not run the guard, so "the guard is green" and the
+10276-token measurement are **not verified**.
+
 ## Defect one: a character class that matched nothing
 
 Reject 1 was written:

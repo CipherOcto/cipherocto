@@ -18,6 +18,46 @@ Open. Nothing here is changed: CI and hook configuration is owner policy, and
 the point of this entry is that the choice has never been put to anyone,
 because every surface that could have revealed it reports success.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by grepping `.github/workflows/` for each of the seven numbered guards,
+and by reading the operator guide, at `8bd26ef43`.
+
+**Claims that still hold — the mission's central one.**
+
+- "Zero of the seven run in CI." Grep of `.github/workflows/` for
+  `lint_section_cites.sh`, `validate_cites.sh`, `lint_status_vh_sync.sh`,
+  `lint_no_vh_accepted.sh`, `cross_rfc_propagate.sh`,
+  `projection_inflation_metric.sh` and `lint_plan_yaml_vh_sync.sh` returns no
+  match for any of them.
+
+**Claims that no longer hold.**
+
+- "Only two document checks run in CI, and neither is one of the seven."
+  `.github/workflows/lint.yml` now runs **16** check scripts (`:149`, `:152`,
+  `:168`, `:186`, `:196`, `:211`, `:224`, `:243`, `:264`, `:280`, `:295`, `:309`,
+  `:323`, `:351`, `:377`, `:392`). None of them is a numbered guard, so the
+  conclusion survives — but the inventory does not.
+- "The two further document checks … are also unwired" — still true of
+  `lint_frontmatter.py`; the tree has since gained more unwired checks
+  (`lint-unused-deps.py`).
+
+**Claims that still hold, re-verified.**
+
+- The documented pre-commit guard is unchanged and still cannot work:
+  `docs/06-operations/operator-guide.md:3625-3636` still writes a
+  `.git/hooks/pre-commit` running `timeout 30 ./scripts/validate_cites.sh`.
+- "Guard 3 names two different things": the guide's comment calls cargo
+  fmt/clippy "Pre-commit Guard 3"
+  (`docs/06-operations/operator-guide.md:3632`), while
+  `scripts/lint_status_vh_sync.sh:3` calls itself "Guard 3: Status header / VH
+  row sync linter".
+- "No pre-commit hook is installed at all": this checkout's `.git/hooks/`
+  contains only `commit-msg` and `pre-receive`.
+
+**Not verified.** That `validate_cites.sh` still takes about four minutes — I
+did not run it, and running it is out of scope for this pass.
+
 ## The inventory
 
 Seven guards, each self-identifying and citing the same source plan:

@@ -17,6 +17,38 @@ metadata:
 Implemented and verified in both directions. `scripts/validate_cites.sh` now
 has **no automatic invocation path in this repository**.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by grepping the tracked tree for `validate_cites.sh` at `8bd26ef43`.
+The mission's claim holds for every automatic path.
+
+**Claims re-verified as still true.**
+
+- No reference in `.github/` (grep: none), no reference in `.git/hooks/` or
+  `scripts/hooks/`.
+- The doc-guards harness's three cases are opt-in behind `--with-cites`
+  (`scripts/mutation-verify-doc-guards.sh:414-415`, skip summary at `:1565`).
+- `scripts/run-local-checks.sh:115` prints `not run: scripts/validate_cites.sh`.
+- `scripts/classify_validate_cites.py:132-140` reads a saved output file and
+  documents that it never runs the validator.
+- The rule is recorded where it governs future sessions: `CLAUDE.md:129-131`.
+
+**One thing the Status's "no automatic invocation path" does not cover.** A
+documented instruction to install one still exists:
+`docs/06-operations/operator-guide.md:3625-3636` tells an operator to write a
+`.git/hooks/pre-commit` that runs `timeout 30 ./scripts/validate_cites.sh`.
+That is not an invocation path in the repository — nothing installs it, and this
+checkout's `.git/hooks/` contains only `commit-msg` and `pre-receive` — but it is
+the command a reader following the guide would run.
+
+**What remains open.** The operator-guide instruction. It is also flagged by
+`seven-numbered-guards-exist-and-none-of-them-runs-in-ci`, which records that
+`timeout 30` cannot work against a script that takes about four minutes.
+
+**Not verified.** I did not run the harness, so the "passed=26 failed=0" and
+move-the-script-aside results are read from the file. I also did not measure how
+long `validate_cites.sh` takes.
+
 ## The rule
 
 `scripts/validate_cites.sh` is **user-initiated only**. It is not run by a

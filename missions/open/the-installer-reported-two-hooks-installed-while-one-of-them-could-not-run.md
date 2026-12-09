@@ -18,6 +18,28 @@ Both defects are **fixed and mutation-verified**. The installer's verification
 was confirmed to fail against the broken hook and pass against the fixed one, in
 a scratch repository, in both install layouts.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/install-hooks.sh` and both hooks at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "It prints a line per hook followed by `done.` It never executed any of them."
+  `scripts/install-hooks.sh:50-79` now proves each installed hook runs and, on
+  failure, prints `installed <hook> -> <src> BUT IT DOES NOT RUN (exit $rc)` and
+  counts it into a `failed` array reported before `done.` (`:83-90`).
+- "Its two hooks resolve the shared token library by different rules."
+  `scripts/hooks/pre-receive-no-backtick:34` and
+  `scripts/hooks/commit-msg-no-backtick:27` both resolve through
+  `dirname "$(readlink -f "$0")"`, so a symlink install resolves identically for
+  both.
+
+**What remains open.** Nothing in the finding.
+
+**Not verified.** I did not re-run the installer in a scratch repository, so
+"confirmed to fail against the broken hook and pass against the fixed one, in
+both install layouts" is **not verified**.
+
 ## The finding
 
 `scripts/install-hooks.sh` links both hooks into `.git/hooks` as symlinks and

@@ -18,6 +18,29 @@ Both reachable defects are **fixed and verified against a real push**. The
 install instructions were followed verbatim, and the failure they produced was
 reproduced before the fix and gone after it.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading `scripts/hooks/pre-receive-no-backtick` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Following them verbatim copies only the hook file, leaving the token library
+  it sources missing." The header's install block now creates the `wrappers`
+  directory and copies `dangerous-tokens.sh` into it before the hook
+  (`scripts/hooks/pre-receive-no-backtick:5-9`), and states in prose that the
+  directory is "REQUIRED, not optional" (`:11-15`).
+- "The same hook says nothing on the success path, so a push that examined zero
+  commits is indistinguishable from a push that examined five hundred." The hook
+  now reports the population it examined: `scanned_refs`, `scanned_commits` and
+  `skipped_present` are counted (`:41-64`) and printed on the success path
+  (`:105-110`), including the "no ref updates to examine" and "N ref(s), 0 new
+  commits" cases.
+
+**What remains open.** Nothing in the finding.
+
+**Not verified.** I did not install the hook against a real bare repository and
+push, so "verified against a real push" is read from the file, not observed.
+
 ## The finding
 
 `scripts/hooks/pre-receive-no-backtick` is Layer 5 of the seven-layer defence

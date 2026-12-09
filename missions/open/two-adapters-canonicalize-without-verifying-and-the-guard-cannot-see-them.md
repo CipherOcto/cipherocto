@@ -22,6 +22,37 @@ The mission stays in `missions/open/` rather than moving to `missions/archived/`
 because that move is a human's per `docs/BLUEPRINT.md`; the acceptance criteria
 below are all met and mutation-checked.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by reading both adapters' `canonicalize` and the m15 discovery rule at
+`8bd26ef43`. Both defects are fixed; the file's own reason for staying in
+`missions/open/` (archiving is human-initiated) still applies.
+
+**Claims that no longer hold.**
+
+- "`octo-adapter-whatsapp::canonicalize` calls `from_wire_bytes` and returns; it
+  never calls `verify`." It now decodes at
+  `crates/octo-adapter-whatsapp/src/adapter.rs:3152` and verifies at `:3170`:
+  `env.verify(&octo_algo_ed25519::ed25519_algorithm_id(), &env.source_peer)`.
+- "`octo-adapter-telegram-mtproto::canonicalize` calls `envelope::wire_decode`
+  and returns." It verifies at
+  `crates/octo-adapter-telegram-mtproto/src/adapter.rs:967`, with
+  `canonicalize_refuses_a_forged_signature` at `:1441`.
+- "The guard that would catch it cannot see it."
+  `adapter_canonicalize_files` (`crates/octo-cli/tests/security_regressions.rs:1266`)
+  no longer filters on `lib.rs`: it keeps any `/octo-adapter-*/src/*.rs` whose
+  text contains `fn canonicalize(`. `adapter_canonicalize_files_reaches_beyond_lib_rs`
+  (`:1292`) asserts the rule reaches the three `adapter.rs` files **and** still
+  reaches `octo-adapter-p2p/src/lib.rs`, so broadening did not replace the rule.
+- "a frame arriving over WhatsApp or Telegram MTProto reaches the router's
+  handlers with no authentication of any kind" — the frame is now verified
+  before `canonicalize` returns.
+
+**What remains open.** Nothing in "What must be true when this closes".
+
+**Not verified.** I did not run the m15 gate, so "mutation-checked" is read from
+the file, not observed.
+
 ## The finding
 
 Two defects, and the second is why the first survived.

@@ -47,6 +47,39 @@ status contradict each other and moving an RFC is not a mechanical repair.
 
 The guard now reports `PASS=155 FAIL=0 MISSING_VH=0` and exits 0.
 
+## Correction — what has landed since this was filed (2026-12-09)
+
+Verified by scanning every file under `rfcs/accepted/` for a Version History
+heading, and by reading `scripts/lint_no_vh_accepted.sh` at `8bd26ef43`.
+
+**Claims that no longer hold.**
+
+- "Six Accepted RFCs genuinely have no Version History section." **Zero** of the
+  168 files under `rfcs/accepted/` lack a `## … Version History` heading.
+- The four renames landed: `rfcs/accepted/process/0011-s-oct-cli-network-phase-11.md:163`,
+  `0011-t-oct-cli-network-phase-12.md:205`,
+  `0011-u-oct-cli-network-phase-13.md:293`,
+  `0011-v-oct-cli-network-phase-14.md:257`.
+- The two authored histories landed:
+  `rfcs/accepted/process/0002-agent-manifest.md:255` and
+  `rfcs/draft/process/0001-mission-lifecycle.md:206`.
+- The linter's own detection defects are fixed: same-line-status (`scripts/lint_no_vh_accepted.sh:68`),
+  numbered heading and `§` form (`:110`), `v`-prefixed version column (`:119`),
+  bullet-form history (`:143`), and `CHECKED` now counts Accepted RFCs rather
+  than markdown files (`:95`).
+
+**A correction to the file's own table.** It lists `0001-mission-lifecycle`
+beside `0002-agent-manifest` as Accepted RFCs given a Version History.
+`0001-mission-lifecycle` lives at `rfcs/draft/process/`, so it was never in
+Guard 4's population.
+
+**What remains open.** Nothing in the finding. Guard 4 itself is still unwired in
+CI (grep of `.github/workflows/` for `lint_no_vh_accepted`: no match).
+
+**Not verified.** I did not run the guard, so "two of the six need author
+review" and the reported counts are **not verified** — and the six no longer
+exist to be reviewed.
+
 ## The linter that should have caught this
 
 `scripts/lint_no_vh_accepted.sh` is Guard 4, and its own header says

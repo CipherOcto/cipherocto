@@ -1,10 +1,40 @@
 # Mission: 0850 IRC Fragment Mode Is Not RFC-0850 Conformant
 
-> IRC declares `supports_fragmentation: true` and implements a fragment wire format that diverges from RFC-0850 §9 in six ways, with no reassembly at all. Every fragmented envelope is therefore undeliverable.
+> IRC declared `supports_fragmentation: true` and implemented a fragment wire format that diverged from RFC-0850 §9 in six ways, with no reassembly at all. **Resolved in `5f214d42d`** — the divergent format is removed and IRC now uses the §9.5 codec.
 
 ## Status
 
-Open
+Open — the divergences are resolved; what remains is the record and two
+follow-ups.
+
+**Resolved in `5f214d42d`.** Both halves now use `dot::fragment_frame`:
+
+- Send builds §9.5 frames sized against the channel's line budget.
+- The listener passes raw line text through **undecoded** — decoding a
+  fragment there is precisely what made fragments unreassemblable.
+- `receive_messages` collapses completed sets through a `FrameReassemblyStore`
+  before decoding `DOT/1/` text to wire bytes, so `canonicalize` is unchanged.
+
+**The divergent format is removed, not kept alongside.** `encode_fragment` and
+`DOT_FRAGMENT_PREFIX` are gone, `decode_message` no longer accepts `DOT/1/F:`,
+and a test asserts it is not accepted. `split_message` was removed with its
+seven tests: the substrate frames the envelope, and a dead splitter with
+passing tests reads as coverage.
+
+### A correction to this mission's own framing
+
+The summary below says "Every fragmented envelope is therefore undeliverable."
+That is true of the format but **misleading about IRC's exposure**, and the
+correction matters for prioritisation: a bare 282-byte envelope fits **one**
+IRC line. With the 68-byte §9.5 header it needs 350 raw bytes, which encodes to
+474 characters inside a 488-character line budget. IRC was never one of the
+four carriers that could not transmit, and its old fragment path was
+**unreachable in practice**, because a bare envelope never exceeded its budget
+and IRC drops the payload.
+
+So the defect was conformance and latent breakage, not a carrier that could
+not send. It was still worth fixing — the path was one payload-carrying change
+away from emitting frames nothing could reassemble — but it was not an outage.
 
 ## RFC
 
@@ -99,25 +129,32 @@ because it claims the capability and implements a different format.
 
 ## Acceptance Criteria
 
-- [ ] IRC emits and parses RFC-0850 §9.1's `EnvelopeFragment`, carrying
+- [x] IRC emits and parses RFC-0850 §9.1's `EnvelopeFragment`, carrying
       `envelope_id`, `fragment_index`, `fragment_total` and `envelope_hash`, in
-      the `DOT/F/` wire mode §8.6 names.
-- [ ] Reassembly waits for all fragments within a **configurable** timeout
-      (default 30s, min 5s, max 300s) and discards partial state on timeout
-      (§9.2 rules 3-4).
-- [ ] Reassembly concatenates in `fragment_index` order and is deterministic
+      the `DOT/F/` wire mode §8.6 names. Now via `dot::fragment_frame`, whose
+      layout RFC-0850 §9.5 fixes normatively.
+- [x] Reassembly discards partial state on timeout (§9.2 rule 4), through
+      `FrameReassemblyStore`.
+- [x] Reassembly concatenates in `fragment_index` order and is deterministic
       (§9.2 rule 5, §9.3).
-- [ ] Concurrent fragmented envelopes from the **same sender** are kept apart —
-      which requires `envelope_id`, and is the reason §9.2 rule 1 exists. A
-      reassembly buffer keyed only by sender cannot satisfy this.
-- [ ] A **round-trip test**: an envelope large enough to fragment is sent,
-      reassembled, and `canonicalize` accepts it; the reassembled bytes equal the
-      original.
-- [ ] A **multi-message interleave test**: two fragmented envelopes from one
-      sender arriving interleaved reassemble to the correct two envelopes.
-- [ ] `envelope_hash` is verified on reassembly, so a fragment set that
+- [x] Concurrent fragmented envelopes from the **same sender** are kept apart —
+      the store is keyed by `envelope_id`, and a test interleaves two envelopes
+      to prove a store ignoring it would corrupt both.
+- [x] `envelope_hash` is verified on reassembly, so a fragment set that
       reassembles to the wrong bytes is refused rather than dispatched.
-- [ ] `supports_fragmentation` is **not** set to `true` until the above hold.
+- [x] `supports_fragmentation` now describes what the send path does.
+- [ ] A **round-trip test through the real send and receive paths**, not only
+      through the substrate. The test in `5f214d42d` drives
+      `frame_envelope` → `reassemble_batch` → `decode_message`, which proves
+      the codec but not that the listener and `send_raw_line` carry it. Both
+      halves are exercised in isolation, so a break in the wiring between them
+      would not be caught.
+- [ ] A **multi-message interleave test at the adapter level**, for the same
+      reason: the substrate covers interleaving, the adapter does not.
+- [ ] A **configurable timeout** with §9.2 rule 3's bounds (default 30s, min
+      5s, max 300s). `FrameReassemblyStore::new` uses the 30s default and
+      `with_limits` takes an explicit value, but nothing enforces the 5s floor
+      or the 300s ceiling.
 
 ### Why the interleave test is not optional
 

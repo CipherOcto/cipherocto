@@ -228,3 +228,23 @@ Every line citation above was checked against the tree before filing: the
 constants, both encoders, `decode_message`, `split_message`, the send loop, the
 listener, `canonicalize`, and both adapters' `supports_fragmentation`
 declarations.
+
+### The timeout criterion has landed (2026-12-09)
+
+`IrcConfig` now carries `reassembly_timeout_secs`, defaulting to 30 when
+absent. `IrcConfig::validate` **refuses** a value outside RFC-0850 §9.2 rule
+3's 5s-to-300s bounds rather than clamping it, so an operator who configures
+1s is told rather than quietly given 5s. `IrcAdapter::new` clamps as a
+backstop, because it cannot fail.
+
+Both bounds are enforced on every construction path, and both were checked in
+the failing direction: removing the validation fails the refusal test, and
+removing the clamp fails the clamp test.
+
+The adapter previously built its store with the default and offered no
+configuration hook, so the criterion's note that "nothing enforces the 5s
+floor or the 300s ceiling" is now addressed.
+
+The mission's two other open criteria are untouched: the adapter-level round
+trip through the real send and receive paths, and the adapter-level
+multi-message interleave. The mission's status is unchanged.

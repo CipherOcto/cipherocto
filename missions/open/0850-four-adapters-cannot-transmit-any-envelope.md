@@ -1,6 +1,6 @@
-# Mission: 0850 Two Adapters Cannot Transmit Any Envelope
+# Mission: 0850 Four Adapters Cannot Transmit Any Envelope
 
-> `DeterministicEnvelope` is a fixed 282 bytes. BLE declares 244 and LoRa declares 256, and both reject the envelope at a size gate. Neither can transmit anything, and neither had a test that would have said so.
+> A DOT envelope is a fixed 282 bytes, and its `DOT/1/` wire frame is a fixed 382 characters. BLE declares 244 bytes, LoRa 256, Twitter 280 characters and Bluesky 300 — so all four are below a length nothing can reduce. None can transmit anything, and none had a test that would have said so.
 
 ## Status
 
@@ -41,13 +41,24 @@ if data.len() != WIRE_LEN {
 
 So every envelope is **282 bytes**, always. There is no short envelope.
 
-Two adapters declare a `max_payload_bytes` below that:
+That fixes the byte length. It also fixes the **character** length of the
+`DOT/1/` wire frame every text-mode adapter produces, because base64 is ASCII
+and therefore one byte per character:
 
-| Adapter  | Declares | Envelope | Guard present | Result                     |
-| -------- | -------- | -------- | ------------- | -------------------------- |
-| `bluetooth` | 244   | 282      | yes           | **every send fails**       |
-| `lora`      | 256   | 282      | yes           | **every send fails**       |
-| `twitter`   | 280   | 282      | no            | sends anyway, ceiling false |
+```
+282 bytes  ->  base64 (no pad, 282 = 3 x 94)  ->  376 chars
+"DOT/1/" + 376                               ->  382 chars
+```
+
+**382 characters, always.** Four adapters sit below one of those two fixed
+lengths, by two distinct mechanisms:
+
+| Adapter     | Declares | Fixed frame it must fit | Guard | Result                        |
+| ----------- | -------- | ----------------------- | ----- | ----------------------------- |
+| `bluetooth` | 244 B    | 282 bytes               | yes   | **rejected, every send**      |
+| `lora`      | 256 B    | 282 bytes               | yes   | **rejected, every send**      |
+| `twitter`   | 280 ch   | 382 chars               | no    | **posts 382, over by 102**    |
+| `bluesky`   | 300 ch   | 382 chars               | no    | **posts 382, over by 82**     |
 
 Both guards are RFC-conformant in shape. RFC-0850 §8.5 opens with:
 
@@ -56,6 +67,22 @@ Both guards are RFC-conformant in shape. RFC-0850 §8.5 opens with:
 
 So applying the ceiling to the envelope is what the RFC says to do. The defect
 is that the mandated next step — fragmenting — does not happen.
+
+`twitter` and `bluesky` fail differently and more quietly. Neither has a size
+guard at all, so both post a frame the platform will refuse:
+
+```rust
+// crates/octo-adapter-twitter/src/lib.rs:186-191 — no guard
+let wire_bytes = envelope.to_wire_bytes();
+let encoded = Self::encode_envelope(&wire_bytes);
+let tweet_id = self.post_tweet(&encoded).await?;
+```
+
+Their declared ceilings are **correct platform limits** — Twitter really does
+cap at 280 characters and Bluesky at 300 graphemes. The defect is that the
+adapter's own wire form is 382 characters, so the correct limit is exceeded on
+every single call by 102 and 82 characters respectively, and nothing in the
+adapter compares anything against it.
 
 ### BLE: the ratified ceiling and the declared capability contradict each other
 
@@ -161,9 +188,16 @@ report. `octo-adapter-bluetooth` has exactly one `send_message` test, and it
 asserts the receipt property, not the size gate; it passed at 512 because 282
 fitted under 512.
 
+`twitter` and `bluesky` are invisible for a third reason: their declared
+ceilings are asserted only against themselves. `twitter`'s only mention of 280
+outside the constant is `assert_eq!(caps.max_payload_bytes, 280)`
+(`src/lib.rs:427`), which restates the constant rather than testing the frame
+against it. Nothing in either crate measures the encoded length.
+
 The BLE defect surfaced only when the ceiling was corrected to its ratified
 value and a previously-passing test began failing — that is, by accident, as a
-side effect of an unrelated correctness fix.
+side effect of an unrelated correctness fix. The other three have not surfaced
+at all.
 
 ## Acceptance Criteria
 
@@ -180,8 +214,11 @@ side effect of an unrelated correctness fix.
       no fragment machinery, because it reads as coverage.
 - [ ] LoRa's `supports_fragmentation` flag agrees with whatever the send path
       actually does, and with §8.5's "Mandatory fragmentation".
-- [ ] `twitter`'s declared 280 is resolved: it is below the fixed 282-byte
-      envelope it sends on every call.
+- [ ] `twitter` and `bluesky` are resolved. Their declared 280 and 300 are
+      correct platform character limits, so the defect is not the number — it
+      is that the fixed 382-character `DOT/1/` frame exceeds both on every
+      call, with no guard to notice. Do not "fix" this by raising the declared
+      ceiling; the platform limits are real.
 - [ ] A test records, for every adapter, whether the declared ceiling is
       enforced — so the state is visible rather than the silent default for
       nineteen adapters. Recording is not judging; the ruling above decides
@@ -237,11 +274,16 @@ landing reassembly has to update them deliberately.
 
 `DeterministicEnvelope::to_wire_bytes` / `from_wire_bytes` were read at
 `crates/octo-network/src/dot/envelope.rs:144-167`, confirming 218 + 64 = 282
-and the exact-length rejection. Both size guards were read at
+and the exact-length rejection. The 382-character wire frame was computed from
+the adapters' own `encode_envelope` (`format!("DOT/1/{}", base64_nopad(..))`)
+and checked arithmetically: 282 = 3 x 94, so base64 yields exactly 376
+characters with no padding, and 6 + 376 = 382. Both size guards were read at
 `crates/octo-adapter-bluetooth/src/lib.rs:219` and
-`crates/octo-adapter-lora/src/lib.rs:240`. `split_for_lora` was confirmed to
-have no non-test caller by searching the whole crate tree. The guard was
-enumerated across all twenty-five adapters by grepping for
+`crates/octo-adapter-lora/src/lib.rs:240`. Twitter's unguarded send was read at
+`crates/octo-adapter-twitter/src/lib.rs:186-191` and Bluesky's at
+`crates/octo-adapter-bluesky/src/lib.rs:227-231`. `split_for_lora` was
+confirmed to have no non-test caller by searching the whole crate tree. The
+guard was enumerated across all twenty-five adapters by grepping for
 `wire_bytes.len() > Self::max_payload_bytes()`. The `PlatformAdapter` trait was
 read at `crates/octo-network/src/dot/adapters/mod.rs:99-131`, confirming no
 fragment ingress. IRC's internal splitting was read at

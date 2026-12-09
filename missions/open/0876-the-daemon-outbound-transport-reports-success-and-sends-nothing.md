@@ -176,11 +176,25 @@ the node.
 
 ## Acceptance Criteria
 
-- [ ] **A sender that sends nothing MUST NOT report success.** `LocalProviderSender::send`
+- [x] **A sender that sends nothing MUST NOT report success.** `LocalProviderSender::send`
       returns an error (the existing `TransportError::Unsupported` is the honest
       answer) instead of `Ok(())`, so a node with no real carrier cannot report
       a delivery it did not make. Every test that currently passes because the
       placeholder returns `Ok` is updated to assert the refusal.
+      **Met in `70034a435`.** `send` now returns `Unsupported` naming the
+      placeholder, and `is_healthy` deliberately stays `true` so the refusal
+      surfaces as `Unsupported` rather than being silently skipped as an
+      unhealthy transport. The gate
+      `a_placeholder_sender_does_not_claim_a_delivery_it_did_not_make` asserts a
+      default-built node reports **zero** deliveries for gossip and for an
+      announce, and was **mutation-checked in the failing direction**: with
+      `send` restored to `Ok(())` it fails 1 against 0.
+      **One deviation from the criterion as written, recorded rather than
+      hidden:** the four handler tests that depended on the lie were given a
+      **capturing sender** instead of being rewritten to assert the refusal.
+      Their subject is the handler's decision, and asserting a refusal would
+      have removed that coverage — they would have tested only that a node with
+      no carrier refuses, which is what the new gate already covers.
 - [ ] **The default builder MUST NOT produce a node that cannot send.** Either
       `build()` refuses when no real sender is installed, or the placeholder is
       removed from the builder and callers must supply a transport. Whichever is
@@ -257,6 +271,26 @@ non-test carrier, which its own AC-7 and AC-8 anticipate — AC-7 asserts that a
 sender without a `send_request` impl returns an error, and AC-8 supplies a
 test-only sender for the round trip. Nothing in the tree contradicts that
 mission; this note records where its substrate currently stands.
+
+### What AC1 does not close
+
+AC1 removes the lie. It does not give the node a carrier, and the four
+remaining criteria are each an **either/or that an owner has to choose**:
+
+- **AC2** — the builder refuses to produce a node with no real sender, **or**
+  the placeholder leaves the builder and callers must supply a transport.
+- **AC3** — the daemon installs its TCP bridge into the node, **or** the daemon
+  refuses to start.
+- **AC4** — a non-test sender implements `send_to_peer`, **or** the forward path
+  is declared unbuilt and removed.
+- **AC5** — `send_via_transport_type`'s fallback when no sender declares a code
+  becomes an explicit caller opt-in, **or** it is removed.
+
+With AC1 landed, the daemon's outbound paths now fail loudly instead of
+silently, which is the honest state — and it makes AC3 urgent rather than
+cosmetic: a daemon whose node has no carrier now reports errors on every
+gossip, announce and forward response it emits, where before it reported
+success. That is the correct signal, and it is not a regression.
 
 ### Verified
 

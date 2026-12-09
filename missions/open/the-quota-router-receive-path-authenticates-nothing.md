@@ -106,3 +106,43 @@ node-path plan leaves to a human.
   R-5, R-13
 - `docs/plans/2026-12-06-the-node-path-the-spend-ledger-and-the-onion-route-v3.md`
   — §8 item 0b
+
+### AC1 is blocked on the addressing decision (2026-12-09)
+
+All seven criteria were implemented and tested. **AC1 cannot land as
+specified**, and the reason is a genuine conflict between RFC-0875 and the
+router's own outbound addressing — not a defect in the implementation.
+
+RFC-0875's recipient check refuses `RecipientRef::Broadcast`
+unconditionally (`crates/octo-protocol/src/dispatch.rs:778-780`), and every
+outbound site in this crate except the forward-request hop wraps with
+`RecipientRef::Broadcast` (`envelope_v2.rs:126`). So admitting with the
+node's own id makes the router refuse every inbound gossip, announce,
+withdraw, response and reject. **41 of 63 integration tests fail**, each with
+`invalid recipient: envelope addressed to the whole mesh, not to this node`.
+
+The other nine of the ten checks already pass against router traffic; check 6
+is the only one that refuses it.
+
+The fix is the addressed send, which this mission's own out-of-scope clause
+puts beyond it — it "depends on the addressing decision the node-path plan
+leaves to a human". RFC-0875 anticipates this: its Design Goals exclude the
+quota router as a fifth receiver with its own inbound regime, and name
+reconciling the two regimes as FW-0875-3.
+
+The implementation was **not** weakened to hide the conflict, and it is not
+committed. It is preserved in `stash@{0}`: 1781 lib tests pass, 21 new tests,
+AC7's gate mutation-checked (it failed three times before it could fail
+correctly). AC2 through AC7 are implemented and depend on AC1's admitted
+envelope, so they cannot land separately.
+
+Three ways forward, none of which an agent should choose:
+
+- **(a)** Land the addressed send so senders address the router directly.
+  This is the human-gated addressing decision.
+- **(b)** Give the router a broadcast-admitting recipient rule, which requires
+  amending RFC-0875 Rule G5.11 — the rule that deliberately removed the Relay
+  policy in v1.1.
+- **(c)** Leave AC1 open pending FW-0875-3.
+
+The mission's status is unchanged.

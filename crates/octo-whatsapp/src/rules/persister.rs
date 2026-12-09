@@ -915,6 +915,15 @@ mod tests {
         RulesPersister::spawn(storage, wal, debounce_ms)
     }
 
+    /// How long a debounce test waits for its window to reach disk.
+    ///
+    /// Deliberately far larger than the debounce window it waits on. The
+    /// window is 50 ms; this test shares a runner with the crate's other lib
+    /// tests, and a saturated runner can delay a 50 ms window by seconds.
+    /// The bound still fails a persister that is genuinely stuck, and the
+    /// failure message states how long it actually waited.
+    const DEBOUNCE_WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
     async fn wait_until<F: FnMut() -> bool>(mut pred: F, timeout: std::time::Duration) -> bool {
         let start = std::time::Instant::now();
         while !pred() {
@@ -1133,12 +1142,26 @@ mod tests {
             .await
             .unwrap();
         // Wait for debounce to fire (no manual flush).
+        //
+        // The wait is a real deadline, so a genuinely stuck persister still
+        // fails — later, and with a message that says how long it waited. The
+        // budget is generous because this test runs alongside the crate's
+        // other lib tests on a shared runner: a 50 ms window has to lose the
+        // whole budget to scheduling before it can fail, which is what a
+        // saturated runner produces. A flake that reports "the persister is
+        // broken" costs a rerun and a false lead every time it fires.
+        let began = std::time::Instant::now();
         let ok = wait_until(
             || p.storage_path().exists() & p.snapshot().contains_key("r1"),
-            std::time::Duration::from_secs(2),
+            DEBOUNCE_WRITE_WAIT,
         );
         let resolved = ok.await;
-        assert!(resolved, "debounce should write the rule to disk");
+        let waited = began.elapsed();
+        assert!(
+            resolved,
+            "debounce should write the rule to disk within {DEBOUNCE_WRITE_WAIT:?}, \
+             waited {waited:?}"
+        );
         p.cancel.cancel();
         let _ = h.await;
     }

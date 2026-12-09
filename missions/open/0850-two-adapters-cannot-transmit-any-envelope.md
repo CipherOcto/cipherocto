@@ -102,6 +102,55 @@ This means `CapabilityReport.max_payload_bytes` is, for nineteen of twenty-five
 adapters, a number that constrains nothing. A caller sizing a payload from it is
 reading an advisory value as an enforced limit.
 
+### The root cause: the adapter trait has no fragment ingress
+
+§8.5 assigns fragmentation to the gateway:
+
+> When an envelope exceeds the adapter's `max_payload_bytes`, the gateway
+> fragments it per Section 9.
+
+The gateway has no way to do that. `PlatformAdapter` exposes exactly seven
+methods — `send_message`, `receive_messages`, `canonicalize`, `capabilities`,
+`domain_id`, `platform_type`, `replay_protection` — and the only one that puts
+bytes on a carrier is:
+
+```rust
+async fn send_message(
+    &self,
+    domain: &BroadcastDomainId,
+    envelope: &DeterministicEnvelope,
+    payload: &[u8],
+) -> Result<DeliveryReceipt, PlatformAdapterError>;
+```
+
+It takes a **whole envelope**. There is no fragment parameter, no fragment
+method, and no way to hand an adapter a partial frame. Since every envelope is
+a fixed 282 bytes, a gateway that wanted to fragment per §9 would have to call
+`send_message` several times with complete envelopes — which is not
+fragmentation, it is duplicate delivery.
+
+So fragmentation is necessarily **adapter-internal**, and §8.5's sentence
+describes an architecture the trait cannot express. IRC is the only adapter
+that does it, and it does it inside `send_message` — splitting the encoded
+string and enqueueing each chunk itself (`src/lib.rs:1205-1223`). No gateway
+code participates.
+
+This reframes the rest of the mission:
+
+- **The nineteen unenforced ceilings are not obviously a defect.** If the
+  gateway fragments, an adapter need not self-reject. Under that reading the
+  six adapters carrying a size guard are the deviation — they refuse a frame
+  the gateway was supposed to have split. The RFC does not say which reading
+  is right, and this mission must not pick one.
+- **BLE and LoRa cannot be fixed by the gateway at all.** Their ceilings sit
+  below the fixed envelope length, so the only route is internal
+  fragmentation — which is exactly what `split_for_lora` was written for and
+  never wired to.
+
+`split_for_lora` is therefore not accidental dead code. It is the intended
+mechanism, abandoned one wiring step short of working, behind a size gate that
+rejects the frame before it could be reached.
+
 ### Why this stayed invisible
 
 Neither defect had a test that could see it.
@@ -118,11 +167,11 @@ side effect of an unrelated correctness fix.
 
 ## Acceptance Criteria
 
-- [ ] An RFC decision rules how BLE carries a 282-byte envelope at a 244-byte
-      advertisement ceiling. The RFC already says "Multi-advertisement
-      reassembly"; this mission does not get to choose a different answer, but
-      the ceiling and the strategy must be made consistent with what the
-      adapter can do.
+- [ ] An RFC decision rules **who** fragments: §8.5 says the gateway, but
+      `PlatformAdapter` has no fragment ingress, so only an adapter can do it.
+      This is the decision the rest of the mission waits on. Until it is made,
+      do not treat the nineteen unenforced ceilings as a defect or the six
+      guards as correct.
 - [ ] `octo-adapter-bluetooth` either implements multi-advertisement
       reassembly or declares a ceiling it can actually honour. Do not revert
       the ceiling to 512 — that is the value v1.7.2 removed.
@@ -133,9 +182,10 @@ side effect of an unrelated correctness fix.
       actually does, and with §8.5's "Mandatory fragmentation".
 - [ ] `twitter`'s declared 280 is resolved: it is below the fixed 282-byte
       envelope it sends on every call.
-- [ ] A test asserts, for every adapter, whether the declared ceiling is
-      enforced — so an unenforced ceiling is a visible state rather than the
-      silent default for nineteen adapters.
+- [ ] A test records, for every adapter, whether the declared ceiling is
+      enforced — so the state is visible rather than the silent default for
+      nineteen adapters. Recording is not judging; the ruling above decides
+      which state is correct.
 - [ ] LoRa gains a `send_message` test. An adapter whose send path has no test
       cannot be said to work.
 
@@ -143,6 +193,10 @@ side effect of an unrelated correctness fix.
 
 - **Do not revert BLE to 512.** v1.7.2 named that value as the wrong one and
   gave the reason; v1.7.3 ratified the correction.
+- **Do not decide in code whether the gateway or the adapter fragments.** The
+  trait makes gateway fragmentation impossible and §8.5 says the gateway does
+  it. Both cannot stand, and choosing one in an adapter is a ruling this
+  mission is not entitled to make.
 - **Do not relax the guard to compare the payload instead of the envelope.**
   §8.5 says "When an envelope exceeds the adapter's `max_payload_bytes`", so
   the guard is conformant. Comparing the payload would make the failure
@@ -188,5 +242,9 @@ and the exact-length rejection. Both size guards were read at
 `crates/octo-adapter-lora/src/lib.rs:240`. `split_for_lora` was confirmed to
 have no non-test caller by searching the whole crate tree. The guard was
 enumerated across all twenty-five adapters by grepping for
-`wire_bytes.len() > Self::max_payload_bytes()`. §8.5's opening sentence and
+`wire_bytes.len() > Self::max_payload_bytes()`. The `PlatformAdapter` trait was
+read at `crates/octo-network/src/dot/adapters/mod.rs:99-131`, confirming no
+fragment ingress. IRC's internal splitting was read at
+`crates/octo-adapter-irc/src/lib.rs:1205-1223`, confirming fragmentation happens
+inside `send_message` with no gateway participation. §8.5's opening sentence and
 both the Max Payload and Fragment Strategy columns were read directly.

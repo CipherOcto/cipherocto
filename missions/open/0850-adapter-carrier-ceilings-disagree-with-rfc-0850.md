@@ -144,6 +144,39 @@ owned by
 `0850-thirteen-adapters-advertise-fragmentation-they-do-not-implement` and
 `0850-irc-fragment-mode-is-not-rfc-0850-conformant`.
 
+### What `max_payload_bytes` bounds differs per adapter — and that is downstream, not independent
+
+Measured while building the constrained-carrier substrate. `max_payload_bytes`
+is one `usize` and it bounds at least **five** different things:
+
+| Bounds | Adapters |
+| --- | --- |
+| The envelope alone | `bluetooth`, `discord`, `lora`, `matrix`, `matrix-sdk`, `nostr` |
+| Envelope **+ payload**, in one datagram | `udp` |
+| An attacker-declared **inbound** frame length | `quic` |
+| A **character** limit | `bluesky`, `twitter`, `reddit`, `wechat`, `dingtalk`, `lark`, `qq`, `telegram` |
+| Nothing at all | the remaining adapters |
+
+**This is not an independent defect, and it should not be "fixed" at the
+guards.** Each guard correctly bounds what its adapter actually transmits:
+`udp` and `tcp` are the only two adapters that append the payload, and `udp`
+is the only one whose guard counts it —
+
+```rust
+// crates/octo-adapter-udp/src/lib.rs:114-115
+// RFC-0850 §8.9: transmit envelope + payload in one datagram.
+let total = envelope_bytes.len() + payload.len();
+```
+
+— while the six envelope-only guards bind `_payload` unused, because those
+adapters drop the payload.
+
+So the divergence is a **consequence** of
+`0850-adapters-drop-the-mesh-payload`. Making the six guards count a payload
+they do not transmit would not make them correct; it would make them refuse
+frames they would otherwise carry. The fix is to carry the payload, and the
+guards follow.
+
 ## Acceptance Criteria
 
 - [ ] `octo-adapter-bluetooth`'s `MAX_PAYLOAD_BYTES` is **244**, matching the

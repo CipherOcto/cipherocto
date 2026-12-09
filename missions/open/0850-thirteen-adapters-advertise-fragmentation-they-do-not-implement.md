@@ -1,4 +1,29 @@
 # Mission: 0850 Thirteen Adapters Advertise Fragmentation They Do Not Implement
+> **Corrected against the tree at `7ce863063` and `19b578ace`.** Five adapters
+> that declared `supports_fragmentation: true` and implemented nothing now
+> declare `false` — `p2p`, `qq`, `quic`, `slack` and `wechat` — so the count is
+> ten, not thirteen. QUIC no longer forwards a `FRAME_TYPE_FRAGMENT` frame as a
+> complete message: it consumes the length-prefixed payload to keep the stream
+> aligned and then drops the frame, which satisfies the third criterion. The
+> gate the first two criteria ask for landed in
+> `crates/octo-cli/tests/security_regressions.rs` as
+> `m0850_every_adapter_declaring_fragmentation_implements_rfc_0850_section_9`,
+> with a baseline that may only shrink and that fails on a stale entry.
+>
+> Several claims below are now stale. They are left as written because they
+> record what was measured when the mission was filed: the "honest
+> counter-example" paragraph about LoRa (LoRa declares `true` and reassembles
+> through a `FrameReassemblyStore`), the statement that IRC has no reassembly,
+> and the claim that exactly one adapter implements anything resembling §9
+> (four now do — lora, twitter, bluesky and irc).
+>
+> The gate's baseline holds one offender, `bluetooth`, whose only reassembly
+> sits inside its test module. That is filed separately as
+> `0850-bluetooth-listener-never-receives-anything.md`.
+>
+> Also recorded while verifying: the `supports_native_fragmentation` field this
+> mission says RFC-0850 v1.12.0 adds does not exist on `CapabilityReport`, and
+> neither does the `supports_upload` field it says §8.6 references.
 
 > **Updated for RFC-0850 v2.0.0.** Five adapters now carry §9.5 fragment code
 > — bluetooth, lora, twitter, bluesky, irc — so IRC is no longer the only one,

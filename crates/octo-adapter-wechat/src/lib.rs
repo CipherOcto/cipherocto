@@ -263,6 +263,10 @@ impl PlatformAdapter for WeChatAdapter {
             // payload above the text ceiling to `TransportMode::Fragment` when
             // this is true, so claiming it selects a path that cannot execute.
             supports_fragmentation: false,
+            // No transport-side reassembly: nothing here defers an oversized
+            // payload to the WeChat transport, so the narrow R-Frag-4 flag is
+            // false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

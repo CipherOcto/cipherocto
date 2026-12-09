@@ -288,6 +288,10 @@ impl PlatformAdapter for SignalAdapter {
             // enforced. Settle by citing a Signal attachment/message size rule.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
+            // No transport-side reassembly: nothing here defers an oversized
+            // payload to the Signal transport, so the narrow R-Frag-4 flag is
+            // false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

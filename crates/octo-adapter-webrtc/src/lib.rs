@@ -230,6 +230,13 @@ impl PlatformAdapter for WebRTCAdapter {
             // value is the negotiated `maxMessageSize` once a channel exists.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
+            // R-Frag-4 names WebRTC DataChannel fragmentation as a qualifying
+            // carrier, but this adapter cannot claim it: no data channel is
+            // wired at all. `send_message` encodes the envelope and queues it,
+            // `receive_messages` refuses, and there is no reassembly path
+            // anywhere in the crate — so nothing here rides transport-side
+            // fragmentation, and the narrow flag stays false.
+            supports_native_fragmentation: false,
             supports_encryption: true, // WebRTC data channels are encrypted via DTLS
             supports_raw_binary: true,
             rate_limit_per_second: Self::rate_limit_per_second(),

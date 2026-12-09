@@ -51,10 +51,12 @@ pub struct BluetoothConfig {
 /// BLE usable payload per advertisement.
 ///
 /// RFC-0850 v1.7.2 corrected this ceiling from 512 to 244 and v1.7.3 ratified
-/// it: "244 bytes is correct — it is BLE's usable payload per advertisement,
-/// and §8.5's fragmentation strategy for BLE is 'Multi-advertisement
-/// reassembly', which is only coherent if a single advertisement carries at
-/// most 244 bytes."
+/// it, on the ground that "244 bytes is correct — it is BLE's usable payload
+/// per advertisement, and a single advertisement carries at most 244 bytes."
+/// The reasoning stands; the citation it used to rest on does not: it quoted
+/// §8.5's per-carrier "Fragment Strategy" column, which RFC-0850 v2.0.0
+/// withdrew. §8.5's current table names Bluetooth as a frame budget, not a
+/// strategy, so nothing here should be read as RFC-endorsed reassembly.
 ///
 /// The correction reached the RFC's platform table, its §8.5 table and
 /// `docs/architecture/octo-network-architecture.md` §15.1, and this constant
@@ -218,10 +220,12 @@ impl PlatformAdapter for BluetoothAdapter {
 
         // A DOT envelope is a fixed 282 bytes, which is larger than this
         // adapter's ratified 244-byte per-advertisement ceiling. Rejecting it
-        // left BLE unable to transmit anything at all. RFC-0850 §8.5's
-        // strategy for BLE is "Multi-advertisement reassembly", so the
-        // envelope is split into §9 fragments and each one is queued as its
-        // own advertisement-sized frame.
+        // left BLE unable to transmit anything at all. So the envelope is split
+        // into §9 fragments and each one is queued as its own
+        // advertisement-sized frame. (RFC-0850 §8.5's per-carrier "Fragment
+        // Strategy" column, which used to be cited here, was withdrawn by
+        // v2.0.0; the split is justified by the 244-byte frame budget in §8.5's
+        // current table.)
         let frames = fragment_frame::frame_envelope(
             &wire_bytes,
             envelope.envelope_id,
@@ -300,11 +304,20 @@ impl PlatformAdapter for BluetoothAdapter {
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             // True since `send_message` splits the 282-byte envelope into §9
             // fragments through `dot::fragment_frame`, one per
-            // advertisement-sized frame — RFC-0850 §8.5's
-            // "Multi-advertisement reassembly". This used to be `false` while
-            // the adapter rejected every envelope outright, which contradicted
-            // §8.5's strategy column.
+            // advertisement-sized frame. This used to be `false` while the
+            // adapter rejected every envelope outright. The justification is
+            // the 244-byte per-advertisement frame budget in §8.5's current
+            // table — not the "Multi-advertisement reassembly" strategy column,
+            // which RFC-0850 v2.0.0 withdrew.
             supports_fragmentation: true,
+            // R-Frag-4 names BLE multi-advertisement reassembly as a
+            // qualifying carrier, but this adapter does not meet the condition:
+            // `send_message` splits the envelope into §9 fragments itself
+            // through `dot::fragment_frame`, one per advertisement-sized frame,
+            // so the adapter owns both halves of the mechanism. No BLE
+            // transport reassembles anything on its behalf — advertisements
+            // are separate datagrams — so the narrow flag stays false.
+            supports_native_fragmentation: false,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

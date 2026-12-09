@@ -978,6 +978,16 @@ impl PlatformAdapter for QuicAdapter {
             // QUIC streams are ordered and reliable, so the receive path drops
             // `FRAME_TYPE_FRAGMENT` rather than forwarding a partial message.
             supports_fragmentation: false,
+            // R-Frag-4 names QUIC stream framing as a qualifying carrier, but
+            // this adapter does not meet the condition. It frames the stream
+            // itself (`[u32 len][u16 type][payload]`) and enforces its own
+            // `max_payload_bytes` ceiling, and on receive it consumes a
+            // `FRAME_TYPE_FRAGMENT` payload to keep the length-prefixed stream
+            // aligned and then **drops** the frame — there is no reassembly
+            // buffer and no transport-side reassembly to defer to. The
+            // transport does not split or reassemble anything for this
+            // adapter, so the narrow flag stays false.
+            supports_native_fragmentation: false,
             supports_encryption: true, // TLS 1.3
             supports_raw_binary: true, // QUIC carries Vec<u8> natively
             rate_limit_per_second: Self::rate_limit_per_second(),

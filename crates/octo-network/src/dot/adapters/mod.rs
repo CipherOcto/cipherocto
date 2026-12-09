@@ -87,8 +87,37 @@ pub struct CapabilityReport {
     /// adapter — see [`CeilingUnit`] for why the number alone is not
     /// interpretable.
     pub max_payload_unit: CeilingUnit,
-    /// Whether the platform supports message fragmentation
+    /// Whether this adapter can deliver a payload larger than
+    /// [`Self::max_payload_bytes`], **by any mechanism** — native upload, a
+    /// platform-side attachment, §9 `EnvelopeFragment` frames the adapter
+    /// encodes itself, or a transport that reassembles for it.
+    ///
+    /// This is the *broad* flag. It is deliberately **not** the same thing as
+    /// [`Self::supports_native_fragmentation`], which is narrow: see that
+    /// field's documentation. Conflating the two sends a reader looking for an
+    /// encode path that correctly does not exist.
     pub supports_fragmentation: bool,
+    /// Whether **the transport itself** splits an oversized payload and
+    /// reassembles it transparently, so the adapter needs no §9 encode path
+    /// and no reassembly buffer (RFC-0850 §R-Frag-4).
+    ///
+    /// The three mechanisms RFC-0850 §R-Frag-3 distinguishes are: the adapter
+    /// encoding and reassembling §9 frames itself; native media upload through
+    /// a platform reference; and this one — the transport doing the splitting
+    /// and the reassembling. Only the third sets this field.
+    ///
+    /// This is **not** the same as [`Self::supports_fragmentation`], whose
+    /// broad meaning is "this adapter can deliver a payload larger than
+    /// `max_payload_bytes`, by any mechanism". An adapter that encodes §9
+    /// frames itself sets the broad flag and leaves this one `false` — that is
+    /// the opposite mechanism, because the adapter owns both halves.
+    ///
+    /// `true` means §9 is unnecessary for that carrier, not that §9 is
+    /// optional wherever it is needed. Every adapter must set this explicitly
+    /// inside `capabilities()`; the security-regression gate in `octo-cli`
+    /// enforces that, and fails any adapter that claims `true` without a
+    /// reassembly path.
+    pub supports_native_fragmentation: bool,
     /// Whether the platform supports encryption
     pub supports_encryption: bool,
     /// Whether the platform carries raw binary payloads (native byte transport).

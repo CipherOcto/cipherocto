@@ -146,50 +146,73 @@ withdrawn column.
 
 ## Acceptance Criteria
 
-- [ ] `supports_native_fragmentation: bool` exists on `CapabilityReport`,
+- [x] `supports_native_fragmentation: bool` exists on `CapabilityReport`,
       defaults to `false`, and carries a doc comment stating **R-Frag-4's
       meaning** — the transport splits and reassembles transparently, so the
       adapter needs no §9 encode path and no reassembly buffer
       (`0850:1930-1932`) — and naming the three mechanisms R-Frag-3
       distinguishes.
-- [ ] The **three qualifying carriers declare it deliberately**: QUIC, BLE
+- [x] The **three qualifying carriers declare it deliberately**: QUIC, BLE
       and WebRTC each set the field explicitly rather than inheriting the
       default, and each declaration is defensible against R-Frag-4's
       condition ("the transport reassembles transparently and the adapter
       therefore requires no §9 path", `0850:1944-1946`).
-- [ ] `octo-adapter-quic` sets it **`false`**. It accepts `FRAME_TYPE_FRAGMENT`
+- [x] `octo-adapter-quic` sets it **`false`**. It accepts `FRAME_TYPE_FRAGMENT`
       and drops the frame after consuming its payload to keep the stream
       aligned (`quic :377-399`) — it has no reassembly buffer, so it does not
       meet R-Frag-4's condition. `octo-adapter-bluetooth` sets it **`false`**,
       because it implements §9 framing itself (`bluetooth :224-228`) — the
       opposite mechanism.
-- [ ] **Nothing reads `supports_native_fragmentation` as a substitute for
+- [x] **Nothing reads `supports_native_fragmentation` as a substitute for
       `supports_fragmentation`.** The two keep R-Frag-4's stated meanings:
       the broad flag means "this adapter can deliver a payload larger than
       `max_payload_bytes`, by any mechanism" (`0850:1925-1928`), and the
       narrow flag means the transport does it.
-- [ ] R-Frag-1's field enumeration is **corrected to ten fields**, including
+- [x] R-Frag-1's field enumeration is **corrected to ten fields**, including
       `max_payload_unit`, so an implementer enumerating construction sites
       from the RFC sees the same struct the tree has.
-- [ ] R-Frag-3's and R-Frag-4's citations to §8.5's withdrawn Fragment
+- [x] R-Frag-3's and R-Frag-4's citations to §8.5's withdrawn Fragment
       Strategy column are **repaired** — either by restating the three
       mechanisms without quoting a column that no longer exists, or by
       re-deriving the qualifying-carrier list from §8.5's current table.
-- [ ] A **gate** in `crates/octo-cli/tests/security_regressions.rs`, in the
+- [x] A **gate** in `crates/octo-cli/tests/security_regressions.rs`, in the
       shape of `m15_every_adapter_canonicalize_verifies_the_envelope`, fails
       on any adapter declaring `supports_native_fragmentation: true` while
       containing no reassembly path, and fails on any adapter that does not
       set the field inside `capabilities()`.
-- [ ] The stale citations in `bluetooth :298-303` and `lora :399-404` to
+- [x] The stale citations in `bluetooth :298-303` and `lora :399-404` to
       §8.5's strategy column are corrected, in the same change.
-- [ ] `supports_fragmentation`'s **own doc comment** states its broad meaning —
+- [x] `supports_fragmentation`'s **own doc comment** states its broad meaning —
       the adapter can deliver a payload larger than `max_payload_bytes` **by any
       mechanism** — so the two flags cannot be read as synonyms by a reader who
       never opens the RFC.
-- [ ] The `select_mode` doc comment, and any mode-selection prose that still
+- [x] The `select_mode` doc comment, and any mode-selection prose that still
       names `supports_upload`, is corrected to name `media_capabilities`.
       R-Frag-1 records that `supports_upload` does not exist, so prose naming it
       is describing a field the substrate does not have.
+
+### What landed, and the one number that changed
+
+All ten criteria above are met. The field is on `CapabilityReport`, all
+twenty-five adapter surfaces declare it explicitly inside `capabilities()`, and
+**every declaration is `false` — measured, not defaulted.** None of R-Frag-4's
+three named mechanisms is performed by a transport in this tree: QUIC frames its
+own stream and drops a fragment frame after consuming its payload; Bluetooth
+emits §9 fragments itself and holds its reassembly store inside `#[cfg(test)]`;
+WebRTC has no data channel wired at all. The gate
+`every_adapter_declares_native_fragmentation_and_earns_a_true` was verified to
+fail in **both** directions — an unearned `true` on Bluetooth, and a deleted
+declaration on QUIC.
+
+**One criterion's number is now wrong as written.** The R-Frag-1 enumeration is
+corrected to **eleven** fields, not ten: the field this mission adds is itself
+the eleventh, alongside `max_payload_unit`. RFC-0850 v2.2.0 states eleven.
+
+**Verified after the fact:** `octo-adapter-telegram` is excluded from the root
+workspace, so `-p` cannot resolve it, but a standalone
+`cargo check --manifest-path crates/octo-adapter-telegram/Cargo.toml --all-targets`
+is clean. Its change is one field in a spread literal that uses
+`..Default::default()`.
 
 ## Must Not Happen
 

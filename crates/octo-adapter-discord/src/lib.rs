@@ -420,6 +420,10 @@ impl PlatformAdapter for DiscordAdapter {
             // where the API rejects it.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: true,
+            // The broad flag is carried by native media upload, not by the
+            // transport: Discord does not split or reassemble an oversized
+            // payload for this adapter, so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

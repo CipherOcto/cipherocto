@@ -520,6 +520,9 @@ impl<C: TelegramClient + Send + Sync> PlatformAdapter for TelegramAdapter<C> {
             // sequence and observing where the API rejects it.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: true,
+            // The oversize path is `sendDocument` — a platform upload, not
+            // transport-side reassembly — so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: 30,

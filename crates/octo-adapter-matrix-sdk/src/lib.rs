@@ -1239,6 +1239,10 @@ impl PlatformAdapter for MatrixAdapter {
             // The Matrix spec's 65_536 is a BYTE limit on the complete event.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: true, // Via media upload
+            // Media upload is a platform reference, not transport-side
+            // reassembly: nothing splits and reassembles an oversized payload
+            // transparently here, so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

@@ -253,6 +253,10 @@ impl PlatformAdapter for DingTalkAdapter {
             // DingTalk's 20_000 ceiling is a character count.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: false,
+            // No transport-side reassembly: the DingTalk robot webhook carries
+            // one message and nothing is split or reassembled for this
+            // adapter, so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

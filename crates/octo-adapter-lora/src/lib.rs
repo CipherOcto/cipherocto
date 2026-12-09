@@ -400,12 +400,19 @@ impl PlatformAdapter for LoraAdapter {
             // ceiling varies with data rate rather than with encoding.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             // True since `send_message` splits the 282-byte envelope into §9
-            // fragments through `dot::fragment_frame`. RFC-0850 §8.5 lists
-            // LoRa as "Mandatory fragmentation, duty-cycle aware"; this used
-            // to be `false` while the adapter rejected every envelope, and
-            // `split_for_lora` — a headerless chunker that could not be
-            // reassembled or verified — sat unused behind that gate.
+            // fragments through `dot::fragment_frame`. The justification is
+            // LoRa's frame budget in §8.5's current table — not the "Mandatory
+            // fragmentation, duty-cycle aware" strategy column, which RFC-0850
+            // v2.0.0 withdrew. This used to be `false` while the adapter
+            // rejected every envelope, and `split_for_lora` — a headerless
+            // chunker that could not be reassembled or verified — sat unused
+            // behind that gate.
             supports_fragmentation: true,
+            // The transport does not reassemble for us: LoRa delivers separate
+            // application payloads, and this adapter's own §9 reassembly store
+            // is what puts a fragment set back together. That is the opposite
+            // mechanism, so the narrow flag stays false.
+            supports_native_fragmentation: false,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

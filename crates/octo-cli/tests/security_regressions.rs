@@ -6055,3 +6055,102 @@ fn every_adapter_declares_the_ceiling_unit_explicitly() {
          Declare the unit explicitly: {silent:?}"
     );
 }
+
+// ── R-Frag-4: `supports_native_fragmentation` must be declared and earned ───
+
+/// Every adapter must declare `supports_native_fragmentation` inside
+/// `capabilities()`, and any adapter that declares it `true` must have a
+/// reassembly path to point at.
+///
+/// The defect: RFC-0850 §R-Frag-4 specifies a narrow flag meaning "the
+/// transport itself splits an oversized payload and reassembles it
+/// transparently, so the adapter needs no §9 encode path and no reassembly
+/// buffer", and the field did not exist — so a reader of the broad
+/// `supports_fragmentation` could not tell an adapter that fragments from an
+/// adapter that rides a transport that does. The field's absence is the defect;
+/// a silent `..Default::default()` would leave every adapter reporting `false`
+/// without anyone having measured it, which is the same silence under a new
+/// name. Hence both halves of the gate:
+///
+/// 1. the field must be **set explicitly** in the `capabilities()` body, with
+///    comments stripped so that a comment naming it cannot satisfy the rule;
+/// 2. `true` must be **earned**: the crate's non-test source must reach one of
+///    [`FRAGMENT_REASSEMBLY_SYMBOLS`]. `octo-adapter-bluetooth` is why the
+///    non-test truncation matters — its reassembly lives in a `#[cfg(test)]`
+///    module and nowhere else, so an adapter claiming `true` on that basis is
+///    claiming a path that does not run.
+///
+/// This gate is a floor, not a proof: it can tell that a `true` is unearned,
+/// not that an earned `true` is transport-side rather than adapter-side. A
+/// reassembly path owned by the adapter is the opposite mechanism and still
+/// belongs at `false`; that judgement stays with the declaration's own comment.
+#[test]
+fn every_adapter_declares_native_fragmentation_and_earns_a_true() {
+    let files = adapter_capabilities_files();
+    // Measured: 25 adapter sources define `fn capabilities(`.
+    assert!(
+        files.len() >= 25,
+        "this guard examined {} adapter files defining `fn capabilities(`, \
+         expected 25 or more — the discovery rule has probably stopped matching",
+        files.len()
+    );
+
+    for required in [
+        "octo-adapter-quic/src/lib.rs",
+        "octo-adapter-bluetooth/src/lib.rs",
+        "octo-adapter-webrtc/src/lib.rs",
+        "octo-adapter-whatsapp/src/adapter.rs",
+    ] {
+        assert!(
+            files.iter().any(|f| f.ends_with(required)),
+            "the discovery rule no longer matches {required}. Discovered: {files:?}"
+        );
+    }
+
+    let mut silent: Vec<String> = Vec::new();
+    let mut unearned: Vec<String> = Vec::new();
+    for file in &files {
+        let raw = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("{} must be readable: {e}", file.display()));
+        let body = strip_comments(fn_body(&raw, "fn capabilities("));
+        if !body.contains("supports_native_fragmentation") {
+            silent.push(file.to_string_lossy().to_string());
+            continue;
+        }
+
+        // rustfmt may wrap the literal, so the claim is matched on
+        // whitespace-collapsed text, exactly as `declares_fragmentation` does.
+        let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !flat.contains("supports_native_fragmentation: true") {
+            continue;
+        }
+        let Some(crate_name) = adapter_crate_name(file) else {
+            unearned.push(format!("{} (no adapter crate name)", file.display()));
+            continue;
+        };
+        let source = adapter_non_test_source(&crate_name);
+        if !uses_any(&source, &FRAGMENT_REASSEMBLY_SYMBOLS) {
+            unearned.push(crate_name);
+        }
+    }
+
+    assert!(
+        silent.is_empty(),
+        "these adapters do not set `supports_native_fragmentation` inside \
+         `capabilities()`. `false` is the derived Default, so relying on \
+         `..Default::default()` would report the narrow R-Frag-4 flag without \
+         anyone having measured whether the transport reassembles transparently \
+         — the silence this field exists to end. Declare it explicitly, with \
+         the measurement in the comment: {silent:?}"
+    );
+
+    assert!(
+        unearned.is_empty(),
+        "these adapters declare `supports_native_fragmentation: true` while \
+         their non-test source reaches no reassembly symbol. R-Frag-4's meaning \
+         is that the transport splits and reassembles transparently; an adapter \
+         claiming it with nothing to reassemble with is advertising a path that \
+         cannot execute. Either point the claim at a real reassembly path or set \
+         the field false: {unearned:?}"
+    );
+}

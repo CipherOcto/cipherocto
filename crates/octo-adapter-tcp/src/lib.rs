@@ -254,6 +254,11 @@ impl PlatformAdapter for TcpAdapter {
             // A frame ceiling is a byte count.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
+            // TCP is a byte stream, but this adapter frames it itself and
+            // enforces `MAX_FRAME_SIZE`; the transport does not split or
+            // reassemble oversized payloads for it, and there is no reassembly
+            // buffer here, so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: true,
             rate_limit_per_second: 10000,

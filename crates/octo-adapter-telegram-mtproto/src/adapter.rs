@@ -1015,6 +1015,10 @@ impl<C: MtprotoTelegramClient + Send + Sync + 'static> PlatformAdapter
             // BYTES, not characters (see envelope.rs).
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: true,
+            // The oversize path is a native document upload, not transport-side
+            // reassembly: nothing splits and reassembles an oversized payload
+            // transparently here, so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second,

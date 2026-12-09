@@ -472,6 +472,10 @@ impl PlatformAdapter for NostrAdapter {
             // implementation's own event-size rule.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
+            // No transport-side reassembly: a relay event is delivered whole
+            // and this adapter has no reassembly path, so the narrow R-Frag-4
+            // flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

@@ -226,6 +226,10 @@ impl PlatformAdapter for UdpAdapter {
             // A datagram ceiling is a byte count.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
+            // UDP datagrams are not split or reassembled by the transport for
+            // this adapter, and the adapter has no reassembly buffer, so the
+            // narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: true,
             rate_limit_per_second: 1000,

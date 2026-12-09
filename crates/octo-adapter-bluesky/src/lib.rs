@@ -340,6 +340,10 @@ impl PlatformAdapter for BlueskyAdapter {
             // segmentation and re-measuring.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Graphemes,
             supports_fragmentation: true,
+            // The adapter encodes §9 frames itself and reassembles them through
+            // `reassemble_received`, so the transport is not doing the work —
+            // the opposite mechanism, and the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

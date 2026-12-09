@@ -3201,6 +3201,10 @@ impl PlatformAdapter for WhatsAppWebAdapter {
             // emoji sequence and observing where the app rejects it.
             max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: false,
+            // No transport-side reassembly: nothing here defers an oversized
+            // payload to the WhatsApp transport, so the narrow R-Frag-4 flag is
+            // false.
+            supports_native_fragmentation: false,
             supports_encryption: true, // Signal Protocol via whatsapp-rust
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),

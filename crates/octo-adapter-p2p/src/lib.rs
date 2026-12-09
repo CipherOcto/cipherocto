@@ -352,6 +352,10 @@ impl PlatformAdapter for NativeP2PAdapter {
             // this is true, so claiming it selects a path that cannot execute.
             // Gossipsub carries bytes natively and needs no fragmentation.
             supports_fragmentation: false,
+            // Gossipsub delivers one message per publish and does not split or
+            // reassemble an oversized payload for this adapter, which has no
+            // reassembly buffer — so the narrow R-Frag-4 flag is false.
+            supports_native_fragmentation: false,
             supports_encryption: true, // libp2p Noise protocol
             supports_raw_binary: true, // gossipsub carries Vec<u8> natively
             rate_limit_per_second: Self::rate_limit_per_second(),

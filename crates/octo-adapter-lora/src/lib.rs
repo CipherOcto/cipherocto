@@ -778,4 +778,97 @@ mod tests {
             assert_eq!(message.payload, wire);
         }
     }
+
+    /// The send path's serial write, which no test covered.
+    ///
+    /// `send_message` frames the envelope and writes each frame as its own
+    /// line to the configured serial port. Every other test in this module
+    /// feeds `receive_messages` through the channel helper, so the framing was
+    /// covered and the **write** was not — an adapter whose send path has no
+    /// test cannot be said to work.
+    ///
+    /// The port is opened with `write(true)` and no `create`, so a regular
+    /// file stands in for the device: the file must already exist, which is
+    /// also what a real serial device does. This asserts the bytes that
+    /// actually reached the port reassemble to the envelope, rather than only
+    /// that `send_message` returned `Ok`.
+    #[tokio::test]
+    async fn send_message_writes_fragments_that_reassemble_to_the_envelope() {
+        // Unique per run: these tests share a machine, and a fixed name would
+        // let two runs read each other's file.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("octo-lora-send-{nanos}.port"));
+
+        // `send_message` opens with `write(true)` only, so the file must
+        // exist before the call — exactly as a serial device does.
+        std::fs::File::create(&path).expect("create the stand-in port");
+
+        let adapter = LoraAdapter::new(LoraConfig {
+            serial_port: path.to_string_lossy().into_owned(),
+            baud_rate: 9600,
+            device_id: "test-lora-send".into(),
+        });
+
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        let receipt = adapter
+            .send_message(&adapter.domain_id("test"), &env, &[])
+            .await
+            .expect("send to the stand-in port");
+
+        assert!(
+            receipt.platform_message_id.starts_with("lora-"),
+            "a receipt must name the platform: {receipt:?}"
+        );
+
+        let written = std::fs::read_to_string(&path).expect("read the stand-in port");
+        let _ = std::fs::remove_file(&path);
+
+        // One frame per line, and the set must be the one framing produced.
+        let expected =
+            fragment_frame::frame_envelope(&wire, env.envelope_id, MAX_PAYLOAD_BYTES).unwrap();
+        let lines: Vec<&str> = written.lines().collect();
+        assert_eq!(
+            lines.len(),
+            expected.len(),
+            "every frame must reach the port as its own line: {written:?}"
+        );
+        for (got, want) in lines.iter().zip(expected.iter()) {
+            assert_eq!(got, want, "the written frame must be the framed frame");
+        }
+
+        // And the frames that reached the port must reassemble to the
+        // envelope — the property the send path exists to produce. This goes
+        // through the same `reassemble_batch` the receive path uses, so the
+        // assertion covers the bytes on the port rather than the framing call
+        // that produced them.
+        let raw: Vec<RawPlatformMessage> = lines
+            .iter()
+            .map(|line| RawPlatformMessage {
+                platform_id: "lora-test".into(),
+                payload: line.as_bytes().to_vec(),
+                metadata: Default::default(),
+            })
+            .collect();
+        let mut store = fragment_frame::FrameReassemblyStore::new();
+        let reassembled = fragment_frame::reassemble_batch(&raw, &mut store, epoch_secs());
+
+        assert_eq!(
+            reassembled.len(),
+            1,
+            "the written frames must collapse into one message"
+        );
+        let text = std::str::from_utf8(&reassembled[0].payload)
+            .expect("reassembled payload is DOT text")
+            .trim();
+        let decoded = LoraAdapter::decode_message(text).expect("reassembled message decodes");
+        assert_eq!(
+            decoded, wire,
+            "the frames written to the port must reassemble to the envelope"
+        );
+    }
 }

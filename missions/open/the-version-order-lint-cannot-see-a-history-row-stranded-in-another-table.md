@@ -125,3 +125,133 @@ check is a gate that cannot fail on the part it does not read.
   complete — and none of them is a stranded row.
 - Rewriting any version-history row. Rows are historical; a stranded row is
   moved, not edited.
+
+## Resolution record
+
+Recorded 2026-12-14. The mission stays open: its lifecycle is human-initiated.
+
+### The chosen detection
+
+Implemented in `scripts/lint-version-history-order.py` as `stranded_rows`,
+reported by the same run and therefore by the same CI step — `.github/workflows/lint.yml`
+invokes the script with no arguments. It carries its own baseline.
+
+A row is reported as stranded when **all** of these hold:
+
+1. it lies outside the line span `history_table` reads, so the existing bound is
+   unchanged and is still the only definition of the history table;
+2. its first cell is a version;
+3. its second cell is an ISO date;
+4. its version is **greater than every version the document's own history
+   records** — a stranded row is history the history table does not have;
+5. and at least one witness says the first cell is a version rather than an
+   ordinal: the containing table's header row has a version as its own first
+   cell, **or** the version's leading component equals the leading component of
+   the history's highest version.
+
+The two witnesses are a union. Each alone reports nothing on the corpus, so the
+union does too; each alone catches all four stranded rows in RFC-0977's pre-fix
+state.
+
+### Why the candidates lose, each measured
+
+- **Shape alone** — 1462 rows outside a history table carry a version cell and an
+  ISO date cell. Not zero.
+- **Candidate 1, the appendix-region bound** — measures **0** on the corpus and
+  fires on the pre-fix state, so it does not lose on precision. It loses on
+  coverage: the identical stranded row is invisible to it under
+  `## Comparison With The Prior Model` and under
+  `## Design Alternatives Considered`, and visible to the chosen rule under all
+  three headings. It encodes where RFC-0977's stray rows happened to land, not
+  what makes a row history — which is the shape of the defect this mission was
+  opened for.
+- **Candidate 2, the Status version must appear in the history** —
+  `scripts/lint_status_vh_sync.sh` reports `COVERAGE=34%`: 159 of 260 files
+  carry no Status version and 12 carry dated rows with no version column. A gate
+  that cannot read two-thirds of the corpus cannot fail there, and it would
+  duplicate a check that already runs.
+- **Candidate 3, the mixed table** — 195 tables in the corpus hold at least one
+  shaped row and at least one unshaped row. Not zero.
+
+### The gate can fail
+
+RFC-0977's pre-fix state is commit `e9d49daaf^`, copied into a fixture root:
+
+```bash
+git show e9d49daaf^:rfcs/accepted/networking/0977-the-propagation-model.md \
+  > /tmp/fixture-0977/rfcs/accepted/networking/0977-the-propagation-model.md
+python3 scripts/lint-version-history-order.py --root /tmp/fixture-0977
+```
+
+```text
+scanned: 1 RFC file(s); 1 carry a Version History
+non-monotonic Version History table(s): 0
+baselined: 0 of 0 finding(s); stale baseline entries: 0
+stranded history row(s) outside a history table: 1
+baselined: 0 of 1 finding(s); stale baseline entries: 0
+
+NEW history row(s) stranded outside a Version History table:
+  rfcs/accepted/networking/0977-the-propagation-model.md
+      line 1550: v0.14
+      line 1551: v0.15
+      line 1552: v0.17
+      line 1553: v0.16
+```
+
+Exit status 1. The four rows are the stranded ones, and `0.17` before `0.16` is
+the disorder the order check exists to catch — while that same run reports
+`non-monotonic Version History table(s): 0`, which is the blind spot itself.
+
+### The corpus reports nothing, and the order check is unchanged
+
+```text
+scanned: 260 RFC file(s); 205 carry a Version History
+non-monotonic Version History table(s): 6
+baselined: 6 of 6 finding(s); stale baseline entries: 0
+stranded history row(s) outside a history table: 0
+baselined: 0 of 0 finding(s); stale baseline entries: 0
+```
+
+Exit status 0, identical to the pre-change run of the same script on the same
+corpus. No stranded baseline file is committed: a missing baseline reads as
+empty, so the first stranded row in any RFC fails the run.
+
+### Each part of the rule is load-bearing
+
+| Mutation                             | Pre-fix fixture | Corpus |
+| ------------------------------------ | --------------- | ------ |
+| none (as implemented)                | 4 rows, exit 1  | 0      |
+| `stranded_rows` disabled             | 0 rows, exit 0  | 0      |
+| condition 4 dropped                  | 4 rows, exit 1  | 22     |
+| both witnesses dropped               | 7 rows, exit 1  | 3      |
+| version-keyed-header witness dropped | 4 rows, exit 1  | 0      |
+| continuity witness dropped           | 4 rows, exit 1  | 0      |
+
+The disabled row is the status quo: the fixture exits 0, which is the defect.
+The two dropped-witness rows are the review-round table in RFC-0977 — `| 1 |`,
+`| 2 |`, `| 3 |` dated 2026-11-29 under a `| Round | Date | Outcome |` header.
+
+### Behaviour pinned on synthetic documents
+
+| Case                                                              | Result   |
+| ----------------------------------------------------------------- | -------- |
+| stranded row under a prose header, numbering continues            | reported |
+| stranded row under a version-keyed header, across a major version | reported |
+| stranded row inside a blockquoted table, numbering continues      | reported |
+| stranded row under a prose header **and** across a major version  | silent   |
+| review-round table under a `Round` header                         | silent   |
+| a row inside the history table                                    | silent   |
+| a row whose second cell is not an ISO date                        | silent   |
+
+### What it does not catch
+
+The fourth row of that table is the price of zero false positives: a stranded
+row that both sits under a non-version header and crosses a major version
+boundary (`0.9` to `1.0`) is not reported. It is stated rather than hidden, and
+the blockquote case is covered because the check strips blockquote markers —
+measured as making no difference to the corpus today.
+
+### Not done here
+
+`lint-markdown-tables`' blind spot on blockquoted tables is unchanged. This
+mission does not own that lint.

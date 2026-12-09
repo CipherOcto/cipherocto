@@ -7,8 +7,7 @@ use octo_network::dot::envelope::{DeterministicEnvelope, MessageType, PrivacyCon
 use octo_network::dot::gateway::{FederationPeer, GatewayCapacity, GatewayClass, GatewayIdentity};
 use octo_network::dot::route::{compute_route_score, RouteCommitment, RouteWeights};
 use octo_network::dot::transport::{
-    decode_fragment_ref, decode_native_ref, encode_fragment_ref, encode_native_ref, select_mode,
-    select_mode_with_max_text, TransportMode,
+    decode_native_ref, encode_native_ref, select_mode, select_mode_with_max_text, TransportMode,
 };
 
 fn make_envelope(id_byte: u8) -> DeterministicEnvelope {
@@ -348,16 +347,8 @@ fn test_decode_native_ref_invalid() {
     assert!(decode_native_ref("DOT/2/").is_none()); // empty id
 }
 
-#[test]
-fn test_encode_decode_fragment_ref() {
-    let encoded = encode_fragment_ref("YWJjZA==");
-    assert_eq!(encoded, "DOT/F/YWJjZA==");
-
-    let decoded = decode_fragment_ref(&encoded);
-    assert_eq!(decoded, Some("YWJjZA=="));
-}
-
-#[test]
-fn test_decode_fragment_ref_invalid() {
-    assert!(decode_fragment_ref("invalid").is_none());
-}
+// The `DOT/F/` prefix is framed by `dot::fragment_frame`, which owns §9.5's
+// layout. `dot::transport` used to carry a second `DOT/F/` codec that took an
+// opaque base64 string and never touched the layout, so a caller using it
+// produced a frame nothing could parse. It had no non-test caller and is
+// deleted rather than deprecated.

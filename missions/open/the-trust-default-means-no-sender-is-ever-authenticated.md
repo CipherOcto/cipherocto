@@ -154,3 +154,55 @@ AC6 and touches what identity the forward path can actually attest.
 **AC1 and AC3** are met and are recorded in the mission's own reconciliation
 banner. **AC2** is a decision already taken, recorded in code at
 `handler.rs:213-258`. The mission's status is unchanged.
+
+### AC5 has landed (2026-12-09)
+
+The relay forward branch now enforces the same
+`forwarding.max_concurrent_forwards` cap that `route()` enforces. The
+reconciliation banner above predates this and still lists AC5 as open.
+
+**Why it needed a definition first.** `route()` bounds its own forwards with
+`active_forwards` because it holds a oneshot and learns when the forward
+resolves. The relay branch of `handle_forward_request` sends and returns: it
+registers nothing, and the outcome arrives later over the mesh. "In-flight" had
+no referent there, and a cap with no referent is a gate that cannot fail.
+
+**The definition taken.** A relayed request holds a slot until its outcome
+arrives — a `ForwardResponse` or a `ForwardReject` carrying its request id,
+which is how outcomes reach this node — or until `forward_timeout` elapses,
+whichever comes first. That is the same bound `route()` gives its own forwards.
+The set is `QuotaRouterNode::relay_forwards`, keyed by request id and valued by
+the monotonic second the slot expires; expired slots are purged before the cap
+is read, so the map stays bounded by the cap and a request whose outcome never
+arrives cannot hold a slot for ever.
+
+**The refusal.** A hop beyond the cap is refused with
+`ForwardRejectReason::RateLimited` — the reason the per-peer rate limit already
+uses — so the origin's `route()` resolves through its oneshot instead of timing
+out, and the refusal is counted as `rate_limited` when metrics are installed.
+
+**Release paths.** The slot is freed when an outcome arrives, in both the
+response and the reject handler, which is safe because outcomes are broadcast
+and a node sees outcomes for requests it never relayed. It is also freed when
+the send itself fails: `relay_forward` was split out of the handler so that
+every failure path returns to the caller that admitted the slot.
+
+**Checked in the failing direction, each mutation introduced separately:**
+
+- the cap check disabled — `a_relay_forward_beyond_the_cap_is_refused` fails,
+  two hops delivered where one is allowed;
+- the release on outcome removed —
+  `a_relayed_forward_frees_its_slot_when_its_outcome_arrives` fails, one hop
+  where two are expected;
+- the expiry purge disabled — `a_relay_slot_expires_when_no_outcome_arrives`
+  fails.
+
+`now_secs` is injected into `try_admit_relay_forward`, so the expiry is
+measured rather than slept through.
+
+**What this does not do.** It does not make a relay act on the outcome it
+receives — a relay still forwards nothing back. It bounds how many relayed
+requests a node has outstanding, which is what the criterion asks.
+
+**AC4 remains open**: the rate limit is still keyed by the attacker-chosen
+`req.context.consumer_id`.

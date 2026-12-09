@@ -11,7 +11,7 @@ use super::envelope_v2::{wrap_outbound_envelope, wrap_outbound_envelope_to};
 use super::forward::{
     ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload, ForwardResponsePayload,
 };
-use super::gossip::CapacityGossipPayload;
+use super::gossip::{monotonic_now, CapacityGossipPayload};
 use super::provider::{LocalProvider, PeerTrust, ProviderCapacity, RouterNodeId};
 use super::scorer::{Destination, SelectionState};
 use super::QuotaRouterNode;
@@ -335,46 +335,84 @@ impl QuotaRouterHandler {
                 self.send_forward_response(req.request_id, response).await?;
             }
             DropAction::Forward(peer_id) => {
-                // RFC-0876 Rule G5.19: the hop names the peer it is for by
-                // canonical DID, and the relay resolves that name to a node
-                // id before it delivers. A name that resolves to no cached
-                // peer is **not** forwarded.
-                let destination_did =
-                    octo_protocol::node::canonical_did_from_key(peer_id.as_bytes());
-                let resolved_peer = node
-                    .resolve_named_recipient(&destination_did)
-                    .map_err(|e| TransportError::AdapterFailure(e.to_string()))?;
-                let fwd_bytes = {
-                    let mut fwd = req.clone();
-                    fwd.ttl -= 1;
-                    fwd.hop_count += 1;
-                    let body = bincode::serialize(&fwd)
-                        .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
-                    wrap_outbound_envelope_to(
-                        &node.identity_key,
-                        &node.config.network_id,
-                        octo_protocol::recipient::RecipientRef::Named(destination_did.clone()),
-                        octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
-                        body,
-                        u64::from(node.config.forwarding.max_ttl),
-                        octo_time::wall::SystemClock.unix_millis(),
-                    )
-                    .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?
-                };
-                // To the one peer the name resolved to, and to no other
-                // peer (RFC-0876 Rule G5.19).
-                node.transport
-                    .send_to_peer(&fwd_bytes, &SendContext::default(), resolved_peer.0)
-                    .await?;
+                // The relay branch sends and returns: it holds no oneshot, so
+                // nothing bounds how many relayed requests this node has
+                // outstanding. The cap is the same one `route()` enforces,
+                // and the refusal is a reject the origin can resolve rather
+                // than a timeout it cannot tell from a dead peer.
+                if !node.try_admit_relay_forward(req.request_id, monotonic_now()) {
+                    if let Some(m) = &node.metrics {
+                        m.record_outcome("rate_limited");
+                    }
+                    self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
+                        .await?;
+                    return Ok(());
+                }
+                if let Err(e) = self.relay_forward(&node, &req, peer_id).await {
+                    // The slot is this node's own state, so a send that
+                    // failed must not keep it: the request never left.
+                    node.release_relay_forward(req.request_id);
+                    return Err(e);
+                }
             }
         }
 
         Ok(())
     }
 
+    /// Deliver one hop of a relayed forward request.
+    ///
+    /// Split out of `handle_forward_request` so that **every** failure path
+    /// returns to the caller, which frees the relay slot it admitted. A
+    /// relay that admitted a slot and then failed inside the send would
+    /// otherwise hold that slot until the timeout for a request that never
+    /// left this node.
+    async fn relay_forward(
+        &self,
+        node: &QuotaRouterNode,
+        req: &ForwardRequestPayload,
+        peer_id: RouterNodeId,
+    ) -> Result<(), TransportError> {
+        // RFC-0876 Rule G5.19: the hop names the peer it is for by
+        // canonical DID, and the relay resolves that name to a node
+        // id before it delivers. A name that resolves to no cached
+        // peer is **not** forwarded.
+        let destination_did = octo_protocol::node::canonical_did_from_key(peer_id.as_bytes());
+        let resolved_peer = node
+            .resolve_named_recipient(&destination_did)
+            .map_err(|e| TransportError::AdapterFailure(e.to_string()))?;
+        let fwd_bytes = {
+            let mut fwd = req.clone();
+            fwd.ttl -= 1;
+            fwd.hop_count += 1;
+            let body = bincode::serialize(&fwd)
+                .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
+            wrap_outbound_envelope_to(
+                &node.identity_key,
+                &node.config.network_id,
+                octo_protocol::recipient::RecipientRef::Named(destination_did.clone()),
+                octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+                body,
+                u64::from(node.config.forwarding.max_ttl),
+                octo_time::wall::SystemClock.unix_millis(),
+            )
+            .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?
+        };
+        // To the one peer the name resolved to, and to no other
+        // peer (RFC-0876 Rule G5.19).
+        node.transport
+            .send_to_peer(&fwd_bytes, &SendContext::default(), resolved_peer.0)
+            .await
+    }
+
     async fn handle_forward_response(&self, payload: &[u8]) -> Result<(), TransportError> {
         let resp: ForwardResponsePayload = deserialize(payload)?;
         let node = self.upgrade_node()?;
+        // An outcome for a request this node relayed frees that relay's
+        // slot. Outcomes are broadcast, so this also sees outcomes for
+        // requests this node never relayed — `release_relay_forward` is a
+        // no-op for those.
+        node.release_relay_forward(resp.request_id);
         node.pending.complete(resp.request_id, resp.response);
         Ok(())
     }
@@ -382,6 +420,9 @@ impl QuotaRouterHandler {
     async fn handle_forward_reject(&self, payload: &[u8]) -> Result<(), TransportError> {
         let reject: ForwardRejectPayload = deserialize(payload)?;
         let node = self.upgrade_node()?;
+        // A relayed request the next hop refused is resolved too, so its
+        // slot is freed here as well.
+        node.release_relay_forward(reject.request_id);
         node.pending
             .reject(reject.request_id, reject.reason.clone());
         // Trigger pull-gossip so we learn the rejecting peer's fresh
@@ -568,12 +609,28 @@ mod tests {
     /// or the test asserts that a node with no carrier is a working node.
     struct CapturingSender {
         sent: std::sync::Mutex<Vec<Vec<u8>>>,
+        /// What the sender was asked to deliver to **one** named peer, which
+        /// is the relay branch's path. Kept apart from the fan-out so a test
+        /// can tell a relayed forward from a broadcast reject.
+        peer_sent: std::sync::Mutex<Vec<([u8; 32], Vec<u8>)>>,
     }
 
     #[async_trait]
     impl octo_transport::sender::NetworkSender for CapturingSender {
         async fn send(&self, payload: &[u8], _ctx: &SendContext) -> Result<(), TransportError> {
             self.sent.lock().unwrap().push(payload.to_vec());
+            Ok(())
+        }
+        async fn send_to_peer(
+            &self,
+            peer: [u8; 32],
+            payload: &[u8],
+            _ctx: &SendContext,
+        ) -> Result<(), TransportError> {
+            self.peer_sent
+                .lock()
+                .unwrap()
+                .push((peer, payload.to_vec()));
             Ok(())
         }
         fn name(&self) -> &str {
@@ -584,10 +641,15 @@ mod tests {
         }
     }
 
-    fn make_node() -> Arc<QuotaRouterNode> {
-        let sender = Arc::new(CapturingSender {
+    fn capturing_sender() -> Arc<CapturingSender> {
+        Arc::new(CapturingSender {
             sent: std::sync::Mutex::new(Vec::new()),
-        });
+            peer_sent: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    fn make_node() -> Arc<QuotaRouterNode> {
+        let sender = capturing_sender();
         let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
             sender as Arc<dyn octo_transport::sender::NetworkSender>,
         ]));
@@ -1004,6 +1066,168 @@ mod tests {
         assert!(
             checked >= 1000,
             "expected to scan the crate's lines, scanned only {checked}"
+        );
+    }
+
+    /// A node whose **relay** branch is reachable: a cached peer serves a
+    /// model this node does not, so destination selection names the peer and
+    /// the handler takes `DropAction::Forward` rather than dispatching
+    /// locally or rejecting.
+    fn make_relay_node(cap: u32) -> (Arc<QuotaRouterNode>, Arc<CapturingSender>) {
+        use super::super::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
+
+        let sender = capturing_sender();
+        let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
+            sender.clone() as Arc<dyn octo_transport::sender::NetworkSender>,
+        ]));
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .policy(RoutingPolicy::Balanced)
+            .forwarding(ForwardingConfig {
+                max_concurrent_forwards: cap,
+                ..ForwardingConfig::default()
+            })
+            .transport(transport)
+            .build()
+            .unwrap();
+
+        let peer = RouterNodeId([7u8; 32]);
+        let capacity = ProviderCapacity {
+            provider_id: ProviderId([8u8; 32]),
+            provider_name: "remote".into(),
+            router_node_id: peer,
+            models: vec!["claude-3".into()],
+            requests_remaining: 100,
+            pricing: vec![ModelPricing {
+                model: "claude-3".into(),
+                price_per_1k_tokens: 3,
+            }],
+            status: ProviderHealth::Healthy,
+            latency_ms: 100,
+            success_rate_bps: 9500,
+            last_updated: 0,
+        };
+        node.peer_cache
+            .lock()
+            .unwrap()
+            .add_direct(peer, vec![capacity.clone()]);
+        node.gossip_cache
+            .lock()
+            .unwrap()
+            .merge(peer, vec![capacity]);
+        (node, sender)
+    }
+
+    /// A signed forward request for a model only the cached peer serves, so
+    /// the handler's selection names that peer.
+    fn relay_request(node: &QuotaRouterNode, request_id: [u8; 32]) -> Vec<u8> {
+        let mut req = super::super::forward::ForwardRequestPayload {
+            request_id,
+            network_id: crate::node::provider::NetworkId([2u8; 32]),
+            context: make_request_ctx("claude-3"),
+            payload: b"test".to_vec(),
+            ttl: 3,
+            origin_node: RouterNodeId([3u8; 32]),
+            hop_count: 0,
+            created_at: 0,
+            hmac: [0u8; 32],
+        };
+        req.hmac = req.compute_hmac(&network_key_for(node));
+        envelope(DISC_FORWARD_REQUEST, &req).unwrap()
+    }
+
+    /// The relay branch sends and returns, so nothing used to bound how many
+    /// relayed requests a node had outstanding — the cap `route()` enforces
+    /// for its own forwards did not apply here.
+    #[tokio::test]
+    async fn a_relay_forward_beyond_the_cap_is_refused() {
+        let (node, sender) = make_relay_node(1);
+        let ctx = make_ctx();
+
+        let first = node.receive(&relay_request(&node, [0xA1; 32]), &ctx).await;
+        assert!(first.is_ok(), "the first relayed forward must be admitted");
+        assert_eq!(
+            sender.peer_sent.lock().unwrap().len(),
+            1,
+            "the first hop must be delivered to the named peer"
+        );
+
+        let second = node.receive(&relay_request(&node, [0xA2; 32]), &ctx).await;
+        assert!(
+            second.is_ok(),
+            "a refusal answers with a reject the origin can resolve, not a transport error"
+        );
+        assert_eq!(
+            sender.peer_sent.lock().unwrap().len(),
+            1,
+            "a hop beyond the cap must not be delivered"
+        );
+        assert_eq!(
+            sender.sent.lock().unwrap().len(),
+            1,
+            "the refusal must reach the origin as a reject"
+        );
+    }
+
+    /// A relayed request's outcome arrives over the mesh, and it frees the
+    /// slot the relay admitted.
+    #[tokio::test]
+    async fn a_relayed_forward_frees_its_slot_when_its_outcome_arrives() {
+        use super::super::provider::ProviderId;
+
+        let (node, sender) = make_relay_node(1);
+        let ctx = make_ctx();
+
+        node.receive(&relay_request(&node, [0xB1; 32]), &ctx)
+            .await
+            .expect("the first relayed forward must be admitted");
+        assert_eq!(sender.peer_sent.lock().unwrap().len(), 1);
+
+        let resp = super::super::forward::ForwardResponsePayload {
+            request_id: [0xB1; 32],
+            response: b"done".to_vec(),
+            executed_by: ProviderId([1u8; 32]),
+            latency_ms: 1,
+        };
+        let payload = envelope(DISC_FORWARD_RESPONSE, &resp).unwrap();
+        node.receive(&payload, &ctx)
+            .await
+            .expect("an outcome for a relayed request must be accepted");
+
+        node.receive(&relay_request(&node, [0xB2; 32]), &ctx)
+            .await
+            .expect("a resolved relay must free its slot");
+        assert_eq!(
+            sender.peer_sent.lock().unwrap().len(),
+            2,
+            "the second hop must be admitted once the first has resolved"
+        );
+    }
+
+    /// A slot whose outcome never arrives must not hold the cap for ever.
+    /// `now_secs` is injected, so the expiry is measured rather than slept
+    /// through.
+    #[test]
+    fn a_relay_slot_expires_when_no_outcome_arrives() {
+        let (node, _sender) = make_relay_node(1);
+        let timeout = node.config.forwarding.forward_timeout.as_secs().max(1);
+
+        assert!(node.try_admit_relay_forward([1u8; 32], 100));
+        assert!(
+            !node.try_admit_relay_forward([2u8; 32], 100),
+            "the cap must refuse a second live slot"
+        );
+        assert!(
+            node.try_admit_relay_forward([2u8; 32], 100 + timeout + 1),
+            "an expired slot must not hold the cap for ever"
         );
     }
 }

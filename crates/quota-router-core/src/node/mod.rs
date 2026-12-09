@@ -173,6 +173,17 @@ pub struct QuotaRouterNode {
     /// or the request times out. Used to enforce
     /// `config.forwarding.max_concurrent_forwards` in `route()`.
     pub active_forwards: std::sync::atomic::AtomicUsize,
+    /// The relay branch's in-flight set, keyed by request id and valued by
+    /// the monotonic second at which the slot expires.
+    ///
+    /// `route()` bounds its own forwards with `active_forwards` because it
+    /// holds a oneshot and learns when the forward resolves. The relay
+    /// branch of `handle_forward_request` does not: it sends and returns,
+    /// and the outcome arrives later over the mesh. Without a set of its
+    /// own the relay would forward without bound, so this is the state that
+    /// makes the same `config.forwarding.max_concurrent_forwards` cap apply
+    /// to both paths.
+    pub relay_forwards: std::sync::Mutex<std::collections::HashMap<[u8; 32], u64>>,
     /// Internal inbound handler. Owned by the node and registered
     /// with `self.transport` by the builder so inbound envelopes
     /// are dispatched into the handler without callers having to
@@ -481,6 +492,39 @@ impl QuotaRouterNode {
             .unwrap()
             .add_direct(peer.node_id, vec![]);
         self.config.peers.push(peer);
+    }
+
+    /// Admit one relay forward, or refuse when the cap is already reached.
+    ///
+    /// The relay branch sends and returns, so nothing tells this node when a
+    /// relayed request resolves. A slot therefore lives until the request's
+    /// outcome arrives over the mesh (see [`Self::release_relay_forward`]) or
+    /// until `forward_timeout` elapses, whichever comes first — which is the
+    /// same bound `route()` gives its own forwards.
+    ///
+    /// `now_secs` is injected rather than read here, so the expiry is
+    /// testable without sleeping. Expired slots are purged before the cap is
+    /// read, so a forward whose outcome never arrives cannot hold a slot for
+    /// ever, and the map stays bounded by the cap.
+    pub fn try_admit_relay_forward(&self, request_id: [u8; 32], now_secs: u64) -> bool {
+        let timeout = self.config.forwarding.forward_timeout.as_secs().max(1);
+        let cap = self.config.forwarding.max_concurrent_forwards as usize;
+        let mut live = self.relay_forwards.lock().unwrap();
+        live.retain(|_, deadline| *deadline > now_secs);
+        if live.len() >= cap {
+            return false;
+        }
+        live.insert(request_id, now_secs.saturating_add(timeout));
+        true
+    }
+
+    /// Free a relay forward's slot when its outcome arrives.
+    ///
+    /// A no-op for a request this node did not relay, which is what makes it
+    /// safe to call on every response and reject: outcomes are broadcast, so
+    /// a node sees outcomes for requests it never relayed.
+    pub fn release_relay_forward(&self, request_id: [u8; 32]) {
+        self.relay_forwards.lock().unwrap().remove(&request_id);
     }
 
     pub fn select_destinations(
@@ -1165,6 +1209,7 @@ impl QuotaRouterNodeBuilder {
                 rate_limiter: std::sync::Mutex::new(ratelimit::RateLimiter::new(100, 500)),
                 metrics: Some(metrics::QuotaRouterMetrics::new()),
                 active_forwards: std::sync::atomic::AtomicUsize::new(0),
+                relay_forwards: std::sync::Mutex::new(std::collections::HashMap::new()),
                 handler,
             }
         });

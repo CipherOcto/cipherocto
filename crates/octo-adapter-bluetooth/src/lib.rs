@@ -47,8 +47,22 @@ pub struct BluetoothConfig {
 
 // ── Constants ──────────────────────────────────────────────────────
 
-/// BLE mesh typical max payload.
-const MAX_PAYLOAD_BYTES: usize = 512;
+/// BLE usable payload per advertisement.
+///
+/// **244, not 512.** RFC-0850 v1.7.2 corrected this ceiling from 512 to 244 and
+/// v1.7.3 ratified it: "244 bytes is correct — it is BLE's usable payload per
+/// advertisement, and §8.5's fragmentation strategy for BLE is
+/// 'Multi-advertisement reassembly', which is only coherent if a single
+/// advertisement carries at most 244 bytes."
+///
+/// That amendment corrected the RFC's platform table, its §8.5 table, and
+/// `docs/architecture/octo-network-architecture.md` §15.1. **This constant was
+/// left at 512**, so a ratified correction reached three documents and not the
+/// adapter. The doc comment used to say "typical", which is also wrong: the RFC
+/// states a ceiling, not an average.
+///
+/// See `missions/open/0850-adapter-carrier-ceilings-disagree-with-rfc-0850.md`.
+const MAX_PAYLOAD_BYTES: usize = 244;
 
 /// DOT/1/ prefix for envelope detection.
 const DOT_PREFIX: &str = "DOT/1/";

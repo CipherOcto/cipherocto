@@ -241,3 +241,21 @@ table and budget rule, and the v2.1.0 version-history row; and RFC-0858
 parameters specification. They are stated by RFC-0850 v2.1.0 and by the
 adapter's own doc comment, and are reproduced here as the tree's figures
 rather than as independently confirmed ones.
+
+### One acceptance criterion is already met (2026-12-09)
+
+The criterion requiring the adapter to set `max_payload_unit` explicitly is
+**stale**. It is declared at `crates/octo-adapter-lora/src/lib.rs:401` as
+`octo_network::dot::adapters::CeilingUnit::Bytes`, and
+`every_adapter_declares_the_ceiling_unit_explicitly`
+(`crates/octo-cli/tests/security_regressions.rs:6013`) passes — the mission's
+claim that LoRa is one of three adapters failing it no longer holds.
+
+The `..Default::default()` this criterion cites is still present at `:421`,
+but it now fills fields other than the ceiling unit.
+
+The remaining criteria are untouched by this note: deriving the frame budget
+from the modem's configured data rate, stating raw-LoRa versus LoRaWAN,
+subtracting the serial line terminator, reconciling the payload ceiling with
+the encoded-frame budget, the rate-dependent test, and the RFC-0858 §2.7.7
+correction. The mission's status is unchanged.

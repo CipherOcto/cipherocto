@@ -249,6 +249,31 @@ impl DeterministicEnvelope {
         })
     }
 
+    /// Parse the envelope at the start of `bytes` and return it with the
+    /// payload that follows it.
+    ///
+    /// RFC-0850 §8.6 defines a DOT message as `envelope_wire || payload`, so a
+    /// receiver recovers the payload by slicing at [`ENVELOPE_WIRE_LEN`]. Three
+    /// carriers did that by hand, each with its own wording and its own idea of
+    /// what a short frame means, and none of them stated the convention. This
+    /// is that convention in the crate that owns the wire format, so the offset
+    /// has one definition rather than one per adapter.
+    ///
+    /// A frame shorter than an envelope is rejected here rather than by the
+    /// caller: `from_wire_bytes` reports a length mismatch, which reads as a
+    /// malformed envelope when the real fault is a truncated frame.
+    pub fn from_wire_prefix(bytes: &[u8]) -> Result<(Self, &[u8]), DotError> {
+        if bytes.len() < ENVELOPE_WIRE_LEN {
+            return Err(DotError::Serialization(format!(
+                "frame too short to hold an envelope: {} bytes, need {}",
+                bytes.len(),
+                ENVELOPE_WIRE_LEN
+            )));
+        }
+        let (wire, payload) = bytes.split_at(ENVELOPE_WIRE_LEN);
+        Ok((Self::from_wire_bytes(wire)?, payload))
+    }
+
     /// Verify envelope integrity.
     pub fn verify(
         &self,
@@ -315,6 +340,38 @@ mod tests {
         let bytes = envelope.to_signing_bytes();
         assert!(!bytes.is_empty());
         assert!(bytes.len() > 200);
+    }
+
+    /// The `envelope_wire || payload` split: the payload returned is exactly
+    /// the bytes after the envelope, and a frame with no payload yields an
+    /// empty slice rather than an error.
+    #[test]
+    fn test_from_wire_prefix_splits_envelope_and_payload() {
+        let (envelope, _) = create_test_envelope();
+        let payload = b"mesh payload";
+        let mut frame = envelope.to_wire_bytes();
+        frame.extend_from_slice(payload);
+
+        let (parsed, rest) = DeterministicEnvelope::from_wire_prefix(&frame).unwrap();
+        assert_eq!(rest, payload);
+        assert_eq!(parsed.envelope_id, envelope.envelope_id);
+
+        let bare = envelope.to_wire_bytes();
+        let (_, rest) = DeterministicEnvelope::from_wire_prefix(&bare).unwrap();
+        assert!(rest.is_empty());
+    }
+
+    /// A truncated frame is a short frame, not a malformed envelope: the error
+    /// says so, and no slice is attempted.
+    #[test]
+    fn test_from_wire_prefix_rejects_a_short_frame() {
+        let (envelope, _) = create_test_envelope();
+        let wire = envelope.to_wire_bytes();
+        let err = DeterministicEnvelope::from_wire_prefix(&wire[..wire.len() - 1]).unwrap_err();
+        assert!(
+            err.to_string().contains("too short"),
+            "a truncated frame must not be reported as a length mismatch: {err}"
+        );
     }
 
     #[test]

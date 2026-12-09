@@ -13,7 +13,7 @@ use octo_network::dot::adapters::{
     CapabilityReport, DeliveryReceipt, PlatformAdapter, RawPlatformMessage,
 };
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
-use octo_network::dot::envelope::{DeterministicEnvelope, ENVELOPE_WIRE_LEN};
+use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
 
 pub type PeerInboxMap =
@@ -91,22 +91,14 @@ impl PlatformAdapter for InMemoryChannelAdapter {
         &self,
         raw: &RawPlatformMessage,
     ) -> Result<DeterministicEnvelope, PlatformAdapterError> {
-        if raw.payload.len() < ENVELOPE_WIRE_LEN {
-            return Err(PlatformAdapterError::ApiError {
-                code: 400,
-                message: format!(
-                    "frame too short: {} bytes, need {}",
-                    raw.payload.len(),
-                    ENVELOPE_WIRE_LEN
-                ),
-            });
-        }
-        DeterministicEnvelope::from_wire_bytes(&raw.payload[..ENVELOPE_WIRE_LEN]).map_err(|e| {
-            PlatformAdapterError::ApiError {
+        // This double carries `envelope_wire || payload` like the real binary
+        // carriers do, so it uses the same split they do.
+        DeterministicEnvelope::from_wire_prefix(&raw.payload)
+            .map(|(envelope, _payload)| envelope)
+            .map_err(|e| PlatformAdapterError::ApiError {
                 code: 400,
                 message: format!("envelope parse error: {e}"),
-            }
-        })
+            })
     }
 
     fn capabilities(&self) -> CapabilityReport {

@@ -159,7 +159,7 @@ mod tests {
         CapabilityReport, DeliveryReceipt, PlatformAdapter, RawPlatformMessage,
     };
     use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
-    use octo_network::dot::envelope::{DeterministicEnvelope, ENVELOPE_WIRE_LEN};
+    use octo_network::dot::envelope::DeterministicEnvelope;
     use octo_network::dot::error::PlatformAdapterError;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -214,22 +214,14 @@ mod tests {
             &self,
             raw: &RawPlatformMessage,
         ) -> Result<DeterministicEnvelope, PlatformAdapterError> {
-            if raw.payload.len() < ENVELOPE_WIRE_LEN {
-                return Err(PlatformAdapterError::ApiError {
+            // `envelope_wire || payload` (RFC-0850 §8.6), split by the crate
+            // that owns the wire format rather than by an offset restated here.
+            DeterministicEnvelope::from_wire_prefix(&raw.payload)
+                .map(|(envelope, _payload)| envelope)
+                .map_err(|e| PlatformAdapterError::ApiError {
                     code: 400,
-                    message: format!(
-                        "envelope parse error: frame too short ({} bytes, need {})",
-                        raw.payload.len(),
-                        ENVELOPE_WIRE_LEN
-                    ),
-                });
-            }
-            DeterministicEnvelope::from_wire_bytes(&raw.payload[..ENVELOPE_WIRE_LEN]).map_err(|e| {
-                PlatformAdapterError::ApiError {
-                    code: 400,
-                    message: format!("envelope parse error: {}", e),
-                }
-            })
+                    message: format!("envelope parse error: {e}"),
+                })
         }
         fn capabilities(&self) -> CapabilityReport {
             CapabilityReport {

@@ -193,28 +193,20 @@ impl PlatformAdapter for UdpAdapter {
         // because calling an inline `(|| { .. })()` trips
         // `clippy::redundant_closure_call`.
         let decode = || -> Result<DeterministicEnvelope, PlatformAdapterError> {
-            if raw.payload.len() < ENVELOPE_WIRE_LEN {
-                return Err(PlatformAdapterError::ApiError {
-                    code: 400,
-                    message: format!(
-                        "datagram is {} bytes, shorter than the {ENVELOPE_WIRE_LEN}-byte envelope",
-                        raw.payload.len()
-                    ),
-                });
-            }
             // A DOT message is `envelope_wire || payload` (RFC-0850 §8.6), and
-            // this adapter appends the payload on send. `from_wire_bytes`
-            // rejects any length but exactly 282, so handing it the whole
-            // datagram refused every message that carried a payload — which is
-            // every message the gateway sends, because `DotGateway::process`
-            // passes a non-empty payload. The trailing bytes are recovered by
-            // `message_payload`.
-            DeterministicEnvelope::from_wire_bytes(&raw.payload[..ENVELOPE_WIRE_LEN]).map_err(|e| {
-                PlatformAdapterError::ApiError {
+            // this adapter appends the payload on send. `from_wire_prefix` is
+            // that split, stated once in the crate that owns the wire format:
+            // it parses the leading envelope and returns the trailing bytes,
+            // which `message_payload` recovers. Handing `from_wire_bytes` the
+            // whole datagram instead refused every message that carried a
+            // payload — which is every message the gateway sends, because
+            // `DotGateway::process` passes a non-empty payload.
+            DeterministicEnvelope::from_wire_prefix(&raw.payload)
+                .map(|(envelope, _payload)| envelope)
+                .map_err(|e| PlatformAdapterError::ApiError {
                     code: 400,
-                    message: format!("envelope parse error: {}", e),
-                }
-            })
+                    message: format!("envelope parse error: {e}"),
+                })
         };
         let env = decode()?;
         // Ed25519 named explicitly so this reads as an assumption rather than an
@@ -425,7 +417,7 @@ mod tests {
             .canonicalize(&raw)
             .expect_err("a truncated datagram must be refused");
         assert!(
-            err.to_string().contains("shorter than"),
+            err.to_string().contains("too short"),
             "the error must name the cause, got: {err}"
         );
     }

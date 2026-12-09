@@ -224,27 +224,17 @@ impl PlatformAdapter for TcpAdapter {
         // because calling an inline `(|| { .. })()` trips
         // `clippy::redundant_closure_call`.
         let decode = || -> Result<DeterministicEnvelope, PlatformAdapterError> {
-            // Wire format is `[envelope_bytes][payload_bytes]`. Parse only the
-            // first `ENVELOPE_WIRE_LEN` bytes as the envelope; the remaining
-            // bytes are the mesh payload and are extracted separately by
-            // `PlatformAdapterPoller` (or other consumers).
-            use octo_network::dot::envelope::ENVELOPE_WIRE_LEN;
-            if raw.payload.len() < ENVELOPE_WIRE_LEN {
-                return Err(PlatformAdapterError::ApiError {
+            // Wire format is `[envelope_bytes][payload_bytes]`, which is
+            // RFC-0850 §8.6's `envelope_wire || payload`. `from_wire_prefix` is
+            // that split, stated once in the crate that owns the wire format:
+            // it parses the leading envelope and returns the mesh payload that
+            // follows, which consumers recover separately.
+            DeterministicEnvelope::from_wire_prefix(&raw.payload)
+                .map(|(envelope, _payload)| envelope)
+                .map_err(|e| PlatformAdapterError::ApiError {
                     code: 400,
-                    message: format!(
-                        "envelope parse error: frame too short ({} bytes, need {})",
-                        raw.payload.len(),
-                        ENVELOPE_WIRE_LEN
-                    ),
-                });
-            }
-            DeterministicEnvelope::from_wire_bytes(&raw.payload[..ENVELOPE_WIRE_LEN]).map_err(|e| {
-                PlatformAdapterError::ApiError {
-                    code: 400,
-                    message: format!("envelope parse error: {}", e),
-                }
-            })
+                    message: format!("envelope parse error: {e}"),
+                })
         };
         let env = decode()?;
         // Ed25519 named explicitly so this reads as an assumption rather than an

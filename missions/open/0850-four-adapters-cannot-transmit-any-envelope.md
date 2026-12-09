@@ -1,5 +1,15 @@
 # Mission: 0850 Four Adapters Cannot Transmit Any Envelope
 
+> **Updated for RFC-0850 v2.0.0.** All four carriers now transmit: Bluetooth,
+> LoRa, Twitter and Bluesky each adopt the §9.5 codec and carry a bare envelope
+> in 2 frames (the header shrank from 68 to 20 bytes, which is what took
+> Bluetooth, LoRa and Twitter from 3 frames to 2). What remains open is the
+> receive half — Twitter and Bluesky return `Ok(vec![])`, and LoRa's listener
+> rejects the `DOT/F/` lines its own send path produces, which is now filed
+> separately as `missions/open/0850-lora-drops-every-frame-it-transmits.md`.
+> The §8.5 columns this mission cites are withdrawn; the ceiling rulings are
+> unchanged.
+
 > A DOT envelope is a fixed 282 bytes, and its `DOT/1/` wire frame is a fixed 382 characters. BLE declares 244 bytes, LoRa 256, Twitter 280 characters and Bluesky 300 — so all four are below a length nothing can reduce. None can transmit anything, and none had a test that would have said so.
 
 ## Status

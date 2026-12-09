@@ -1,5 +1,11 @@
 # Mission: 0850 Thirteen Adapters Advertise Fragmentation They Do Not Implement
 
+> **Updated for RFC-0850 v2.0.0.** Five adapters now carry §9.5 fragment code
+> — bluetooth, lora, twitter, bluesky, irc — so IRC is no longer the only one,
+> and the sentence below saying so is historical. The overclaiming this mission
+> documents is unchanged and still open: `supports_fragmentation` is `true` in
+> thirteen adapters of which five fragment.
+
 > RFC-0850 §9 defines one fragment structure and one reassembly contract. Thirteen adapters set `supports_fragmentation: true`; exactly one of them implements anything resembling it, and that one is not conformant.
 
 ## Status

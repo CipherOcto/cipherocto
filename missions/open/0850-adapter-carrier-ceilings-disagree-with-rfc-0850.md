@@ -1,5 +1,12 @@
 # Mission: 0850 Adapter Carrier Ceilings Disagree With RFC-0850 §8.5
 
+> **Updated for RFC-0850 v2.0.0.** §8.5's per-carrier "Fragment Strategy"
+> column is withdrawn, and its "Max Payload" column is replaced by a stated
+> frame budget in characters for the four carriers that fragment. The
+> divergence this mission documents is unchanged in substance and remains open:
+> this RFC cannot verify a platform's published limit, so the adapters'
+> declared ceilings are recorded as declarations rather than as truth.
+
 > RFC-0850 v1.7.2 ratified BLE's ceiling at 244 bytes and corrected both of its own tables and the architecture document. The adapter still declares 512 — the exact value that correction removed.
 
 ## Status

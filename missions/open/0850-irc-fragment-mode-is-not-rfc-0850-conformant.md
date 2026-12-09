@@ -1,5 +1,17 @@
 # Mission: 0850 IRC Fragment Mode Is Not RFC-0850 Conformant
 
+> **Updated for RFC-0850 v2.0.0.** §9.1's header is now 20 bytes — a 16-byte
+> `set_id` plus two `u16` fields — and carries no `envelope_hash`. The
+> criterion below reading "`envelope_hash` is verified on reassembly" is struck:
+> the hash was removed as redundant, because `canonicalize` routes every
+> envelope through `DeterministicEnvelope::verify`, which recomputes
+> `envelope_id` from the envelope's own fields and checks the Ed25519 signature
+> over them. Integrity is unchanged; it is enforced one layer down. The
+> header-size note below ("350 raw bytes, 474 characters") is also stale: with a
+> 20-byte header a bare envelope needs 302 raw bytes, 404 characters — still one
+> IRC line, so that conclusion is unchanged. The §9.1 struct quoted below is the
+> pre-v2.0.0 shape and is kept as the historical record of the divergence.
+
 > IRC declared `supports_fragmentation: true` and implemented a fragment wire format that diverged from RFC-0850 §9 in six ways, with no reassembly at all. **Resolved in `5f214d42d`** — the divergent format is removed and IRC now uses the §9.5 codec.
 
 ## Status
@@ -129,19 +141,26 @@ because it claims the capability and implements a different format.
 
 ## Acceptance Criteria
 
-- [x] IRC emits and parses RFC-0850 §9.1's `EnvelopeFragment`, carrying
-      `envelope_id`, `fragment_index`, `fragment_total` and `envelope_hash`, in
-      the `DOT/F/` wire mode §8.6 names. Now via `dot::fragment_frame`, whose
-      layout RFC-0850 §9.5 fixes normatively.
+- [x] IRC emits and parses RFC-0850 §9.1's `EnvelopeFragment`, carrying the
+      set id, `fragment_index` and `fragment_total`, in the `DOT/F/` wire mode
+      §8.6 names. Now via `dot::fragment_frame`, whose layout RFC-0850 §9.5
+      fixes normatively. (Pre-v2.0.0 this read "carrying `envelope_id`,
+      `fragment_index`, `fragment_total` and `envelope_hash`"; the hash is
+      gone and the id is truncated to a 16-byte set id.)
 - [x] Reassembly discards partial state on timeout (§9.2 rule 4), through
       `FrameReassemblyStore`.
 - [x] Reassembly concatenates in `fragment_index` order and is deterministic
       (§9.2 rule 5, §9.3).
 - [x] Concurrent fragmented envelopes from the **same sender** are kept apart —
-      the store is keyed by `envelope_id`, and a test interleaves two envelopes
+      the store is keyed by set id, and a test interleaves two envelopes
       to prove a store ignoring it would corrupt both.
-- [x] `envelope_hash` is verified on reassembly, so a fragment set that
-      reassembles to the wrong bytes is refused rather than dispatched.
+- [ ] ~~`envelope_hash` is verified on reassembly.~~ **Withdrawn in v2.0.0.**
+      The hash is removed as redundant — `canonicalize` routes every envelope
+      through `verify`, which recomputes `envelope_id` and checks the Ed25519
+      signature, a strictly stronger check of the same property. Integrity is
+      unchanged; it is enforced one layer down. What replaces it at this layer
+      is a refusal of any complete set shorter than an envelope, which is the
+      only structural check the codec can make.
 - [x] `supports_fragmentation` now describes what the send path does.
 - [ ] A **round-trip test through the real send and receive paths**, not only
       through the substrate. The test in `5f214d42d` drives

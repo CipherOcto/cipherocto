@@ -146,3 +146,64 @@ Three ways forward, none of which an agent should choose:
 - **(c)** Leave AC1 open pending FW-0875-3.
 
 The mission's status is unchanged.
+
+### AC1 is proven unsatisfiable, not merely blocked (2026-12-09)
+
+An earlier note on this mission recorded AC1 as blocked and offered three ways
+forward. That was too weak: the blocker is not a choice between options, it is
+a proof that no option exists. The reasoning is recorded here so the next
+reader does not re-derive it.
+
+**The two failure causes, measured.** With the seven criteria implemented,
+the integration suite fails on two distinct causes, not one:
+
+- 324 occurrences of `invalid recipient: envelope addressed to the whole
+  mesh, not to this node` — RFC-0875's recipient check refusing
+  `RecipientRef::Broadcast` (`octo-protocol/src/dispatch.rs:778-780`).
+- 7 occurrences of the legacy discriminator form being refused, which is
+  AC6's own chosen outcome. Those tests build frames with the legacy
+  `envelope(DISC, &body)` helper.
+
+**Why addressing does not fix it.** The obvious remedy is to stop
+broadcasting and address each frame to its recipient. The mechanism exists:
+`wrap_outbound_envelope_to` takes a `RecipientRef`
+(`node/envelope_v2.rs:334`) and `PeerCache::canonical_did_for` derives a
+canonical DID from a node id (`node/mod.rs:319`). But the router's announce
+**is** its discovery bootstrap. `TestCluster` builds every node with no
+`.peers(...)`, so `config.peers` is empty and peers are learned only through
+announce and gossip over the broadcast transport.
+
+**Therefore a node with no configured peers and none yet discovered has no
+recipient to address an announce to, and Broadcast is refused.** Discovery
+has no admissible recipient form. No addressing scheme can make AC1 land,
+because the first frame of the mesh protocol cannot name a recipient that
+does not exist yet.
+
+**RFC-0875 states the conflict itself.** §Implementation Phases: the quota
+router is "a fifth receiver … with its own inbound regime … reconciling the
+two regimes is FW-0875-3". The rule is single and fail-closed because
+revision 1.1 removed the `Relay` policy on the finding that "no live inbound
+path needs a broadcast accepted at a node's envelope path" — a premise the
+router contradicts, which is what FW-0875-3 tracks.
+
+**RFC-0876's sender half is not the missing piece either.** Its Phase 2 says
+the per-peer delivery path "does not exist today" and is "the substrate the
+sender's obligation needs". `NodeTransport::send_to_peer` now exists
+(`octo-transport/src/node_transport.rs:163`, with tests), but no sender
+implements `NetworkSender::send_to_peer`, and this mission places the
+addressed send and its carrier out of scope.
+
+**What an amendment must decide.** Whether a mesh broadcast may be admitted
+at a node's envelope path — that is, whether the discovery bootstrap gets an
+admissible recipient form. That is an RFC amendment, and BLUEPRINT §Agent
+Participation Model places initiating and accepting RFCs outside agent
+authority.
+
+**Disposition.** The implementation is preserved at `stash@{0}` (1428
+insertions across four files, 1781 lib tests passing, AC7's gate
+mutation-checked). It is not committed, because it cannot land: the working
+tree is restored to the 1760-test green baseline and the integration suite is
+clean. AC2 through AC7 all depend on AC1's admitted envelope, so none of them
+lands separately.
+
+The mission's status is unchanged.

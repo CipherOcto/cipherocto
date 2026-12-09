@@ -1,5 +1,19 @@
 # Mission: 0850 UDP Cannot Receive What It Transmits
 
+> **Resolved in `831fdd2b4`.** `canonicalize` now slices the leading
+> `ENVELOPE_WIRE_LEN` bytes, as TCP's does, and a new `message_payload`
+> accessor states how the trailing bytes are recovered. A datagram shorter than
+> an envelope is refused with an error naming the cause. Three tests cover the
+> payload round trip through a real loopback socket pair, the no-payload path,
+> and the truncated case.
+>
+> **Two criteria remain open, and one is deliberately not done.** The
+> `payload_hash` check is *not* implemented: `DotGateway::process` passes
+> `b"test"` while the envelope's `payload_hash` is zeroed, so verifying it
+> would reject every message the gateway currently sends. That is the same
+> blocker as the `b"test"` criterion — the payload's real source is a
+> human-gated decision, and the check must land with it rather than before it.
+
 > UDP appends the mesh payload to the envelope before sending, then hands the whole datagram to `from_wire_bytes`, which rejects any length other than 282. Every datagram carrying a payload is refused on receive — and the only caller in the tree always passes one.
 
 ## Status

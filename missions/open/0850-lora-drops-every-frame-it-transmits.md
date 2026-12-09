@@ -1,5 +1,14 @@
 # Mission: 0850 LoRa Drops Every Frame It Transmits
 
+> **Resolved in `eaf99633b`.** The listener now accepts both `DOT/1/` and
+> `DOT/F/` lines and passes the raw text through **undecoded**, following the
+> IRC precedent; `receive_messages` collapses fragment sets through a bounded
+> `FrameReassemblyStore` and then decodes the resulting `DOT/1/` frame, so
+> `canonicalize` is unchanged. The prefix gate is extracted into `accepts_line`
+> so it is testable without a serial device — without that, the receive-path
+> tests would still pass if the gate were reverted, because they push into the
+> channel directly. The listener's line buffer is bounded at 4096 bytes.
+
 > LoRa's send path emits `DOT/F/` fragments through the shared codec, but its serial listener accepts only lines beginning `DOT/1/`. **Every frame LoRa transmits is silently discarded on receive.**
 
 ## Status

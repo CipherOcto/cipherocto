@@ -227,6 +227,29 @@ The house rule is `docs/BLUEPRINT.md` §Compatibility and §Consistency Checklis
 - Use absolute paths to avoid needing `cd`
 - If cd is absolutely necessary, use separate tool calls
 
+### Searching gitignored paths — `glob` and `grep` under-report
+
+**`glob` and `grep` exclude gitignored paths by default.** `/docs/plans/` and
+`/docs/reviews/` are gitignored scratchpads, so a search over them returns
+nothing and reads as "the directory is gone". It is not. Use `ls` or `find`
+directly to establish whether a gitignored path exists, and use `grep` with an
+explicit narrow `path` when you need its contents.
+
+Two failure modes this caused, both avoidable:
+
+- A `glob` for `docs/reviews/*.md` returned no matches, which was read as the
+  directory having been deleted. It existed, with nine subdirectories and a
+  44 KB deliverable, and the audit it contained was needlessly re-derived from
+  scratch. `git check-ignore -v <path>` tells you whether a path is the reason
+  a search came back empty.
+- `ls -la dirA/ dirB/ | head -30` listed only the first directory, and the
+  absence of the second was read as absence on disk. Do not pipe a
+  multi-directory listing through `head`; list one directory per call.
+
+**Never conclude a path is missing from an empty search result without first
+checking whether the search was scoped to exclude it.** An empty result is
+evidence about the query, not about the filesystem.
+
 ### Rust Development Commands
 
 **Lint (must pass with zero warnings)**

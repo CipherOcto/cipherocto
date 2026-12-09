@@ -72,6 +72,16 @@ pub struct IrcConfig {
     /// Use TLS. Default: true.
     #[serde(default = "default_tls")]
     pub use_tls: bool,
+    /// Seconds a partially-reassembled fragment set is held before it is
+    /// discarded (RFC-0850 §9.2 rule 4). Default 30s.
+    ///
+    /// RFC-0850 §9.2 rule 3 bounds this: the floor is 5s and the ceiling is
+    /// 300s. `IrcConfig::validate` **refuses** a value outside those bounds
+    /// rather than silently clamping it — an operator who configures 1s
+    /// should be told, not quietly given 5s. `IrcAdapter::new` clamps as a
+    /// backstop, because it cannot fail.
+    #[serde(default = "default_reassembly_timeout_secs")]
+    pub reassembly_timeout_secs: u64,
 }
 
 fn default_port() -> u16 {
@@ -79,6 +89,26 @@ fn default_port() -> u16 {
 }
 fn default_tls() -> bool {
     true
+}
+fn default_reassembly_timeout_secs() -> u64 {
+    30
+}
+
+/// RFC-0850 §9.2 rule 3's floor: a set held for less than this is discarded
+/// before a slow carrier can deliver its remaining frames.
+pub const MIN_REASSEMBLY_TIMEOUT_SECS: u64 = 5;
+/// RFC-0850 §9.2 rule 3's ceiling: a set held longer than this pins memory
+/// for a peer that will never finish.
+pub const MAX_REASSEMBLY_TIMEOUT_SECS: u64 = 300;
+/// The §9.2 default when the field is absent.
+pub const DEFAULT_REASSEMBLY_TIMEOUT_SECS: u64 = 30;
+
+/// Clamp a timeout into §9.2 rule 3's bounds.
+///
+/// Used by `IrcAdapter::new`, which cannot refuse. The refusing path is
+/// `IrcConfig::validate`, which is what an operator's config goes through.
+fn clamp_reassembly_timeout(secs: u64) -> u64 {
+    secs.clamp(MIN_REASSEMBLY_TIMEOUT_SECS, MAX_REASSEMBLY_TIMEOUT_SECS)
 }
 
 impl IrcConfig {
@@ -110,6 +140,19 @@ impl IrcConfig {
         }
         for ch in &self.channels {
             validate_channel_name(ch)?;
+        }
+        // RFC-0850 §9.2 rule 3. Refused rather than clamped: an operator who
+        // configures a value outside the bounds should be told, not silently
+        // given a different one. `IrcAdapter::new` clamps as a backstop
+        // because it cannot fail.
+        if self.reassembly_timeout_secs < MIN_REASSEMBLY_TIMEOUT_SECS
+            || self.reassembly_timeout_secs > MAX_REASSEMBLY_TIMEOUT_SECS
+        {
+            return Err(format!(
+                "reassembly_timeout_secs must be between {MIN_REASSEMBLY_TIMEOUT_SECS} and \
+                 {MAX_REASSEMBLY_TIMEOUT_SECS} (RFC-0850 §9.2 rule 3), got {}",
+                self.reassembly_timeout_secs
+            ));
         }
         Ok(())
     }
@@ -326,13 +369,18 @@ pub struct IrcAdapter {
 impl IrcAdapter {
     pub fn new(config: IrcConfig) -> Self {
         let (tx, rx) = mpsc::channel(4096);
+        // Read before `config` is moved into the struct below.
+        let reassembly_timeout_secs = clamp_reassembly_timeout(config.reassembly_timeout_secs);
         Self {
             config,
             rx: Mutex::new(rx),
             tx,
             out_tx: Mutex::new(None),
             connected: Mutex::new(false),
-            reassembly: Mutex::new(FrameReassemblyStore::new()),
+            reassembly: Mutex::new(FrameReassemblyStore::with_limits(
+                reassembly_timeout_secs,
+                fragment_frame::DEFAULT_MAX_PENDING_ENVELOPES,
+            )),
             is_authenticated: Arc::new(AtomicBool::new(false)),
             shutdown_tx: Mutex::new(None),
             listener_handle: Mutex::new(None),
@@ -2261,6 +2309,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
         let caps = adapter.capabilities();
         assert_eq!(caps.max_payload_bytes, MAX_PAYLOAD_PER_MSG);
@@ -2332,6 +2381,7 @@ mod tests {
             channels: vec!["#alpha".into(), "#beta".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         })
     }
 
@@ -2645,6 +2695,7 @@ mod tests {
             channels: vec!["#alpha".into()],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
 
         // 4. Send a KICK via `send_raw_line`. This triggers
@@ -2723,6 +2774,7 @@ mod tests {
             channels: vec!["#alpha".into()],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
 
         // Drive `remove_member` and check the KICK line.
@@ -2802,6 +2854,7 @@ mod tests {
             channels: vec!["#alpha".into()],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
         // Pre-condition: list_own_groups only sees the configured channel.
         let pre = adapter.list_own_groups().await.unwrap();
@@ -2849,6 +2902,7 @@ mod tests {
             channels: vec!["#alpha".into(), "#beta".into()],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
         // Re-join a channel that's already in the config. The
         // runtime_channels vec should NOT grow.
@@ -2873,6 +2927,7 @@ mod tests {
             channels: vec![],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
         for bad in ["0", "#0", "&0", "+0", "!0"] {
             let err = adapter
@@ -2904,6 +2959,7 @@ mod tests {
             channels: vec![],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
         // Empty InviteRef is now rejected at the constructor
         // (RFC-0861 M2 debug_assert). Skip it here — the IRC
@@ -2964,6 +3020,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         };
         assert!(config.validate().is_ok(), "baseline must validate");
 
@@ -3042,6 +3099,7 @@ mod tests {
             channels: vec!["#alpha".into()],
             password: None,
             use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         });
 
         // First call spawns the listener.
@@ -3126,6 +3184,7 @@ mod tests {
                 channels: vec!["#alpha".into()],
                 password: None,
                 use_tls: false,
+                reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
             }));
 
             // Fire ensure_connected and shutdown on separate
@@ -3186,6 +3245,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         };
         let adapter = IrcAdapter::new(cfg);
         // No listener has been spawned; is_authenticated is the
@@ -3222,6 +3282,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         };
         let adapter = IrcAdapter::new(cfg);
         adapter
@@ -3293,6 +3354,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         };
         let adapter = IrcAdapter::new(cfg);
         let pending = adapter.pending_invites.lock().await;
@@ -3318,6 +3380,7 @@ mod tests {
             channels: vec!["#test".into()],
             password: None,
             use_tls: true,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
         };
         let adapter = IrcAdapter::new(cfg);
         let (tx_a, _rx_a) = oneshot::channel::<NumericResult>();
@@ -3348,5 +3411,87 @@ mod tests {
             remaining.contains_key(&20),
             "key 20 should be the remaining entry"
         );
+    }
+    // ── RFC-0850 §9.2 rule 3: reassembly timeout bounds ───────────────
+
+    fn timeout_config(secs: u64) -> IrcConfig {
+        IrcConfig {
+            server: "irc.example.org".into(),
+            port: 6697,
+            nickname: "testbot".into(),
+            channels: vec!["#alpha".into()],
+            password: None,
+            use_tls: true,
+            reassembly_timeout_secs: secs,
+        }
+    }
+
+    /// A configured timeout outside §9.2 rule 3's bounds is REFUSED, not
+    /// silently clamped. An operator who writes 1s should be told, not
+    /// quietly given 5s.
+    #[test]
+    fn a_timeout_outside_the_rule_3_bounds_is_refused() {
+        for secs in [0u64, 1, 4] {
+            let err = timeout_config(secs)
+                .validate()
+                .expect_err("below the floor must be refused");
+            assert!(
+                err.contains("reassembly_timeout_secs"),
+                "the error must name the field: {err}"
+            );
+        }
+        for secs in [301u64, 100_000] {
+            let err = timeout_config(secs)
+                .validate()
+                .expect_err("above the ceiling must be refused");
+            assert!(
+                err.contains("reassembly_timeout_secs"),
+                "the error must name the field: {err}"
+            );
+        }
+    }
+
+    /// Both bounds are inclusive: 5s and 300s are the legal extremes.
+    #[test]
+    fn the_rule_3_bounds_are_inclusive() {
+        timeout_config(MIN_REASSEMBLY_TIMEOUT_SECS)
+            .validate()
+            .expect("the floor itself is legal");
+        timeout_config(MAX_REASSEMBLY_TIMEOUT_SECS)
+            .validate()
+            .expect("the ceiling itself is legal");
+        timeout_config(DEFAULT_REASSEMBLY_TIMEOUT_SECS)
+            .validate()
+            .expect("the default is legal");
+    }
+
+    /// An absent field takes the §9.2 default rather than zero.
+    #[test]
+    fn an_absent_timeout_takes_the_rule_3_default() {
+        let json = r##"{"server":"irc.example.org","nickname":"bot","channels":["#a"]}"##;
+        let cfg: IrcConfig =
+            serde_json::from_str(json).expect("config without the field deserializes");
+        assert_eq!(
+            cfg.reassembly_timeout_secs, DEFAULT_REASSEMBLY_TIMEOUT_SECS,
+            "an absent field must take the 30s default, not 0"
+        );
+        cfg.validate().expect("the default must validate");
+    }
+
+    /// `IrcAdapter::new` cannot fail, so it clamps as a backstop. The bounds
+    /// hold on every construction path, not only the validated one.
+    #[test]
+    fn the_adapter_clamps_a_timeout_the_config_path_would_refuse() {
+        assert_eq!(clamp_reassembly_timeout(0), MIN_REASSEMBLY_TIMEOUT_SECS);
+        assert_eq!(clamp_reassembly_timeout(4), MIN_REASSEMBLY_TIMEOUT_SECS);
+        assert_eq!(clamp_reassembly_timeout(301), MAX_REASSEMBLY_TIMEOUT_SECS);
+        assert_eq!(
+            clamp_reassembly_timeout(1_000_000),
+            MAX_REASSEMBLY_TIMEOUT_SECS
+        );
+        // Inside the bounds the value is untouched.
+        for secs in [5u64, 30, 299, 300] {
+            assert_eq!(clamp_reassembly_timeout(secs), secs);
+        }
     }
 }

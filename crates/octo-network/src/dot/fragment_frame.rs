@@ -25,6 +25,14 @@
 //! 90 over the ceiling. The budget has to be spent in the unit the carrier
 //! actually measures.
 //!
+//! # The one entry point
+//!
+//! [`frame_message`] is the universal entry point. An adapter supplies a
+//! message and **one number** — the carrier's frame budget in characters — and
+//! receives the frames to put on the wire. It emits `DOT/1/` when the message
+//! fits a single frame and `DOT/F/` fragments when it does not. No adapter
+//! chooses a mode, and no adapter can invent its own framing.
+//!
 //! # The base64 inverse
 //!
 //! Sizing a chunk from an encoded budget is the one place this module can be
@@ -58,34 +66,37 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::collections::BTreeMap;
 
 use super::adapters::RawPlatformMessage;
-use super::fragment::{EnvelopeFragment, FragmentError, FRAGMENT_HEADER_BYTES};
+use super::envelope::ENVELOPE_WIRE_LEN;
+use super::fragment::{
+    set_id_from_envelope_id, EnvelopeFragment, FragmentError, FRAGMENT_HEADER_BYTES, SET_ID_BYTES,
+};
 
 /// The §8.6 fragment-mode prefix. A frame is `DOT/F/{base64}`.
 pub const FRAGMENT_FRAME_PREFIX: &str = "DOT/F/";
 
+/// The §8.6 text-mode prefix. A whole message is `DOT/1/{base64}`.
+pub const ENVELOPE_FRAME_PREFIX: &str = "DOT/1/";
+
 /// Serialized fragment header length, in raw bytes.
 ///
-/// §9.1's field order is `envelope_id`, `fragment_index`, `fragment_total`,
-/// `envelope_hash` — which is what [`encode_fragment_wire`] writes. Note that
-/// [`EnvelopeFragment`] declares its Rust fields in a different order
-/// (`envelope_hash` first); Rust field order is not a wire format, so the two
-/// are allowed to differ, but the wire order here is §9.1's.
+/// §9.1's field order is `set_id`, `fragment_index`, `fragment_total`, which is
+/// what [`encode_fragment_wire`] writes. See `dot::fragment` for why the header
+/// carries no message hash.
 pub const FRAGMENT_WIRE_HEADER_BYTES: usize = FRAGMENT_HEADER_BYTES;
 
 /// Minimum frame budget that can carry any payload at all.
 ///
-/// `DOT/F/` (6) plus the base64 of a 69-byte header-plus-one-byte-payload
-/// (4 * ceil(69 / 3) = 92) is 98 characters. A budget below that cannot carry
+/// `DOT/F/` (6) plus the base64 of a 21-byte header-plus-one-byte-payload
+/// (4 * ceil(21 / 3) = 28) is 34 characters. A budget below that cannot carry
 /// a single byte of payload.
-pub const MIN_FRAME_BUDGET: usize = FRAGMENT_FRAME_PREFIX.len() + 92;
+pub const MIN_FRAME_BUDGET: usize = FRAGMENT_FRAME_PREFIX.len() + 28;
 
 /// Serialize a fragment to its canonical raw byte form (§9.1 field order).
 pub fn encode_fragment_wire(fragment: &EnvelopeFragment) -> Vec<u8> {
     let mut buf = Vec::with_capacity(FRAGMENT_WIRE_HEADER_BYTES + fragment.payload.len());
-    buf.extend_from_slice(&fragment.envelope_id);
+    buf.extend_from_slice(&fragment.set_id);
     buf.extend_from_slice(&fragment.fragment_index.to_be_bytes());
     buf.extend_from_slice(&fragment.fragment_total.to_be_bytes());
-    buf.extend_from_slice(&fragment.envelope_hash);
     buf.extend_from_slice(&fragment.payload);
     buf
 }
@@ -103,14 +114,11 @@ pub fn decode_fragment_wire(bytes: &[u8]) -> Result<EnvelopeFragment, FragmentEr
         });
     }
 
-    let mut envelope_id = [0u8; 32];
-    envelope_id.copy_from_slice(&bytes[0..32]);
+    let mut set_id = [0u8; SET_ID_BYTES];
+    set_id.copy_from_slice(&bytes[0..SET_ID_BYTES]);
 
-    let fragment_index = u16::from_be_bytes([bytes[32], bytes[33]]);
-    let fragment_total = u16::from_be_bytes([bytes[34], bytes[35]]);
-
-    let mut envelope_hash = [0u8; 32];
-    envelope_hash.copy_from_slice(&bytes[36..68]);
+    let fragment_index = u16::from_be_bytes([bytes[16], bytes[17]]);
+    let fragment_total = u16::from_be_bytes([bytes[18], bytes[19]]);
 
     if fragment_total == 0 {
         return Err(FragmentError::ZeroFragmentTotal);
@@ -123,8 +131,7 @@ pub fn decode_fragment_wire(bytes: &[u8]) -> Result<EnvelopeFragment, FragmentEr
     }
 
     Ok(EnvelopeFragment {
-        envelope_hash,
-        envelope_id,
+        set_id,
         fragment_index,
         fragment_total,
         payload: bytes[FRAGMENT_WIRE_HEADER_BYTES..].to_vec(),
@@ -154,6 +161,8 @@ pub fn decode_fragment_frame(text: &str) -> Result<EnvelopeFragment, FragmentErr
 }
 
 /// Characters a frame occupies for `raw_len` raw bytes, including the prefix.
+///
+/// Both `DOT/1/` and `DOT/F/` are six characters, so one function serves both.
 pub fn frame_len_for_raw(raw_len: usize) -> usize {
     FRAGMENT_FRAME_PREFIX.len() + encoded_len(raw_len)
 }
@@ -194,27 +203,26 @@ pub fn max_payload_for_frame_budget(frame_budget: usize) -> Result<usize, Fragme
         })
 }
 
-/// Split an envelope's wire bytes into fragments sized for a frame budget.
+/// Split a message's bytes into fragments sized for a frame budget.
 ///
-/// `envelope_id` is the envelope's own id (the `DeterministicEnvelope` wire
-/// field), and `envelope_hash` is BLAKE3-256 over the complete envelope, per
-/// §9.1. The hash is what makes reassembly self-verifying: a reordered,
-/// dropped or substituted fragment cannot reassemble to something that passes.
+/// `envelope_id` is the message's own envelope id; its first
+/// [`SET_ID_BYTES`] bytes become the set id every fragment carries. See
+/// `dot::fragment` for why the id is truncated and why to 16 bytes.
 pub fn fragment_envelope_for_frame_budget(
-    envelope_wire: &[u8],
+    message: &[u8],
     envelope_id: [u8; 32],
     frame_budget: usize,
 ) -> Result<Vec<EnvelopeFragment>, FragmentError> {
     let max_payload = max_payload_for_frame_budget(frame_budget)?;
-    let envelope_hash = *blake3::hash(envelope_wire).as_bytes();
+    let set_id = set_id_from_envelope_id(&envelope_id);
 
-    let fragment_total = if envelope_wire.is_empty() {
+    let fragment_total = if message.is_empty() {
         1u16
     } else {
-        let count = envelope_wire.len().div_ceil(max_payload);
+        let count = message.len().div_ceil(max_payload);
         if count > u16::MAX as usize {
             return Err(FragmentError::PayloadTooLarge {
-                payload_size: envelope_wire.len(),
+                payload_size: message.len(),
                 max_allowed: max_payload * u16::MAX as usize,
             });
         }
@@ -222,19 +230,17 @@ pub fn fragment_envelope_for_frame_budget(
     };
 
     let mut fragments = Vec::with_capacity(fragment_total as usize);
-    if envelope_wire.is_empty() {
+    if message.is_empty() {
         fragments.push(EnvelopeFragment {
-            envelope_hash,
-            envelope_id,
+            set_id,
             fragment_index: 0,
             fragment_total,
             payload: Vec::new(),
         });
     } else {
-        for (index, chunk) in envelope_wire.chunks(max_payload).enumerate() {
+        for (index, chunk) in message.chunks(max_payload).enumerate() {
             fragments.push(EnvelopeFragment {
-                envelope_hash,
-                envelope_id,
+                set_id,
                 fragment_index: index as u16,
                 fragment_total,
                 payload: chunk.to_vec(),
@@ -245,31 +251,56 @@ pub fn fragment_envelope_for_frame_budget(
     Ok(fragments)
 }
 
-/// Split an envelope into ready-to-send `DOT/F/` frames.
+/// Split a message into ready-to-send `DOT/F/` frames.
 ///
 /// This is the turnkey entry point for a constrained adapter: hand it the
-/// envelope's wire bytes and the carrier's ceiling, get back the frames to put
-/// on the wire, in order.
+/// message bytes and the carrier's ceiling, get back the frames to put on the
+/// wire, in order. Prefer [`frame_message`], which also handles the case where
+/// the message fits a single frame.
 pub fn frame_envelope(
-    envelope_wire: &[u8],
+    message: &[u8],
     envelope_id: [u8; 32],
     frame_budget: usize,
 ) -> Result<Vec<String>, FragmentError> {
     Ok(
-        fragment_envelope_for_frame_budget(envelope_wire, envelope_id, frame_budget)?
+        fragment_envelope_for_frame_budget(message, envelope_id, frame_budget)?
             .iter()
             .map(encode_fragment_frame)
             .collect(),
     )
 }
 
-/// Collects `DOT/F/` frames and yields the envelope once every fragment has
+/// **The universal framing entry point.**
+///
+/// Hand it a message and the carrier's frame budget in characters; get back
+/// the frames to transmit, in order. A message that fits one frame comes back
+/// as a single `DOT/1/` frame; a message that does not comes back as `DOT/F/`
+/// fragments. The adapter does not choose between them and does not need to
+/// know which it got — [`reassemble_batch`] accepts both on the way back.
+///
+/// This is what makes §8.6's mode ladder unnecessary. There is no capability
+/// test to get wrong and no per-adapter encoding decision to drift: the budget
+/// is the only carrier-specific input, and base64 being ASCII is what lets a
+/// single character budget serve byte-ceiling and character-ceiling carriers
+/// alike.
+pub fn frame_message(
+    message: &[u8],
+    envelope_id: [u8; 32],
+    frame_budget: usize,
+) -> Result<Vec<String>, FragmentError> {
+    if frame_len_for_raw(message.len()) <= frame_budget {
+        return Ok(vec![encode_envelope_frame(message)]);
+    }
+    frame_envelope(message, envelope_id, frame_budget)
+}
+
+/// Collects `DOT/F/` frames and yields the message once every fragment has
 /// arrived.
 ///
 /// Wraps [`super::fragment::ReassemblyState`] so a carrier only has to push
 /// frame strings in. Frames may arrive in any order and may be duplicated; a
-/// frame whose id or hash disagrees with the ones already collected is
-/// rejected rather than merged.
+/// frame whose set id disagrees with the ones already collected is rejected
+/// rather than merged.
 pub struct FrameReassembler {
     state: super::fragment::ReassemblyState,
 }
@@ -294,9 +325,20 @@ impl FrameReassembler {
         self.state.is_expired(now, timeout)
     }
 
-    /// The reassembled envelope wire bytes, verified against `envelope_hash`.
+    /// The reassembled message bytes.
+    ///
+    /// Fails closed on a complete set shorter than a DOT envelope. That is the
+    /// only structural check this layer can make: every DOT message is at
+    /// least [`ENVELOPE_WIRE_LEN`] bytes, so a shorter reassembly is certainly
+    /// wrong. It deliberately does **not** parse the envelope — `from_wire_bytes`
+    /// validates length alone, so parsing it here would be a gate that cannot
+    /// fail. Authentication belongs to `canonicalize`, which every adapter
+    /// already routes through `DeterministicEnvelope::verify`; see
+    /// `dot::fragment` for why this layer carries no hash of its own.
     pub fn finalize(&self) -> Result<Vec<u8>, FragmentError> {
-        self.state.finalize()
+        let bytes = self.state.finalize()?;
+        validate_dot_message(&bytes)?;
+        Ok(bytes)
     }
 
     /// Fragments collected so far.
@@ -304,29 +346,48 @@ impl FrameReassembler {
         self.state.received_count()
     }
 
-    /// The `envelope_id` every fragment in this set must share.
-    pub fn envelope_id(&self) -> [u8; 32] {
-        self.state.envelope_id()
+    /// The set id every fragment in this set must share.
+    pub fn set_id(&self) -> [u8; SET_ID_BYTES] {
+        self.state.set_id()
     }
+}
+
+/// Refuse bytes too short to be a DOT message.
+///
+/// A reassembled message is `envelope_wire || mesh_payload`, so its length is
+/// not fixed — but it is never shorter than the envelope, and a set that
+/// reassembles to less than that is not a message this layer should emit.
+///
+/// This is the only check available here. `DeterministicEnvelope::from_wire_bytes`
+/// accepts any 282 bytes regardless of content, so parsing the envelope would
+/// not catch anything; and `verify` needs an algorithm id and a signing key
+/// that belong to the adapter's `canonicalize`, not to the codec.
+fn validate_dot_message(bytes: &[u8]) -> Result<(), FragmentError> {
+    if bytes.len() < ENVELOPE_WIRE_LEN {
+        return Err(FragmentError::NotADotMessage {
+            reason: "shorter than an envelope",
+        });
+    }
+    Ok(())
 }
 
 /// Default reassembly timeout: §9.2 rule 3's default.
 pub const DEFAULT_REASSEMBLY_TIMEOUT_SECS: u64 = 30;
 
-/// Default bound on concurrently reassembling envelopes.
+/// Default bound on concurrently reassembling messages.
 ///
-/// `envelope_id` is attacker-controlled, so an unbounded map keyed by it is a
+/// The set id is attacker-controlled, so an unbounded map keyed by it is a
 /// memory-exhaustion vector: §9.2's timeout bounds how long an entry lives,
 /// not how many a flood can create inside the window.
 pub const DEFAULT_MAX_PENDING_ENVELOPES: usize = 256;
 
-/// Collects `DOT/F/` frames for many envelopes at once, with §9.2's timeout
+/// Collects `DOT/F/` frames for many messages at once, with §9.2's timeout
 /// and a bound on how many may be pending.
 ///
-/// Keyed by `envelope_id` in a `BTreeMap`, so iteration is deterministic and
-/// no two envelopes can share partial state.
+/// Keyed by set id in a `BTreeMap`, so iteration is deterministic and no two
+/// messages can share partial state.
 pub struct FrameReassemblyStore {
-    entries: BTreeMap<[u8; 32], FrameReassembler>,
+    entries: BTreeMap<[u8; SET_ID_BYTES], FrameReassembler>,
     timeout_secs: u64,
     capacity: usize,
 }
@@ -340,7 +401,7 @@ impl FrameReassemblyStore {
         )
     }
 
-    /// A store with an explicit timeout and pending-envelope bound.
+    /// A store with an explicit timeout and pending-message bound.
     pub fn with_limits(timeout_secs: u64, capacity: usize) -> Self {
         Self {
             entries: BTreeMap::new(),
@@ -353,7 +414,7 @@ impl FrameReassemblyStore {
     /// Returns how many were discarded.
     pub fn evict_expired(&mut self, now: u64) -> usize {
         let timeout = std::time::Duration::from_secs(self.timeout_secs);
-        let expired: Vec<[u8; 32]> = self
+        let expired: Vec<[u8; SET_ID_BYTES]> = self
             .entries
             .iter()
             .filter(|(_, r)| r.is_expired(now, timeout))
@@ -365,17 +426,16 @@ impl FrameReassemblyStore {
         expired.len()
     }
 
-    /// Feed one frame. Returns the reassembled envelope wire bytes once the
-    /// set is complete, otherwise `None`.
+    /// Feed one frame. Returns the reassembled message bytes once the set is
+    /// complete, otherwise `None`.
     ///
-    /// A frame for an envelope not already tracked is refused when the store
-    /// is at capacity, rather than evicting an in-flight set: a flood of
-    /// distinct ids must not be able to discard a legitimate partial
-    /// reassembly.
+    /// A frame for a message not already tracked is refused when the store is
+    /// at capacity, rather than evicting an in-flight set: a flood of distinct
+    /// ids must not be able to discard a legitimate partial reassembly.
     pub fn ingest(&mut self, frame: &str, now: u64) -> Result<Option<Vec<u8>>, FragmentError> {
         self.evict_expired(now);
 
-        let id = decode_fragment_frame(frame)?.envelope_id;
+        let id = decode_fragment_frame(frame)?.set_id;
 
         if self.entries.contains_key(&id) {
             self.entries
@@ -401,7 +461,7 @@ impl FrameReassemblyStore {
             }
             // Incomplete: keep the partial set and await more frames.
             Err(FragmentError::ReassemblyTimeout { .. }) => Ok(None),
-            // A set that is complete but fails integrity must not linger.
+            // A set that is complete but is not a DOT message must not linger.
             Err(e) => {
                 self.entries.remove(&id);
                 Err(e)
@@ -409,7 +469,7 @@ impl FrameReassemblyStore {
         }
     }
 
-    /// Envelopes currently awaiting more fragments.
+    /// Messages currently awaiting more fragments.
     pub fn pending(&self) -> usize {
         self.entries.len()
     }
@@ -421,21 +481,21 @@ impl Default for FrameReassemblyStore {
     }
 }
 
-/// Render reassembled envelope wire bytes as a §8.6 `DOT/1/` text frame.
+/// Render message bytes as a §8.6 `DOT/1/` text frame.
 ///
 /// This is what lets `canonicalize` stay unchanged: it already strips the
-/// `DOT/1/` prefix and base64-decodes, so a reassembled envelope reaches the
+/// `DOT/1/` prefix and base64-decodes, so a reassembled message reaches the
 /// existing verification path rather than a new one.
-pub fn encode_envelope_frame(envelope_wire: &[u8]) -> String {
-    format!("DOT/1/{}", URL_SAFE_NO_PAD.encode(envelope_wire))
+pub fn encode_envelope_frame(message: &[u8]) -> String {
+    format!("{ENVELOPE_FRAME_PREFIX}{}", URL_SAFE_NO_PAD.encode(message))
 }
 
 /// Reassemble a batch of platform messages, passing through anything that is
 /// not a `DOT/F/` fragment.
 ///
-/// Fragments are grouped by `envelope_id` through `store`; a completed set
-/// becomes one `RawPlatformMessage` carrying a `DOT/1/` frame, and the
-/// fragment messages that produced it are consumed. Everything else — an
+/// Fragments are grouped by set id through `store`; a completed set becomes
+/// one `RawPlatformMessage` carrying a `DOT/1/` frame, and the fragment
+/// messages that produced it are consumed. Everything else — an
 /// already-complete `DOT/1/` frame, or text that is not DOT at all — is
 /// returned unchanged rather than dropped, so a carrier that mixes DOT and
 /// ordinary posts does not lose the ordinary ones.
@@ -461,9 +521,9 @@ pub fn reassemble_batch(
         }
 
         match store.ingest(text, now) {
-            Ok(Some(wire)) => {
+            Ok(Some(bytes)) => {
                 let mut reassembled = message.clone();
-                reassembled.payload = encode_envelope_frame(&wire).into_bytes();
+                reassembled.payload = encode_envelope_frame(&bytes).into_bytes();
                 out.push(reassembled);
             }
             // Still awaiting fragments: consume this message rather than
@@ -486,7 +546,7 @@ mod tests {
 
     /// The fixed envelope wire length. If this changes, every constrained
     /// carrier's frame count changes with it.
-    const ENVELOPE_WIRE_LEN: usize = 282;
+    const ENVELOPE_WIRE_LEN_FIXED: usize = 282;
 
     fn envelope_wire() -> Vec<u8> {
         DeterministicEnvelope::default().to_wire_bytes()
@@ -494,7 +554,8 @@ mod tests {
 
     #[test]
     fn the_envelope_wire_length_is_the_fixed_282() {
-        assert_eq!(envelope_wire().len(), ENVELOPE_WIRE_LEN);
+        assert_eq!(envelope_wire().len(), ENVELOPE_WIRE_LEN_FIXED);
+        assert_eq!(ENVELOPE_WIRE_LEN, ENVELOPE_WIRE_LEN_FIXED);
     }
 
     #[test]
@@ -540,20 +601,95 @@ mod tests {
         // still round-trips and still fails to interoperate. This asserts the
         // absolute offsets §9.5 fixes, so a reorder fails here.
         let fragment = EnvelopeFragment {
-            envelope_id: [0xAA; 32],
+            set_id: [0xAA; SET_ID_BYTES],
             fragment_index: 0x0102,
             fragment_total: 0x0304,
-            envelope_hash: [0xBB; 32],
             payload: vec![0xCC, 0xDD],
         };
         let wire = encode_fragment_wire(&fragment);
 
         assert_eq!(wire.len(), FRAGMENT_WIRE_HEADER_BYTES + 2);
-        assert_eq!(&wire[0..32], &[0xAA; 32], "envelope_id at 0..32");
-        assert_eq!(&wire[32..34], &[0x01, 0x02], "fragment_index, big-endian");
-        assert_eq!(&wire[34..36], &[0x03, 0x04], "fragment_total, big-endian");
-        assert_eq!(&wire[36..68], &[0xBB; 32], "envelope_hash at 36..68");
-        assert_eq!(&wire[68..], &[0xCC, 0xDD], "payload follows the header");
+        assert_eq!(FRAGMENT_WIRE_HEADER_BYTES, 20);
+        assert_eq!(&wire[0..16], &[0xAA; 16], "set_id at 0..16");
+        assert_eq!(&wire[16..18], &[0x01, 0x02], "fragment_index, big-endian");
+        assert_eq!(&wire[18..20], &[0x03, 0x04], "fragment_total, big-endian");
+        assert_eq!(&wire[20..], &[0xCC, 0xDD], "payload follows the header");
+    }
+
+    #[test]
+    fn the_compact_header_buys_a_frame_on_three_carriers() {
+        // The measured reason the header shrank from 68 to 20 bytes. With a
+        // 68-byte header these three carriers needed three frames for a bare
+        // envelope; with 20 they need two.
+        for (carrier, budget, expected_frames) in [
+            ("bluetooth", 244usize, 2usize),
+            ("lora", 256, 2),
+            ("twitter", 280, 2),
+        ] {
+            let frames = frame_envelope(&envelope_wire(), [3u8; 32], budget).unwrap();
+            assert_eq!(frames.len(), expected_frames, "{carrier} at {budget} chars");
+        }
+        // Bluesky already fitted two; IRC already fitted one. The compact
+        // header must not cost them a frame.
+        assert_eq!(
+            frame_envelope(&envelope_wire(), [3u8; 32], 300)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            frame_envelope(&envelope_wire(), [3u8; 32], 488)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn frame_message_emits_dot1_when_the_message_fits() {
+        let wire = envelope_wire();
+        // 382 chars is exactly the `DOT/1/` frame length for 282 bytes.
+        let frames = frame_message(&wire, [7u8; 32], 382).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].starts_with(ENVELOPE_FRAME_PREFIX));
+        assert_eq!(decode_dot1(&frames[0]), wire);
+    }
+
+    #[test]
+    fn frame_message_fragments_when_the_message_does_not_fit() {
+        let wire = envelope_wire();
+        let frames = frame_message(&wire, [7u8; 32], 244).unwrap();
+        assert!(frames.len() >= 2);
+        for frame in &frames {
+            assert!(frame.starts_with(FRAGMENT_FRAME_PREFIX));
+        }
+    }
+
+    #[test]
+    fn frame_message_output_reassembles_through_the_batch_path() {
+        // The universal claim: whatever `frame_message` emits, `reassemble_batch`
+        // turns back into one message — so an adapter never has to know which
+        // form it got.
+        for budget in [244usize, 256, 280, 300, 488] {
+            let wire = envelope_wire();
+            let frames = frame_message(&wire, [8u8; 32], budget).unwrap();
+            let messages: Vec<RawPlatformMessage> = frames
+                .iter()
+                .map(|f| RawPlatformMessage {
+                    platform_id: "post".into(),
+                    payload: f.clone().into_bytes(),
+                    metadata: Default::default(),
+                })
+                .collect();
+
+            let mut store = FrameReassemblyStore::new();
+            let out = reassemble_batch(&messages, &mut store, 0);
+            assert_eq!(out.len(), 1, "budget {budget}");
+            assert_eq!(
+                decode_dot1(&String::from_utf8(out[0].payload.clone()).unwrap()),
+                wire
+            );
+        }
     }
 
     #[test]
@@ -582,7 +718,7 @@ mod tests {
         let b = frame_envelope(&wire, [2u8; 32], 280).unwrap();
 
         let mut store = FrameReassemblyStore::new();
-        // Interleave, so a store that ignored envelope_id would corrupt both.
+        // Interleave, so a store that ignored the set id would corrupt both.
         for i in 0..a.len() {
             store.ingest(&a[i], 0).unwrap();
             store.ingest(&b[i], 0).unwrap();
@@ -618,6 +754,27 @@ mod tests {
         ));
         // The in-flight set must survive a refused frame.
         assert_eq!(store.pending(), 1);
+    }
+
+    #[test]
+    fn a_complete_set_shorter_than_an_envelope_is_refused() {
+        // Every DOT message is at least one envelope long, so a set that
+        // reassembles to less is certainly wrong. This is the only structural
+        // check the codec can make — `from_wire_bytes` validates length alone,
+        // so parsing the envelope here would be a gate that cannot fail.
+        let junk = vec![0xFFu8; 100];
+        let frames = frame_envelope(&junk, [13u8; 32], 244).unwrap();
+
+        let mut store = FrameReassemblyStore::new();
+        let mut result = Ok(None);
+        for frame in &frames {
+            result = store.ingest(frame, 0);
+        }
+        assert!(
+            matches!(result, Err(FragmentError::NotADotMessage { .. })),
+            "got {result:?}"
+        );
+        assert_eq!(store.pending(), 0, "a refused set must not linger");
     }
 
     #[test]
@@ -685,7 +842,10 @@ mod tests {
     /// The decode `canonicalize` already performs, restated so the batch
     /// output is proven parseable rather than assumed to be.
     fn decode_dot1(text: &str) -> Vec<u8> {
-        let b64 = text.trim().strip_prefix("DOT/1/").expect("DOT/1/ prefix");
+        let b64 = text
+            .trim()
+            .strip_prefix(ENVELOPE_FRAME_PREFIX)
+            .expect("DOT/1/ prefix");
         URL_SAFE_NO_PAD.decode(b64).expect("base64 decodes")
     }
 
@@ -816,8 +976,8 @@ mod tests {
     #[test]
     fn an_index_beyond_the_total_is_refused() {
         let mut wire = vec![0u8; FRAGMENT_WIRE_HEADER_BYTES];
-        wire[32..34].copy_from_slice(&5u16.to_be_bytes()); // index 5
-        wire[34..36].copy_from_slice(&3u16.to_be_bytes()); // total 3
+        wire[16..18].copy_from_slice(&5u16.to_be_bytes()); // index 5
+        wire[18..20].copy_from_slice(&3u16.to_be_bytes()); // total 3
         assert!(matches!(
             decode_fragment_wire(&wire),
             Err(FragmentError::IndexOutOfRange { index: 5, total: 3 })

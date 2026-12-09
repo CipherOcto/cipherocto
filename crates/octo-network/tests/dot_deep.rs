@@ -1,16 +1,10 @@
 //! Deep coverage tests for DOT — transport, gateway federation, envelope privacy,
 //! fragment reassembly, route selection, domain variants.
 
-use std::time::Duration;
-
 use octo_network::dot::adapters::CapabilityReport;
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::{
     DeterministicEnvelope, MessageType, ObfuscatedEnvelope, PrivacyConfig, SealedEnvelope,
-};
-use octo_network::dot::fragment::{
-    fragment_envelope, fragments_complete, reassemble_fragments, EnvelopeFragment, PlatformLimit,
-    ReassemblyState,
 };
 use octo_network::dot::gateway::{
     FederationPeer, FederationState, GatewayCapacity, GatewayClass, GatewayIdentity,
@@ -215,124 +209,12 @@ fn test_obfuscated_envelope_lifecycle() {
 }
 
 // ── Fragment reassembly edge cases ──
-
-#[test]
-fn test_fragment_empty_reassembly() {
-    let result = reassemble_fragments(&[]);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_fragment_zero_total() {
-    let frag = EnvelopeFragment {
-        envelope_hash: [0u8; 32],
-        envelope_id: [0u8; 32],
-        fragment_index: 0,
-        fragment_total: 0,
-        payload: vec![],
-    };
-    let result = reassemble_fragments(&[frag]);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_fragment_index_out_of_range() {
-    let frag = EnvelopeFragment {
-        envelope_hash: [0u8; 32],
-        envelope_id: [0u8; 32],
-        fragment_index: 5,
-        fragment_total: 3,
-        payload: vec![],
-    };
-    let result = reassemble_fragments(&[frag]);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_fragment_integrity_hash_mismatch() {
-    let payload = vec![0xAB; 100];
-    let correct_hash = *blake3::hash(&payload).as_bytes();
-
-    let mut fragments =
-        fragment_envelope(correct_hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-    // Tamper one fragment's envelope_hash
-    fragments[0].envelope_hash[0] ^= 0xFF;
-
-    let result = reassemble_fragments(&fragments);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_fragment_incomplete_set() {
-    let payload = vec![0xAB; 1000];
-    let hash = *blake3::hash(&payload).as_bytes();
-    let fragments = fragment_envelope(hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    // Drop last fragment
-    let incomplete = &fragments[..fragments.len() - 1];
-    let result = reassemble_fragments(incomplete);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_fragments_complete_check() {
-    let payload = vec![0xAB; 1000];
-    let hash = *blake3::hash(&payload).as_bytes();
-    let fragments = fragment_envelope(hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    assert!(fragments_complete(&fragments));
-    assert!(!fragments_complete(&fragments[..2]));
-    assert!(!fragments_complete(&[]));
-}
-
-#[test]
-fn test_reassembly_state_lifecycle() {
-    let payload = vec![0xAB; 1000];
-    let hash = *blake3::hash(&payload).as_bytes();
-    let fragments = fragment_envelope(hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    let mut state = ReassemblyState::new(fragments[0].clone(), 100);
-    assert_eq!(state.received_count(), 1);
-    assert_eq!(state.fragment_total, 3);
-
-    // Add second fragment
-    let complete = state.add_fragment(fragments[1].clone()).unwrap();
-    assert!(!complete);
-    assert_eq!(state.received_count(), 2);
-
-    // Add third fragment — should be complete
-    let complete = state.add_fragment(fragments[2].clone()).unwrap();
-    assert!(complete);
-
-    // Finalize
-    let reassembled = state.finalize().unwrap();
-    assert_eq!(reassembled, payload);
-}
-
-#[test]
-fn test_reassembly_state_total_mismatch() {
-    let payload = vec![0xAB; 1000];
-    let hash = *blake3::hash(&payload).as_bytes();
-    let fragments = fragment_envelope(hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    let mut state = ReassemblyState::new(fragments[0].clone(), 100);
-
-    let mut wrong_total = fragments[1].clone();
-    wrong_total.fragment_total = 99;
-    let result = state.add_fragment(wrong_total);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_reassembly_state_expiry() {
-    let payload = vec![0xAB; 100];
-    let hash = *blake3::hash(&payload).as_bytes();
-    let fragments = fragment_envelope(hash, [0xAA; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    let state = ReassemblyState::new(fragments[0].clone(), 100);
-    assert!(!state.is_expired(150, Duration::from_secs(60)));
-    assert!(state.is_expired(170, Duration::from_secs(60)));
-}
+//
+// These covered the byte-budget fragmentation API, which is gone — see the
+// note in `dot_extended.rs`. `dot::fragment` now carries its own unit tests
+// for the same edge cases (zero total, index out of range, incomplete set,
+// total mismatch, expiry, out-of-order arrival, foreign-fragment rejection),
+// and `dot::fragment_frame` covers the wire form.
 
 // ── Gateway Federation ──
 

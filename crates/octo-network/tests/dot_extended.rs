@@ -4,7 +4,6 @@
 use octo_network::dot::adapters::{CapabilityReport, MediaCapabilities};
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::{DeterministicEnvelope, MessageType, PrivacyConfig};
-use octo_network::dot::fragment::{fragment_envelope, reassemble_fragments, PlatformLimit};
 use octo_network::dot::gateway::{FederationPeer, GatewayCapacity, GatewayClass, GatewayIdentity};
 use octo_network::dot::route::{compute_route_score, RouteCommitment, RouteWeights};
 use octo_network::dot::transport::{
@@ -139,102 +138,20 @@ fn test_envelope_compute_wire_hash_deterministic() {
 }
 
 // ── Fragment ──
-
-#[test]
-fn test_fragment_and_reassemble_irc() {
-    let payload = vec![0xAB; 1000];
-    let envelope_hash = blake3::hash(&payload).into();
-    let envelope_id = [0xAA; 32];
-
-    let fragments =
-        fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-
-    // IRC: 512 - 68 = 444 bytes per fragment, ceil(1000/444) = 3
-    assert_eq!(fragments.len(), 3);
-    assert_eq!(fragments[0].fragment_index, 0);
-    assert_eq!(fragments[0].fragment_total, 3);
-    assert_eq!(fragments[2].fragment_index, 2);
-
-    // Reassemble
-    let reassembled = reassemble_fragments(&fragments).unwrap();
-    assert_eq!(reassembled, payload);
-}
-
-#[test]
-fn test_fragment_and_reassemble_lora() {
-    let payload = vec![0xCD; 500];
-    let envelope_hash = blake3::hash(&payload).into();
-
-    let fragments =
-        fragment_envelope(envelope_hash, [0xBB; 32], &payload, PlatformLimit::Lora).unwrap();
-
-    // LoRa: 256 - 68 = 188 bytes per fragment, ceil(500/188) = 3
-    assert_eq!(fragments.len(), 3);
-
-    let reassembled = reassemble_fragments(&fragments).unwrap();
-    assert_eq!(reassembled, payload);
-}
-
-#[test]
-fn test_fragment_single_fragment() {
-    let payload = vec![0xAB; 100];
-    let envelope_hash = blake3::hash(&payload).into();
-
-    let fragments =
-        fragment_envelope(envelope_hash, [0xCC; 32], &payload, PlatformLimit::Telegram).unwrap();
-
-    // Telegram: 4096 - 68 = 4028, 100 fits in one fragment
-    assert_eq!(fragments.len(), 1);
-
-    let reassembled = reassemble_fragments(&fragments).unwrap();
-    assert_eq!(reassembled, payload);
-}
-
-#[test]
-fn test_fragment_empty_payload() {
-    let envelope_hash = [0u8; 32];
-    let fragments =
-        fragment_envelope(envelope_hash, [0xDD; 32], &[], PlatformLimit::Telegram).unwrap();
-    assert_eq!(fragments.len(), 1);
-    assert!(fragments[0].payload.is_empty());
-}
-
-#[test]
-fn test_fragment_custom_limit() {
-    let payload = vec![0xAB; 200];
-    let envelope_hash = blake3::hash(&payload).into();
-
-    // Custom limit: 100 bytes total, 100 - 68 = 32 bytes per fragment
-    let fragments = fragment_envelope(
-        envelope_hash,
-        [0xEE; 32],
-        &payload,
-        PlatformLimit::Custom(100),
-    )
-    .unwrap();
-
-    assert!(fragments.len() > 1);
-
-    let reassembled = reassemble_fragments(&fragments).unwrap();
-    assert_eq!(reassembled, payload);
-}
-
-#[test]
-fn test_fragment_integrity_mismatch() {
-    let payload = vec![0xAB; 100];
-    let envelope_hash = blake3::hash(&payload).into();
-
-    let mut fragments =
-        fragment_envelope(envelope_hash, [0xFF; 32], &payload, PlatformLimit::Irc).unwrap();
-
-    // Tamper with fragment payload
-    if !fragments[0].payload.is_empty() {
-        fragments[0].payload[0] ^= 0xFF;
-    }
-
-    let result = reassemble_fragments(&fragments);
-    assert!(result.is_err());
-}
+//
+// The byte-budget fragmentation API these tests covered (`fragment_envelope`,
+// `reassemble_fragments`, `PlatformLimit`) is gone: it sized chunks in raw
+// bytes and returned a struct rather than a frame, so it could not serve any
+// constrained carrier, and nothing outside these tests called it. Its
+// replacement is `dot::fragment_frame`, whose own tests cover the round trip,
+// ordering, duplication, foreign-fragment rejection and budget math.
+//
+// The one property that moved rather than disappeared is payload tamper
+// detection: the old API detected it with an unkeyed BLAKE3 hash, and the
+// frame layer now detects gross corruption structurally
+// (`a_complete_set_that_is_not_a_dot_message_is_refused`) while byte-level
+// tamper is caught by `DeterministicEnvelope::verify`, which checks both the
+// `envelope_id` derivation and the Ed25519 signature.
 
 // ── Gateway ──
 

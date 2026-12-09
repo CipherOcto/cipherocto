@@ -1,51 +1,74 @@
 //! DOT Envelope Fragmentation — RFC-0850 §9
 //!
-//! Splits large envelopes into platform-appropriate fragments for
-//! transport-constrained channels (IRC: 512B, LoRa: 256B, Telegram: 4KB).
+//! Splits a DOT message into carrier-sized fragments and reassembles them.
 //!
-//! Fragments are self-describing: each carries envelope_id, fragment_index,
-//! fragment_total, and envelope_hash for integrity verification.
-//! Reassembly is deterministic — given identical fragment sets, all nodes
-//! produce identical envelope bytes (ordered by fragment_index).
+//! A fragment is self-describing: it carries a set id, its index and the total
+//! count, so a receiver reassembles from the fragments alone and needs nothing
+//! from the carrier's own ordering, threading or metadata.
+//!
+//! # What this module does and does not verify
+//!
+//! It does **not** carry a hash of the whole message. A hash here was redundant
+//! and expensive:
+//!
+//! - **Redundant.** A reassembled message is verified downstream by
+//!   [`crate::dot::envelope::DeterministicEnvelope::verify`], which recomputes
+//!   `envelope_id` from the envelope's own fields *and* checks the Ed25519
+//!   signature over them. An unkeyed BLAKE3 hash over the same bytes is a
+//!   strictly weaker check of the same property, so it added no security — only
+//!   an earlier failure point.
+//! - **Expensive.** The 32-byte hash plus the 32-byte id made the header 68
+//!   bytes, which base64-encodes to 98 characters. On Bluetooth's 244-character
+//!   budget that is 40% of every frame spent on header, and it forced three
+//!   frames where two suffice.
+//!
+//! The header is therefore **20 bytes**: a 16-byte set id, a big-endian `u16`
+//! index and a big-endian `u16` total.
+//!
+//! # Why the set id is truncated, and why 16 bytes
+//!
+//! The set id groups fragments belonging to one message. It is the first 16
+//! bytes of `envelope_id`, which is itself a BLAKE3-256 over the envelope's
+//! canonical fields — so it is not attacker-chosen, only attacker-grindable.
+//!
+//! 128 bits makes a collision require ~2^128 BLAKE3 evaluations, which is not
+//! reachable. This matters because a collision is not merely a correctness
+//! bug: two messages sharing a set id would merge into one partial set, and the
+//! merged bytes would then fail [`crate::dot::envelope::DeterministicEnvelope::from_wire_bytes`]
+//! and `verify`. The scheme fails closed, but a reachable collision would turn
+//! that into a denial-of-service against an in-flight message, so the bound is
+//! chosen so the collision is unreachable rather than merely unlikely.
+//!
+//! A shorter id (8 bytes) would also have kept every carrier at the same frame
+//! count — the 282-byte envelope needs two frames under any header from 12 to
+//! 68 bytes on Bluetooth, LoRa, Twitter and Bluesky. 16 bytes buys the
+//! collision margin for free, so there is no reason to take the smaller one.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-/// Platform payload size limits (total bytes including headers)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlatformLimit {
-    /// IRC: 512 bytes total message
-    Irc,
-    /// LoRa: 256 bytes
-    Lora,
-    /// Telegram: 4096 bytes
-    Telegram,
-    /// Custom limit in bytes
-    Custom(usize),
-}
+/// Bytes of `envelope_id` retained as the fragment set id.
+pub const SET_ID_BYTES: usize = 16;
 
-impl PlatformLimit {
-    /// Maximum total message size in bytes for this platform.
-    pub fn max_bytes(&self) -> usize {
-        match self {
-            PlatformLimit::Irc => 512,
-            PlatformLimit::Lora => 256,
-            PlatformLimit::Telegram => 4096,
-            PlatformLimit::Custom(n) => *n,
-        }
-    }
-}
+/// Fragment header size: set_id(16) + index(2) + total(2) = 20 bytes.
+pub const FRAGMENT_HEADER_BYTES: usize = SET_ID_BYTES + 2 + 2;
 
-/// Self-describing fragment header (68 bytes).
+/// Derive the set id for a message from its `envelope_id`.
 ///
-/// Every fragment carries enough metadata for deterministic reassembly
-/// without external coordination.
+/// Truncation, not a separate hash: the set id must be derivable from the
+/// `envelope_id` a receiver already has, so a fragment needs no side channel to
+/// be matched to its message.
+pub fn set_id_from_envelope_id(envelope_id: &[u8; 32]) -> [u8; SET_ID_BYTES] {
+    let mut set_id = [0u8; SET_ID_BYTES];
+    set_id.copy_from_slice(&envelope_id[..SET_ID_BYTES]);
+    set_id
+}
+
+/// Self-describing fragment header (20 bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvelopeFragment {
-    /// BLAKE3-256 of the original envelope (for integrity verification)
-    pub envelope_hash: [u8; 32],
-    /// Globally unique envelope identifier (links fragment to its source envelope)
-    pub envelope_id: [u8; 32],
+    /// Groups fragments belonging to one message. See [`set_id_from_envelope_id`].
+    pub set_id: [u8; SET_ID_BYTES],
     /// Fragment index (0-based)
     pub fragment_index: u16,
     /// Total number of fragments
@@ -54,13 +77,10 @@ pub struct EnvelopeFragment {
     pub payload: Vec<u8>,
 }
 
-/// Fragment header size: envelope_hash(32) + envelope_id(32) + index(2) + total(2) = 68 bytes
-pub const FRAGMENT_HEADER_BYTES: usize = 68;
-
 /// Errors during fragmentation or reassembly
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FragmentError {
-    /// Payload exceeds platform limit after header subtraction
+    /// Payload exceeds what the carrier can carry after the header is subtracted
     PayloadTooLarge {
         payload_size: usize,
         max_allowed: usize,
@@ -69,18 +89,13 @@ pub enum FragmentError {
     IndexOutOfRange { index: u16, total: u16 },
     /// Fragment total is zero
     ZeroFragmentTotal,
-    /// Envelope hash mismatch during reassembly
+    /// A fragment's set id disagrees with the set already being collected
     IntegrityMismatch {
-        expected: [u8; 32],
-        actual: [u8; 32],
+        expected: [u8; SET_ID_BYTES],
+        actual: [u8; SET_ID_BYTES],
     },
     /// Reassembly timed out with incomplete fragments
     ReassemblyTimeout { received: usize, total: usize },
-    /// Reassembled payload hash doesn't match envelope_hash
-    PayloadHashMismatch {
-        envelope_hash: [u8; 32],
-        computed_hash: [u8; 32],
-    },
     /// Fragment total mismatch: fragment claims a different total than expected
     TotalMismatch { expected: u16, actual: u16 },
     /// A serialized fragment is shorter than the fixed §9.1 header
@@ -92,162 +107,8 @@ pub enum FragmentError {
     /// The reassembly store is already tracking its maximum number of
     /// envelopes, so a frame for an untracked one is refused
     TooManyPending { capacity: usize },
-}
-
-/// Fragment an envelope payload into platform-appropriate pieces.
-///
-/// Each fragment's payload size = platform_limit - FRAGMENT_HEADER_BYTES.
-/// The last fragment may be smaller. All fragment payloads are deterministic
-/// (byte slices of the original payload).
-///
-/// Returns an error if `platform_limit <= FRAGMENT_HEADER_BYTES`.
-pub fn fragment_envelope(
-    envelope_hash: [u8; 32],
-    envelope_id: [u8; 32],
-    payload: &[u8],
-    platform: PlatformLimit,
-) -> Result<Vec<EnvelopeFragment>, FragmentError> {
-    let max_total = platform.max_bytes();
-    if max_total <= FRAGMENT_HEADER_BYTES {
-        return Err(FragmentError::PayloadTooLarge {
-            payload_size: payload.len(),
-            max_allowed: 0,
-        });
-    }
-    let max_payload = max_total - FRAGMENT_HEADER_BYTES;
-
-    // Calculate total fragments (ceiling division) with u16 overflow check
-    let fragment_total = if payload.is_empty() {
-        1u16
-    } else {
-        let raw_count = payload.len().div_ceil(max_payload);
-        if raw_count > u16::MAX as usize {
-            return Err(FragmentError::PayloadTooLarge {
-                payload_size: payload.len(),
-                max_allowed: max_payload * u16::MAX as usize,
-            });
-        }
-        raw_count as u16
-    };
-
-    if fragment_total == 0 {
-        return Err(FragmentError::ZeroFragmentTotal);
-    }
-
-    let mut fragments = Vec::with_capacity(fragment_total as usize);
-    if payload.is_empty() {
-        fragments.push(EnvelopeFragment {
-            envelope_hash,
-            envelope_id,
-            fragment_index: 0,
-            fragment_total,
-            payload: Vec::new(),
-        });
-    } else {
-        for (i, chunk) in payload.chunks(max_payload).enumerate() {
-            fragments.push(EnvelopeFragment {
-                envelope_hash,
-                envelope_id,
-                fragment_index: i as u16,
-                fragment_total,
-                payload: chunk.to_vec(),
-            });
-        }
-    }
-
-    Ok(fragments)
-}
-
-/// Reassemble fragments into the original payload.
-///
-/// Fragments are collected into a BTreeMap keyed by fragment_index
-/// (deterministic ordering). The first fragment determines the expected
-/// fragment_total. All fragments must have matching envelope_hash.
-///
-/// On success, returns the concatenated payload bytes.
-pub fn reassemble_fragments(fragments: &[EnvelopeFragment]) -> Result<Vec<u8>, FragmentError> {
-    if fragments.is_empty() {
-        return Err(FragmentError::ZeroFragmentTotal);
-    }
-
-    let total = fragments[0].fragment_total;
-    if total == 0 {
-        return Err(FragmentError::ZeroFragmentTotal);
-    }
-
-    let envelope_hash = fragments[0].envelope_hash;
-    let envelope_id = fragments[0].envelope_id;
-
-    // Validate all fragments
-    for f in fragments {
-        if f.fragment_index >= total {
-            return Err(FragmentError::IndexOutOfRange {
-                index: f.fragment_index,
-                total,
-            });
-        }
-        if f.envelope_hash != envelope_hash {
-            return Err(FragmentError::IntegrityMismatch {
-                expected: envelope_hash,
-                actual: f.envelope_hash,
-            });
-        }
-        if f.envelope_id != envelope_id {
-            return Err(FragmentError::IntegrityMismatch {
-                expected: envelope_id,
-                actual: f.envelope_id,
-            });
-        }
-    }
-
-    // Check completeness
-    if fragments.len() != total as usize {
-        return Err(FragmentError::ReassemblyTimeout {
-            received: fragments.len(),
-            total: total as usize,
-        });
-    }
-
-    // Deterministic reassembly: BTreeMap orders by fragment_index
-    let mut map: BTreeMap<u16, &[u8]> = BTreeMap::new();
-    for f in fragments {
-        map.insert(f.fragment_index, &f.payload);
-    }
-
-    // Concatenate in order
-    let mut result = Vec::new();
-    for chunk in map.values() {
-        result.extend_from_slice(chunk);
-    }
-
-    // Verify integrity: payload hash must match envelope_hash
-    let computed = blake3::hash(&result);
-    if *computed.as_bytes() != envelope_hash {
-        return Err(FragmentError::PayloadHashMismatch {
-            envelope_hash,
-            computed_hash: *computed.as_bytes(),
-        });
-    }
-
-    Ok(result)
-}
-
-/// Check if a set of fragments is complete (all indices present).
-pub fn fragments_complete(fragments: &[EnvelopeFragment]) -> bool {
-    if fragments.is_empty() {
-        return false;
-    }
-    let total = fragments[0].fragment_total as usize;
-    if fragments.len() != total {
-        return false;
-    }
-    let mut seen = vec![false; total];
-    for f in fragments {
-        if (f.fragment_index as usize) < total {
-            seen[f.fragment_index as usize] = true;
-        }
-    }
-    seen.iter().all(|&b| b)
+    /// A complete set reassembled to bytes that are not a DOT message
+    NotADotMessage { reason: &'static str },
 }
 
 /// Track partial reassembly state with timeout support.
@@ -263,25 +124,21 @@ pub struct ReassemblyState {
     /// Held explicitly rather than read back out of `fragments[&0]`: frames
     /// arrive in any order, so index 0 is not necessarily present, and
     /// indexing a `BTreeMap` by a missing key panics.
-    envelope_hash: [u8; 32],
-    /// See `envelope_hash`.
-    envelope_id: [u8; 32],
+    set_id: [u8; SET_ID_BYTES],
 }
 
 impl ReassemblyState {
     /// Create new reassembly state from the first fragment.
     pub fn new(fragment: EnvelopeFragment, now: u64) -> Self {
         let fragment_total = fragment.fragment_total;
-        let envelope_hash = fragment.envelope_hash;
-        let envelope_id = fragment.envelope_id;
+        let set_id = fragment.set_id;
         let mut fragments = BTreeMap::new();
         fragments.insert(fragment.fragment_index, fragment);
         Self {
             fragments,
             fragment_total,
             started_at: now,
-            envelope_hash,
-            envelope_id,
+            set_id,
         }
     }
 
@@ -300,16 +157,10 @@ impl ReassemblyState {
                 total: self.fragment_total,
             });
         }
-        if fragment.envelope_hash != self.envelope_hash {
+        if fragment.set_id != self.set_id {
             return Err(FragmentError::IntegrityMismatch {
-                expected: self.envelope_hash,
-                actual: fragment.envelope_hash,
-            });
-        }
-        if fragment.envelope_id != self.envelope_id {
-            return Err(FragmentError::IntegrityMismatch {
-                expected: self.envelope_id,
-                actual: fragment.envelope_id,
+                expected: self.set_id,
+                actual: fragment.set_id,
             });
         }
         self.fragments.insert(fragment.fragment_index, fragment);
@@ -321,10 +172,29 @@ impl ReassemblyState {
         now.saturating_sub(self.started_at) >= timeout.as_secs()
     }
 
-    /// Attempt to finalize reassembly. Returns the payload if complete.
+    /// Concatenate the collected fragments in `fragment_index` order.
+    ///
+    /// Returns [`FragmentError::ReassemblyTimeout`] when the set is not yet
+    /// complete. This performs **no integrity check**: see the module docs for
+    /// why the hash was removed and where verification actually happens.
     pub fn finalize(&self) -> Result<Vec<u8>, FragmentError> {
-        let frags: Vec<EnvelopeFragment> = self.fragments.values().cloned().collect();
-        reassemble_fragments(&frags)
+        if self.fragments.len() != self.fragment_total as usize {
+            return Err(FragmentError::ReassemblyTimeout {
+                received: self.fragments.len(),
+                total: self.fragment_total as usize,
+            });
+        }
+        // `BTreeMap` iterates in key order, so this is `fragment_index` order.
+        let mut result = Vec::with_capacity(
+            self.fragments
+                .values()
+                .map(|f| f.payload.len())
+                .sum::<usize>(),
+        );
+        for fragment in self.fragments.values() {
+            result.extend_from_slice(&fragment.payload);
+        }
+        Ok(result)
     }
 
     /// Number of fragments collected so far.
@@ -332,9 +202,9 @@ impl ReassemblyState {
         self.fragments.len()
     }
 
-    /// The `envelope_id` every fragment in this set must share.
-    pub fn envelope_id(&self) -> [u8; 32] {
-        self.envelope_id
+    /// The set id every fragment in this set must share.
+    pub fn set_id(&self) -> [u8; SET_ID_BYTES] {
+        self.set_id
     }
 }
 
@@ -346,147 +216,79 @@ mod tests {
         (0..size).map(|i| (i % 256) as u8).collect()
     }
 
+    /// Split `payload` into fragments of `per_fragment` bytes, as the frame
+    /// codec does, without going through a carrier budget.
+    fn split(
+        payload: &[u8],
+        set_id: [u8; SET_ID_BYTES],
+        per_fragment: usize,
+    ) -> Vec<EnvelopeFragment> {
+        let total = payload.len().div_ceil(per_fragment).max(1) as u16;
+        payload
+            .chunks(per_fragment)
+            .enumerate()
+            .map(|(i, chunk)| EnvelopeFragment {
+                set_id,
+                fragment_index: i as u16,
+                fragment_total: total,
+                payload: chunk.to_vec(),
+            })
+            .collect()
+    }
+
     #[test]
-    fn test_fragment_reassemble_roundtrip_irc() {
+    fn the_header_is_twenty_bytes() {
+        assert_eq!(FRAGMENT_HEADER_BYTES, 20);
+        assert_eq!(SET_ID_BYTES, 16);
+    }
+
+    #[test]
+    fn the_set_id_truncates_the_envelope_id() {
+        let mut envelope_id = [0u8; 32];
+        envelope_id[..16].copy_from_slice(&[0xAA; 16]);
+        envelope_id[16..].copy_from_slice(&[0xBB; 16]);
+        assert_eq!(set_id_from_envelope_id(&envelope_id), [0xAA; 16]);
+    }
+
+    #[test]
+    fn fragments_reassemble_in_index_order() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        // IRC: 512 - 68 = 444 bytes per fragment → ceil(1000/444) = 3 fragments
-        assert_eq!(fragments.len(), 3);
-        assert_eq!(fragments[0].fragment_index, 0);
-        assert_eq!(fragments[0].fragment_total, 3);
-        assert_eq!(fragments[1].fragment_index, 1);
-        assert_eq!(fragments[2].fragment_index, 2);
+        let fragments = split(&payload, [0xAB; 16], 300);
+        assert_eq!(fragments.len(), 4);
 
-        let reassembled = reassemble_fragments(&fragments).unwrap();
-        assert_eq!(reassembled, payload);
+        let mut state = ReassemblyState::new(fragments[0].clone(), 0);
+        for fragment in &fragments[1..] {
+            state.add_fragment(fragment.clone()).unwrap();
+        }
+        assert_eq!(state.finalize().unwrap(), payload);
     }
 
     #[test]
-    fn test_fragment_reassemble_roundtrip_lora() {
-        let payload = test_payload(500);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Lora).unwrap();
-        // LoRa: 256 - 68 = 188 bytes per fragment → ceil(500/188) = 3
-        assert_eq!(fragments.len(), 3);
-        let reassembled = reassemble_fragments(&fragments).unwrap();
-        assert_eq!(reassembled, payload);
-    }
-
-    #[test]
-    fn test_fragment_single_fragment() {
-        let payload = b"small payload".to_vec();
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments = fragment_envelope(
-            envelope_hash,
-            envelope_id,
-            &payload,
-            PlatformLimit::Telegram,
-        )
-        .unwrap();
-        assert_eq!(fragments.len(), 1);
-        assert_eq!(fragments[0].fragment_total, 1);
-        let reassembled = reassemble_fragments(&fragments).unwrap();
-        assert_eq!(reassembled, payload);
-    }
-
-    #[test]
-    fn test_fragment_empty_payload() {
-        let payload = b"".to_vec();
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments = fragment_envelope(
-            envelope_hash,
-            envelope_id,
-            &payload,
-            PlatformLimit::Telegram,
-        )
-        .unwrap();
-        assert_eq!(fragments.len(), 1);
-        assert_eq!(fragments[0].payload.len(), 0);
-    }
-
-    #[test]
-    fn test_reassemble_incomplete_fails() {
+    fn an_incomplete_set_does_not_finalize() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        // Only pass first 2 of 3 fragments
-        let incomplete = &fragments[0..2];
-        let result = reassemble_fragments(incomplete);
+        let fragments = split(&payload, [0xAB; 16], 300);
+
+        let mut state = ReassemblyState::new(fragments[0].clone(), 0);
+        state.add_fragment(fragments[1].clone()).unwrap();
         assert!(matches!(
-            result,
+            state.finalize(),
             Err(FragmentError::ReassemblyTimeout {
                 received: 2,
-                total: 3
+                total: 4
             })
         ));
     }
 
     #[test]
-    fn test_reassemble_integrity_mismatch() {
+    fn out_of_order_fragments_reassemble() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let mut fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        // Corrupt one fragment's envelope_hash
-        fragments[1].envelope_hash = [0xFFu8; 32];
-        let result = reassemble_fragments(&fragments);
-        assert!(matches!(
-            result,
-            Err(FragmentError::IntegrityMismatch { .. })
-        ));
-    }
+        let fragments = split(&payload, [0xAB; 16], 300);
 
-    #[test]
-    fn test_reassemble_out_of_order() {
-        let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let mut fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        // Reverse order
-        fragments.reverse();
-        // Reassembly should still work (BTreeMap sorts by index)
-        let reassembled = reassemble_fragments(&fragments).unwrap();
-        assert_eq!(reassembled, payload);
-    }
-
-    #[test]
-    fn test_reassembly_state_timeout() {
-        let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        let mut state = ReassemblyState::new(fragments[0].clone(), 1000);
+        let mut state = ReassemblyState::new(fragments[3].clone(), 0);
+        state.add_fragment(fragments[2].clone()).unwrap();
         state.add_fragment(fragments[1].clone()).unwrap();
-        // After 3601 seconds, should be expired with 1-hour timeout
-        assert!(state.is_expired(4601, Duration::from_secs(3600)));
-        // Before timeout
-        assert!(!state.is_expired(4599, Duration::from_secs(3600)));
-    }
-
-    #[test]
-    fn test_reassembly_state_complete() {
-        let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        let mut state = ReassemblyState::new(fragments[0].clone(), 1000);
-        assert!(!state.add_fragment(fragments[1].clone()).unwrap());
-        assert!(state.add_fragment(fragments[2].clone()).unwrap());
-        let result = state.finalize().unwrap();
-        assert_eq!(result, payload);
+        state.add_fragment(fragments[0].clone()).unwrap();
+        assert_eq!(state.finalize().unwrap(), payload);
     }
 
     /// Regression: `add_fragment` read the reference identity back out of
@@ -495,13 +297,10 @@ mod tests {
     #[test]
     fn reassembly_state_does_not_require_index_zero_first() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
+        let fragments = split(&payload, [0xAB; 16], 300);
 
-        // Start from the LAST fragment; index 0 is absent until the end.
-        let mut state = ReassemblyState::new(fragments[2].clone(), 1000);
+        let mut state = ReassemblyState::new(fragments[3].clone(), 0);
+        assert!(!state.add_fragment(fragments[2].clone()).unwrap());
         assert!(!state.add_fragment(fragments[1].clone()).unwrap());
         assert!(state.add_fragment(fragments[0].clone()).unwrap());
         assert_eq!(state.finalize().unwrap(), payload);
@@ -511,46 +310,66 @@ mod tests {
     #[test]
     fn reassembly_state_rejects_a_foreign_fragment_without_index_zero() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let fragments =
-            fragment_envelope(envelope_hash, [0xABu8; 32], &payload, PlatformLimit::Irc).unwrap();
+        let fragments = split(&payload, [0xAB; 16], 300);
+        let foreign = split(&payload, [0xCD; 16], 300);
 
-        let mut state = ReassemblyState::new(fragments[2].clone(), 1000);
-        let foreign = fragment_envelope(envelope_hash, [0xCDu8; 32], &payload, PlatformLimit::Irc)
-            .unwrap()[1]
-            .clone();
+        let mut state = ReassemblyState::new(fragments[3].clone(), 0);
         assert!(matches!(
-            state.add_fragment(foreign),
+            state.add_fragment(foreign[1].clone()),
             Err(FragmentError::IntegrityMismatch { .. })
         ));
     }
 
     #[test]
-    fn test_fragments_complete() {
+    fn a_fragment_claiming_a_different_total_is_refused() {
         let payload = test_payload(1000);
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        let fragments =
-            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
-        assert!(!fragments_complete(&fragments[0..2]));
-        assert!(fragments_complete(&fragments));
+        let fragments = split(&payload, [0xAB; 16], 300);
+
+        let mut state = ReassemblyState::new(fragments[0].clone(), 0);
+        let mut wrong_total = fragments[1].clone();
+        wrong_total.fragment_total = 9;
+        assert!(matches!(
+            state.add_fragment(wrong_total),
+            Err(FragmentError::TotalMismatch {
+                expected: 4,
+                actual: 9
+            })
+        ));
     }
 
     #[test]
-    fn test_platform_limit_too_small() {
-        let payload = b"test".to_vec();
-        let envelope_hash = *blake3::hash(&payload).as_bytes();
-        let envelope_id = [0xABu8; 32];
-        // Custom 10 bytes is smaller than FRAGMENT_HEADER_BYTES (68)
-        let result = fragment_envelope(
-            envelope_hash,
-            envelope_id,
-            &payload,
-            PlatformLimit::Custom(10),
-        );
+    fn an_index_beyond_the_total_is_refused() {
+        let payload = test_payload(1000);
+        let fragments = split(&payload, [0xAB; 16], 300);
+
+        let mut state = ReassemblyState::new(fragments[0].clone(), 0);
+        let mut bad_index = fragments[1].clone();
+        bad_index.fragment_index = 4;
         assert!(matches!(
-            result,
-            Err(FragmentError::PayloadTooLarge { max_allowed: 0, .. })
+            state.add_fragment(bad_index),
+            Err(FragmentError::IndexOutOfRange { index: 4, total: 4 })
         ));
+    }
+
+    #[test]
+    fn a_duplicate_fragment_does_not_complete_a_set_twice() {
+        let payload = test_payload(600);
+        let fragments = split(&payload, [0xAB; 16], 300);
+        assert_eq!(fragments.len(), 2);
+
+        let mut state = ReassemblyState::new(fragments[0].clone(), 0);
+        assert!(!state.add_fragment(fragments[0].clone()).unwrap());
+        assert!(state.add_fragment(fragments[1].clone()).unwrap());
+        assert_eq!(state.finalize().unwrap(), payload);
+    }
+
+    #[test]
+    fn reassembly_state_times_out() {
+        let payload = test_payload(1000);
+        let fragments = split(&payload, [0xAB; 16], 300);
+
+        let state = ReassemblyState::new(fragments[0].clone(), 1000);
+        assert!(!state.is_expired(4599, Duration::from_secs(3600)));
+        assert!(state.is_expired(4601, Duration::from_secs(3600)));
     }
 }

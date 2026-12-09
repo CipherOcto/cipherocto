@@ -98,14 +98,18 @@ behind node. `the_staleness_gate_survives_a_restart` proves the verdict outlives
 process. **TV-0977-10 is executed**, because its stated reason — "the registry has no
 watermark to compare" — stopped being true.
 
-**No code outside tests constructs the source**, and the reason is no longer C4 —
-which has **landed** on both sides. The remaining reason is that **no crate in the
-tree can compose a session and a registry**: `octo-network` owns the session and
-does not depend on `octo-ident-storage`, and `octo-ident-storage` has `octo-sync`
-only as a **dev-dependency**, so every `SyncSessionManager::new` site in the tree
-is a test. Creating the crate that owns both is a Layer C / RFC-level decision,
-not a mission-level one. The gate fails **open** until then: a registry built
-without a freshness source answers `Authoritative`, exactly as before.
+**No code outside tests constructs the source — and the reason has changed
+(corrected 2026-12-14).** This paragraph used to say the remaining reason was
+that **no crate in the tree can compose a session and a registry**. That is no
+longer true: `crates/octo-network/src/sync/composition.rs` composes both and
+calls `octo_sync::freshness::for_session`, and the three composition-root
+missions are archived as completed. The reason that remains is that **nothing
+invokes the root**: `open_replicating_registry` and `open_unsynced_registry` are
+called only from `crates/octo-network/tests/composition_root.rs`, so every
+`SyncSessionManager::new` site that reaches a registry is still a test. Choosing
+the binary that owns both is a Layer C / RFC-level decision, not a mission-level
+one. The gate fails **open** until then: a registry built without a freshness
+source answers `Authoritative`, exactly as before.
 
 - `octo_protocol::staleness` carries [`Staleness`] and [`FreshnessSource`] —
   `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen`, with `Unknown` and
@@ -344,8 +348,11 @@ Missions that build on this one:
 
 ## Acceptance Criteria
 
-**Blocked.** C2 and C3 gate the criteria that compare the two numbers; until they
-land, those criteria cannot be satisfied and no vector may claim them.
+**C2 and C3 have landed (2026-12-04), and every criterion below is met.** The
+sentence this section used to open with — that C2 and C3 gate the criteria
+comparing the two numbers, so those criteria cannot be satisfied and no vector
+may claim them — was true when the analysis was written and is **no longer
+true**. See §Correction — the analysis measured at HEAD for the measurement.
 
 - [x] The writer's advertised watermark **survives a restart** as a persisted
       per-epoch value, with the owning peer id and the retired epochs beside it.
@@ -442,11 +449,17 @@ land, those criteria cannot be satisfied and no vector may claim them.
 Every acceptance criterion has landed, and none is blocked on the substrate.
 What remains is outside this mission:
 
-- **The composition root.** Nothing in the tree builds a session and a registry
-  together, so no code outside tests constructs a freshness source and the gate
-  fails **open**. That is a Layer C / RFC-level decision and is filed as its own
-  mission — `nothing-composes-a-sync-session-and-a-holder-registry` — rather
-  than smuggled into this one.
+- **The composition root's caller.** The root itself has **landed** — the three
+  composition-root missions are archived as completed, and
+  `crates/octo-network/src/sync/composition.rs` builds a session and a registry
+  together, calling `octo_sync::freshness::for_session`. What has not landed is
+  a **caller**: `open_replicating_registry` and `open_unsynced_registry` are
+  invoked only from `crates/octo-network/tests/composition_root.rs`, so no
+  binary in the tree constructs a freshness source and the gate still fails
+  **open** on every real path. The blocker has changed from _no crate can
+  compose this_ — which is false now — to _nothing invokes the root_, which is
+  a wiring decision about which binary owns both, and that is a Layer C /
+  RFC-level decision rather than a mission-level one.
 - **The summary, which the gate does not use.** Receive-path verification does
   not exist and the summary's MAC binds the mission rather than the sender, so
   the summary stays struck from the gate's sources. Filed as
@@ -467,15 +480,19 @@ rule stands as the invariant.
 
 ## Type Coverage
 
-| Type           | Implemented By | Notes                                                                 |
-| -------------- | -------------- | --------------------------------------------------------------------- |
-| `Staleness`    | This mission   | the verdict: `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen` |
-| `LookupAnswer` | This mission   | the answer, carrying the verdict                                      |
+| Type           | Implemented By                                 | Notes                                                                 |
+| -------------- | ---------------------------------------------- | --------------------------------------------------------------------- |
+| `Staleness`    | **RFC-0977** §Data Structures; `octo-protocol` | the verdict: `Authoritative`, `Stale`, `Torn`, `Unknown`, `NeverSeen` |
+| `LookupAnswer` | **RFC-0977** §Data Structures; `octo-protocol` | the answer, carrying the verdict                                      |
 
-**Neither type is defined by RFC-0977.** The earlier version of this table claimed
-both as RFC types; they are not, and defining them is part of blocking dependency
-C1. The verdict type should live in `octo-protocol`, which both `octo-cap-macaroon`
-and `octo-sync` depend on.
+**Both types are now defined by RFC-0977, and this table used to say the
+opposite.** C1 landed as RFC-0977 v0.13, whose version-history row names
+`LookupAnswer` and `Staleness` as defined in §Data Structures; the enum and the
+struct are at `rfcs/accepted/networking/0977-the-propagation-model.md` §Data
+Structures. The review's instruction — _the Type Coverage table is wrong and
+must be corrected: `Staleness` and `LookupAnswer` are not RFC-0977 types_ — is
+therefore **discharged**, and the code location it recommended, `octo-protocol`,
+is where both live.
 
 ## Implementation Guide
 
@@ -543,3 +560,55 @@ and is struck from the gate's sources. That is key-derivation and wire work owne
 by RFC-0853's mission key hierarchy and RFC-0862's envelope, and it is filed as
 its own mission rather than carried here — the gate is correct without the
 summary, and a source it does not use cannot make it wrong.
+
+## Correction — the analysis measured at HEAD
+
+Recorded 2026-12-14. The analysis this mission is built on is
+`docs/reviews/2026-12-04-the-staleness-gate-fault-tolerance.md` (v2, local — this
+repository does not commit review scratchpads). It was written before C2 and C3
+landed, and a claimant reading it today would conclude the gate is unbuildable
+when the two changes it names as decisive are both in the tree. Every row of its
+§1 fact table and §4 dependency table was re-measured against HEAD.
+
+### §1 — what the code actually carries
+
+| #   | Claim                                                         | At HEAD                                                                                                                    |
+| --- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The summary's `lsn_watermark` is the node's own file LSN      | **No longer holds** — `build_summary` reads `adapter.own_writer()`; the doc comment records it used to be the file LSN     |
+| 2   | A relay's chunk `to_lsn` is that relay's own `held_lsn`       | **Holds** — and the chunk now carries `advertises = false`                                                                 |
+| 3   | An empty hold echoes `to_lsn = from_lsn` with `is_last: true` | **Partly** — the echo remains, `is_last` is now `false`                                                                    |
+| 4   | `is_last` is hardcoded `true` in every constructor            | **No longer holds** — it is computed; every remaining `is_last: true` literal is inside a test module                      |
+| 5   | The writer's own run is served under epoch 0                  | **No longer holds** — the own-writer branch serves the writer's own epoch; epoch 0 is only the request convention          |
+| 6   | `held_writer_state(own_epoch).held_lsn` is `own_writer_lsn()` | **Not checkable here** — fork-side                                                                                         |
+| 7   | `held_writer_state` returns `None` for a writer never applied | **Not checkable here** — fork-side; the trait doc asserts it and the method has no default                                 |
+| 8   | `holds_state` is `is_contiguous && opening_is_attested`       | **Not checkable here** — fork-side; corroborated by the trait doc and RFC-0862's v1.19.0 row                               |
+| 9   | `note_writer_start` has no production caller                  | **Holds** — every caller is a test helper or an integration test                                                           |
+| 10  | `to_lsn` and `writer_lsn` are plaintext                       | **Holds**                                                                                                                  |
+| 11  | The summary MAC is keyed with the mission-wide transport key  | **Holds** — `node_id` is appended as data, so the key is per mission and not per node                                      |
+| 12  | `SyncSummary::verify_hmac` has no receive-path caller         | **Holds** — every caller is inside `#[cfg(test)]`                                                                          |
+| 13  | The registry rows carry no writer epoch                       | **Holds** — no `WriterEpoch` symbol occurs in the crate's sources at all                                                   |
+| 14  | Every production registry is in-memory with no adapter        | **Partly** — a non-test composition root now exists, and it has **no non-test caller**                                     |
+| 15  | RFC-0977 says the actors are stateless and adds no state      | **Holds textually, and is qualified in place** — the v0.13 amendment names the gate's state immediately after the sentence |
+
+### §4 — what must change outside this mission
+
+| #   | Change                                                 | Status at HEAD                                                                                                                            |
+| --- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | An RFC-0977 amendment                                  | **Landed** — v0.13 and v0.14; `Staleness` and `LookupAnswer` are RFC-0977 types                                                           |
+| C2  | The advertisement must be in the writer's number space | **Landed** — `own_writer()` exists with a **refusing** default; the relay branch and the empty-hold echo no longer claim the writer's tip |
+| C3  | Contiguity must be observable                          | **Landed** — `held_writer_is_contiguous(writer_epoch) -> Result<Option<bool>, SyncError>` exists with a **refusing** default              |
+| C4  | Receive-path summary verification, sender-bound MAC    | **Not landed** — rows 11 and 12 both hold; this is the mission `a-received-summary-is-a-hint-from-any-mission-member`                     |
+| C5  | The registry's rows need a writer epoch                | **Closed by construction** — the verdict is the worst over every writer held, which the mission records as the invariant                  |
+
+**A naming collision worth knowing.** This mission's own §Dependencies numbers a
+**different** C4 — the node-local tracker table that was being replicated, and
+the lint that could not see it. The analysis's C4 is receive-path summary
+verification. Two documents number the same slot differently, and a claimant who
+reads "C4 has landed on both sides" in this mission's Status and concludes the
+summary is verified would be wrong.
+
+**What the measurement does not cover.** No non-mock `DatabaseSyncAdapter`
+implementation exists in this tree — the only implementations are test-scoped — so
+rows 6, 7 and 8 and the runtime behaviour of `held_writer_state` are fork-side
+and were not verified here. The gate's discrimination depends on an adapter this
+repository cannot exercise.

@@ -358,6 +358,29 @@ mod tests {
     }
 
     #[test]
+    fn the_wire_layout_matches_rfc_0850_section_9_5() {
+        // The round-trip tests share one encoder and one decoder, so they
+        // cannot catch a layout change: reordering the fields on both sides
+        // still round-trips and still fails to interoperate. This asserts the
+        // absolute offsets §9.5 fixes, so a reorder fails here.
+        let fragment = EnvelopeFragment {
+            envelope_id: [0xAA; 32],
+            fragment_index: 0x0102,
+            fragment_total: 0x0304,
+            envelope_hash: [0xBB; 32],
+            payload: vec![0xCC, 0xDD],
+        };
+        let wire = encode_fragment_wire(&fragment);
+
+        assert_eq!(wire.len(), FRAGMENT_WIRE_HEADER_BYTES + 2);
+        assert_eq!(&wire[0..32], &[0xAA; 32], "envelope_id at 0..32");
+        assert_eq!(&wire[32..34], &[0x01, 0x02], "fragment_index, big-endian");
+        assert_eq!(&wire[34..36], &[0x03, 0x04], "fragment_total, big-endian");
+        assert_eq!(&wire[36..68], &[0xBB; 32], "envelope_hash at 36..68");
+        assert_eq!(&wire[68..], &[0xCC, 0xDD], "payload follows the header");
+    }
+
+    #[test]
     fn a_budget_below_the_minimum_is_refused() {
         assert!(matches!(
             max_payload_for_frame_budget(MIN_FRAME_BUDGET - 1),

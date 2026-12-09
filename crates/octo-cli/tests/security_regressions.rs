@@ -5793,7 +5793,7 @@ fn adapter_fragmentation_declarations() -> BTreeMap<String, PathBuf> {
         if !text.contains("/octo-adapter-") || !text.contains("/src/") {
             continue;
         }
-        if !path.extension().is_some_and(|e| e == "rs") {
+        if path.extension().is_none_or(|e| e != "rs") {
             continue;
         }
         let Some(name) = adapter_crate_name(&path) else {
@@ -5816,7 +5816,7 @@ fn adapter_non_test_source(crate_name: &str) -> String {
     files.sort();
     let mut joined = String::new();
     for file in files {
-        if !file.extension().is_some_and(|e| e == "rs") {
+        if file.extension().is_none_or(|e| e != "rs") {
             continue;
         }
         let raw = std::fs::read_to_string(&file)

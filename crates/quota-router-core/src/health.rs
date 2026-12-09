@@ -136,6 +136,31 @@ pub trait AsyncDependencyChecker: Send + Sync {
     >;
 }
 
+/// How long a probe may sit in the blocking pool's queue before it is
+/// reported as a pool failure rather than waited on further.
+///
+/// This is **not** a dependency budget: nothing about it says how long the
+/// dependency may take. It bounds how long the router is willing to wait for
+/// a blocking thread to become available, and it is reported with its own
+/// figure so an operator is not sent to the dependency for a saturated pool.
+const QUEUE_BOUND: Duration = Duration::from_secs(5);
+
+/// What `run_probe_within` observed, before it is turned into a message.
+enum ProbeOutcome<T> {
+    /// The work ran and produced its own answer.
+    Answered(T),
+    /// The blocking task could not be joined.
+    JoinError(String),
+    /// The work started and ran past the budget measured from its own start:
+    /// this is the dependency being slow, which is what the budget is for.
+    DependencyTimeout,
+    /// The work never started within the queue bound: the blocking pool never
+    /// gave it a thread, so the dependency was never asked.
+    NeverStarted,
+    /// The blocking task ended without recording a start time.
+    StartNotRecorded,
+}
+
 /// Run a blocking probe under a deadline, where the deadline is about the
 /// **work** and not about the queue it waited in.
 ///
@@ -145,76 +170,99 @@ pub trait AsyncDependencyChecker: Send + Sync {
 /// runner produces, and a timeout message there says nothing about the
 /// dependency.
 ///
-/// So the work records when it started. A deadline that passed while the
-/// work was still queued is waited out, and the work's own answer is
-/// reported; a deadline that passed while the work was **running** is the
-/// dependency being slow, which is what the budget is for.
+/// So the work records when it started, and the budget is measured from that
+/// instant. A deadline that passed while the work was still queued is waited
+/// out, and the work's own answer is reported; a deadline that passed while
+/// the work was **running** is the dependency being slow, which is what the
+/// budget is for.
+///
+/// The wait for a thread is bounded by `queue_bound`, and that bound's expiry
+/// is reported as a pool failure with its own figure. The two timeouts mean
+/// different things and never share a message.
+async fn run_probe_within<T: Send + 'static>(
+    budget: Duration,
+    queue_bound: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> ProbeOutcome<T> {
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel::<tokio::time::Instant>();
+    let mut probe = tokio::task::spawn_blocking(move || {
+        // Recorded before the work begins: the budget is measured from here,
+        // not from the moment the task was spawned.
+        let _ = started_tx.send(tokio::time::Instant::now());
+        work()
+    });
+
+    // Phase 1 — wait for the work to be given a thread. The budget has not
+    // started yet; this is the queue, and it is bounded separately.
+    let started = match tokio::time::timeout(queue_bound, started_rx).await {
+        Ok(Ok(started)) => started,
+        Ok(Err(_)) => return ProbeOutcome::StartNotRecorded,
+        Err(_) => return ProbeOutcome::NeverStarted,
+    };
+
+    // Phase 2 — the budget runs from the work's own start.
+    let deadline = started + budget;
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    match tokio::time::timeout(remaining, &mut probe).await {
+        Ok(Ok(answer)) => ProbeOutcome::Answered(answer),
+        Ok(Err(e)) => ProbeOutcome::JoinError(e.to_string()),
+        Err(_) => ProbeOutcome::DependencyTimeout,
+    }
+}
+
+/// Run a blocking probe under a deadline measured from the work's own start,
+/// with the queue bound stated explicitly.
+async fn probe_within_bounds(
+    budget: Duration,
+    queue_bound: Duration,
+    label: &str,
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> CheckResult {
+    match run_probe_within(budget, queue_bound, work).await {
+        ProbeOutcome::Answered(Ok(())) => CheckResult {
+            status: HealthStatus::Ok,
+            message: None,
+        },
+        ProbeOutcome::Answered(Err(e)) => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(e),
+        },
+        ProbeOutcome::JoinError(e) => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(format!("{label} join error: {e}")),
+        },
+        // The work was running and did not answer within its budget.
+        ProbeOutcome::DependencyTimeout => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(format!("{label} probe timeout ({}ms)", budget.as_millis())),
+        },
+        // Deliberately NOT the budget message above: the work never started,
+        // so the dependency was never asked and cannot be slow. The figure
+        // reported here is the queue bound, which is the bound that expired.
+        ProbeOutcome::NeverStarted => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(format!(
+                "{label} probe never started: the blocking pool did not run it within {}ms",
+                queue_bound.as_millis()
+            )),
+        },
+        ProbeOutcome::StartNotRecorded => CheckResult {
+            status: HealthStatus::Unhealthy,
+            message: Some(format!(
+                "{label} probe never started: the blocking task ended without running"
+            )),
+        },
+    }
+}
+
+/// Run a blocking probe under the dependency's budget, with the production
+/// queue bound.
 async fn probe_within(
     budget: Duration,
     label: &str,
     work: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> CheckResult {
-    let started = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
-    let slot = started.clone();
-    let mut probe = tokio::task::spawn_blocking(move || {
-        *slot.lock().unwrap() = Some(std::time::Instant::now());
-        work()
-    });
-    match tokio::time::timeout(budget, &mut probe).await {
-        Ok(Ok(Ok(()))) => CheckResult {
-            status: HealthStatus::Ok,
-            message: None,
-        },
-        Ok(Ok(Err(e))) => CheckResult {
-            status: HealthStatus::Unhealthy,
-            message: Some(e),
-        },
-        Ok(Err(e)) => CheckResult {
-            status: HealthStatus::Unhealthy,
-            message: Some(format!("{label} join error: {e}")),
-        },
-        Err(_) => {
-            let had_started = started.lock().unwrap().is_some();
-            if had_started {
-                // The work was running and did not answer in time.
-                return CheckResult {
-                    status: HealthStatus::Unhealthy,
-                    message: Some(format!("{label} probe timeout ({}ms)", budget.as_millis())),
-                };
-            }
-            // The work had not started: it was waiting in the pool's queue.
-            // The queue is not the dependency's answer, so the work is
-            // waited out — with a bound of its own, so a stuck pool is
-            // reported rather than waited on forever. The bound's expiry is
-            // reported as a pool failure, which is what it is: the two
-            // timeouts mean different things and must not share a message.
-            match tokio::time::timeout(Duration::from_secs(5), probe).await {
-                Ok(Ok(Ok(()))) => CheckResult {
-                    status: HealthStatus::Ok,
-                    message: None,
-                },
-                Ok(Ok(Err(e))) => CheckResult {
-                    status: HealthStatus::Unhealthy,
-                    message: Some(e),
-                },
-                Ok(Err(e)) => CheckResult {
-                    status: HealthStatus::Unhealthy,
-                    message: Some(format!("{label} join error: {e}")),
-                },
-                Err(_) => CheckResult {
-                    status: HealthStatus::Unhealthy,
-                    // Deliberately NOT the budget message above. The work never
-                    // started, so the dependency was never asked and cannot be
-                    // slow. Reporting "probe timeout (200ms)" here would send an
-                    // operator to the dependency for a delay that belongs to the
-                    // blocking pool.
-                    message: Some(format!(
-                        "{label} probe never started: the blocking pool did not run it within 5s"
-                    )),
-                },
-            }
-        }
-    }
+    probe_within_bounds(budget, QUEUE_BOUND, label, work).await
 }
 
 /// Stoolap probe — opens the configured database and runs `SELECT 1` (RFC-0905
@@ -290,40 +338,52 @@ impl ProvidersDependencyChecker {
 
     pub async fn check(&self) -> CheckResult {
         let snapshot = Arc::clone(&self.snapshot);
-        let probe = tokio::task::spawn_blocking(move || -> Result<CheckResult, String> {
+        let work = move || -> CheckResult {
             let providers = snapshot();
             if providers.is_empty() {
-                return Ok(CheckResult {
+                return CheckResult {
                     status: HealthStatus::Degraded,
                     message: Some("no providers configured".to_string()),
-                });
+                };
             }
             for p in &providers {
                 if p.endpoint.trim().is_empty() {
-                    return Ok(CheckResult {
+                    return CheckResult {
                         status: HealthStatus::Unhealthy,
                         message: Some(format!("provider '{}' has empty endpoint", p.name)),
-                    });
+                    };
                 }
             }
-            Ok(CheckResult {
+            CheckResult {
                 status: HealthStatus::Ok,
                 message: Some(format!("{} provider(s) configured", providers.len())),
-            })
-        });
-        match tokio::time::timeout(Duration::from_millis(50), probe).await {
-            Ok(Ok(Ok(result))) => result,
-            Ok(Ok(Err(e))) => CheckResult {
-                status: HealthStatus::Unhealthy,
-                message: Some(e),
-            },
-            Ok(Err(e)) => CheckResult {
+            }
+        };
+        match run_probe_within(Duration::from_millis(50), QUEUE_BOUND, work).await {
+            ProbeOutcome::Answered(result) => result,
+            ProbeOutcome::JoinError(e) => CheckResult {
                 status: HealthStatus::Unhealthy,
                 message: Some(format!("providers join error: {e}")),
             },
-            Err(_) => CheckResult {
+            // Same contract as the other probes: the budget is measured from
+            // the work's own start, so this is the snapshot being slow.
+            ProbeOutcome::DependencyTimeout => CheckResult {
                 status: HealthStatus::Unhealthy,
                 message: Some("providers probe timeout (50ms)".to_string()),
+            },
+            ProbeOutcome::NeverStarted => CheckResult {
+                status: HealthStatus::Unhealthy,
+                message: Some(format!(
+                    "providers probe never started: the blocking pool did not run it within {}ms",
+                    QUEUE_BOUND.as_millis()
+                )),
+            },
+            ProbeOutcome::StartNotRecorded => CheckResult {
+                status: HealthStatus::Unhealthy,
+                message: Some(
+                    "providers probe never started: the blocking task ended without running"
+                        .to_string(),
+                ),
             },
         }
     }
@@ -709,7 +769,7 @@ mod tests {
     // ========================================================================
 
     #[tokio::test]
-    #[ignore = "CI-only environmental flake: fork DB open + 200ms probe timeout is timing-sensitive on slow CI runners. Run locally via `cargo test -- --ignored`. See audit §Notes — pre-existing fork behavior change, not a regression."]
+    #[ignore = "The budget is now measured from the work's own start, so pool load no longer matters; what still makes this environment-dependent is the cost of a real fork `Database::open` itself, which can exceed 200ms on a slow or cold runner. Run locally via `cargo test -- --ignored`."]
     async fn stoolap_check_success_on_real_file() {
         // Use a unique temp file so the probe actually opens a real DB
         // (`:memory:` is not a valid file-system path).
@@ -744,11 +804,13 @@ mod tests {
         // synchronous open() error and never reaches its 200ms timeout.
         //
         // The property is asserted by the probe's own message rather than by
-        // the wall clock: the timeout case carries its own message, and a
-        // clock bound fails on a loaded runner — where the probe is queued
-        // behind other work and the elapsed time says nothing about whether
-        // the probe itself waited. The message says exactly which of the two
-        // happened, on every runner, in every load.
+        // the wall clock, and it now holds under load because the budget is
+        // measured from the work's own start: a probe that sat in the blocking
+        // pool's queue for longer than its budget is waited out and reports
+        // the work's own answer, so a loaded runner cannot turn this into a
+        // timeout. The only remaining way to get a non-`open:` message is a
+        // blocking pool that does not run the probe at all within the 5s
+        // queue bound, which is a different failure and says so.
         let (path, _dir) = unreachable_db_path();
         let checker = StoolapDependencyChecker::new(path);
         let result = checker.check().await;
@@ -804,10 +866,12 @@ mod tests {
         let checker = ConfigDependencyChecker::new(path);
         let result = checker.check().await;
 
-        // The probe's budget is 50ms, and a loaded runner can miss it: the
-        // probe then reports Unhealthy with its timeout message, which is a
-        // truthful answer — it could not check within its budget. What must
-        // never happen is a **load** error, and that is what this asserts.
+        // The probe's budget is 50ms, measured from the work's own start, so
+        // pool load alone cannot make it expire. It can still expire if
+        // `Config::load_from_path` itself takes longer than 50ms, and that
+        // answer is truthful: the probe could not check within its budget.
+        // What must never happen is a **load** error, and that is what this
+        // asserts.
         if result.status != HealthStatus::Ok {
             let message = result.message.unwrap_or_default();
             assert!(
@@ -815,8 +879,8 @@ mod tests {
                 "a missing config path must load the defaults, not fail: {message}"
             );
             assert!(
-                message.contains("timeout"),
-                "the probe may only fail by timing out: {message}"
+                message.contains("timeout") || message.contains("never started"),
+                "the probe may only fail by exceeding a stated bound: {message}"
             );
         }
     }
@@ -900,5 +964,140 @@ mod tests {
         let results = composite.check_all().await;
         let stoolap_result = results.iter().find(|(n, _)| *n == "stoolap").unwrap();
         assert_eq!(stoolap_result.1.status, HealthStatus::Unhealthy);
+    }
+
+    // ========================================================================
+    // probe_within timing contract (mission: the deadline is measured from the
+    // work's start, not from the spawn)
+    // ========================================================================
+
+    /// Occupy the single blocking thread of a current-thread runtime, so a
+    /// probe spawned afterwards is guaranteed to sit in the pool's queue.
+    fn runtime_with_one_busy_blocking_thread(
+        busy_for: Duration,
+    ) -> (tokio::runtime::Runtime, tokio::sync::oneshot::Receiver<()>) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .expect("current-thread runtime");
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        rt.spawn(async move {
+            tokio::task::spawn_blocking(move || {
+                let _ = tx.send(());
+                std::thread::sleep(busy_for);
+            })
+            .await
+            .expect("occupier joins");
+        });
+        (rt, rx)
+    }
+
+    #[test]
+    fn probe_queued_past_its_budget_reports_the_work_and_not_a_timeout() {
+        let (rt, busy) = runtime_with_one_busy_blocking_thread(Duration::from_millis(400));
+        rt.block_on(async {
+            // Wait until the occupier holds the only blocking thread, so the
+            // probe below really is queued for ~400ms — far past its 50ms
+            // budget. Without this the test could pass vacuously.
+            busy.await.expect("occupier started");
+
+            let began = std::time::Instant::now();
+            let result = probe_within_bounds(
+                Duration::from_millis(50),
+                Duration::from_secs(5),
+                "queued",
+                || {
+                    // Fast relative to its own budget, but not instantaneous:
+                    // the work must still be pending when a spawn-time
+                    // deadline has already expired, so this cannot pass
+                    // vacuously against a budget measured from the spawn.
+                    std::thread::sleep(Duration::from_millis(20));
+                    Ok(())
+                },
+            )
+            .await;
+            let elapsed = began.elapsed();
+
+            assert!(
+                elapsed >= Duration::from_millis(300),
+                "the probe must have been queued behind the occupier, waited only {elapsed:?}"
+            );
+            assert_eq!(
+                result.status,
+                HealthStatus::Ok,
+                "a probe queued past its budget must report the work's answer: {result:?}"
+            );
+            assert!(result.message.is_none());
+        });
+    }
+
+    #[test]
+    fn probe_never_started_reports_the_queue_bound_and_not_the_budget() {
+        let (rt, busy) = runtime_with_one_busy_blocking_thread(Duration::from_millis(600));
+        rt.block_on(async {
+            busy.await.expect("occupier started");
+
+            let result = probe_within_bounds(
+                Duration::from_millis(50),
+                Duration::from_millis(100),
+                "queued",
+                || Ok(()),
+            )
+            .await;
+
+            assert_eq!(result.status, HealthStatus::Unhealthy);
+            let message = result.message.unwrap_or_default();
+            assert!(
+                message.contains("never started"),
+                "a probe the pool never ran must say so: {message}"
+            );
+            assert!(
+                !message.contains("timeout"),
+                "a queue wait must not be reported as a dependency timeout: {message}"
+            );
+            assert!(
+                message.contains("100ms"),
+                "the figure reported must be the queue bound that expired: {message}"
+            );
+            assert!(
+                !message.contains("50ms"),
+                "the dependency's budget was never started, so it must not be quoted: {message}"
+            );
+        });
+    }
+
+    #[tokio::test]
+    async fn probe_running_past_its_budget_reports_a_dependency_timeout() {
+        let result = probe_within(Duration::from_millis(50), "slow", || {
+            std::thread::sleep(Duration::from_millis(400));
+            Ok(())
+        })
+        .await;
+
+        assert_eq!(result.status, HealthStatus::Unhealthy);
+        let message = result.message.unwrap_or_default();
+        assert!(
+            message.contains("timeout (50ms)"),
+            "a probe that ran past its budget must report the budget it exceeded: {message}"
+        );
+        assert!(
+            !message.contains("never started"),
+            "a probe that ran must not be reported as a queue wait: {message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn probe_within_reports_a_fast_answer_unchanged() {
+        let result = probe_within(Duration::from_millis(200), "fast", || Ok(())).await;
+        assert_eq!(result.status, HealthStatus::Ok);
+        assert!(result.message.is_none());
+
+        let result = probe_within(Duration::from_millis(200), "fast", || {
+            Err("boom".to_string())
+        })
+        .await;
+        assert_eq!(result.status, HealthStatus::Unhealthy);
+        assert_eq!(result.message.as_deref(), Some("boom"));
     }
 }

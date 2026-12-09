@@ -8178,6 +8178,7 @@ name = "octo-network"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "bitflags 2.13.2",
  "blake3",
  "chacha20poly1305",

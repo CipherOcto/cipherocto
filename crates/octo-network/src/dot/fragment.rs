@@ -83,6 +83,12 @@ pub enum FragmentError {
     },
     /// Fragment total mismatch: fragment claims a different total than expected
     TotalMismatch { expected: u16, actual: u16 },
+    /// A serialized fragment is shorter than the fixed §9.1 header
+    TruncatedFragment { expected: usize, got: usize },
+    /// A `DOT/F/` frame could not be parsed (missing prefix, bad base64)
+    MalformedFrame(&'static str),
+    /// The carrier's frame budget cannot hold a header plus one payload byte
+    FrameBudgetTooSmall { frame_budget: usize, minimum: usize },
 }
 
 /// Fragment an envelope payload into platform-appropriate pieces.
@@ -249,18 +255,30 @@ pub struct ReassemblyState {
     pub fragment_total: u16,
     /// Timestamp of first fragment arrival (epoch seconds)
     pub started_at: u64,
+    /// Identity every later fragment is checked against.
+    ///
+    /// Held explicitly rather than read back out of `fragments[&0]`: frames
+    /// arrive in any order, so index 0 is not necessarily present, and
+    /// indexing a `BTreeMap` by a missing key panics.
+    envelope_hash: [u8; 32],
+    /// See `envelope_hash`.
+    envelope_id: [u8; 32],
 }
 
 impl ReassemblyState {
     /// Create new reassembly state from the first fragment.
     pub fn new(fragment: EnvelopeFragment, now: u64) -> Self {
         let fragment_total = fragment.fragment_total;
+        let envelope_hash = fragment.envelope_hash;
+        let envelope_id = fragment.envelope_id;
         let mut fragments = BTreeMap::new();
         fragments.insert(fragment.fragment_index, fragment);
         Self {
             fragments,
             fragment_total,
             started_at: now,
+            envelope_hash,
+            envelope_id,
         }
     }
 
@@ -279,15 +297,15 @@ impl ReassemblyState {
                 total: self.fragment_total,
             });
         }
-        if fragment.envelope_hash != self.fragments[&0].envelope_hash {
+        if fragment.envelope_hash != self.envelope_hash {
             return Err(FragmentError::IntegrityMismatch {
-                expected: self.fragments[&0].envelope_hash,
+                expected: self.envelope_hash,
                 actual: fragment.envelope_hash,
             });
         }
-        if fragment.envelope_id != self.fragments[&0].envelope_id {
+        if fragment.envelope_id != self.envelope_id {
             return Err(FragmentError::IntegrityMismatch {
-                expected: self.fragments[&0].envelope_id,
+                expected: self.envelope_id,
                 actual: fragment.envelope_id,
             });
         }
@@ -461,6 +479,42 @@ mod tests {
         assert!(state.add_fragment(fragments[2].clone()).unwrap());
         let result = state.finalize().unwrap();
         assert_eq!(result, payload);
+    }
+
+    /// Regression: `add_fragment` read the reference identity back out of
+    /// `self.fragments[&0]`, which panics when index 0 has not arrived. Frames
+    /// arrive in any order, so a set that starts at index 1 is ordinary.
+    #[test]
+    fn reassembly_state_does_not_require_index_zero_first() {
+        let payload = test_payload(1000);
+        let envelope_hash = *blake3::hash(&payload).as_bytes();
+        let envelope_id = [0xABu8; 32];
+        let fragments =
+            fragment_envelope(envelope_hash, envelope_id, &payload, PlatformLimit::Irc).unwrap();
+
+        // Start from the LAST fragment; index 0 is absent until the end.
+        let mut state = ReassemblyState::new(fragments[2].clone(), 1000);
+        assert!(!state.add_fragment(fragments[1].clone()).unwrap());
+        assert!(state.add_fragment(fragments[0].clone()).unwrap());
+        assert_eq!(state.finalize().unwrap(), payload);
+    }
+
+    /// A foreign fragment must still be rejected when index 0 is absent.
+    #[test]
+    fn reassembly_state_rejects_a_foreign_fragment_without_index_zero() {
+        let payload = test_payload(1000);
+        let envelope_hash = *blake3::hash(&payload).as_bytes();
+        let fragments =
+            fragment_envelope(envelope_hash, [0xABu8; 32], &payload, PlatformLimit::Irc).unwrap();
+
+        let mut state = ReassemblyState::new(fragments[2].clone(), 1000);
+        let foreign = fragment_envelope(envelope_hash, [0xCDu8; 32], &payload, PlatformLimit::Irc)
+            .unwrap()[1]
+            .clone();
+        assert!(matches!(
+            state.add_fragment(foreign),
+            Err(FragmentError::IntegrityMismatch { .. })
+        ));
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub mod domain;
 pub mod envelope;
 pub mod error;
 pub mod fragment;
+pub mod fragment_frame;
 pub mod gateway;
 pub mod group_registry;
 pub mod handover;

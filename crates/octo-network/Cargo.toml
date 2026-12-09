@@ -30,6 +30,14 @@ bitflags = { workspace = true }
 # `ocrypt:onion:v2:*` family's extract-and-expand construction, the layered
 # route root, the hop leaf and the route commitment are all BLAKE3.
 blake3 = "1.5"
+# base64: the canonical text encoding of RFC-0850 §8.6's frame formats
+# (`DOT/1/{base64}`, `DOT/F/{base64_frag}`). Every adapter already carries
+# `base64 = "0.22"` and encodes with `URL_SAFE_NO_PAD`; this brings the
+# substrate's fragment frame codec onto that same engine rather than
+# introducing a second encoder. The fragment codec is what a carrier whose
+# ceiling is below the fixed 282-byte envelope needs in order to transmit at
+# all — see `dot::fragment_frame`.
+base64 = "0.22"
 # The RFC-0853 §1.1 HKDF-BLAKE3 primitive, in its Layer A home. `ocrypt`'s
 # `hkdf_blake3` is a re-export of it: the construction used to be implemented
 # here, which put it above `octo-ident` and `octo-sync` — neither of which can

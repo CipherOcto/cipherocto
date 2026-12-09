@@ -1,9 +1,9 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.12.0
+version: 1.13.0
 created: 2026-05-25
-updated: 2026-12-08
+updated: 2026-12-09
 authors:
   - CipherOcto Core Team
 related:
@@ -785,7 +785,9 @@ Gateways manage adapter lifecycle:
 
 #### 8.5 Carrier-Specific Fragmentation
 
-When an envelope exceeds the adapter's `max_payload_bytes`, the gateway fragments it per Section 9. Carrier-specific considerations:
+When an envelope exceeds the adapter's `max_payload_bytes`, **the adapter** fragments it per Section 9, using the fragment frame codec (§9.5). The gateway cannot: `PlatformAdapter` exposes no fragment ingress — its only carrier method takes a complete `DeterministicEnvelope`, and every envelope is a fixed 282 bytes, so a gateway calling `send_message` repeatedly would produce duplicate delivery rather than fragmentation. (This sentence said "the gateway fragments it" until v1.13.0; see §R-Frag-6.)
+
+Carrier-specific considerations:
 
 | Carrier  | Max Payload | Fragment Strategy                                        |
 | -------- | ----------- | -------------------------------------------------------- |
@@ -868,6 +870,34 @@ For platforms supporting native file upload (Telegram, Discord, Matrix), envelop
 **Determinism guarantee**: Transport mode does NOT affect envelope identity. `payload_hash` verification ensures reassembled bytes are identical regardless of transport mode.
 
 **Fallback**: If native upload fails, adapters MUST fall back to base64 text mode (`DOT/1/`).
+
+#### 9.5 Fragment Wire Layout and Frame Budget
+
+**Added in v1.13.0.** §9.1 specifies a Rust `struct`, which is not a wire format: `#[repr(C)]` does not fix the layout of a type containing a `Vec`, and two implementations reading §9.1 alone could serialize the same fragment to different bytes and be unable to interoperate. This section fixes the layout.
+
+A fragment's canonical serialization is §9.1's field order, with both `u16` fields big-endian:
+
+```text
+envelope_id      32 bytes
+fragment_index   u16, big-endian
+fragment_total   u16, big-endian
+envelope_hash    32 bytes
+payload          remaining bytes
+```
+
+The header is therefore a fixed **68 bytes**, followed by the payload. The frame form is §8.6's `DOT/F/{base64_frag}`, where `{base64_frag}` is the **URL-safe, unpadded** base64 of the serialization above — the same engine `DOT/1/` uses.
+
+**The frame budget is measured in encoded frame characters.** Base64 is ASCII, so one character is one byte, and a single budget type serves both the carriers whose ceiling is stated in bytes and those whose ceiling is stated in characters.
+
+Sizing a fragment payload from a budget of `c` characters **available after the `DOT/F/` prefix** MUST use:
+
+```text
+n_max = 3 * floor(c / 4)
+```
+
+and the payload is `n_max - 68`. The tempting `floor(3 * c / 4)` is **wrong and overshoots**: unpadded base64 maps `n` bytes to `4 * ceil(n / 3)` characters, so at `c = 6` it yields `n = 4`, which encodes to 8 characters — two over the budget. `3 * floor(c / 4)` yields `n = 3`, which encodes to 4.
+
+A budget too small to hold the prefix, the 68-byte header and one payload byte MUST be refused rather than clamped.
 
 #### 8.7 QUIC Transport Profile
 
@@ -1615,6 +1645,8 @@ Logical timestamps provide deterministic ordering independent of physical time.
 
 | 1.12.0  | 2026-12-08 | **R-Fragmentation — §8.6's mode selection names a field that does not exist, loses the fragmentation gate and the error branch, and collapses three mechanisms into one flag.** §8.6's third and fourth branches read `capabilities.supports_upload`, and **`CapabilityReport` has no such field** — the archived mission `0850v` shows it was planned as `pub supports_upload: bool`, and the implemented type expresses the same capability as `media_capabilities: Option<MediaCapabilities>`, which `select_mode_with_max_text` gates on with `.is_some()`. §8.6's fourth branch also sends to `DOT/F/` **unconditionally** when there is no upload path: it never consults `supports_fragmentation` and has **no branch for "no viable mode"**, so a reader following §8.6 would fragment on an adapter that cannot fragment, and an oversized payload on an adapter that can neither upload nor fragment has no defined outcome. The implementation disagrees and is right — it gates on `supports_fragmentation` and returns `PayloadTooLargeError` — and the archived mission specified all three branches including the error. **§8.6 MUST name the field it means and MUST restore both the gate and the error branch.** Separately, §8.5's own table already distinguishes **three** mechanisms — adapter-level §9 fragmentation (Discord, Slack, IRC, LoRa), native upload (Telegram, Matrix) and transport-native fragmentation (QUIC, BLE, WebRTC) — which §8.6 collapses into one `supports_fragmentation: bool`, making every adapter's declaration ambiguous. **`supports_fragmentation` keeps its broad meaning** (the adapter can deliver a payload larger than `max_payload_bytes` by any mechanism, including chunked native upload), and a **new `supports_native_fragmentation`** names the case where the transport splits and reassembles transparently so the adapter needs no §9 path. The two MUST NOT be conflated: an adapter with both set needs no §9 code, so a reader taking the broad flag to mean "this adapter fragments" would look for an encode path that correctly does not exist and treat its absence as a defect. `supports_receive_fragments` and `max_fragment_size` are recorded as **naming collisions** — both mean native upload, not §9 — and neither may be read as evidence of §9 support. **The new property is specified here and not implemented**: `CapabilityReport` has no such field and adding one touches every adapter constructing the struct, which is mission work. **No envelope field, byte count, size, platform identifier, wire format or protocol version changed**, and §9's fragment structure, ordering and timeout are unchanged. |
 
+| 1.13.0  | 2026-12-09 | **R-Frag-6 and §9.5 — §8.5 assigned fragmentation to a gateway that cannot perform it, and §9.1 fixed no wire layout.** §8.5 said "the gateway fragments it per Section 9", but `PlatformAdapter` has no fragment ingress: its only carrier method takes a complete `DeterministicEnvelope`, every envelope is a fixed 282 bytes, and `from_wire_bytes` rejects any other length — so a gateway calling `send_message` repeatedly would produce duplicate delivery rather than fragmentation. **Ruled: fragmentation is adapter-internal, performed through a shared fragment frame codec rather than invented per adapter**, the same relationship most adapters have with UDP or TCP. §8.5's sentence now names the adapter. Separately, **§9.5 is added and is new normative content**: §9.1 specifies a Rust `struct`, which is not a wire format — `#[repr(C)]` does not fix the layout of a type containing a `Vec`, so two implementations reading §9.1 alone could serialize the same fragment incompatibly. §9.5 fixes §9.1's field order with big-endian `u16`s, giving a 68-byte header, renders it as §8.6's `DOT/F/{base64_frag}` in URL-safe unpadded base64, states that the frame budget is measured in encoded frame characters, and specifies the sizing rule `n_max = 3 * floor(c / 4)` — noting that the tempting `floor(3 * c / 4)` overshoots, since unpadded base64 maps `n` bytes to `4 * ceil(n / 3)` characters and at `c = 6` it yields 4 bytes encoding to 8. The carriers this unblocks are the four whose ceilings sit below a fixed length: Bluetooth 244 bytes and LoRa 256 against a 282-byte envelope, Twitter 280 characters and Bluesky 300 against a 382-character `DOT/1/` frame. **No envelope field, byte count, size, platform identifier or protocol version changed**, and §9.1's structure, self-describing requirement, ordering and timeout are unchanged. |
+
 ## Related RFCs
 
 - RFC-0843 (Networking): OCTO-Network Protocol — native P2P foundation
@@ -1917,3 +1949,56 @@ corrects §8.6's mode selection and names a distinction §8.5 already drew.
 `supports_native_fragmentation` is **specified here and not yet implemented**:
 `CapabilityReport` has no such field, and adding one touches every adapter that
 constructs the struct. That is mission work, not an amendment.
+
+### R-Frag-6 — §8.5 assigned fragmentation to a gateway that cannot perform it
+
+**Added in v1.13.0.** §8.5 opened with "When an envelope exceeds the adapter's
+`max_payload_bytes`, **the gateway** fragments it per Section 9." No gateway can.
+
+`PlatformAdapter` exposes seven methods, and the only one that puts bytes on a
+carrier is:
+
+```rust
+async fn send_message(
+    &self,
+    domain: &BroadcastDomainId,
+    envelope: &DeterministicEnvelope,
+    payload: &[u8],
+) -> Result<DeliveryReceipt, PlatformAdapterError>;
+```
+
+It takes a **whole envelope**. There is no fragment parameter and no fragment
+method. Every `DeterministicEnvelope` is a fixed 282 bytes — 218 signing bytes
+plus a 64-byte signature — and `from_wire_bytes` rejects any other length, so a
+gateway that wanted to fragment per §9 would have to call `send_message` several
+times with complete envelopes. That is duplicate delivery, not fragmentation.
+
+**Ruling.** Fragmentation is **adapter-internal**, performed through a shared
+fragment frame codec rather than invented per adapter — the same relationship
+most adapters already have with UDP or TCP. §9.5 specifies that codec's wire
+layout and frame budget. `octo-network`'s `dot::fragment_frame` implements it.
+
+The evidence that the sentence was never implemented is that the carriers whose
+ceilings sit below the fixed envelope length simply could not transmit:
+
+| Carrier   | Ceiling   | Fixed frame it must fit | Before v1.13.0              |
+| --------- | --------- | ----------------------- | --------------------------- |
+| Bluetooth | 244 bytes | 282 bytes               | rejected every envelope     |
+| LoRa      | 256 bytes | 282 bytes               | rejected every envelope     |
+| Twitter   | 280 chars | 382 chars               | posted an over-limit frame  |
+| Bluesky   | 300 chars | 382 chars               | posted an over-limit frame  |
+
+The 382-character frame is `DOT/1/` plus base64 of 282 bytes: 282 is `3 * 94`,
+so base64 yields exactly 376 characters unpadded, and `6 + 376 = 382`. Neither
+RFC stated the comparison — RFC-0858 §2.7.7 gives BLE 244 bytes and the envelope
+a fixed 282 bytes **in the same paragraph** without noticing 244 is smaller,
+because BLE is excluded from onion routes for being too small and so never binds
+there. Exclusion from onion routing is not a reason to leave a carrier unable to
+transmit one frame.
+
+**What this changes.** §8.5's sentence now names the adapter. §9.5 is added, and
+it is genuinely new normative content: §9.1's `struct` fixed no byte layout, so
+before v1.13.0 two implementations could serialize the same fragment
+incompatibly. No envelope field, byte count, size, platform identifier or
+protocol version changes, and §9.1's structure, self-describing requirement,
+ordering and timeout are unchanged.

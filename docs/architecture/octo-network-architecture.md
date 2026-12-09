@@ -133,7 +133,7 @@ contents and §12 all carry it. The RFCs govern; this graph is generated from th
 
 ```mermaid
 graph TD
-    DOT[DOT<br/>RFC-0850<br/>v1.12.0]
+    DOT[DOT<br/>RFC-0850<br/>v1.13.0]
     GDP[GDP<br/>RFC-0851<br/>v1.1.2]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.2]
@@ -184,7 +184,7 @@ graph TD
 
 | Module      | RFC  | Version  | Files | Purpose                                                                                                                                                                                    |
 | ----------- | ---- | -------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **DOT**     | 0850 | v1.12.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
+| **DOT**     | 0850 | v1.13.0  | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
 | **DGP**     | 0852 | v1.0.1   | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
 | **OCrypt**  | 0853 | v1.6.2   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.2   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
@@ -226,7 +226,7 @@ graph TD
 
 ## 3. DOT — Deterministic Overlay Transport
 
-**RFC:** 0850 | **Version:** v1.12.0 | **Files:** 41
+**RFC:** 0850 | **Version:** v1.13.0 | **Files:** 41
 
 ### 3.1 Core Components
 

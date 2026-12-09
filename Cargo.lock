@@ -7619,6 +7619,7 @@ dependencies = [
  "async-trait",
  "bincode",
  "blake3",
+ "ed25519-dalek",
  "hex",
  "octo-algo-ed25519",
  "octo-network",

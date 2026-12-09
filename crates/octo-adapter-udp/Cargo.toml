@@ -18,3 +18,8 @@ serde = { version = "1", features = ["derive"] }
 tracing = "0.1"
 thiserror = "1"
 hex = "0.4"
+
+[dev-dependencies]
+# Signs the round-trip fixture: `canonicalize` calls `verify`, so a test that
+# exercises it needs a genuinely signed envelope rather than a zeroed one.
+ed25519-dalek = "2.2"

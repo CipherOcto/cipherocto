@@ -3494,4 +3494,213 @@ mod tests {
             assert_eq!(clamp_reassembly_timeout(secs), secs);
         }
     }
+
+    /// A channel name long enough that a bare envelope no longer fits one
+    /// line. A bare envelope exercises none of the fragment path, and this
+    /// mission's open criteria are both about the fragment path.
+    fn fragmenting_channel() -> String {
+        format!("#{}", "c".repeat(400))
+    }
+
+    fn adapter_for(channel: &str, port: u16) -> IrcAdapter {
+        IrcAdapter::new(IrcConfig {
+            server: "127.0.0.1".into(),
+            port,
+            nickname: "testbot".into(),
+            channels: vec![channel.to_string()],
+            password: None,
+            use_tls: false,
+            reassembly_timeout_secs: DEFAULT_REASSEMBLY_TIMEOUT_SECS,
+        })
+    }
+
+    /// The adapter-level round trip this mission still owed: the **real**
+    /// send path (`send_message` → `send_raw_line` → listener → socket) and
+    /// the **real** receive path (listener → inbound channel →
+    /// `receive_messages` → reassembly → decode), joined by a socket. The
+    /// codec test in `frames_fit_the_line_budget_and_reassemble_to_the_envelope`
+    /// drives the substrate directly, so a break in the wiring between the
+    /// two halves would not be caught by it.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_fragmented_envelope_round_trips_through_the_real_send_and_receive_paths() {
+        use std::sync::Arc;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::sync::Mutex as TokioMutex;
+
+        let channel = fragmenting_channel();
+        let budget = max_payload_for_channel(&channel);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        // The server echoes every PRIVMSG the adapter writes straight back,
+        // so the adapter's own listener is what feeds the receive path.
+        let lines_seen = Arc::new(TokioMutex::new(0usize));
+        let seen = lines_seen.clone();
+        let echo_channel = channel.clone();
+        let server = tokio::spawn(async move {
+            let (stream, _) = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            };
+            let (read_half, mut write_half) = stream.into_split();
+            let mut lines = BufReader::new(read_half).lines();
+            let prefix = format!("PRIVMSG {echo_channel} :");
+            while let Ok(Some(line)) = lines.next_line().await {
+                let Some(text) = line.strip_prefix(prefix.as_str()) else {
+                    continue;
+                };
+                *seen.lock().await += 1;
+                let echo = format!(":echo!u@h PRIVMSG {echo_channel} :{text}\r\n");
+                if write_half.write_all(echo.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let adapter = adapter_for(&channel, addr.port());
+        let domain = adapter.domain_id(&format!("127.0.0.1:{channel}"));
+
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+        let frames = fragment_frame::frame_envelope(&wire, env.envelope_id, budget).unwrap();
+        assert!(
+            frames.len() >= 2,
+            "the channel budget must force fragmentation, got {} frame(s)",
+            frames.len()
+        );
+
+        adapter
+            .send_message(&domain, &env, &[])
+            .await
+            .expect("the send path must accept the envelope");
+
+        let mut received = Vec::new();
+        for _ in 0..60 {
+            let batch = adapter
+                .receive_messages(&domain)
+                .await
+                .expect("the receive path must answer");
+            received.extend(batch);
+            if !received.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+
+        assert_eq!(
+            received.len(),
+            1,
+            "the fragments must collapse into exactly one message, got {}",
+            received.len()
+        );
+        assert_eq!(
+            received[0].payload, wire,
+            "the round trip must carry the envelope's own wire bytes"
+        );
+        assert!(
+            *lines_seen.lock().await >= 2,
+            "the send path must have written more than one line to the socket"
+        );
+
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(100), server).await;
+    }
+
+    /// Two fragmented envelopes from the **same sender**, interleaved on the
+    /// wire. A reassembly buffer keyed by sender alone would pass a
+    /// single-message round trip and corrupt both of these.
+    #[tokio::test(flavor = "current_thread")]
+    async fn two_interleaved_fragmented_envelopes_stay_apart_at_the_adapter() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let channel = fragmenting_channel();
+        let budget = max_payload_for_channel(&channel);
+
+        let env_a = DeterministicEnvelope::default();
+        let env_b = DeterministicEnvelope {
+            envelope_id: [0x5Au8; 32],
+            ..DeterministicEnvelope::default()
+        };
+        let wire_a = env_a.to_wire_bytes();
+        let wire_b = env_b.to_wire_bytes();
+        let frames_a = fragment_frame::frame_envelope(&wire_a, env_a.envelope_id, budget).unwrap();
+        let frames_b = fragment_frame::frame_envelope(&wire_b, env_b.envelope_id, budget).unwrap();
+        assert!(frames_a.len() >= 2 && frames_b.len() >= 2);
+
+        let expected_lines = frames_a.len() + frames_b.len();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        // The server holds every line until both envelopes have been written,
+        // then echoes them interleaved — the adapter's listener therefore
+        // sees frame 0 of A, frame 0 of B, frame 1 of A, and so on, all from
+        // one sender.
+        let echo_channel = channel.clone();
+        let per_envelope = frames_a.len();
+        let server = tokio::spawn(async move {
+            let (stream, _) = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            };
+            let (read_half, mut write_half) = stream.into_split();
+            let mut lines = BufReader::new(read_half).lines();
+            let prefix = format!("PRIVMSG {echo_channel} :");
+            let mut texts: Vec<String> = Vec::new();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Some(text) = line.strip_prefix(prefix.as_str()) {
+                    texts.push(text.to_string());
+                    if texts.len() == expected_lines {
+                        break;
+                    }
+                }
+            }
+            for i in 0..per_envelope {
+                for text in [&texts[i], &texts[per_envelope + i]] {
+                    let echo = format!(":echo!u@h PRIVMSG {echo_channel} :{text}\r\n");
+                    if write_half.write_all(echo.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+
+        let adapter = adapter_for(&channel, addr.port());
+        let domain = adapter.domain_id(&format!("127.0.0.1:{channel}"));
+
+        adapter
+            .send_message(&domain, &env_a, &[])
+            .await
+            .expect("the first envelope must be accepted");
+        adapter
+            .send_message(&domain, &env_b, &[])
+            .await
+            .expect("the second envelope must be accepted");
+
+        let mut received: Vec<Vec<u8>> = Vec::new();
+        for _ in 0..60 {
+            let batch = adapter
+                .receive_messages(&domain)
+                .await
+                .expect("the receive path must answer");
+            received.extend(batch.into_iter().map(|m| m.payload));
+            if received.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+
+        assert_eq!(
+            received.len(),
+            2,
+            "two interleaved envelopes must reassemble into two messages, got {}",
+            received.len()
+        );
+        assert!(
+            received.contains(&wire_a) && received.contains(&wire_b),
+            "each message must carry its own envelope's wire bytes"
+        );
+
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(100), server).await;
+    }
 }

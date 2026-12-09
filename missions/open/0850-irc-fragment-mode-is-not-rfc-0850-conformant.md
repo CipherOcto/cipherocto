@@ -88,14 +88,14 @@ is deterministic by `fragment_index`. §9.3 requires concatenation in
 
 ### The six divergences
 
-| # | RFC-0850 requires | IRC does | Evidence |
-| --- | --- | --- | --- |
-| 1 | Wire mode `DOT/F/{base64_frag}` (§8.6) | `DOT/1/F:{i}/{n}:{base64}` | `src/lib.rs:236`, `:572-579` |
-| 2 | `envelope_id` in every fragment (§9.1, §9.2 rule 1) | header is `i/n` only, and is **discarded** | `src/lib.rs:589` binds it to `_header` |
-| 3 | `envelope_hash` — BLAKE3-256 of the complete envelope (§9.1) | absent | no field anywhere in `src/` |
-| 4 | Reassembly in `fragment_index` order (§9.2 rule 5, §9.3) | no reassembly; each fragment is its own `RawPlatformMessage` | `src/lib.rs:1003-1004`, `:1026-1030` |
-| 5 | Timeout with partial-discard (§9.2 rules 3-4) | absent | no buffer, no timeout, no per-sender map in `src/` |
-| 6 | Fragment payloads are envelope bytes | **double base64** | `src/lib.rs:1170`, `:1207`, `:1217` |
+| #   | RFC-0850 requires                                            | IRC does                                                     | Evidence                                           |
+| --- | ------------------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------- |
+| 1   | Wire mode `DOT/F/{base64_frag}` (§8.6)                       | `DOT/1/F:{i}/{n}:{base64}`                                   | `src/lib.rs:236`, `:572-579`                       |
+| 2   | `envelope_id` in every fragment (§9.1, §9.2 rule 1)          | header is `i/n` only, and is **discarded**                   | `src/lib.rs:589` binds it to `_header`             |
+| 3   | `envelope_hash` — BLAKE3-256 of the complete envelope (§9.1) | absent                                                       | no field anywhere in `src/`                        |
+| 4   | Reassembly in `fragment_index` order (§9.2 rule 5, §9.3)     | no reassembly; each fragment is its own `RawPlatformMessage` | `src/lib.rs:1003-1004`, `:1026-1030`               |
+| 5   | Timeout with partial-discard (§9.2 rules 3-4)                | absent                                                       | no buffer, no timeout, no per-sender map in `src/` |
+| 6   | Fragment payloads are envelope bytes                         | **double base64**                                            | `src/lib.rs:1170`, `:1207`, `:1217`                |
 
 ### Divergence 6 in detail, because it is the one that would survive a naive fix
 
@@ -248,3 +248,34 @@ floor or the 300s ceiling" is now addressed.
 The mission's two other open criteria are untouched: the adapter-level round
 trip through the real send and receive paths, and the adapter-level
 multi-message interleave. The mission's status is unchanged.
+
+### The two adapter-level criteria have landed (2026-12-09)
+
+Both remaining criteria are tests, and both now exist at the adapter level.
+
+- `a_fragmented_envelope_round_trips_through_the_real_send_and_receive_paths`
+  drives `send_message` → `send_raw_line` → the listener → a socket → the
+  listener → the inbound channel → `receive_messages` → reassembly → decode.
+  The codec test above drives the substrate directly; this one joins the two
+  halves with a real socket, which is what the criterion said was missing.
+- `two_interleaved_fragmented_envelopes_stay_apart_at_the_adapter` has the
+  server hold every line until both envelopes have been written and then echo
+  them interleaved, so the adapter's listener sees frame 0 of A, frame 0 of B,
+  frame 1 of A, and so on — all from one sender.
+
+Fragmentation is forced by a channel name long enough that a bare envelope no
+longer fits one line, and both tests assert the frame count is at least two, so
+neither can pass on the single-frame path.
+
+**Checked in the failing direction, each mutation introduced separately:**
+
+- `receive_messages` bypasses the reassembly store — both fail, six messages
+  where one is expected and twelve where two are;
+- the store keys every frame under one set id, which is what keying by sender
+  alone would do — the round trip still passes and **only** the interleave test
+  fails, one message where two are expected. That is the discriminating
+  mutation this mission asked for: a sender-keyed buffer passes a
+  single-message round trip and corrupts interleaved traffic.
+
+57 adapter tests pass, and `fmt` and `clippy` are clean on the crate. The
+mission's status is unchanged.

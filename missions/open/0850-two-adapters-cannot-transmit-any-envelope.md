@@ -1,0 +1,192 @@
+# Mission: 0850 Two Adapters Cannot Transmit Any Envelope
+
+> `DeterministicEnvelope` is a fixed 282 bytes. BLE declares 244 and LoRa declares 256, and both reject the envelope at a size gate. Neither can transmit anything, and neither had a test that would have said so.
+
+## Status
+
+Open
+
+## RFC
+
+RFC-0850 (Networking): Deterministic Overlay Transport — **§8.5 Carrier-Specific
+Fragmentation** (the Max Payload column and the Fragment Strategy column), and
+the **v1.7.2** / **v1.7.3** amendments that ratified BLE's 244-byte ceiling.
+
+## Dependencies
+
+None blocking. Related but separately claimable:
+`0850-adapter-carrier-ceilings-disagree-with-rfc-0850` (which values the
+ceilings are) and
+`0850-thirteen-adapters-advertise-fragmentation-they-do-not-implement`
+(which capability flags are claimed). This mission is about **whether the
+carrier can carry a frame at all**.
+
+## Summary
+
+### The envelope length is fixed, and two ceilings sit below it
+
+`DeterministicEnvelope` has exactly one wire length. `from_wire_bytes`
+rejects anything else:
+
+```rust
+// crates/octo-network/src/dot/envelope.rs:160-167
+const SIGNING_LEN: usize = 218;
+const SIGNATURE_LEN: usize = 64;
+const WIRE_LEN: usize = SIGNING_LEN + SIGNATURE_LEN;
+
+if data.len() != WIRE_LEN {
+    return Err(DotError::Serialization(format!(
+        "Invalid wire envelope length: expected {}, got {}",
+```
+
+So every envelope is **282 bytes**, always. There is no short envelope.
+
+Two adapters declare a `max_payload_bytes` below that:
+
+| Adapter  | Declares | Envelope | Guard present | Result                     |
+| -------- | -------- | -------- | ------------- | -------------------------- |
+| `bluetooth` | 244   | 282      | yes           | **every send fails**       |
+| `lora`      | 256   | 282      | yes           | **every send fails**       |
+| `twitter`   | 280   | 282      | no            | sends anyway, ceiling false |
+
+Both guards are RFC-conformant in shape. RFC-0850 §8.5 opens with:
+
+> When an envelope exceeds the adapter's `max_payload_bytes`, the gateway
+> fragments it per Section 9.
+
+So applying the ceiling to the envelope is what the RFC says to do. The defect
+is that the mandated next step — fragmenting — does not happen.
+
+### BLE: the ratified ceiling and the declared capability contradict each other
+
+RFC-0850 v1.7.2 ratified BLE at 244 bytes and v1.7.3 confirmed it. §8.5's
+Fragment Strategy column for BLE reads **"Multi-advertisement reassembly"**,
+which is only coherent if a single advertisement carries at most 244 bytes —
+the reasoning v1.7.2 itself gave.
+
+`octo-adapter-bluetooth` declares `supports_fragmentation: false` and implements
+no splitting or reassembly. So the adapter declares the ratified ceiling, does
+not fragment, and therefore rejects every 282-byte envelope. BLE transmits
+nothing.
+
+### LoRa is worse: the fragmenter exists, is tested, and is unreachable
+
+`LoraAdapter::split_for_lora` is `pub`, splits at 256, and has four passing
+tests (`src/lib.rs:496-530`) covering small, large, empty and exact-boundary
+input. It has **zero non-test call sites**. The send path rejects at the size
+gate before the splitter could ever be reached:
+
+```rust
+// crates/octo-adapter-lora/src/lib.rs:240-246
+if wire_bytes.len() > Self::max_payload_bytes() {
+    return Err(transport_err(format!(
+        "Envelope too large: {} > {}",
+```
+
+So LoRa carries fully-tested fragmentation machinery that nothing calls, while
+declaring `supports_fragmentation: false`, while §8.5 lists LoRa as
+"**Mandatory** fragmentation, duty-cycle aware". Three statements, none
+compatible.
+
+### Nineteen adapters advertise a ceiling they never enforce
+
+Only six adapters apply the size guard to the envelope: `bluetooth`, `discord`,
+`lora`, `matrix`, `matrix-sdk`, `nostr`. The other nineteen declare a
+`max_payload_bytes` and never compare anything against it.
+
+`twitter` is the sharp case: it declares 280, applies no guard, and posts the
+encoded envelope regardless — so its advertised ceiling is below the frame it
+sends on every single call, and nothing notices.
+
+This means `CapabilityReport.max_payload_bytes` is, for nineteen of twenty-five
+adapters, a number that constrains nothing. A caller sizing a payload from it is
+reading an advisory value as an enforced limit.
+
+### Why this stayed invisible
+
+Neither defect had a test that could see it.
+
+`octo-adapter-lora` has **no test that calls `send_message`** at all — its test
+module is synchronous and covers the splitter, the codec and the capability
+report. `octo-adapter-bluetooth` has exactly one `send_message` test, and it
+asserts the receipt property, not the size gate; it passed at 512 because 282
+fitted under 512.
+
+The BLE defect surfaced only when the ceiling was corrected to its ratified
+value and a previously-passing test began failing — that is, by accident, as a
+side effect of an unrelated correctness fix.
+
+## Acceptance Criteria
+
+- [ ] An RFC decision rules how BLE carries a 282-byte envelope at a 244-byte
+      advertisement ceiling. The RFC already says "Multi-advertisement
+      reassembly"; this mission does not get to choose a different answer, but
+      the ceiling and the strategy must be made consistent with what the
+      adapter can do.
+- [ ] `octo-adapter-bluetooth` either implements multi-advertisement
+      reassembly or declares a ceiling it can actually honour. Do not revert
+      the ceiling to 512 — that is the value v1.7.2 removed.
+- [ ] `octo-adapter-lora`'s `split_for_lora` is either wired into the send path
+      or removed. Dead fragment machinery with four passing tests is worse than
+      no fragment machinery, because it reads as coverage.
+- [ ] LoRa's `supports_fragmentation` flag agrees with whatever the send path
+      actually does, and with §8.5's "Mandatory fragmentation".
+- [ ] `twitter`'s declared 280 is resolved: it is below the fixed 282-byte
+      envelope it sends on every call.
+- [ ] A test asserts, for every adapter, whether the declared ceiling is
+      enforced — so an unenforced ceiling is a visible state rather than the
+      silent default for nineteen adapters.
+- [ ] LoRa gains a `send_message` test. An adapter whose send path has no test
+      cannot be said to work.
+
+## Must Not Happen
+
+- **Do not revert BLE to 512.** v1.7.2 named that value as the wrong one and
+  gave the reason; v1.7.3 ratified the correction.
+- **Do not relax the guard to compare the payload instead of the envelope.**
+  §8.5 says "When an envelope exceeds the adapter's `max_payload_bytes`", so
+  the guard is conformant. Comparing the payload would make the failure
+  disappear without making BLE able to transmit.
+- **Do not shorten `DeterministicEnvelope`.** The 282-byte fixed length is
+  enforced on decode by every adapter that parses one.
+- **Do not treat this as a test-only fix.** The tests now pin the defect;
+  pinning is not repairing.
+- **Do not fold this into the ceilings or fragmentation-overclaim missions.**
+  Those ask which number and which flag are right. This asks whether the
+  carrier can carry a frame at all, and it is separately claimable.
+
+## Claimant
+
+(unclaimed)
+
+## Pull Request
+
+(none)
+
+## Notes
+
+### How this was found
+
+Correcting `octo-adapter-bluetooth` from 512 to the ratified 244 made
+`send_message_issues_no_receipt_when_nothing_was_transmitted` fail with
+`Envelope too large: 282 > 244`. The natural reading was a stale test. It was
+not: the test asserts a real property, and the ceiling correction exposed that
+the property's happy path had become unreachable.
+
+The receipt test was repaired to assert the property rather than the specific
+guard, and two characterization tests were added — one per adapter — pinning the
+ceiling-below-envelope-length fact. Those tests are **characterization, not
+specification**: they record that neither adapter can currently transmit, so
+landing reassembly has to update them deliberately.
+
+### Verified
+
+`DeterministicEnvelope::to_wire_bytes` / `from_wire_bytes` were read at
+`crates/octo-network/src/dot/envelope.rs:144-167`, confirming 218 + 64 = 282
+and the exact-length rejection. Both size guards were read at
+`crates/octo-adapter-bluetooth/src/lib.rs:219` and
+`crates/octo-adapter-lora/src/lib.rs:240`. `split_for_lora` was confirmed to
+have no non-test caller by searching the whole crate tree. The guard was
+enumerated across all twenty-five adapters by grepping for
+`wire_bytes.len() > Self::max_payload_bytes()`. §8.5's opening sentence and
+both the Max Payload and Fragment Strategy columns were read directly.

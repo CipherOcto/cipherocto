@@ -494,6 +494,14 @@ mod tests {
     /// `Ok(DeliveryReceipt { .. })`. Callers record that as delivery and the
     /// receipt feeds settlement and audit, so a message that was never
     /// transmitted was recorded as delivered.
+    ///
+    /// The assertion is on the property — no receipt — not on which guard
+    /// produced the error. With the ratified 244-byte ceiling below the fixed
+    /// 282-byte `DeterministicEnvelope` wire length, `send_message` now
+    /// rejects at the size gate and never reaches the queue path, so
+    /// "not transmitted" is no longer the only legitimate failure. Asserting
+    /// that specific message would have turned a ceiling correction into a
+    /// test failure that reads like a regression in the receipt guard.
     #[tokio::test]
     async fn send_message_issues_no_receipt_when_nothing_was_transmitted() {
         let adapter = test_adapter();
@@ -505,8 +513,27 @@ mod tests {
             .await
             .expect_err("a stub must not report a delivery receipt");
         assert!(
-            err.to_string().contains("not transmitted"),
-            "the error must say the frame was queued, not transmitted, got: {err}"
+            err.to_string().contains("not transmitted")
+                || err.to_string().contains("Envelope too large"),
+            "send_message must fail without issuing a receipt, got: {err}"
+        );
+    }
+
+    /// Characterization, not a specification: BLE's ratified ceiling is below
+    /// the fixed envelope wire length, so `send_message` rejects every
+    /// envelope and this adapter currently transmits nothing. RFC-0850 §8.5
+    /// lists "Multi-advertisement reassembly" as BLE's fragment strategy, and
+    /// this adapter declares `supports_fragmentation: false`, so the two
+    /// cannot both stand. Pinned here so the gap stays visible and so landing
+    /// reassembly has to update this deliberately rather than silently.
+    #[test]
+    fn the_ratified_ceiling_is_below_the_fixed_envelope_wire_length() {
+        let wire_len = DeterministicEnvelope::default().to_wire_bytes().len();
+        assert_eq!(wire_len, 282, "the DOT envelope wire length is fixed");
+        assert!(
+            MAX_PAYLOAD_BYTES < wire_len,
+            "BLE declares {MAX_PAYLOAD_BYTES} but every envelope is {wire_len} bytes, \
+             so no envelope fits one advertisement"
         );
     }
 

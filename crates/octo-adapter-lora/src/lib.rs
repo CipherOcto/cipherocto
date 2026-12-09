@@ -492,6 +492,28 @@ mod tests {
         assert_eq!(caps.rate_limit_per_second, 1);
     }
 
+    /// Characterization, not a specification: LoRa's ceiling is below the
+    /// fixed 282-byte `DeterministicEnvelope` wire length, so `send_message`
+    /// rejects every envelope at its size gate and this adapter currently
+    /// transmits nothing.
+    ///
+    /// The sharper half is that `split_for_lora` already exists, is `pub`, and
+    /// has four passing tests — but no non-test caller. The size gate fires
+    /// before the splitter is reachable, so LoRa's fragmentation is implemented
+    /// and tested yet unreachable, while `capabilities()` declares
+    /// `supports_fragmentation: false`. RFC-0850 §8.5 lists LoRa as
+    /// "Mandatory fragmentation, duty-cycle aware".
+    #[test]
+    fn the_ceiling_is_below_the_fixed_envelope_wire_length() {
+        let wire_len = DeterministicEnvelope::default().to_wire_bytes().len();
+        assert_eq!(wire_len, 282, "the DOT envelope wire length is fixed");
+        assert!(
+            MAX_PAYLOAD_BYTES < wire_len,
+            "LoRa declares {MAX_PAYLOAD_BYTES} but every envelope is {wire_len} bytes, \
+             so no envelope fits one frame"
+        );
+    }
+
     #[test]
     fn test_split_for_lora_small() {
         let data = b"hello";

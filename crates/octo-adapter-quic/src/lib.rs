@@ -384,6 +384,29 @@ impl QuicAdapter {
                                                                     .await
                                                                     .is_ok()
                                                                 {
+                                                                    if ftype == FRAME_TYPE_FRAGMENT
+                                                                    {
+                                                                        // The payload was
+                                                                        // already read, so the
+                                                                        // length-prefixed stream
+                                                                        // stays aligned for the
+                                                                        // next frame. This
+                                                                        // adapter declares no
+                                                                        // fragmentation and
+                                                                        // has no reassembly
+                                                                        // buffer, so yielding
+                                                                        // this as a standalone
+                                                                        // message would hand a
+                                                                        // partial message to
+                                                                        // `canonicalize`.
+                                                                        tracing::warn!(
+                                                                            "dropping QUIC \
+                                                                             FRAGMENT frame: \
+                                                                             this adapter does \
+                                                                             not reassemble"
+                                                                        );
+                                                                        continue;
+                                                                    }
                                                                     // Replay check on
                                                                     // the receive path
                                                                     // (RFC-0853 §7).
@@ -397,13 +420,15 @@ impl QuicAdapter {
                                                                             &payload,
                                                                         ) {
                                                                             Ok(env) => env.envelope_id,
-                                                                            // Not a full
-                                                                            // envelope (e.g. a
-                                                                            // FRAGMENT frame):
-                                                                            // fall back to the
-                                                                            // payload hash, which
-                                                                            // is still a stable
-                                                                            // replay key.
+                                                                            // An ENVELOPE-typed
+                                                                            // frame whose payload
+                                                                            // is not a well-formed
+                                                                            // envelope: fall back
+                                                                            // to the payload hash,
+                                                                            // which is still a
+                                                                            // stable replay key.
+                                                                            // Fragment frames no
+                                                                            // longer reach here.
                                                                             Err(_) => {
                                                         *blake3::hash(&payload)
                                                             .as_bytes()
@@ -944,7 +969,13 @@ impl PlatformAdapter for QuicAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
-            supports_fragmentation: true,
+            // No fragment path exists here: this adapter neither encodes §9
+            // frames nor reassembles them. `select_mode_with_max_text` routes a
+            // payload above the text ceiling to `TransportMode::Fragment` when
+            // this is true, so claiming it selects a path that cannot execute.
+            // QUIC streams are ordered and reliable, so the receive path drops
+            // `FRAME_TYPE_FRAGMENT` rather than forwarding a partial message.
+            supports_fragmentation: false,
             supports_encryption: true, // TLS 1.3
             supports_raw_binary: true, // QUIC carries Vec<u8> natively
             rate_limit_per_second: Self::rate_limit_per_second(),
@@ -1134,7 +1165,7 @@ mod tests {
         let adapter = QuicAdapter::new(QuicConfig::default());
         let caps = adapter.capabilities();
         assert_eq!(caps.max_payload_bytes, 1_048_576);
-        assert!(caps.supports_fragmentation);
+        assert!(!caps.supports_fragmentation);
         assert!(caps.supports_encryption);
         assert!(caps.supports_raw_binary);
         assert_eq!(caps.rate_limit_per_second, 10_000);

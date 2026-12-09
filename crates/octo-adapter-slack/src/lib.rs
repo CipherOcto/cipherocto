@@ -260,7 +260,11 @@ impl PlatformAdapter for SlackAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
-            supports_fragmentation: true,
+            // No fragment path exists here: this adapter neither encodes §9
+            // frames nor reassembles them. `select_mode_with_max_text` routes a
+            // payload above the text ceiling to `TransportMode::Fragment` when
+            // this is true, so claiming it selects a path that cannot execute.
+            supports_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),
@@ -420,12 +424,12 @@ mod tests {
     }
 
     #[test]
-    fn test_capabilities_fragmentation() {
+    fn test_capabilities_declares_no_fragmentation() {
         let a = SlackAdapter::new(SlackConfig {
             bot_token: "".into(),
             channels: vec![],
         });
-        assert!(a.capabilities().supports_fragmentation);
+        assert!(!a.capabilities().supports_fragmentation);
         assert!(!a.capabilities().supports_encryption);
         assert_eq!(a.capabilities().rate_limit_per_second, 1);
     }

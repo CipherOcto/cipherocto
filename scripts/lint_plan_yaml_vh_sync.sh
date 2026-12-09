@@ -26,6 +26,25 @@
 # "examined nothing" failure, which is the honest answer.
 set -euo pipefail
 
+# The Version History heading alternation is defined once, in
+# scripts/vh_heading_pattern.sh, which also carries the comment naming the four
+# shapes this corpus writes and why the naive patterns missed the numbered and
+# section-marked ones. This guard sources it rather than writing the
+# alternation out again.
+#
+# This guard's own copy was the narrowest of the three: it had the numbered
+# shape and neither section-sign shape, so a plan writing `## §Version History`
+# or `## §6 Version History` was read as having no Version History at all. That
+# is the divergence the single definition exists to remove.
+_vh_lib="$(dirname "${BASH_SOURCE[0]}")/vh_heading_pattern.sh"
+if [ ! -f "$_vh_lib" ]; then
+    echo "FAIL: $_vh_lib not found; the Version History heading pattern is undefined." >&2
+    echo "This guard cannot read a Version History heading without it." >&2
+    exit 1
+fi
+# shellcheck source=scripts/vh_heading_pattern.sh
+. "$_vh_lib"
+
 PLAN_ROOT="${PLAN_ROOT:-${HOME:-}/.claude/plans}"
 EXIT_CODE=0
 CHECKED=0
@@ -104,7 +123,7 @@ while IFS= read -r -d '' plan_file; do
     # and never clearing would read every later pipe table in the document as
     # Version History rows, which is the defect already repaired in the sibling
     # guard and would be reintroduced here by the naive fix.
-    vh_latest=$(awk '/^##+ ([0-9]+(\.[0-9]+)*\.? )?(Version History|Changelog)/{found=1; next}
+    vh_latest=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next}
         found && /^\|/ {if (match($0, /^\|[ \t]+v?[0-9]+(\.[0-9]+)*([ \t]*\|)/)) print substr($0, RSTART, RLENGTH); next}
         found && NF {exit}' "$plan_file" 2>/dev/null \
         | grep -oE '[0-9]+(\.[0-9]+)*' | sed 's/^v//' | sort -V | tail -1 || true)

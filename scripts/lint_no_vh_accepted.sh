@@ -8,6 +8,21 @@
 
 set -euo pipefail
 
+# The Version History heading alternation is defined once, in
+# scripts/vh_heading_pattern.sh, which also carries the comment naming the four
+# shapes this corpus writes and why the naive patterns missed the numbered and
+# section-marked ones. This guard and its siblings source it; none of them
+# writes the alternation out, so a new shape costs one edit and the copies
+# cannot disagree.
+_vh_lib="$(dirname "${BASH_SOURCE[0]}")/vh_heading_pattern.sh"
+if [ ! -f "$_vh_lib" ]; then
+    echo "FAIL: $_vh_lib not found; the Version History heading pattern is undefined." >&2
+    echo "This guard cannot read a Version History heading without it." >&2
+    exit 1
+fi
+# shellcheck source=scripts/vh_heading_pattern.sh
+. "$_vh_lib"
+
 # MEASURING THIS GUARD: use the tool that already exists.
 #
 # `scripts/classify_validate_cites.py` classifies this repository's citation
@@ -95,19 +110,15 @@ while IFS= read -r -d '' rfc_file; do
     CHECKED=$((CHECKED + 1))
 
     # Check for ## Version History (or equivalent ## Changelog)
-    # The optional leading section sign matters. This corpus also writes the
-    # heading as `## §Version History`, and `^## (Version History|Changelog)$`
-    # did not match those, so an Accepted RFC with a populated Version History
-    # was reported as having none. 2 files use the § form; both were false
-    # positives before this.
-    # The optional section number matters. This corpus also numbers its
-    # top-level sections, so the same table is written `## 6. Version History`
-    # rather than `## Version History`. 14 Accepted RFCs carry a populated,
-    # numbered Version History and were reported as having none at all.
     #
-    # The number is optional, not required, so this only ever recognizes more.
-    # Verified across the whole tree: 14 files newly recognized, none lost.
-    if ! grep -qE '^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)' "$rfc_file" 2>/dev/null; then
+    # The heading alternation is defined once, in
+    # scripts/vh_heading_pattern.sh, which carries the comment naming the four
+    # shapes this corpus writes — bare, numbered, and each of those with a
+    # section sign, leading or following the number — and why the naive
+    # patterns missed the numbered and section-marked ones. Both the presence
+    # check below and the row reader further down read it from there rather
+    # than writing it out again.
+    if ! grep -qE "$VH_HEADING" "$rfc_file" 2>/dev/null; then
         echo "MISSING_VH: $rfc_file (Accepted but no ## Version History / ## Changelog)"
         MISSING_VH=$((MISSING_VH + 1))
         FAIL=$((FAIL + 1))
@@ -140,7 +151,7 @@ while IFS= read -r -d '' rfc_file; do
     # The bullet alternative is kept to a single line and uses no multi-line
     # regex: an earlier attempt spanned lines with an em-dash inside a bracket
     # expression and silently matched nothing, turning the whole linter red.
-    vh_has_rows=$(awk '/^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)/{found=1; next} /^\| (\*\*?)?(A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+)/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {if (found) {print; exit}}' "$rfc_file" 2>/dev/null || true)
+    vh_has_rows=$(awk -v h="$VH_HEADING" '$0 ~ h {found=1; next} /^\| (\*\*?)?(A[0-9]+\.[0-9]+(\.[0-9]+)*|v?[0-9]+)/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+\*\*v[0-9]/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+v?[0-9]+\.[0-9]+/ {if (found) {print; exit}} /^[ \t]*[-*][ \t]+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ {if (found) {print; exit}}' "$rfc_file" 2>/dev/null || true)
     if [ -z "$vh_has_rows" ]; then
         echo "MISSING_VH_ROWS: $rfc_file (## Version History exists but no data rows)"
         MISSING_VH=$((MISSING_VH + 1))

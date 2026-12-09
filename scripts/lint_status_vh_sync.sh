@@ -27,29 +27,28 @@ NOT_RFC=0
 CLASSIFIED=0
 UNCLASSIFIED=0
 
-# The Version History heading is written in four shapes across this corpus:
-# bare, numbered (`## 6. Version History`), and each of those with a leading
-# section sign. `lint_no_vh_accepted.sh` was taught all four; this script was
-# not, and the gap was worse here than in the row patterns.
+# The Version History heading alternation is defined once, in
+# scripts/vh_heading_pattern.sh, which also carries the comment naming the four
+# shapes this corpus writes and why the naive patterns missed the numbered and
+# section-marked ones. This guard and its siblings source it; none of them
+# writes the alternation out, so a new shape costs one edit and the copies
+# cannot disagree.
 #
-# `vh_line_num` matched only the bare form, so a numbered or signed section
-# left it empty and the per-file loop hit its `continue` before reaching any
-# comparison. RFC-0206 §8 Version History was never examined by this guard at
-# all — it reported nothing for the file because it did not read it, which is
-# the same defect as a lint that reports success on an empty corpus, and this
-# script already carries a guard for that at the end of the file.
-# The section sign may come before the number as well as after it. The previous
-# alternation listed `§Version History` beside `6. Version History` and so
-# recognized three of the four shapes its own comment above names: it had no arm
-# for `§6 Version History`, where the sign leads. Two files in this corpus write
-# that form, and neither had its Version History read by this guard at all —
-# they fell past the NO_VH branch, which counts only Accepted files, and reached
-# a `continue` having incremented nothing. The population reconciliation added
-# below is what surfaced them, as six files this guard read and could not place.
-#
-# Both signs are now optional and independent, so every shape the comment names
-# is matched, and no shape that matched before stops matching.
-VH_HEADING='^##+ (§)?([0-9]+(\.[0-9]+)*\.? )?(§)?(Version History|Changelog)'
+# What that duplication cost here is recorded in the lib file's header and in
+# missions/open/the-version-history-heading-pattern-is-written-three-times-in-two-guards.md:
+# `vh_line_num` once matched only the bare form, so a numbered or signed
+# section left it empty and the per-file loop hit its `continue` before
+# reaching any comparison — RFC-0206 §8 Version History was never examined by
+# this guard at all, and it reported nothing for the file because it did not
+# read it.
+_vh_lib="$(dirname "${BASH_SOURCE[0]}")/vh_heading_pattern.sh"
+if [ ! -f "$_vh_lib" ]; then
+    echo "FAIL: $_vh_lib not found; the Version History heading pattern is undefined." >&2
+    echo "This guard cannot read a Version History heading without it." >&2
+    exit 1
+fi
+# shellcheck source=scripts/vh_heading_pattern.sh
+. "$_vh_lib"
 
 # Normalise a version to three numeric components so that `2.14` and `2.14.0`
 # compare equal. Missing components are zero, which is what they mean in every

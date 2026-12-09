@@ -89,6 +89,9 @@ pub enum FragmentError {
     MalformedFrame(&'static str),
     /// The carrier's frame budget cannot hold a header plus one payload byte
     FrameBudgetTooSmall { frame_budget: usize, minimum: usize },
+    /// The reassembly store is already tracking its maximum number of
+    /// envelopes, so a frame for an untracked one is refused
+    TooManyPending { capacity: usize },
 }
 
 /// Fragment an envelope payload into platform-appropriate pieces.
@@ -327,6 +330,11 @@ impl ReassemblyState {
     /// Number of fragments collected so far.
     pub fn received_count(&self) -> usize {
         self.fragments.len()
+    }
+
+    /// The `envelope_id` every fragment in this set must share.
+    pub fn envelope_id(&self) -> [u8; 32] {
+        self.envelope_id
     }
 }
 

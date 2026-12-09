@@ -55,7 +55,9 @@
 //! failure mode RFC-0850 §9 already suffered in `octo-adapter-irc`.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use std::collections::BTreeMap;
 
+use super::adapters::RawPlatformMessage;
 use super::fragment::{EnvelopeFragment, FragmentError, FRAGMENT_HEADER_BYTES};
 
 /// The §8.6 fragment-mode prefix. A frame is `DOT/F/{base64}`.
@@ -301,6 +303,180 @@ impl FrameReassembler {
     pub fn received_count(&self) -> usize {
         self.state.received_count()
     }
+
+    /// The `envelope_id` every fragment in this set must share.
+    pub fn envelope_id(&self) -> [u8; 32] {
+        self.state.envelope_id()
+    }
+}
+
+/// Default reassembly timeout: §9.2 rule 3's default.
+pub const DEFAULT_REASSEMBLY_TIMEOUT_SECS: u64 = 30;
+
+/// Default bound on concurrently reassembling envelopes.
+///
+/// `envelope_id` is attacker-controlled, so an unbounded map keyed by it is a
+/// memory-exhaustion vector: §9.2's timeout bounds how long an entry lives,
+/// not how many a flood can create inside the window.
+pub const DEFAULT_MAX_PENDING_ENVELOPES: usize = 256;
+
+/// Collects `DOT/F/` frames for many envelopes at once, with §9.2's timeout
+/// and a bound on how many may be pending.
+///
+/// Keyed by `envelope_id` in a `BTreeMap`, so iteration is deterministic and
+/// no two envelopes can share partial state.
+pub struct FrameReassemblyStore {
+    entries: BTreeMap<[u8; 32], FrameReassembler>,
+    timeout_secs: u64,
+    capacity: usize,
+}
+
+impl FrameReassemblyStore {
+    /// A store with §9.2's 30-second default timeout and the default bound.
+    pub fn new() -> Self {
+        Self::with_limits(
+            DEFAULT_REASSEMBLY_TIMEOUT_SECS,
+            DEFAULT_MAX_PENDING_ENVELOPES,
+        )
+    }
+
+    /// A store with an explicit timeout and pending-envelope bound.
+    pub fn with_limits(timeout_secs: u64, capacity: usize) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            timeout_secs,
+            capacity: capacity.max(1),
+        }
+    }
+
+    /// Drop every partial set that has outlived the timeout (§9.2 rule 4).
+    /// Returns how many were discarded.
+    pub fn evict_expired(&mut self, now: u64) -> usize {
+        let timeout = std::time::Duration::from_secs(self.timeout_secs);
+        let expired: Vec<[u8; 32]> = self
+            .entries
+            .iter()
+            .filter(|(_, r)| r.is_expired(now, timeout))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &expired {
+            self.entries.remove(id);
+        }
+        expired.len()
+    }
+
+    /// Feed one frame. Returns the reassembled envelope wire bytes once the
+    /// set is complete, otherwise `None`.
+    ///
+    /// A frame for an envelope not already tracked is refused when the store
+    /// is at capacity, rather than evicting an in-flight set: a flood of
+    /// distinct ids must not be able to discard a legitimate partial
+    /// reassembly.
+    pub fn ingest(&mut self, frame: &str, now: u64) -> Result<Option<Vec<u8>>, FragmentError> {
+        self.evict_expired(now);
+
+        let id = decode_fragment_frame(frame)?.envelope_id;
+
+        if self.entries.contains_key(&id) {
+            self.entries
+                .get_mut(&id)
+                .expect("presence was just checked")
+                .add_frame(frame)?;
+        } else {
+            if self.entries.len() >= self.capacity {
+                return Err(FragmentError::TooManyPending {
+                    capacity: self.capacity,
+                });
+            }
+            // `new` decodes and stores the first fragment, so the frame is not
+            // fed twice.
+            self.entries.insert(id, FrameReassembler::new(frame, now)?);
+        }
+
+        let entry = self.entries.get(&id).expect("entry is present");
+        match entry.finalize() {
+            Ok(bytes) => {
+                self.entries.remove(&id);
+                Ok(Some(bytes))
+            }
+            // Incomplete: keep the partial set and await more frames.
+            Err(FragmentError::ReassemblyTimeout { .. }) => Ok(None),
+            // A set that is complete but fails integrity must not linger.
+            Err(e) => {
+                self.entries.remove(&id);
+                Err(e)
+            }
+        }
+    }
+
+    /// Envelopes currently awaiting more fragments.
+    pub fn pending(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+impl Default for FrameReassemblyStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Render reassembled envelope wire bytes as a §8.6 `DOT/1/` text frame.
+///
+/// This is what lets `canonicalize` stay unchanged: it already strips the
+/// `DOT/1/` prefix and base64-decodes, so a reassembled envelope reaches the
+/// existing verification path rather than a new one.
+pub fn encode_envelope_frame(envelope_wire: &[u8]) -> String {
+    format!("DOT/1/{}", URL_SAFE_NO_PAD.encode(envelope_wire))
+}
+
+/// Reassemble a batch of platform messages, passing through anything that is
+/// not a `DOT/F/` fragment.
+///
+/// Fragments are grouped by `envelope_id` through `store`; a completed set
+/// becomes one `RawPlatformMessage` carrying a `DOT/1/` frame, and the
+/// fragment messages that produced it are consumed. Everything else — an
+/// already-complete `DOT/1/` frame, or text that is not DOT at all — is
+/// returned unchanged rather than dropped, so a carrier that mixes DOT and
+/// ordinary posts does not lose the ordinary ones.
+pub fn reassemble_batch(
+    messages: &[RawPlatformMessage],
+    store: &mut FrameReassemblyStore,
+    now: u64,
+) -> Vec<RawPlatformMessage> {
+    let mut out = Vec::with_capacity(messages.len());
+
+    for message in messages {
+        let text = match std::str::from_utf8(&message.payload) {
+            Ok(text) => text.trim(),
+            Err(_) => {
+                out.push(message.clone());
+                continue;
+            }
+        };
+
+        if !text.starts_with(FRAGMENT_FRAME_PREFIX) {
+            out.push(message.clone());
+            continue;
+        }
+
+        match store.ingest(text, now) {
+            Ok(Some(wire)) => {
+                let mut reassembled = message.clone();
+                reassembled.payload = encode_envelope_frame(&wire).into_bytes();
+                out.push(reassembled);
+            }
+            // Still awaiting fragments: consume this message rather than
+            // emitting a frame `canonicalize` cannot parse.
+            Ok(None) => {}
+            // A malformed or foreign fragment is not silently merged; it is
+            // dropped, because emitting it would reach `canonicalize` and fail
+            // there with a less specific error.
+            Err(_) => {}
+        }
+    }
+
+    out
 }
 
 #[cfg(test)]
@@ -378,6 +554,139 @@ mod tests {
         assert_eq!(&wire[34..36], &[0x03, 0x04], "fragment_total, big-endian");
         assert_eq!(&wire[36..68], &[0xBB; 32], "envelope_hash at 36..68");
         assert_eq!(&wire[68..], &[0xCC, 0xDD], "payload follows the header");
+    }
+
+    #[test]
+    fn the_store_reassembles_across_ingest_calls() {
+        let wire = envelope_wire();
+        let frames = frame_envelope(&wire, [11u8; 32], 280).unwrap();
+
+        let mut store = FrameReassemblyStore::new();
+        assert!(store.ingest(&frames[0], 0).unwrap().is_none());
+        assert_eq!(store.pending(), 1);
+
+        let mut completed = None;
+        for frame in &frames[1..] {
+            if let Some(bytes) = store.ingest(frame, 0).unwrap() {
+                completed = Some(bytes);
+            }
+        }
+        assert_eq!(completed.unwrap(), wire);
+        assert_eq!(store.pending(), 0, "a completed set is removed");
+    }
+
+    #[test]
+    fn the_store_does_not_mix_two_envelopes() {
+        let wire = envelope_wire();
+        let a = frame_envelope(&wire, [1u8; 32], 280).unwrap();
+        let b = frame_envelope(&wire, [2u8; 32], 280).unwrap();
+
+        let mut store = FrameReassemblyStore::new();
+        // Interleave, so a store that ignored envelope_id would corrupt both.
+        for i in 0..a.len() {
+            store.ingest(&a[i], 0).unwrap();
+            store.ingest(&b[i], 0).unwrap();
+        }
+        assert_eq!(store.pending(), 0, "both sets completed");
+    }
+
+    #[test]
+    fn an_expired_partial_set_is_discarded() {
+        let wire = envelope_wire();
+        let frames = frame_envelope(&wire, [12u8; 32], 280).unwrap();
+
+        let mut store = FrameReassemblyStore::with_limits(30, 8);
+        store.ingest(&frames[0], 0).unwrap();
+        assert_eq!(store.pending(), 1);
+
+        // §9.2 rule 4: partial reassembly is discarded on timeout.
+        assert_eq!(store.evict_expired(31), 1);
+        assert_eq!(store.pending(), 0);
+    }
+
+    #[test]
+    fn the_store_refuses_a_new_envelope_at_capacity() {
+        let wire = envelope_wire();
+        let first = frame_envelope(&wire, [21u8; 32], 280).unwrap();
+        let second = frame_envelope(&wire, [22u8; 32], 280).unwrap();
+
+        let mut store = FrameReassemblyStore::with_limits(30, 1);
+        store.ingest(&first[0], 0).unwrap();
+        assert!(matches!(
+            store.ingest(&second[0], 0),
+            Err(FragmentError::TooManyPending { capacity: 1 })
+        ));
+        // The in-flight set must survive a refused frame.
+        assert_eq!(store.pending(), 1);
+    }
+
+    #[test]
+    fn reassemble_batch_turns_frames_into_a_dot1_message() {
+        let wire = envelope_wire();
+        let frames = frame_envelope(&wire, [31u8; 32], 280).unwrap();
+        let messages: Vec<RawPlatformMessage> = frames
+            .iter()
+            .map(|f| RawPlatformMessage {
+                platform_id: "post".into(),
+                payload: f.clone().into_bytes(),
+                metadata: Default::default(),
+            })
+            .collect();
+
+        let mut store = FrameReassemblyStore::new();
+        let out = reassemble_batch(&messages, &mut store, 0);
+
+        assert_eq!(out.len(), 1, "fragments collapse into one message");
+        let text = String::from_utf8(out[0].payload.clone()).unwrap();
+        assert!(text.starts_with("DOT/1/"), "canonicalize parses DOT/1/");
+        assert_eq!(decode_dot1(&text), wire);
+    }
+
+    #[test]
+    fn reassemble_batch_passes_through_non_fragment_messages() {
+        let mut store = FrameReassemblyStore::new();
+        let messages = vec![
+            RawPlatformMessage {
+                platform_id: "a".into(),
+                payload: b"DOT/1/AAAA".to_vec(),
+                metadata: Default::default(),
+            },
+            RawPlatformMessage {
+                platform_id: "b".into(),
+                payload: b"just an ordinary post".to_vec(),
+                metadata: Default::default(),
+            },
+        ];
+        let out = reassemble_batch(&messages, &mut store, 0);
+        assert_eq!(out.len(), 2, "nothing that is not a fragment is dropped");
+        assert_eq!(out[0].payload, b"DOT/1/AAAA");
+    }
+
+    #[test]
+    fn reassemble_batch_holds_an_incomplete_set() {
+        let wire = envelope_wire();
+        let frames = frame_envelope(&wire, [41u8; 32], 280).unwrap();
+        let messages = vec![RawPlatformMessage {
+            platform_id: "post".into(),
+            payload: frames[0].clone().into_bytes(),
+            metadata: Default::default(),
+        }];
+
+        let mut store = FrameReassemblyStore::new();
+        let out = reassemble_batch(&messages, &mut store, 0);
+
+        assert!(
+            out.is_empty(),
+            "an incomplete fragment must not reach canonicalize"
+        );
+        assert_eq!(store.pending(), 1);
+    }
+
+    /// The decode `canonicalize` already performs, restated so the batch
+    /// output is proven parseable rather than assumed to be.
+    fn decode_dot1(text: &str) -> Vec<u8> {
+        let b64 = text.trim().strip_prefix("DOT/1/").expect("DOT/1/ prefix");
+        URL_SAFE_NO_PAD.decode(b64).expect("base64 decodes")
     }
 
     #[test]

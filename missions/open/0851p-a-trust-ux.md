@@ -85,3 +85,28 @@ Operational visibility (not a security issue).
 ## Deadline
 
 Post-launch
+
+### The first acceptance criterion names a crate that does not exist (2026-12-09)
+
+The first criterion names a renderer module inside an `octo-bootstrap-cli`
+crate. No such crate exists under `crates/`, no `octo-bootstrap*` or
+`octo-trust*` directory is present, nothing in the workspace `Cargo.toml`
+declares such a member, and neither binary name the design offers appears
+anywhere in the tree.
+
+The mission's own §Design offers a different home for the same surface: a new
+binary, or a subcommand on the existing CLI. `crates/octo-cli` does exist, so
+the criterion and the design disagree about where the renderer belongs.
+
+Two further facts bear on whether this is claimable:
+
+- §Implementation Guide references `petgraph`. It is not a dependency of any
+  crate in the tree, so the guide's reference implementation is unavailable
+  without a new dependency.
+- §Status reads "Open (2026-06-16) — post-launch". The tree is pre-production
+  and has no launch, so the deferral this status records has no referent.
+
+The RFC dependency is satisfied. This is recorded rather than implemented:
+the first criterion cannot be satisfied as written, and choosing between
+creating a new crate and using the existing CLI is a decision about where a
+new surface belongs, not a mechanical fix. The mission's status is unchanged.

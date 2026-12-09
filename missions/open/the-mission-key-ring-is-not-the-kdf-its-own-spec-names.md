@@ -65,6 +65,23 @@ still owed, it is not recorded in this file.
 implementation, so "pinned by vectors computed with the Python `blake3` package"
 is read from the file.
 
+**That item is now closed (2026-12-09).** The construction was re-implemented
+from RFC-0853 §1.1's text — salt padded with `0x00` to 32 bytes, `prk =
+BLAKE3-keyed(salt_key, ikm)`, `T(i) = BLAKE3-keyed(prk, info || byte(i))`
+concatenated and truncated — over the Python `blake3` package, which shares no
+code with the tree. All three pinned vectors reproduce byte for byte:
+
+| Vector                                                    | Recomputed      | Matches the pin |
+| --------------------------------------------------------- | --------------- | --------------- |
+| `transport_key` for `("sync:v1", 0x42×32, 0x11×32)`       | `e44831c5…2fd0` | yes             |
+| `execution_key` for the same inputs                       | `7f19c968…ff8d` | yes             |
+| `("cipherocto/test/salt", 0x42×32, "vector-1", 32 bytes)` | `76a5ab54…d7ce` | yes             |
+
+So the claim that the derivation is pinned by an independent implementation is
+now measured rather than read from a doc comment, and the two keys the key ring
+publishes are the normative RFC-0853 §1.1 output. Nothing in this mission
+remains open.
+
 ## The finding
 
 `octo_sync::keyring::MissionKeyRing::derive` does not call HKDF-BLAKE3. It runs

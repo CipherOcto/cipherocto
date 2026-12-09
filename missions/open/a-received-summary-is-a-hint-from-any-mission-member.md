@@ -98,3 +98,100 @@ defect in exactly this area — the key ring was not the KDF its own spec named,
 and every derived key differed from the normative one. A second change to the
 same derivation should go through the RFC that owns it rather than through a
 gate mission that happens to need it.
+
+## What blocks this mission, measured (2026-12-09)
+
+A survey of the tree as it stands. **No criterion below is landed, and none can
+be landed by an agent.** The criteria applied, so the decision can be re-checked:
+
+1. **Authority.** A change that alters a normative RFC construction, or a
+   Class-A wire field, or that waits on a decision an RFC records as open, is
+   outside agent authority (BLUEPRINT §Agent Participation Model).
+2. **Evidence.** Every claim names a symbol or a section. A claim that cannot be
+   checked is recorded as unverified rather than asserted.
+3. **Safety.** A refusal may land only when the identity it binds to exists at
+   the refusal site **and** is the identity the honest sender used. Otherwise
+   the gate refuses honest peers.
+4. **No invented gates.** A gate that cannot fail is not a gate.
+
+### The premise about the receive path is stale
+
+`SyncDgpHandler::on_summary` in `crates/octo-network/src/sync/dgp_integration.rs`
+is **not** inside `#[cfg(test)]`. It decodes the `SummaryResponse` and pushes the
+**raw payload bytes** into the bounded inbound ring without ever reading
+`SyncSummary.hmac`; on a decode failure it stores the raw bytes anyway. It is
+reachable from `SyncNetworkBridge::on_dgp_object` and
+`GossipDispatcher::on_gossip_object`.
+
+`octo-sync` itself has no summary receive method — `SyncSessionManager` builds
+summaries and consumes none — and `SyncSummary::verify_hmac` still has no caller
+outside the module's own tests. **The fix site is `octo-network`, not
+`octo-sync`.** No non-test code drains the inbound ring, so the summary is
+queued and never acted on today.
+
+### The second criterion cannot be met by the key this mission proposes
+
+Scope item 1 asks for a per-node key derived from the mission root key **and**
+the sender's node id, "so a peer cannot compute another node's MAC". That does
+not follow. Every node derives its ring from the **same** caller-supplied
+`mission_root_key` — `SyncSessionManager::new` takes it and passes it to
+`MissionKeyRing::derive` — because every member must hold it to derive the
+transport and execution keys at all. A member therefore derives the victim's
+per-node key exactly as the victim does.
+
+`octo-sync` holds no sender-only secret: `SyncConfig` carries `public_key` and
+nothing else. Sender-only material would have to be a signature over the
+summary, or RFC-0853's §5 session key — both new key material, and a signature
+does not fit the 32-byte `hmac` field.
+
+### RFC-0862 records this exact question as open
+
+RFC-0862 §Correction — the transport key's scope: "**Which side is normative is
+not decided in this revision.** … The contradiction is recorded so that it is
+settled by an RFC decision rather than by whichever sentence a reader happens to
+reach." The same section names what turns on it: whether RFC-0957-A2's R17 — an
+integrity check bound to the **writer's** key — can be satisfied by anything this
+hierarchy defines.
+
+RFC-0862 §Determinism Requirements pins the construction
+(`hmac = HMAC-BLAKE3(transport_key, summary_body || node_id)`, "recomputing on
+the writer and reader sides must produce the same bytes"), and RFC-0853 §6
+defines four mission-scoped roots and no per-node field. RFC-0957-A2's R17 says
+meeting it "requires amending an Accepted RFC".
+
+### The first criterion has no sender identity at the refusal site
+
+`SummaryResponse` carries `writer_lsn` and the summaries, and **no node-id
+field**. The only identity the handler is handed is the DGP `peer_id`, and on
+the only non-test caller — the `stoolap-node` binary — that value is built from
+the transport message's `platform_id`, not from
+`SyncNodeId = BLAKE3(public_key || mission_id)`, which is the value the MAC
+binds. Verifying against it would refuse every honest summary on that path.
+Giving the receive path a sender node id means adding a field to a Class-A wire
+struct under RFC-0862.
+
+### Blast radius, measured
+
+Changing `transport_key` itself breaks `the_transport_key_is_per_mission_and_not_per_node`
+— whose own doc says it "can fail only if someone adds" peer input — and the
+byte-exact `the_keys_are_the_rfc_0853_derivation`, and it reaches the adapter's
+entry-integrity key, which `SyncSessionManager::new` installs through
+`set_integrity_key`. Adding a **separate** summary key leaves all three green.
+
+### The gate does not use the summary
+
+`octo_sync::freshness` and `octo_sync::advertisement` are fed from the WAL-tail
+chunk path. No code records an advertisement from a summary, and a summary
+carries neither a writer epoch nor an `is_last` flag, so making one admissible
+would be a design change rather than wiring.
+
+### What an RFC decision has to settle
+
+1. Whether a summary's authenticator binds the sender, and with what material —
+   a signature, RFC-0853's §5 session key, or a per-node derivation whose inputs
+   a peer cannot reproduce.
+2. How the sender's node id reaches the receive path, given that
+   `SummaryResponse` carries none and the transport's `peer_id` is a platform
+   id.
+
+The mission's status is unchanged. Nothing was implemented.

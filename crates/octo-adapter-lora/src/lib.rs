@@ -32,6 +32,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_network::dot::fragment_frame;
 use octo_time::wall::WallClock;
 
 // ── Configuration ──────────────────────────────────────────────────
@@ -131,15 +132,6 @@ impl LoraAdapter {
         *blake3::hash(format!("lora:{}", device_id.trim().to_lowercase()).as_bytes()).as_bytes()
     }
 
-    /// Split a payload into LoRa-safe chunks that fit within the max payload size.
-    /// Each chunk is a valid byte slice suitable for individual LoRa transmissions.
-    pub fn split_for_lora(data: &[u8], max_bytes: usize) -> Vec<Vec<u8>> {
-        if max_bytes == 0 {
-            return vec![data.to_vec()];
-        }
-        data.chunks(max_bytes).map(|c| c.to_vec()).collect()
-    }
-
     pub const PLATFORM_TYPE: u16 = 0x000C;
     pub fn max_payload_bytes() -> usize {
         MAX_PAYLOAD_BYTES
@@ -237,38 +229,37 @@ impl PlatformAdapter for LoraAdapter {
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         let wire_bytes = envelope.to_wire_bytes();
 
-        if wire_bytes.len() > Self::max_payload_bytes() {
-            return Err(transport_err(format!(
-                "Envelope too large: {} > {}",
-                wire_bytes.len(),
-                Self::max_payload_bytes()
-            )));
-        }
+        // A DOT envelope is a fixed 282 bytes, above LoRa's 256-byte frame
+        // ceiling. RFC-0850 §8.5 lists LoRa as "Mandatory fragmentation,
+        // duty-cycle aware", so the envelope is split into §9 fragments and
+        // each is written as its own line.
+        let frames = fragment_frame::frame_envelope(
+            &wire_bytes,
+            envelope.envelope_id,
+            Self::max_payload_bytes(),
+        )
+        .map_err(|e| transport_err(format!("cannot frame envelope for LoRa: {e:?}")))?;
 
-        // Encode as DOT/1/ base64 and write to serial port
-        let encoded = Self::encode_envelope(&wire_bytes);
-        let line = format!("{encoded}\n");
-
-        match tokio::fs::OpenOptions::new()
+        let mut file = tokio::fs::OpenOptions::new()
             .write(true)
             .open(&self.config.serial_port)
             .await
-        {
-            Ok(mut file) => {
-                file.write_all(line.as_bytes())
-                    .await
-                    .map_err(|e| transport_err(format!("Serial write error: {e}")))?;
-                file.flush()
-                    .await
-                    .map_err(|e| transport_err(format!("Serial flush error: {e}")))?;
-            }
-            Err(e) => {
-                return Err(transport_err(format!(
+            .map_err(|e| {
+                transport_err(format!(
                     "Cannot open serial port {}: {e}",
                     self.config.serial_port
-                )));
-            }
+                ))
+            })?;
+
+        for frame in &frames {
+            let line = format!("{frame}\n");
+            file.write_all(line.as_bytes())
+                .await
+                .map_err(|e| transport_err(format!("Serial write error: {e}")))?;
         }
+        file.flush()
+            .await
+            .map_err(|e| transport_err(format!("Serial flush error: {e}")))?;
 
         Ok(DeliveryReceipt {
             platform_message_id: format!("lora-{}", epoch_millis()),
@@ -321,7 +312,13 @@ impl PlatformAdapter for LoraAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
-            supports_fragmentation: false,
+            // True since `send_message` splits the 282-byte envelope into §9
+            // fragments through `dot::fragment_frame`. RFC-0850 §8.5 lists
+            // LoRa as "Mandatory fragmentation, duty-cycle aware"; this used
+            // to be `false` while the adapter rejected every envelope, and
+            // `split_for_lora` — a headerless chunker that could not be
+            // reassembled or verified — sat unused behind that gate.
+            supports_fragmentation: true,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),
@@ -488,21 +485,13 @@ mod tests {
         });
         let caps = adapter.capabilities();
         assert_eq!(caps.max_payload_bytes, MAX_PAYLOAD_BYTES);
-        assert!(!caps.supports_fragmentation);
+        assert!(caps.supports_fragmentation);
         assert_eq!(caps.rate_limit_per_second, 1);
     }
 
-    /// Characterization, not a specification: LoRa's ceiling is below the
-    /// fixed 282-byte `DeterministicEnvelope` wire length, so `send_message`
-    /// rejects every envelope at its size gate and this adapter currently
-    /// transmits nothing.
-    ///
-    /// The sharper half is that `split_for_lora` already exists, is `pub`, and
-    /// has four passing tests — but no non-test caller. The size gate fires
-    /// before the splitter is reachable, so LoRa's fragmentation is implemented
-    /// and tested yet unreachable, while `capabilities()` declares
-    /// `supports_fragmentation: false`. RFC-0850 §8.5 lists LoRa as
-    /// "Mandatory fragmentation, duty-cycle aware".
+    /// LoRa's frame ceiling is still below the fixed envelope wire length —
+    /// which is why fragmentation is mandatory here, as RFC-0850 §8.5 says,
+    /// rather than optional.
     #[test]
     fn the_ceiling_is_below_the_fixed_envelope_wire_length() {
         let wire_len = DeterministicEnvelope::default().to_wire_bytes().len();
@@ -514,40 +503,31 @@ mod tests {
         );
     }
 
+    /// The frames LoRa's send path builds must each fit its ceiling and must
+    /// reassemble to the envelope. The serial write itself needs a device, so
+    /// this exercises the framing the send path uses rather than the write.
     #[test]
-    fn test_split_for_lora_small() {
-        let data = b"hello";
-        let chunks = LoraAdapter::split_for_lora(data, 256);
-        assert_eq!(chunks.len(), 1);
-        assert_eq!(chunks[0], data);
-    }
+    fn frames_fit_the_ceiling_and_reassemble() {
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
 
-    #[test]
-    fn test_split_for_lora_large() {
-        let data = vec![0xABu8; 700];
-        let chunks = LoraAdapter::split_for_lora(&data, 256);
-        assert_eq!(chunks.len(), 3);
-        assert_eq!(chunks[0].len(), 256);
-        assert_eq!(chunks[1].len(), 256);
-        assert_eq!(chunks[2].len(), 188);
-        // Reassembled matches original
-        let reassembled: Vec<u8> = chunks.into_iter().flatten().collect();
-        assert_eq!(reassembled, data);
-    }
+        let frames =
+            fragment_frame::frame_envelope(&wire, env.envelope_id, MAX_PAYLOAD_BYTES).unwrap();
+        assert!(
+            frames.len() >= 2,
+            "a 282-byte envelope needs several frames"
+        );
 
-    #[test]
-    fn test_split_for_lora_empty() {
-        let data = b"";
-        let chunks = LoraAdapter::split_for_lora(data, 256);
-        assert_eq!(chunks.len(), 0);
-    }
-
-    #[test]
-    fn test_split_for_lora_exact_boundary() {
-        let data = vec![0x42u8; 256];
-        let chunks = LoraAdapter::split_for_lora(&data, 256);
-        assert_eq!(chunks.len(), 1);
-        assert_eq!(chunks[0], data);
+        let mut reassembler = fragment_frame::FrameReassembler::new(&frames[0], 0).unwrap();
+        for frame in &frames[1..] {
+            assert!(
+                frame.len() <= MAX_PAYLOAD_BYTES,
+                "frame is {} bytes, over the {MAX_PAYLOAD_BYTES}-byte ceiling",
+                frame.len()
+            );
+            reassembler.add_frame(frame).unwrap();
+        }
+        assert_eq!(reassembler.finalize().unwrap(), wire);
     }
 
     #[test]

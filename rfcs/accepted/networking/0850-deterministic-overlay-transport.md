@@ -1,7 +1,7 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.13.1
+version: 2.0.0
 created: 2026-05-25
 updated: 2026-12-09
 authors:
@@ -789,45 +789,50 @@ When an envelope exceeds the adapter's `max_payload_bytes`, **the adapter** frag
 
 Carrier-specific considerations:
 
-| Carrier  | Max Payload | Fragment Strategy                                        |
-| -------- | ----------- | -------------------------------------------------------- |
-| Telegram | 4096 bytes  | Document attachment for large fragments                  |
-| Discord  | 2000 bytes  | Multi-message with sequence markers                      |
-| Matrix   | 65536 bytes | Rarely fragmented; media upload for large payloads       |
-| IRC      | 512 bytes   | Multi-line with sequence markers                         |
-| Slack    | 40000 bytes | Multi-message with sequence markers                      |
-| Signal   | 65536 bytes | Text only, no fragmentation                              |
-| Nostr    | 65536 bytes | Text only, no fragmentation                              |
-| WhatsApp | 65536 bytes | Text only, no fragmentation                              |
-| LoRa     | 256 bytes   | Mandatory fragmentation, duty-cycle aware                |
-| BLE      | 244 bytes   | Multi-advertisement reassembly                           |
-| Webhook  | Unlimited   | No fragmentation needed                                  |
-| WebRTC   | 65536 bytes | DataChannel fragmentation                                |
-| QUIC     | Unlimited   | Stream-level framing, no fragmentation needed (see §8.7) |
+**A carrier's only framing input is its frame budget, in characters.** An adapter calls `frame_message` (§9.5) with the message and that budget, and receives the frames to transmit. It does not select a mode, and it does not size a chunk itself. Base64 is ASCII, so a character budget and a byte budget coincide, and one budget type serves every carrier regardless of which unit its platform documents its limit in.
+
+The budget is what the carrier accepts for one frame, after the carrier's own per-item overhead is subtracted — IRC's `PRIVMSG <channel> :` prefix and CRLF, a serial line terminator, a post's surrounding JSON. An adapter that ignores its own overhead will produce frames its carrier rejects.
+
+The four carriers whose budget sits below the fixed 382-character `DOT/1/` frame, and therefore fragment a bare envelope:
+
+| Carrier   | Frame budget | Frames for a bare envelope |
+| --------- | ------------ | -------------------------- |
+| Bluetooth | 244 chars    | 2                          |
+| LoRa      | 256 chars    | 2                          |
+| Twitter   | 280 chars    | 2                          |
+| Bluesky   | 300 chars    | 2                          |
+
+Every other carrier's budget exceeds 382 characters, so a bare envelope fits one frame and no fragmentation occurs. A carrier's budget is its adapter's declared ceiling; where that declaration and this RFC's former table disagreed, the divergence is tracked as an open mission rather than papered over here, because this RFC cannot verify a platform's published limit.
+
+**The former per-carrier "Fragment Strategy" column is withdrawn.** It described five mechanisms — sequence markers, multi-advertisement reassembly, document attachment, DataChannel fragmentation, duty-cycle awareness — of which the tree implemented one, and it implied each carrier had a bespoke strategy to discover. §9.5's single codec replaces all of them. A carrier that also offers a native upload may use `DOT/2/` (§9.4) as an optimization, but MUST fall back to the universal frames.
 
 #### 8.6 Payload Encoding
 
-Adapters encode DOT messages for platform transport using one of four modes. The `send_message(domain, envelope, payload)` method receives both the envelope (routing metadata) and the payload (actual data). Adapters use the payload to select the encoding mode and transmit both components.
+**What is framed.** A DOT message is `envelope_wire || payload`: the envelope's 282 canonical wire bytes followed by the mesh payload bytes, concatenated. `payload_hash` in the envelope commits to the payload, so a message that omits it carries a commitment no receiver can check. The concatenation is the unit that is framed, budgeted and reassembled.
+
+**Two frame forms, one codec, one entry point.**
 
 ```text
-DOT/1/{base64}       → Text mode (base64url-encoded envelope + payload)
-DOT/2/{msg_id}       → Native upload mode (platform message ID reference)
-DOT/F/{base64_frag}  → Fragment mode (base64-encoded fragment with header)
-RAW/{binary}         → Raw binary mode (envelope + payload as native bytes, see §8.7)
+DOT/1/{base64}       → the whole message in a single frame
+DOT/F/{base64_frag}  → one fragment of a message that did not fit one frame
+DOT/2/{msg_id}       → optional native upload reference (§9.4), with mandatory fallback
 ```
 
-**Mode selection** (deterministic: same payload + same capabilities → same mode):
+An adapter MUST obtain its frames from `frame_message` (§9.5) and MUST NOT construct a frame itself. It supplies the message bytes and **one number** — the carrier's frame budget in characters — and receives the frames to transmit. `frame_message` emits a single `DOT/1/` frame when the message fits the budget and `DOT/F/` fragments when it does not. The adapter does not choose between them and does not need to know which it received: a receiver accepts both.
 
-- If `capabilities.supports_raw_binary` → `RAW/{binary}` (raw binary mode — QUIC, WebRTC, NativeP2P, TCP)
-- If `payload.len() <= max_text_bytes` → `DOT/1/{base64}` (text mode)
-- If `payload.len() > max_text_bytes && capabilities.supports_upload` → `DOT/2/{msg_id}` (native mode)
-- If `payload.len() > max_text_bytes && !capabilities.supports_upload` → `DOT/F/{fragment}` (fragment mode)
+**Mode selection is withdrawn.** Until v2.0.0 this section specified a four-rung ladder keyed on `capabilities.supports_raw_binary`, `payload.len() <= max_text_bytes`, `capabilities.supports_upload` and `capabilities.supports_fragmentation`. It was wrong in three ways, and the tree's implementation of it is the evidence:
 
-**Determinism guarantee**: Transport mode does NOT affect envelope identity. `payload_hash` verification ensures reassembled bytes are identical regardless of transport mode.
+- **It measured the wrong quantity.** It compared the *mesh payload* length against a text ceiling, while the frame that must fit also carries a fixed 282-byte envelope. A 100-byte payload on a 512-byte carrier selected text mode, and the frame was 382 characters before the payload was even considered.
+- **It was implemented once and called by one adapter.** `dot::transport::select_mode` had exactly one non-test caller across twenty-five adapters; the other twenty-four each made their own encoding decision, which is why the tree grew five distinct receive-side payload conventions.
+- **Its capability predicates did not mean what it assumed.** `supports_fragmentation` was `true` in thirteen adapters of which five fragment; in the rest it meant "falls back to a file upload". A ladder keyed on it selected a mode the adapter could not perform.
 
-**Fallback**: If native upload fails, adapters MUST fall back to base64 text mode.
+A budget comparison cannot fail in any of those ways, which is why it replaces the ladder rather than extending it.
 
-For platforms with size limits (IRC: 512 bytes, LoRa: 256 bytes), envelopes MUST be fragmented (see Section 9).
+**`RAW/{binary}` is withdrawn.** No adapter ever emitted it, and `detect_mode` had no branch for it. Binary carriers — QUIC, WebRTC, TCP, UDP, webhook, gossipsub — carry the same message bytes under their own framing, which is a transport concern and not a DOT encoding mode. They are not ceiling-constrained, so they need no fragmentation; where one becomes constrained, §9.5's codec applies to it unchanged.
+
+**Determinism guarantee**: The frame form does NOT affect envelope identity. A message reassembled from fragments is byte-identical to the same message carried whole, and `payload_hash` verification is what makes that checkable.
+
+**Fallback**: If native upload fails, adapters MUST fall back to the universal frames.
 
 ### 9. Envelope Fragmentation
 
@@ -836,24 +841,30 @@ For platforms with payload size limits, envelopes MAY be fragmented.
 #### 9.1 Fragment Structure
 
 ```rust
-#[repr(C)]
 struct EnvelopeFragment {
-    /// Original envelope ID
-    envelope_id: [u8; 32],
+    /// First 16 bytes of the message's envelope_id; groups its fragments
+    set_id: [u8; 16],
     /// Fragment index (0-based)
     fragment_index: u16,
     /// Total fragment count
     fragment_total: u16,
-    /// BLAKE3-256 of complete envelope
-    envelope_hash: [u8; 32],
     /// Fragment payload bytes
     payload: Vec<u8>,
 }
 ```
 
+`#[repr(C)]` is deliberately absent. It does not fix the layout of a type containing a `Vec`, so it never specified a wire format; §9.5 does.
+
+**The header carries no hash of the message.** Until v2.0.0 it carried `envelope_hash`, a BLAKE3-256 over the complete envelope. That was redundant and expensive:
+
+- **Redundant.** A reassembled message is verified by `DeterministicEnvelope::verify`, which recomputes `envelope_id` from the envelope's own canonical fields and checks the Ed25519 signature over them. An unkeyed hash over the same bytes is a strictly weaker check of the same property. Every adapter routes `canonicalize` through `verify`, which is the condition that makes the removal safe.
+- **Expensive.** Thirty-two bytes of hash plus thirty-two of id made the header 68 bytes, which base64-encodes to 98 characters — 40% of a 244-character Bluetooth frame, and enough to force three frames where two suffice.
+
+**Why the set id is 16 bytes.** `envelope_id` is a BLAKE3-256 over canonical envelope fields, so it is not attacker-chosen, only attacker-grindable. A collision would merge two messages' fragments into one partial set, whose bytes then fail `from_wire_bytes` and `verify` — the scheme fails closed, but a *reachable* collision would turn that into a denial of service against an in-flight message. 128 bits puts a collision at roughly 2^128 evaluations, which is not reachable. An 8-byte id would have kept every carrier at the same frame count, so 16 bytes buys the margin at no cost and the smaller id was rejected.
+
 #### 9.2 Fragmentation Rules
 
-1. Fragments MUST be self-describing (include `envelope_id`, `fragment_index`, `fragment_total`)
+1. Fragments MUST be self-describing (include `set_id`, `fragment_index`, `fragment_total`)
 2. Fragment payloads MUST NOT exceed platform maximum minus fragment header size
 3. Reassembly MUST wait for all fragments within a configurable timeout (default: 30s, min: 5s, max: 300s)
 4. Partial reassembly MUST be discarded on timeout
@@ -878,14 +889,13 @@ For platforms supporting native file upload (Telegram, Discord, Matrix), envelop
 A fragment's canonical serialization is §9.1's field order, with both `u16` fields big-endian:
 
 ```text
-envelope_id      32 bytes
+set_id           16 bytes
 fragment_index   u16, big-endian
 fragment_total   u16, big-endian
-envelope_hash    32 bytes
 payload          remaining bytes
 ```
 
-The header is therefore a fixed **68 bytes**, followed by the payload. The frame form is §8.6's `DOT/F/{base64_frag}`, where `{base64_frag}` is the **URL-safe, unpadded** base64 of the serialization above — the same engine `DOT/1/` uses.
+The header is therefore a fixed **20 bytes**, followed by the payload. The frame form is §8.6's `DOT/F/{base64_frag}`, where `{base64_frag}` is the **URL-safe, unpadded** base64 of the serialization above — the same engine `DOT/1/` uses.
 
 **The frame budget is measured in encoded frame characters.** Base64 is ASCII, so one character is one byte, and a single budget type serves both the carriers whose ceiling is stated in bytes and those whose ceiling is stated in characters.
 
@@ -895,15 +905,15 @@ Sizing a fragment payload from a budget of `c` characters **available after the 
 n_max = 3 * floor(c / 4)
 ```
 
-and the payload is `n_max - 68`. The tempting `floor(3 * c / 4)` is **wrong and overshoots**: unpadded base64 maps `n` bytes to `4 * ceil(n / 3)` characters, so at `c = 6` it yields `n = 4`, which encodes to 8 characters — two over the budget. `3 * floor(c / 4)` yields `n = 3`, which encodes to 4.
+and the payload is `n_max - 20`. The tempting `floor(3 * c / 4)` is **wrong and overshoots**: unpadded base64 maps `n` bytes to `4 * ceil(n / 3)` characters, so at `c = 6` it yields `n = 4`, which encodes to 8 characters — two over the budget. `3 * floor(c / 4)` yields `n = 3`, which encodes to 4.
 
-A budget too small to hold the prefix, the 68-byte header and one payload byte MUST be refused rather than clamped.
+A budget too small to hold the prefix, the 20-byte header and one payload byte MUST be refused rather than clamped. That minimum is **34 characters**: the 6-character prefix plus `4 * ceil(21 / 3) = 28`.
 
-**On a public platform, fragments MUST be posted as ordinary independent posts.** An adapter MUST NOT reply-chain them, MUST NOT rely on the platform's thread or ordering structure to convey `fragment_index`, and MUST NOT require a receiver to consult platform metadata to reassemble. §9.1's self-describing requirement is what makes this possible: each fragment carries its own `envelope_id`, `fragment_index`, `fragment_total` and `envelope_hash`, so a receiver reassembles from the posts alone and needs nothing from the platform's own sequencing.
+**On a public platform, fragments MUST be posted as ordinary independent posts.** An adapter MUST NOT reply-chain them, MUST NOT rely on the platform's thread or ordering structure to convey `fragment_index`, and MUST NOT require a receiver to consult platform metadata to reassemble. §9.1's self-describing requirement is what makes this possible: each fragment carries its own `set_id`, `fragment_index` and `fragment_total`, so a receiver reassembles from the posts alone and needs nothing from the platform's own sequencing.
 
-The consequence is deliberate. A carrier whose ceiling is below the fixed frame length turns one DOT envelope into several posts that are individually meaningless to a human reader, and only a DOT-aware receiver reassembles them. That is the trade this section chooses: no social semantics are invented, and reassembly does not become hostage to a platform that may reorder, delete or truncate posts.
+The consequence is deliberate. A carrier whose ceiling is below the fixed frame length turns one DOT message into several posts that are individually meaningless to a human reader, and only a DOT-aware receiver reassembles them. That is the trade this section chooses: no social semantics are invented, and reassembly does not become hostage to a platform that may reorder, delete or truncate posts.
 
-An adapter MUST emit a reassembled envelope as a `DOT/1/` frame, so that `canonicalize` verifies it through the path that already exists rather than a second one.
+An adapter MUST emit a reassembled message as a `DOT/1/` frame, so that `canonicalize` verifies it through the path that already exists rather than a second one.
 
 #### 8.7 QUIC Transport Profile
 
@@ -1654,6 +1664,8 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.13.0  | 2026-12-09 | **R-Frag-6 and §9.5 — §8.5 assigned fragmentation to a gateway that cannot perform it, and §9.1 fixed no wire layout.** §8.5 said "the gateway fragments it per Section 9", but `PlatformAdapter` has no fragment ingress: its only carrier method takes a complete `DeterministicEnvelope`, every envelope is a fixed 282 bytes, and `from_wire_bytes` rejects any other length — so a gateway calling `send_message` repeatedly would produce duplicate delivery rather than fragmentation. **Ruled: fragmentation is adapter-internal, performed through a shared fragment frame codec rather than invented per adapter**, the same relationship most adapters have with UDP or TCP. §8.5's sentence now names the adapter. Separately, **§9.5 is added and is new normative content**: §9.1 specifies a Rust `struct`, which is not a wire format — `#[repr(C)]` does not fix the layout of a type containing a `Vec`, so two implementations reading §9.1 alone could serialize the same fragment incompatibly. §9.5 fixes §9.1's field order with big-endian `u16`s, giving a 68-byte header, renders it as §8.6's `DOT/F/{base64_frag}` in URL-safe unpadded base64, states that the frame budget is measured in encoded frame characters, and specifies the sizing rule `n_max = 3 * floor(c / 4)` — noting that the tempting `floor(3 * c / 4)` overshoots, since unpadded base64 maps `n` bytes to `4 * ceil(n / 3)` characters and at `c = 6` it yields 4 bytes encoding to 8. The carriers this unblocks are the four whose ceilings sit below a fixed length: Bluetooth 244 bytes and LoRa 256 against a 282-byte envelope, Twitter 280 characters and Bluesky 300 against a 382-character `DOT/1/` frame. **No envelope field, byte count, size, platform identifier or protocol version changed**, and §9.1's structure, self-describing requirement, ordering and timeout are unchanged. |
 
 | 1.13.1  | 2026-12-09 | **§9.5 — fragments MUST be posted as ordinary independent posts on a public platform.** §9.5's wire layout and frame budget were specified in v1.13.0; this adds the transport semantics a second implementer would otherwise have to guess. An adapter MUST NOT reply-chain fragments, MUST NOT rely on the platform's thread or ordering structure to convey `fragment_index`, and MUST NOT require a receiver to consult platform metadata to reassemble — §9.1's self-describing requirement is what makes that possible, since each fragment carries its own `envelope_id`, `fragment_index`, `fragment_total` and `envelope_hash`. The consequence is deliberate and stated: a carrier whose ceiling is below the fixed frame length turns one DOT envelope into several posts that are individually meaningless to a human reader, and only a DOT-aware receiver reassembles them. That is the trade chosen — no social semantics are invented, and reassembly does not become hostage to a platform that may reorder, delete or truncate posts. An adapter MUST also emit a reassembled envelope as a `DOT/1/` frame, so `canonicalize` verifies it through the path that already exists rather than a second one. **No envelope field, byte count, size, platform identifier, wire format or protocol version changed**; §9.5's layout and sizing rule are unchanged. |
+
+| 2.0.0   | 2026-12-09 | **Universal framing — the fragment header shrinks from 68 to 20 bytes, and §8.6's mode ladder is withdrawn.** **The wire format changes, so this is a major version.** Three defects in the old design forced it. **First, the header was redundant.** It carried `envelope_hash`, a BLAKE3-256 over the complete envelope, alongside a 32-byte `envelope_id`. A reassembled message is verified by `DeterministicEnvelope::verify`, which recomputes `envelope_id` from the envelope's own canonical fields and checks the Ed25519 signature over them; an unkeyed hash over the same bytes is a strictly weaker check of the same property. Every one of the twenty-five adapters routes `canonicalize` through `verify`, which is the condition that makes the removal safe. **Second, the header was expensive.** 68 bytes base64-encodes to 98 characters — 40% of a 244-character Bluetooth frame — which forced three frames where two suffice. **Third, §8.6's ladder measured the wrong quantity and was barely used.** It compared the *mesh payload* length against a text ceiling while the frame must also carry a fixed 282-byte envelope; `dot::transport::select_mode` had exactly one non-test caller across twenty-five adapters, and its capability predicates did not mean what it assumed — `supports_fragmentation` was `true` in thirteen adapters of which five fragment, and in the rest it meant "falls back to a file upload". **§9.1 now carries `set_id: [u8; 16]` — the first 16 bytes of `envelope_id` — plus the two `u16` fields, and no hash.** 128 bits puts a set-id collision at roughly 2^128 BLAKE3 evaluations; that bound matters because a collision would merge two messages' fragments into bytes that then fail verification, so a *reachable* collision would be a denial of service against an in-flight message rather than a mere correctness bug. An 8-byte id would have kept every carrier at the same frame count, so 16 bytes buys the margin at no cost. **§9.5's layout, header size and minimum budget change accordingly: 20 bytes, and a 34-character minimum frame budget.** **§8.6's mode ladder is withdrawn and replaced by one entry point.** An adapter MUST obtain frames from `frame_message` and MUST NOT construct a frame itself; it supplies the message bytes and one number, the carrier's frame budget in characters, and receives `DOT/1/` when the message fits one frame and `DOT/F/` fragments when it does not. A budget comparison cannot fail the way a capability ladder can. **`RAW/{binary}` is withdrawn**: no adapter ever emitted it and `detect_mode` had no branch for it. Binary carriers carry the same message bytes under their own framing, which is a transport concern and not a DOT encoding mode. **§8.5's per-carrier "Fragment Strategy" column is withdrawn** — it described five mechanisms of which the tree implemented one, and implied bespoke per-carrier strategies to discover. **What is framed is now stated**: a DOT message is `envelope_wire || payload`, so `payload_hash` is a commitment a receiver can actually check. Measured effect on a bare 282-byte envelope: Bluetooth, LoRa and Twitter each drop from 3 frames to 2; Bluesky stays at 2 and IRC at 1. **The envelope's own fields, byte count, signature and `envelope_id` derivation are unchanged**, as are §9.2's ordering and timeout rules. |
 
 ## Related RFCs
 

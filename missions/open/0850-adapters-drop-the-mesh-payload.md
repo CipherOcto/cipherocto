@@ -50,7 +50,18 @@ yield an inbound frame at all.
 
 Seven more never receive at all — `bluesky :239-246`, `lark :220-225`,
 `qq :207-212`, `wechat :213-218`, `dingtalk :204-211`, `twitter :197-203`,
-`reddit :252-258` all return `Ok(vec![])`.
+`reddit :252-258` all return `Ok(vec![])`. **These are not all the same thing,
+and three of them are not gaps:**
+
+- `bluesky :243-244`, `twitter :201`, `reddit :256-257` each carry an explicit
+  `// TODO: Implement polling of <named API>` and, for bluesky, "For now, return
+  empty (outbound-only)". They are declared outbound-only stubs with a named
+  follow-up.
+- `dingtalk :208-210` is **not** a gap: "DingTalk pushes messages via webhook
+  callback. This is handled by the gateway's HTTP server." Its inbound path
+  arrives outside `receive_messages`.
+- `wechat :217`, `qq :211`, `lark :224` return `Ok(vec![])` with **no comment at
+  all**. Those three are the unexplained ones.
 
 **Only two of the 23 explain themselves.** `telegram :281-283` and
 `telegram-mtproto :793-795` both say the adapter forwards the envelope and
@@ -146,6 +157,9 @@ so an implementer could tick it by doing nothing.
   hashes the real payload, so a partial fix fails closed and silently.
 - **Do not treat the seven `Ok(vec![])` adapters as already correct.** They do
   not receive at all, which is a separate gap from dropping the payload on send.
+  Three of them declare the limitation and one is genuinely handled elsewhere,
+  but `wechat`, `qq` and `lark` do neither — an unexplained empty return is the
+  same shape as the bare `_payload` bindings this mission exists to remove.
 
 ## Sub-missions
 

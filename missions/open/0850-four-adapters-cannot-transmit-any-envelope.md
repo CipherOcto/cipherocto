@@ -178,6 +178,28 @@ This reframes the rest of the mission:
 mechanism, abandoned one wiring step short of working, behind a size gate that
 rejects the frame before it could be reached.
 
+### Both numbers are already stated together, in RFC-0858
+
+RFC-0858 §2.7.7 states BLE's ceiling and the envelope's fixed length **in the
+same paragraph**, and does not draw the conclusion:
+
+> The operative outcome is unchanged and is stated in the same terms as before:
+> BLE's ceiling is **244 bytes**, which is below the 1686-byte threshold at the
+> minimum permitted route, so **BLE is excluded from every onion route**. The
+> DOT envelope itself occupies a fixed **282 bytes** of that budget (the
+> serialized RFC-0850 `DeterministicEnvelope` without its payload).
+
+244 and 282, adjacent, and 244 is smaller. RFC-0858 does not notice because it
+is reasoning about onion routes, where BLE is excluded anyway and so never
+binds. The exclusion hides the problem: BLE is excluded from onion routes for
+being too small, and independently cannot carry a bare envelope for the same
+reason. Exclusion from onion routing is not a reason to leave the carrier
+unable to transmit a single frame.
+
+That same paragraph also gives the reason the ceiling correction was invisible
+in review — the two numbers were read separately, in two documents, by two
+readers, neither of whom was asking whether the carrier works at all.
+
 ### Why this stayed invisible
 
 Neither defect had a test that could see it.

@@ -171,7 +171,25 @@ owned by
       UTF-8 minimum for the character counts they state, so they cannot be
       ceilings; if they are measured averages, they do not belong in a column
       headed **Max Payload**.
-- [ ] RFC-0858 §2.7.7, which cites the same figures, is corrected in step.
+- [ ] **RFC-0858 §2.7.7 is corrected in step, and it needs more than a figure
+      update.** It does not merely cite the same numbers — it **promotes the
+      impossible parenthetical estimates to byte ceilings**. §2.7.7 states
+      "The platform table states three further ceilings in **bytes** —
+      **Twitter (~206 bytes)**, **Bluesky (~221 bytes)** and **UDP (65535
+      bytes)** — and the rest in **characters**", and it then excludes Twitter
+      and Bluesky from onion routes on that byte basis. But RFC-0850's platform
+      table states them as **"280 chars (~206B)"** and **"300 graphemes
+      (~221B)"**. So the two RFCs classify the same two carriers differently:
+      RFC-0850 in characters, RFC-0858 in bytes, with RFC-0858 deriving its
+      byte figure from the estimate this mission shows is below the UTF-8
+      minimum. Correcting RFC-0850 alone leaves RFC-0858 building an exclusion
+      rule on the number being withdrawn.
+- [ ] RFC-0858 §2.7.7's five-carrier exclusion list is re-derived once the
+      units are settled. It currently reads "**Twitter** (~206 bytes),
+      **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512) are
+      all below the 1686-byte threshold at `H = 2`". Two of those five are
+      byte figures taken from character limits, and IRC's 512 is the line limit
+      rather than the 480-byte payload ceiling the adapter computes.
 
 ## Must Not Happen
 

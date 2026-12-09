@@ -76,6 +76,50 @@ column means "payload ceiling" for Telegram and Discord and "line limit" for
 IRC. **A reader sizing a payload from §8.5 alone would overshoot IRC by 32
 bytes.**
 
+### Seven adapters return character counts from a field named `max_payload_bytes`
+
+This is the sharper half of the finding, and it is a **unit conflation in a
+substrate field**, not a wrong number.
+
+`CapabilityReport.max_payload_bytes` is a `usize` named **bytes**. For seven
+adapters it holds the RFC's **character** count instead:
+
+| Adapter | Declares | RFC platform-table wording |
+| --- | --- | --- |
+| `bluesky` | `300` | 300 **graphemes** (~221B) |
+| `twitter` | `280` | 280 **chars** (~206B) |
+| `reddit` | `10_000` | 10000 **chars** |
+| `wechat` | `2048` | 2048 **chars** |
+| `dingtalk` | `20_000` | 20000 **chars** |
+| `lark` | `30_000` | 30000 **chars** |
+| `qq` | `2000` | 2000 **chars** |
+
+The other eighteen declare byte counts. So **one field means two different
+things depending on which adapter filled it in**, and nothing in the type says
+which.
+
+The consequence is concrete. `select_mode_with_max_text` reports
+`PayloadTooLargeError { payload_len, max_payload: capabilities.max_payload_bytes }`
+— so a Twitter refusal says "max 280" when the byte ceiling is not 280 and the
+character ceiling is. Any caller comparing a byte-length payload against
+`max_payload_bytes` is comparing bytes to characters: a 280-byte ASCII payload
+is 280 chars and sits exactly at Twitter's limit, while a 280-byte UTF-8 payload
+may be ~93 characters and fit with room to spare. **The comparison is wrong in
+both directions.**
+
+### The RFC's own byte estimates are below the UTF-8 minimum
+
+The platform table gives Bluesky "300 graphemes (~221B)" and Twitter
+"280 chars (~206B)". **A UTF-8 string cannot have fewer bytes than
+characters** — every character is at least one byte — so 300 graphemes require at
+least 300 bytes and 280 chars require at least 280 bytes. Both parenthetical
+estimates are impossible.
+
+They are most likely **measured averages** of real posts rather than ceilings,
+which would explain the values and would also mean the column is mislabelled: it
+is headed **Max Payload**, and an average is not a maximum. RFC-0858 §2.7.7
+cites the same figures, so the error propagates.
+
 ### Twelve adapters have no §8.5 row at all
 
 §8.5 lists thirteen carriers. Twelve more adapters declare a ceiling with no
@@ -117,6 +161,17 @@ owned by
       contradiction, or IRC's row is corrected to 480.
 - [ ] The twelve adapters with no §8.5 row are either given one or explicitly
       declared out of §8.5's scope.
+- [ ] **The unit is resolved.** `CapabilityReport.max_payload_bytes` either
+      holds bytes for all twenty-five adapters, or a second field carries the
+      character ceiling. Seven adapters currently return a character count from
+      a field named bytes, and `PayloadTooLargeError` reports it as a byte
+      ceiling.
+- [ ] The platform table's Bluesky and Twitter byte estimates are corrected or
+      removed. "300 graphemes (~221B)" and "280 chars (~206B)" are below the
+      UTF-8 minimum for the character counts they state, so they cannot be
+      ceilings; if they are measured averages, they do not belong in a column
+      headed **Max Payload**.
+- [ ] RFC-0858 §2.7.7, which cites the same figures, is corrected in step.
 
 ## Must Not Happen
 
@@ -128,8 +183,13 @@ owned by
   An absent row is a gap in the document, not permission for the adapter to
   choose.
 - **Do not fold this into the fragmentation-overclaim mission.** This is about
-  **ceilings**; that one is about **capability flags**. They are separately
-  claimable and separately reviewable.
+  **ceilings and units**; that one is about **capability flags**. They are
+  separately claimable and separately reviewable.
+- **Do not "fix" the seven character-count adapters by multiplying by a
+  bytes-per-character factor.** A character count is a carrier limit and a byte
+  count is a payload limit; they are different quantities, and a fixed factor is
+  wrong for every encoding. Decide which the field means, then make all
+  twenty-five say the same thing.
 
 ## Claimant
 

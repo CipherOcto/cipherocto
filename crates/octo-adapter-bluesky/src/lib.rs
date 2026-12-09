@@ -433,6 +433,33 @@ pub unsafe extern "C" fn destroy_adapter(adapter: *mut ()) {
 mod tests {
     use super::*;
 
+    /// Characterization, not a specification: Bluesky's 300-grapheme limit is
+    /// a real platform limit, but the fixed `DOT/1/` wire frame is 382
+    /// characters, so `send_message` posts a frame the platform refuses. There
+    /// is no size guard on the send path to notice.
+    ///
+    /// The declared ceiling is correct — the adapter's own wire form is what
+    /// overshoots, by 82 characters on every call. Raising the declared
+    /// ceiling would be the wrong repair. Pinned here so the gap stays visible
+    /// and so a fix has to update this deliberately.
+    #[test]
+    fn the_wire_frame_exceeds_the_declared_character_ceiling() {
+        let wire = DeterministicEnvelope::default().to_wire_bytes();
+        assert_eq!(wire.len(), 282, "the DOT envelope wire length is fixed");
+
+        let frame = BlueskyAdapter::encode_envelope(&wire);
+        // 282 = 3 x 94, so base64 is exactly 376 chars with no padding.
+        assert_eq!(frame.len(), 382, "the DOT/1/ frame is a fixed 382 chars");
+
+        assert!(
+            frame.chars().count() > BlueskyAdapter::max_payload_bytes(),
+            "the frame is {} chars but Bluesky declares {}, so every send \
+             exceeds the platform limit",
+            frame.chars().count(),
+            BlueskyAdapter::max_payload_bytes()
+        );
+    }
+
     #[test]
     fn test_domain_hash_deterministic() {
         let h1 = BlueskyAdapter::domain_hash("did:plc:abc123");

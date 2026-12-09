@@ -8,11 +8,10 @@
 > no way to express it**, and a reader of the broad flag cannot tell an
 > adapter that fragments from an adapter that rides a transport that does.
 >
-> **This overlaps `0850-implement-supports-native-fragmentation.md`.** That
-> mission owns the same field. This one exists because the specification it
-> implements has since drifted: the RFC's own field enumeration is now stale,
-> and two of the three mechanisms R-Frag-4 names are quoted from a column
-> RFC-0850 v2.0.0 withdrew. Read §Relationship before claiming either.
+> **This mission absorbed `0850-implement-supports-native-fragmentation.md` on
+> 2026-12-09, and that file was deleted.** The older mission owned the same
+> field. Its surviving content is folded in below, and what was dropped as stale
+> is recorded in §Merged record rather than silently lost.
 
 ## Status
 
@@ -183,6 +182,14 @@ withdrawn column.
       set the field inside `capabilities()`.
 - [ ] The stale citations in `bluetooth :298-303` and `lora :399-404` to
       §8.5's strategy column are corrected, in the same change.
+- [ ] `supports_fragmentation`'s **own doc comment** states its broad meaning —
+      the adapter can deliver a payload larger than `max_payload_bytes` **by any
+      mechanism** — so the two flags cannot be read as synonyms by a reader who
+      never opens the RFC.
+- [ ] The `select_mode` doc comment, and any mode-selection prose that still
+      names `supports_upload`, is corrected to name `media_capabilities`.
+      R-Frag-1 records that `supports_upload` does not exist, so prose naming it
+      is describing a field the substrate does not have.
 
 ## Must Not Happen
 
@@ -216,25 +223,48 @@ withdrawn column.
 
 ## Notes
 
-### Relationship to `0850-implement-supports-native-fragmentation`
+### Merged record — `0850-implement-supports-native-fragmentation.md`
 
-That mission is open and owns the same field, with the same acceptance
-criteria in substance: add the field, set it deliberately everywhere, keep
-QUIC `false`, gate it. **Claim one, not both** — they are not separately
-reviewable, and the second claim would duplicate the diff.
+That mission was open, unclaimed, and owned the same field. It was **deleted on
+2026-12-09** and its content folded here, because two missions claiming one
+field are not separately reviewable and a second claim would duplicate the diff.
+Only the survivor referenced it, so no cross-reference was broken.
 
-This mission adds three things that mission does not carry, all of which
-arose from RFC-0850 changing after it was filed:
+**Carried over, because it is still true and this mission did not carry it:**
 
-1. R-Frag-1's field enumeration is **stale** — the struct has ten fields and
-   the RFC names nine.
-2. R-Frag-3's and R-Frag-4's **evidence is withdrawn** — they quote §8.5's
-   Fragment Strategy column, which v2.0.0 removed.
-3. `bluetooth` and `lora` carry **code comments citing that withdrawn
-   column**, so the withdrawal's blast radius reached the tree and stopped
-   there.
+1. **Every construction site changes.** `CapabilityReport` derives `Default`,
+   but adapters build it with **struct literals**. Adding a field therefore
+   breaks every construction site that does not use `..Default::default()`, and
+   that is the real work of this mission — it is why the RFC specified the field
+   rather than adding it alongside.
+2. **The broad flag's doc comment must state its broad meaning**, and the
+   mode-selection prose that names the non-existent `supports_upload` must name
+   `media_capabilities`. Both are now acceptance criteria above.
+3. **The naming collisions must not be "fixed" here.** `supports_receive_fragments`
+   is documented as receiving DOT/2 media references and `max_fragment_size` as
+   the largest payload the adapter will upload as a single fragment; both say
+   "fragment" and mean native upload. §R-Frag-5 records them as naming
+   collisions and states this RFC does not rename a substrate field from a
+   document. That prohibition is in §Must Not Happen above.
 
-If the two are merged, the merged mission should keep those three criteria.
+**Dropped, because it was stale at HEAD:**
+
+1. **"RFC-0850 v1.12.0 specifies the field."** The RFC is v2.1.0, and v2.1.0 is
+   what added `max_payload_unit` — the field R-Frag-1's enumeration omits.
+2. **"`CapabilityReport` (`mod.rs:38-73`) has no such field."** The struct now
+   spans `mod.rs:77-122` and has ten fields; the line range and the count were
+   both stale.
+3. **"QUIC … yields the payload as a standalone `RawPlatformMessage`."** That
+   was true before commit `19b578ace`; QUIC now consumes the length-prefixed
+   payload to keep the stream aligned and **drops** the frame. This mission's
+   QUIC criterion states the current behaviour.
+4. **"Twelve adapters declare `supports_fragmentation: true` while implementing
+   none of the three mechanisms."** Five adapters were corrected to `false` in
+   commit `7ce863063`, and the broad flag's overclaim is now gated by
+   `m0850_every_adapter_declaring_fragmentation_implements_rfc_0850_section_9`
+   with a baseline holding one offender (`bluetooth`). The broad flag is owned by
+   `0850-thirteen-adapters-advertise-fragmentation-they-do-not-implement`, not
+   by this mission.
 
 ### Relationship to `0850-thirteen-adapters-advertise-fragmentation-they-do-not-implement`
 

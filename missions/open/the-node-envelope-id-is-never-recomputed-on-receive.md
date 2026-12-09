@@ -22,6 +22,53 @@ authentication chain signature to envelope_id to nonce to request.envelope_id
 "holds". The derivation links exist; no receiver enforces them. See
 `docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`.
 
+## Correction — what has landed since this was filed (2026-12-09, `e3c7a3ab6`)
+
+**The finding below describes the tree as it was.** Most of it no longer holds,
+and a reader who takes §The finding as current will conclude the opposite of the
+truth. Measured at HEAD:
+
+| Claim in §The finding                                                              | Status at HEAD                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "`ReferenceDispatcher::admit` never checks"                                        | **False.** `crates/octo-protocol/src/dispatch.rs` now runs **Check 1b** — it recomputes `compute_envelope_id` and refuses a mismatch with `ProtocolError::EnvelopeIdMismatch { claimed, computed }` (`crates/octo-protocol/src/error.rs`). |
+| "A captured signed envelope can be re-addressed"                                   | **False.** A `to_node_id` mutation is refused (`crates/octo-protocol/tests/tv_0875_admission_check_set.rs`, the re-addressed case).                                                                                                        |
+| "…or re-kinded"                                                                    | **False.** A `payload_kind` mutation is refused (same file, the re-kinded case).                                                                                                                                                           |
+| "…and the signature still verifies"                                                | **False.** An `expires_at_unix_ms` rewrite is refused (same file), and so is a mutated payload.                                                                                                                                            |
+| "`evict_expired` calls `retain(\|_\| true)`, a no-op"                              | **False.** The set is bounded at `MAX_SEEN_ENVELOPE_IDS` with oldest-first eviction in `record_envelope_id`, and the no-op predicate is gone.                                                                                              |
+| "an authorization vector with no `Authorization::Signature` replays without limit" | **Still true, and now delegated by design** — see AC5 below.                                                                                                                                                                               |
+
+**RFC-0875 v1.5 (2026-12-07) is the amendment that landed this.** Its
+version-history row records Check 1b, the bounded seen-id set, and the new error
+variant, and states plainly that this "is what makes RFC-0872's
+transitive-coverage claim true".
+
+**The residual RFC-0875 states rather than hides:** an evicted id is no longer
+refused, so an envelope whose id was evicted can be replayed — the same shape as
+RFC-0858's item 13. Bounding the set met AC6; it did not make replay impossible.
+
+**What is still open** is AC5, AC7 and AC8, and each is now sharper than as
+written:
+
+- **AC5 is superseded, not met.** The check set is **signature-only by design**:
+  `dispatch.rs` states that a `Capability`, a `Proof` or a `ThresholdSignature`
+  authorization is **not** verified by it, and that the consuming handler must
+  verify that authorization itself (RFC-0957 / RFC-0958). So the obligation
+  **moved to the handlers**; it did not close. Whether every handler discharges
+  it is **not verified here**, and a handler that does not is an unauthenticated
+  path of exactly the kind this mission was filed for.
+- **AC7 is open, and its second half is false.** RFC-0872's sentence still
+  stands in `rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md`;
+  RFC-0875 scopes it to "every path that runs this check set, and explicitly does
+  **not** hold on a receive path that never calls `admit`". The sibling mission
+  `the-quota-router-receive-path-authenticates-nothing` records that the
+  `QuotaRouterHandler` receive path never calls `admit` — so the claim is scoped
+  to a set that excludes a live receive path.
+- **AC8 is open.** No gate in
+  `crates/octo-cli/tests/security_regressions.rs` fails when a receive path
+  consumes `envelope_id` without recomputing it; the file's `envelope_id`
+  references belong to the M-15 adapter-canonicalize gate, which is a different
+  property.
+
 ## The finding
 
 `compute_envelope_id` in `crates/octo-protocol/src/signing.rs` hashes the
@@ -90,21 +137,46 @@ quota-router's case guessable, request id.
 
 ## Acceptance criteria
 
-- [ ] AC1 — `admit` refuses an envelope whose `envelope_id` does not equal
+- [x] AC1 — `admit` refuses an envelope whose `envelope_id` does not equal
       `compute_envelope_id(&envelope)`, with a test per mutated field.
-- [ ] AC2 — a captured signed envelope whose `to_node_id` is changed is refused.
-- [ ] AC3 — a captured signed envelope whose `payload_kind` is changed is
-      refused.
-- [ ] AC4 — a captured signed envelope whose `expires_at_unix_ms` is changed is
-      refused.
+      **Met** by Check 1b in `crates/octo-protocol/src/dispatch.rs`, which runs
+      before the replay reservation and before the authorization vector is
+      trusted. **Caveat:** the per-field tests I verified cover `payload`,
+      `to_node_id`, `payload_kind` and `expires_at_unix_ms`; a `nonce` or
+      `version_tag` mutation is refused by the same check, but I found no
+      dedicated test for either, so "a test per mutated field" is met for four
+      of the six fields the finding names.
+- [x] AC2 — a captured signed envelope whose `to_node_id` is changed is refused.
+      **Met** — `crates/octo-protocol/tests/tv_0875_admission_check_set.rs`, the
+      re-addressed case.
+- [x] AC3 — a captured signed envelope whose `payload_kind` is changed is
+      refused. **Met** — same file, the re-kinded case.
+- [x] AC4 — a captured signed envelope whose `expires_at_unix_ms` is changed is
+      refused. **Met** — same file, the rewritten-expiry case.
 - [ ] AC5 — an authorization vector containing no `Authorization::Signature` is
       refused, closing the capability-only and proof-only hole.
-- [ ] AC6 — `ValidationCache::seen_envelope_ids` is bounded, with a test that
-      proves the bound holds.
+      **Superseded by RFC-0875 v1.5, and not met.** The check set is
+      signature-only by design and states that a `Capability`, a `Proof` or a
+      `ThresholdSignature` is not verified by it; the consuming handler must
+      verify that authorization itself (RFC-0957 / RFC-0958). The hole moved
+      rather than closed, and whether every handler discharges the moved
+      obligation is unverified. A claimant should re-scope this AC against the
+      handlers rather than against `admit`.
+- [x] AC6 — `ValidationCache::seen_envelope_ids` is bounded, with a test that
+      proves the bound holds. **Met** — bounded at `MAX_SEEN_ENVELOPE_IDS` with
+      oldest-first eviction in `record_envelope_id`. RFC-0875 states the
+      residual: an evicted id is no longer refused, so it can be replayed.
 - [ ] AC7 — RFC-0872's transitive-coverage claim is corrected, or a gate proves
       the recomputation happens on every receive path.
+      **Open, and its second half is false.** RFC-0872's sentence still stands;
+      RFC-0875 scopes it to paths that run the check set and says explicitly
+      that it does not hold on a path that never calls `admit` — and
+      `the-quota-router-receive-path-authenticates-nothing` records a live
+      receive path that never does.
 - [ ] AC8 — a gate exists that fails if a new receive path consumes
       `envelope_id` without recomputing it, mutation-checked.
+      **Open.** No such gate exists in
+      `crates/octo-cli/tests/security_regressions.rs`.
 
 ## Out of scope
 

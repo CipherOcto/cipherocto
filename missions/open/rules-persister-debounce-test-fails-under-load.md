@@ -53,3 +53,28 @@ long it waited. The daemon socket tests moved to a shared deadline helper
 with a 15 second bound in `crates/octo-whatsapp/tests/common/mod.rs`; this
 test lives in `src/`, so it cannot use that helper and needs its own
 constant.
+
+### What has landed (2026-12-09)
+
+The wait is now a named constant at 15 seconds, matching the bound the
+daemon socket tests already use, and the failure message states how long it
+waited. This test lives in `src/`, so it carries its own constant rather
+than using `crates/octo-whatsapp/tests/common/mod.rs`.
+
+This raises a wait rather than adding a gate, so there is no gate here to
+mutation-check. A genuinely stuck persister still fails, later, and now says
+what it waited for. The mission's status is unchanged.
+
+### A sibling flake in the same crate, still open
+
+The socket-readiness bound this mission was observed against did not hold on
+every runner. On `f07d6cb1c` the `CI` job failed
+`it_health_phase5::health_get_uptime_is_a_finite_number` with `timed out
+dialing`, and the job passed on re-run of the identical commit with no code
+change. `dial` already retries to the 15 second `SOCKET_READY_TIMEOUT`, and
+the test ran 15.14 seconds, so the daemon was not listening within the bound
+under a runner booting roughly fifty daemon-booting test binaries at once.
+
+That is a different defect from this one and is not covered by this mission.
+It is recorded here because both are load flakes in the same crate and the
+next reader will otherwise assume the 15 second bound settled the class.

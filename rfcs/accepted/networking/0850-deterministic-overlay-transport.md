@@ -1,9 +1,9 @@
 ---
 title: "RFC-0850: Deterministic Overlay Transport (DOT)"
 status: Accepted
-version: 1.11.0
+version: 1.12.0
 created: 2026-05-25
-updated: 2026-12-07
+updated: 2026-12-08
 authors:
   - CipherOcto Core Team
 related:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (v1.11.0)
+Accepted (v1.12.0)
 
 ## Authors
 
@@ -1613,6 +1613,8 @@ Logical timestamps provide deterministic ordering independent of physical time.
 | 1.10.0  | 2026-12-07 | **R-Epoch-8 — a height-derived epoch MUST be longer than the chain's declared reorg depth, and a reorg is stated as an availability event.** RFC-0858 §2.1 defines the epoch as "a monotonically increasing u64", and a reorg of the declared depth that crosses an epoch boundary makes a height-derived epoch not one. This is the single configuration in which a height-derived source can be built into a state RFC-0858 forbids, so it is **refused at construction** rather than discovered when the chain reorganises. The availability cost is stated rather than left for an incident: the registry's fence keeps a high-water mark per `(clock, scope)`, so once an epoch has been read at `e`, every read below `e` is refused **until the chain advances back to `e`**, and a node that has read epoch 10 and sees a reorg to epoch 9 cannot construct routes for as long as the chain sits below 10. That is deliberate, because accepting the regressed epoch would contradict "monotonically increasing". `reset_fence` MUST NOT be used to paper over a reorg — it discards the fence, so a caller using it accepts an epoch the chain has rolled back — and its purpose remains a deliberate epoch-series reset. **A reorg deeper than the declared depth is outside this rule** and reaches the fence, so the declared depth is a claim the deployment stands behind, exactly as the declared block time is in R-Epoch-6, and neither is a measurement this RFC can verify. R-Epoch-2 and R-Epoch-4 are unchanged. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                                                                                                      |
 | 1.11.0  | 2026-12-07 | **R-Epoch-9 — epoch 0 is reserved, so the series starts at 1, and R-Epoch-3's premise is corrected.** Two Layer B types make epoch zero unrepresentable, and one of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch because "the advertisement rule is that an advertisement is admissible only when the writer is real, which the substrate expresses as `epoch != 0`", and `nullifier_checked` refuses it because an uninitialised epoch would otherwise produce a value indistinguishable from a real one. **A source that reported `0` at genesis would hand its consumer a value the consumer is built to read as unset, so an unreal writer could be advertised** — precisely what making zero unrepresentable exists to prevent. Both epoch sources in this tree numbered the first epoch 0 and were therefore non-conforming; they now start at 1. **R-Epoch-3's premise is corrected in place**: it said "`0` is a valid epoch — it is the value at genesis", which is false. Its conclusion is unchanged and better grounded — defaulting to `0` produces a value a consumer reads as _unset_, which is worse than a route that is merely invalid on arrival. A source MUST also **refuse rather than wrap** when its computed epoch would exceed `u64::MAX`: that is reachable for a height-derived source, because one block per epoch is admissible at a one-hour block time and a reorg depth of 0, so a height of `u64::MAX` yields `u64::MAX + 1`, and a wrapped epoch would be a small number — exactly what a wrap silently hands back. R-Epoch-2 and R-Epoch-4 are unchanged. **No envelope field, byte count, size, platform identifier or protocol version changed.**                                                                                                   |
 
+| 1.12.0  | 2026-12-08 | **R-Fragmentation — §8.6's mode selection names a field that does not exist, loses the fragmentation gate and the error branch, and collapses three mechanisms into one flag.** §8.6's third and fourth branches read `capabilities.supports_upload`, and **`CapabilityReport` has no such field** — the archived mission `0850v` shows it was planned as `pub supports_upload: bool`, and the implemented type expresses the same capability as `media_capabilities: Option<MediaCapabilities>`, which `select_mode_with_max_text` gates on with `.is_some()`. §8.6's fourth branch also sends to `DOT/F/` **unconditionally** when there is no upload path: it never consults `supports_fragmentation` and has **no branch for "no viable mode"**, so a reader following §8.6 would fragment on an adapter that cannot fragment, and an oversized payload on an adapter that can neither upload nor fragment has no defined outcome. The implementation disagrees and is right — it gates on `supports_fragmentation` and returns `PayloadTooLargeError` — and the archived mission specified all three branches including the error. **§8.6 MUST name the field it means and MUST restore both the gate and the error branch.** Separately, §8.5's own table already distinguishes **three** mechanisms — adapter-level §9 fragmentation (Discord, Slack, IRC, LoRa), native upload (Telegram, Matrix) and transport-native fragmentation (QUIC, BLE, WebRTC) — which §8.6 collapses into one `supports_fragmentation: bool`, making every adapter's declaration ambiguous. **`supports_fragmentation` keeps its broad meaning** (the adapter can deliver a payload larger than `max_payload_bytes` by any mechanism, including chunked native upload), and a **new `supports_native_fragmentation`** names the case where the transport splits and reassembles transparently so the adapter needs no §9 path. The two MUST NOT be conflated: an adapter with both set needs no §9 code, so a reader taking the broad flag to mean "this adapter fragments" would look for an encode path that correctly does not exist and treat its absence as a defect. `supports_receive_fragments` and `max_fragment_size` are recorded as **naming collisions** — both mean native upload, not §9 — and neither may be read as evidence of §9 support. **The new property is specified here and not implemented**: `CapabilityReport` has no such field and adding one touches every adapter constructing the struct, which is mission work. **No envelope field, byte count, size, platform identifier, wire format or protocol version changed**, and §9's fragment structure, ordering and timeout are unchanged. |
+
 ## Related RFCs
 
 - RFC-0843 (Networking): OCTO-Network Protocol — native P2P foundation
@@ -1770,3 +1772,148 @@ time-derived one: with one block per epoch — admissible at a one-hour block ti
 and a declared reorg depth of 0 — a height of `u64::MAX` yields `u64::MAX + 1`.
 A wrapped epoch would be a small number, and a small number is exactly what a
 wrap silently hands back, so the refusal is the correct behaviour.
+
+## R-Fragmentation: §8.6's mode selection names a field that does not exist, and collapses three mechanisms into one flag
+
+**Added in v1.12.0.** §8.6 is the normative mode-selection algorithm, and a
+reader implementing it from this document alone cannot do so. Three separate
+defects, all measured against the tree.
+
+### R-Frag-1 — `capabilities.supports_upload` does not exist
+
+§8.6's third and fourth branches read:
+
+```text
+- If `payload.len() > max_text_bytes && capabilities.supports_upload` → `DOT/2/{msg_id}` (native mode)
+- If `payload.len() > max_text_bytes && !capabilities.supports_upload` → `DOT/F/{fragment}` (fragment mode)
+```
+
+**`CapabilityReport` has no `supports_upload` field.** Its fields are
+`max_payload_bytes`, `supports_fragmentation`, `supports_encryption`,
+`supports_raw_binary`, `rate_limit_per_second`, `media_capabilities`,
+`supports_receive_fragments`, `supports_edited_messages` and
+`max_fragment_size`. The archived mission `0850v-dot-dual-binary-transport`
+shows the field was **planned** — its trait sketch carries
+`pub supports_upload: bool` — and the implemented type expresses the same
+capability as `media_capabilities: Option<MediaCapabilities>` instead.
+
+So the RFC's algorithm references a name that was never built, and the flag the
+tree actually reads is an `Option`, not a `bool`. The implemented
+`select_mode_with_max_text` gates native upload on
+`capabilities.media_capabilities.is_some()`.
+
+**§8.6 MUST name the field it means.** This RFC specifies an algorithm; an
+algorithm over a field that does not exist is not a specification.
+
+### R-Frag-2 — the text lost the fragmentation gate and the error branch
+
+§8.6's fourth branch sends to `DOT/F/` **unconditionally** whenever there is no
+upload path. It never consults `supports_fragmentation`, and it has no branch for
+"no viable mode" — so a reader following §8.6 would fragment on an adapter that
+cannot fragment.
+
+The implementation disagrees, and it is right:
+
+```rust
+// 4. Fragment mode (split into platform-sized chunks)
+if capabilities.supports_fragmentation {
+    return Ok(TransportMode::Fragment);
+}
+
+// 5. No viable mode
+Err(PayloadTooLargeError { payload_len, max_payload: capabilities.max_payload_bytes })
+```
+
+The archived mission `0850v` specified **all three** branches, including the
+error:
+
+```text
+- If payload.len() > max_text_bytes && !capabilities.supports_upload && capabilities.supports_fragmentation → Use `DOT/F/{fragment}`
+- If payload.len() > max_text_bytes && !capabilities.supports_upload && !capabilities.supports_fragmentation → Error: payload too large
+```
+
+**§8.6's normative text MUST restore the `supports_fragmentation` gate and the
+error branch.** The error branch matters most: without it, an oversized payload
+on an adapter that can neither upload nor fragment has no defined outcome, and
+the only safe outcome is a refusal.
+
+### R-Frag-3 — three mechanisms, one flag
+
+§8.5's own table already distinguishes three different ways a carrier handles a
+payload larger than its inline limit:
+
+| Mechanism | §8.5 wording | Carriers |
+| --- | --- | --- |
+| **Adapter-level §9 fragmentation** | "Multi-message with sequence markers", "Multi-line with sequence markers", "Mandatory fragmentation" | Discord, Slack, IRC, LoRa |
+| **Native upload** | "Document attachment for large fragments", "media upload for large payloads" | Telegram, Matrix |
+| **Transport-native fragmentation** | "Stream-level framing, no fragmentation needed", "Multi-advertisement reassembly", "DataChannel fragmentation" | QUIC, BLE, WebRTC |
+| **None** | "Text only, no fragmentation", "No fragmentation needed" | Signal, Nostr, WhatsApp, Webhook |
+
+These are not three names for one thing:
+
+- **Adapter-level §9 fragmentation** requires the adapter to emit
+  `EnvelopeFragment`s and to run a reassembly buffer with a timeout. The adapter
+  owns both halves.
+- **Native upload** requires the adapter to call a platform media API and
+  reference the result by message id. The adapter splits nothing and reassembles
+  nothing; it uploads, and `download_media` resolves the reference.
+- **Transport-native fragmentation** requires **no adapter code at all** — the
+  carrier splits and reassembles transparently. A QUIC stream or a BLE
+  advertisement sequence is already a reassembly mechanism.
+
+§8.6 collapses all three into a single `supports_fragmentation: bool`, which is
+why an adapter's declaration of it is currently ambiguous: a reader cannot tell
+whether the adapter chunks uploads, implements §9, or rides a transport that
+handles it.
+
+### R-Frag-4 — `supports_fragmentation` keeps its broad meaning; transport-native fragmentation gets its own property
+
+**`supports_fragmentation` means: this adapter can deliver a payload larger than
+`max_payload_bytes`, by any mechanism** — chunked native upload, adapter-level
+§9 `EnvelopeFragment`, or a transport that fragments natively. An adapter that
+uploads in chunks satisfies it.
+
+**A new property, `supports_native_fragmentation: bool`, means: the transport
+itself splits an oversized payload and reassembles it transparently, so the
+adapter needs no §9 encode path and no reassembly buffer.** QUIC stream framing,
+BLE multi-advertisement reassembly and WebRTC DataChannel fragmentation are the
+§8.5 carriers that qualify.
+
+The two MUST NOT be conflated, and the reason is operational rather than
+aesthetic: an adapter with `supports_native_fragmentation: true` and
+`supports_fragmentation: true` needs **no §9 code**, so a reader who takes the
+broad flag to mean "this adapter fragments" would look for an encode path that
+correctly does not exist — and, worse, would treat its absence as a defect. A
+reader who takes the narrow flag to mean "this adapter cannot fragment" would
+route around a carrier that handles it.
+
+`supports_native_fragmentation` is `false` by default. An adapter MUST NOT set
+it `true` unless the transport reassembles transparently and the adapter
+therefore requires no §9 path.
+
+### R-Frag-5 — `supports_receive_fragments` is not §9 fragmentation
+
+The substrate's `supports_receive_fragments` is documented as receiving
+**DOT/2** messages — "a `RawPlatformMessage` whose `payload` is a DOT/1 caption
+and whose `metadata["document_id"]` carries a platform-specific file reference
+that `download_media` can resolve". That is native upload, not §9
+fragmentation.
+
+`max_fragment_size` carries the same conflation in its own doc comment: it is
+"the largest payload the adapter will **upload** as a single fragment".
+
+**Neither field MAY be read as evidence that an adapter implements §9.** The
+name `supports_receive_fragments` is a naming defect — it says "fragments" and
+means "media references" — and this RFC records the collision rather than
+renaming a substrate field from a document.
+
+### What this does not change
+
+No envelope field, byte count, size, platform identifier, wire format or
+protocol version changes. §9's `EnvelopeFragment` structure, its self-describing
+requirement, its ordering and its timeout are **unchanged** — this amendment
+corrects §8.6's mode selection and names a distinction §8.5 already drew.
+
+`supports_native_fragmentation` is **specified here and not yet implemented**:
+`CapabilityReport` has no such field, and adding one touches every adapter that
+constructs the struct. That is mission work, not an amendment.

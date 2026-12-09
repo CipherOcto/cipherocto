@@ -45,21 +45,36 @@ occurrences of `EnvelopeFragment`, `encode_fragment`, or any reassembly symbol:
 
 ### Why the flag is load-bearing, not decorative
 
-RFC-0850 §8.6's mode selection is deterministic and reads the capability
-report:
+The **implemented** mode selection reads it. `select_mode_with_max_text`
+(`crates/octo-network/src/dot/transport.rs:76-106`) has five branches, and
+branch 4 is:
 
-```text
-- If capabilities.supports_raw_binary          → RAW/{binary}
-- If payload.len() <= max_text_bytes            → DOT/1/{base64}
-- If payload.len() > max_text_bytes && supports_upload → DOT/2/{msg_id}
-- If payload.len() > max_text_bytes && !supports_upload → DOT/F/{fragment}
+```rust
+if capabilities.supports_fragmentation {
+    return Ok(TransportMode::Fragment);
+}
+Err(PayloadTooLargeError { .. })   // branch 5: no viable mode
 ```
 
-A caller that trusts `supports_fragmentation: true` may send a payload larger
-than `max_text_bytes` on an adapter with no upload path, expecting the adapter
-to fragment it. On all twelve of these adapters the payload is instead dropped
-or the frame is refused. The flag is the adapter's own statement about what it
-can do, and it is wrong.
+So a caller trusting `supports_fragmentation: true` may send a payload larger
+than `max_text_bytes` on an adapter with no upload path, expecting fragmentation.
+On all twelve of these adapters the payload is instead dropped or the frame
+refused.
+
+**Correction, recorded because this mission originally overstated it:** RFC-0850
+**§8.6's normative text does not read `supports_fragmentation` at all**. Its
+fourth branch sends to `DOT/F/` unconditionally when there is no upload path, and
+it has no "no viable mode" branch. The implementation disagrees and is right —
+it gates on the flag and returns `PayloadTooLargeError`. §8.6 also references
+`capabilities.supports_upload`, **a field that does not exist** on
+`CapabilityReport`.
+
+That is fixed by RFC-0850 **v1.12.0** (`§R-Fragmentation`), which restores the
+gate and the error branch, names the field the algorithm means, and adds
+`supports_native_fragmentation` so transport-native fragmentation is no longer
+confused with the broad flag. **This mission's acceptance criteria are unchanged
+by that amendment** — the overclaim is still an overclaim, because the broad flag
+still asserts a capability twelve adapters do not have.
 
 ### The two that need careful reading
 
@@ -79,10 +94,19 @@ forwards it anyway. It is then `canonicalize` that rejects it.
 **Matrix and matrix-sdk** declare `supports_fragmentation: true` with the
 comment `// Via media upload` (`:422`, `:1202`). Media upload is §8.6's
 `DOT/2/{msg_id}` native mode, which is a **different** mode from §9
-fragmentation, gated by `supports_upload` rather than by
-`supports_fragmentation`. Whether that comment is a defensible reading of the
-flag or a conflation of two modes is a judgement for the RFC owner — it is
-recorded here rather than decided.
+fragmentation.
+
+**This is now settled by RFC-0850 v1.12.0.** Native upload performed in chunks
+**does** satisfy `supports_fragmentation`, which keeps its broad meaning: the
+adapter can deliver a payload larger than `max_payload_bytes`, by any mechanism.
+The matrix comment is therefore **correct as written**. What was missing was a
+way to say "the transport itself fragments and reassembles", which §8.5 already
+distinguishes from both upload and §9 — and that is now the separate
+`supports_native_fragmentation` property.
+
+So the matrix and matrix-sdk criterion below is **withdrawn**: their declaration
+is defensible. The remaining twelve are not, because they declare the flag
+while implementing none of the three mechanisms.
 
 ### The one that implements something
 
@@ -120,11 +144,9 @@ route around a known limitation and cannot route around an unknown one.
 - [ ] Either `octo-adapter-quic` implements reassembly for
       `FRAME_TYPE_FRAGMENT`, or it sets `supports_fragmentation: false`. It
       must not keep accepting a frame type it forwards as a complete message.
-- [ ] The `// Via media upload` claim in `matrix` and `matrix-sdk` is resolved:
-      either the flag is corrected to `false` and the comment removed, or the
-      RFC owner rules that native upload satisfies `supports_fragmentation` —
-      in which case §8.6 and §9 need amending to say so, because today they
-      gate on different flags.
+- [ ] The `// Via media upload` claim in `matrix` and `matrix-sdk` is **settled
+      and needs no work**: RFC-0850 v1.12.0 confirms chunked native upload
+      satisfies `supports_fragmentation`. Their declaration stands.
 - [ ] `octo-adapter-lora`, whose §8.5 entry says fragmentation is mandatory,
       either implements it or its RFC-0850 §8.5 row is corrected. A table that
       says "mandatory" for an adapter that does not do it is the same defect at
@@ -141,8 +163,9 @@ route around a known limitation and cannot route around an unknown one.
   handed.
 - **Do not relax `canonicalize`'s parse** to accept a fragment frame as an
   envelope. That is how a partial message becomes a dispatched one.
-- **Do not decide the matrix media-upload question in code.** It is an RFC
-  ambiguity; resolve it in the RFC.
+- **Do not decide the matrix media-upload question in code.** It was an RFC
+  ambiguity and is now answered in RFC-0850 v1.12.0 — chunked native upload
+  satisfies `supports_fragmentation`.
 
 ## Claimant
 

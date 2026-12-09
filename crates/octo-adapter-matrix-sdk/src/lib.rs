@@ -915,6 +915,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_network::dot::transport::{decode_native_ref, encode_native_ref};
 
 fn transport_err(msg: impl Into<String>) -> PlatformAdapterError {
     PlatformAdapterError::Unreachable {
@@ -1019,9 +1020,15 @@ impl PlatformAdapter for MatrixAdapter {
                     .await
                 {
                     Ok(response) => {
-                        let content = RoomMessageEventContent::text_plain(format!(
-                            "DOT/1/{}",
-                            response.content_uri.as_str()
+                        // RFC-0850 §8.6's native-upload form. This used to
+                        // build `DOT/1/{content_uri}` — a `DOT/1/` frame whose
+                        // body is an `mxc://` URI rather than base64, which
+                        // the adapter's own `decode_envelope` rejects. A frame
+                        // MUST NOT claim a prefix whose body it does not
+                        // satisfy, because a receiver decides how to decode by
+                        // reading the prefix.
+                        let content = RoomMessageEventContent::text_plain(encode_native_ref(
+                            response.content_uri.as_str(),
                         ));
                         room.send(content).await
                     }
@@ -1148,11 +1155,27 @@ impl PlatformAdapter for MatrixAdapter {
                         if let matrix_sdk::ruma::events::room::message::MessageType::Text(text) =
                             &original.content.msgtype
                         {
-                            if let Ok(payload) = Self::decode_envelope(&text.body) {
-                                let mut metadata = std::collections::BTreeMap::new();
-                                metadata.insert("sender".to_string(), sender);
-                                metadata.insert("event_id".to_string(), event_id.clone());
-                                metadata.insert("room_id".to_string(), room_id.to_string());
+                            let mut metadata = std::collections::BTreeMap::new();
+                            metadata.insert("sender".to_string(), sender);
+                            metadata.insert("event_id".to_string(), event_id.clone());
+                            metadata.insert("room_id".to_string(), room_id.to_string());
+
+                            if let Some(token) = decode_native_ref(&text.body) {
+                                // §8.6's native-upload reference. The bytes
+                                // live behind `download_media`, so the token
+                                // goes where `CapabilityReport`'s
+                                // `supports_receive_fragments` convention says
+                                // a receiver will look for it. This used to be
+                                // dropped: `decode_envelope` rejects a
+                                // non-base64 body, so the oversize path was
+                                // send-only.
+                                metadata.insert("document_id".to_string(), token.to_string());
+                                result.push(RawPlatformMessage {
+                                    platform_id: event_id,
+                                    payload: text.body.clone().into_bytes(),
+                                    metadata,
+                                });
+                            } else if let Ok(payload) = Self::decode_envelope(&text.body) {
                                 result.push(RawPlatformMessage {
                                     platform_id: event_id,
                                     payload,
@@ -1180,6 +1203,20 @@ impl PlatformAdapter for MatrixAdapter {
             if raw.payload.is_empty() {
                 return Err(transport_err("Empty payload"));
             }
+            // A §8.6 native-upload reference cannot be decoded inline: the
+            // bytes live behind `download_media`, resolved from
+            // `metadata["document_id"]`. Refusing here with the reason is
+            // better than letting `from_wire_bytes` report a length mismatch
+            // against a caption that was never an envelope.
+            if let Ok(text) = std::str::from_utf8(&raw.payload) {
+                if decode_native_ref(text).is_some() {
+                    return Err(PlatformAdapterError::ApiError {
+                        code: 400,
+                        message: "DOT/2/{msg_id} requires download_media; cannot decode inline"
+                            .to_string(),
+                    });
+                }
+            }
             DeterministicEnvelope::from_wire_bytes(&raw.payload).map_err(|e| {
                 PlatformAdapterError::ApiError {
                     code: 400,
@@ -1203,6 +1240,11 @@ impl PlatformAdapter for MatrixAdapter {
             supports_encryption: false,
             supports_raw_binary: false,
             rate_limit_per_second: Self::rate_limit_per_second(),
+            // The oversize path emits a §8.6 `DOT/2/` reference and
+            // `receive_messages` surfaces it with the token in
+            // `metadata["document_id"]`, which `download_media` resolves.
+            // This was `false` while the path was send-only.
+            supports_receive_fragments: true,
             media_capabilities: Some(MediaCapabilities {
                 max_upload_bytes: 50 * 1024 * 1024, // 50MB
                 supported_mime_types: vec![
@@ -2386,6 +2428,50 @@ mod tests {
     fn test_decode_invalid() {
         assert!(MatrixAdapter::decode_envelope("NOTDOT/1/abc").is_err());
         assert!(MatrixAdapter::decode_envelope("DOT/1/!!!invalid!!!").is_err());
+    }
+
+    /// The defect this closes: the oversize path built
+    /// `DOT/1/{content_uri}` — a `DOT/1/` frame whose body is an `mxc://` URI
+    /// rather than base64. A receiver decides how to decode by reading the
+    /// prefix, so a frame MUST NOT claim one whose body it does not satisfy.
+    #[test]
+    fn a_dot1_frame_whose_body_is_a_uri_is_refused() {
+        assert!(
+            MatrixAdapter::decode_envelope("DOT/1/mxc://example.org/abc123").is_err(),
+            "a URI is not base64, so it must not decode as a DOT/1/ frame"
+        );
+    }
+
+    #[test]
+    fn the_oversize_path_emits_a_dot2_reference() {
+        // §8.6's native-upload form, which `download_media` resolves.
+        let reference = encode_native_ref("mxc://example.org/abc123");
+        assert_eq!(reference, "DOT/2/mxc://example.org/abc123");
+        assert_eq!(
+            decode_native_ref(&reference),
+            Some("mxc://example.org/abc123")
+        );
+    }
+
+    #[test]
+    fn canonicalize_refuses_a_dot2_reference_with_the_reason() {
+        let config = test_config_json();
+        let adapter =
+            MatrixAdapter::from_config_bytes(serde_json::to_vec(&config).unwrap().as_slice())
+                .unwrap();
+
+        let raw = RawPlatformMessage {
+            platform_id: "event".into(),
+            payload: encode_native_ref("mxc://example.org/abc123").into_bytes(),
+            metadata: Default::default(),
+        };
+        let err = adapter
+            .canonicalize(&raw)
+            .expect_err("a native-upload reference cannot be decoded inline");
+        assert!(
+            err.to_string().contains("download_media"),
+            "the error must name how to resolve it, got: {err}"
+        );
     }
 
     #[test]

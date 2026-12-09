@@ -3412,11 +3412,80 @@ async fn try_fallback_models(
 mod tests {
     use super::*;
 
-    /// Serializes the `test_resolve_api_key_any_llm_*` tests so they don't
-    /// race on the global `ANY_LLM_KEY` env var (cargo test runs unit tests
-    /// in parallel; `set_var` is process-global). Without this lock, a
-    /// later test can read `universal-key` left over from an earlier one.
+    /// Serializes **every** test that reads or writes the global `ANY_LLM_KEY`
+    /// env var (cargo test runs unit tests in parallel; `set_var` is
+    /// process-global). Without this lock, a test asserting the *absence* of a
+    /// key can read `universal-key` left over from another test that is
+    /// mid-flight between its `set_var` and its `remove_var`.
+    ///
+    /// This is a single mutex on purpose: it is not split into a "writer lock"
+    /// and a "reader lock", because a reader that does not exclude writers is
+    /// not protected. Writers and absence-asserting readers take the same
+    /// lock, and they hold it for the whole span from before their first
+    /// `set_var` to after their last `remove_var`.
+    ///
+    /// `any_llm_key_guard_scan_below_is_exhaustive` keeps this honest.
     static ANY_LLM_KEY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Regression gate for the `ANY_LLM_KEY` race.
+    ///
+    /// Every test in this module that **writes** `ANY_LLM_KEY`, and every test
+    /// that **calls** `resolve_api_key` (and may therefore read it), must
+    /// acquire `ANY_LLM_KEY_LOCK` before it does.
+    ///
+    /// This is a source scan rather than a timing test because the defect is a
+    /// scheduling race: a behavioural test can only observe it when the
+    /// scheduler happens to interleave a setter's `set_var`/`remove_var` window
+    /// with another test's read, and a gate that cannot fail is not a gate.
+    /// This one fails deterministically the moment a fourth unguarded setter
+    /// is added.
+    #[test]
+    fn any_llm_key_guard_scan_below_is_exhaustive() {
+        let source = include_str!("proxy.rs");
+
+        // Needles and markers are assembled at runtime so this test's own body
+        // cannot match itself.
+        let quote = '"';
+        let setter = format!("std::env::set_var({quote}ANY_LLM_KEY{quote}");
+        let reader = ["resolve_api_key", "(&"].concat();
+        let guard = ["ANY_LLM_KEY_LOCK", ".lock()"].concat();
+        let marker = ["#[", "test]"].concat();
+        let module = ["mod tests", " {"].concat();
+
+        // Only this module is scanned: `resolve_api_key` is called from
+        // production code above it, which must not be required to take a
+        // test lock.
+        let region_start = source
+            .find(module.as_str())
+            .expect("the test module must be present in this file");
+        let region = &source[region_start..];
+
+        let mut checked = 0usize;
+        for needle in [setter.as_str(), reader.as_str()] {
+            let mut from = 0usize;
+            while let Some(offset) = region[from..].find(needle) {
+                let at = from + offset;
+                from = at + needle.len();
+
+                let test_start = region[..at].rfind(marker.as_str()).unwrap_or_else(|| {
+                    panic!("`{needle}` at region offset {at} is not inside a test function")
+                });
+                let body = &region[test_start..at];
+                assert!(
+                    body.contains(guard.as_str()),
+                    "a test that touches ANY_LLM_KEY does not hold ANY_LLM_KEY_LOCK \
+                     from before its first set_var to after its last remove_var \
+                     (needle `{needle}`, region offset {at})"
+                );
+                checked += 1;
+            }
+        }
+
+        assert!(
+            checked >= 8,
+            "expected to scan every guarded site, scanned only {checked}"
+        );
+    }
 
     #[test]
     fn test_parse_request_body_extracts_api_base() {
@@ -3441,6 +3510,7 @@ mod tests {
 
     #[test]
     fn test_resolve_api_key_config_priority() {
+        let _guard = ANY_LLM_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("TESTPROV_API_KEY", "env-key");
         let provider = Provider::new("testprov", "https://example.com");
         // Config key takes priority over env var
@@ -3453,6 +3523,10 @@ mod tests {
 
     #[test]
     fn test_resolve_api_key_env_fallback() {
+        // No config key → `resolve_api_key` consults `ANY_LLM_KEY` before the
+        // provider-specific var, so this reader needs the same lock the
+        // setters take.
+        let _guard = ANY_LLM_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("TESTPROV2_API_KEY", "env-key");
         let provider = Provider::new("testprov2", "https://example.com");
         // No config key → falls back to env var
@@ -3465,6 +3539,10 @@ mod tests {
 
     #[test]
     fn test_resolve_api_key_none_when_missing() {
+        // Asserts the **absence** of a key, which is a property of the global
+        // `ANY_LLM_KEY` as much as of `TESTPROV3_API_KEY`: an unguarded setter
+        // on another thread would make this read `Some("universal-key")`.
+        let _guard = ANY_LLM_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("TESTPROV3_API_KEY");
         let provider = Provider::new("testprov3", "https://example.com");
         assert_eq!(resolve_api_key(&provider, None), None);
@@ -7333,6 +7411,9 @@ mod tests {
 
     #[test]
     fn test_resolve_api_key_empty_config() {
+        // Empty config key falls through to `ANY_LLM_KEY` / the provider var,
+        // so this reader takes the lock too.
+        let _guard = ANY_LLM_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let provider = Provider::new("testprov_empty_cov", "https://example.com");
         let result = resolve_api_key(&provider, Some(""));
         assert!(result.is_none() || result.is_some());
@@ -12146,6 +12227,7 @@ mod tests {
     #[test]
     fn test_resolve_api_key_uses_any_llm_key_fallback() {
         // Provider-specific env var absent, ANY_LLM_KEY set → priority 2 fallback
+        let _guard = ANY_LLM_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::remove_var("ANYLLMPROV4_API_KEY");
         std::env::set_var("ANY_LLM_KEY", "universal-key");
         let provider = Provider::new("anyllmprov4", "https://example.com");

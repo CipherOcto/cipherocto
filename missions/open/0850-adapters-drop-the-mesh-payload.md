@@ -90,20 +90,12 @@ delivering", not "an error surfaces".
 
 ### Two adapters need more than an encode path
 
-**IRC fragments the envelope and never reassembles it.** The listener accepts
-both `DOT_PREFIX` and `DOT_FRAGMENT_PREFIX` (`src/lib.rs:1003`) and decodes each
-line independently with `decode_message` (`:1004`), which strips `DOT/1/F:` and
-**discards the `i/n` header** (`:586-592`, bound to `_header`). Each fragment is
-pushed as its own `RawPlatformMessage` (`:1026-1030`). There is no reassembly
-buffer, no `total` accumulator, and no per-sender fragment map anywhere in
-`src/` — the only fragment code is `encode_fragment` (`:572-579`),
-`decode_message` (`:582-592`) and the outbound chunk loop (`:1215-1221`). The
-word "reassembl" appears only in a unit test (`:2107-2109`).
-
-So a multi-fragment envelope arrives as N sub-envelope blobs, each of which
-`canonicalize` (`:1254-1264`) rejects as a parse error. **Fragmented envelopes
-are currently undeliverable on IRC**, and that is true independently of the
-payload question — the envelope itself is what gets fragmented.
+**IRC fragments the envelope and never reassembles it**, so fragmented envelopes
+are undeliverable today — and its fragment format diverges from RFC-0850 §9 in
+six ways, including a double base64 that reassembly alone would not fix. That is
+larger than this mission and is owned by
+`missions/open/0850-irc-fragment-mode-is-not-rfc-0850-conformant.md`, which this
+mission depends on.
 
 **Telegram's decoder hard-rejects a payload.** `decode_envelope`
 (`crates/octo-adapter-telegram/src/envelope.rs:45-56`) base64-decodes and then
@@ -128,9 +120,9 @@ too, not only its send path.
       every adapter file and fails on any whose `send_message` binds the payload
       to `_payload` or otherwise does not put it on the wire. A property nothing
       checks is not a property.
-- [ ] IRC reassembles fragments before yielding a `RawPlatformMessage`, keyed by
-      sender and fragment id, using the `i/n` header it currently discards; a
-      multi-fragment envelope reassembles and `canonicalize` accepts it.
+- [ ] IRC's fragment mode is RFC-0850 §9 conformant — owned by
+      `0850-irc-fragment-mode-is-not-rfc-0850-conformant`, which this mission
+      depends on.
 - [ ] Telegram and telegram-mtproto accept an inbound frame of `282 + n` bytes
       and split it, rather than rejecting anything that is not exactly 282.
 - [ ] The poller's payload-hash check is **not** relaxed to accommodate any
@@ -199,8 +191,12 @@ sender on one of these platforms appends payload bytes we cannot observe. For
 those the inbound classification is unknown, and a round-trip test against a
 real platform session is the only way to settle it.
 
-### Related, and deliberately not in scope
+### Related, and now owned elsewhere
 
-`octo-adapter-irc`'s missing fragment reassembly is listed above because IRC
-cannot carry payloads without it. If it is filed as its own mission instead,
-this one should depend on it rather than duplicate it.
+`octo-adapter-irc`'s fragment mode was originally listed here as an in-scope
+prerequisite, on the grounds that IRC cannot carry payloads without reassembly.
+Reading RFC-0850 §9 showed that understates it: IRC's format diverges from the
+RFC in six ways, including a double base64 that reassembly alone cannot fix. It
+is now owned by
+`missions/open/0850-irc-fragment-mode-is-not-rfc-0850-conformant.md`, and this
+mission depends on it rather than duplicating it.

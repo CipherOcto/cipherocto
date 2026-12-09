@@ -19,7 +19,7 @@
 //! Counting rules are stated inline next to every count, because every number
 //! here is a claim that has to fail loudly when reality moves.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -5598,4 +5598,369 @@ fn every_tracked_package_is_loadable_by_cargo() {
         member_count + excluded_count + standalone_count + findings.len(),
         "every tracked manifest must be accounted for exactly once"
     );
+}
+
+// ── RFC-0850 §9: an adapter that advertises fragmentation must implement it ──
+//
+// `CapabilityReport.supports_fragmentation` is not documentation. The mode
+// selector in `octo-network/src/dot/transport.rs` reads it and, on the `true`
+// branch, returns `TransportMode::Fragment` — a caller that trusts the flag
+// hands a payload larger than `max_text_bytes` to an adapter that cannot carry
+// it, and the frame is dropped or refused. A capability flag that overstates
+// what an adapter does is worse than one that understates it, because a caller
+// can route around a known limitation and cannot route around an unknown one.
+//
+// Thirteen adapters used to declare `true` while twelve contained no fragment
+// code at all. Five of them now carry real §9 code, and five that implemented
+// nothing have been switched to `false`. What is left must be *pinned*: the
+// gate below fails on a NEW overclaim, and fails on a baseline entry that has
+// stopped being true so the baseline can only ever shrink.
+
+/// The shared §9 codec symbols that constitute an **encode** path.
+///
+/// RFC-0850 §9 defines one fragment structure and one reassembly contract, and
+/// the tree implements exactly one of each, in
+/// `octo-network/src/dot/{fragment,fragment_frame}.rs`. An adapter that
+/// fragments does so by calling into that codec — it does not hand-roll a
+/// second wire format — so these are the symbols that prove an encode path
+/// exists. Matching on the symbol rather than on the word "fragment" is the
+/// whole point: a comment saying "we do not fragment" contains the word, and a
+/// comment is stripped before this runs anyway.
+const FRAGMENT_ENCODE_SYMBOLS: [&str; 6] = [
+    "frame_envelope(",
+    "frame_message(",
+    "fragment_envelope_for_frame_budget(",
+    "encode_fragment_frame(",
+    "encode_fragment_wire(",
+    "EnvelopeFragment",
+];
+
+/// The shared §9 codec symbols that constitute a **reassembly** path.
+///
+/// Kept separate from the encode list on purpose. The mission's acceptance
+/// criterion is an encode path **and** reassembly, and the tree already
+/// contains an adapter that satisfies half of it: `octo-adapter-bluetooth`
+/// frames the 282-byte envelope into advertisement-sized fragments on send and
+/// reassembles **only inside a `#[cfg(test)]` module**, so its receive path
+/// still hands a `DOT/F/` frame straight to `canonicalize`, which cannot parse
+/// it. A single "does it mention the codec" check would have scored that
+/// adapter as implemented.
+const FRAGMENT_REASSEMBLY_SYMBOLS: [&str; 6] = [
+    "reassemble_batch(",
+    "decode_fragment_frame(",
+    "decode_fragment_wire(",
+    "FrameReassemblyStore",
+    "FrameReassembler",
+    "ReassemblyState",
+];
+
+/// Adapters that declare `supports_fragmentation: true` without a §9 encode
+/// **and** reassembly pair. Each entry is `(crate, evidence symbol, reason)`.
+///
+/// The `evidence` column is what makes the entry falsifiable rather than a
+/// comment: the gate asserts the named symbol is still present in the crate's
+/// non-test source, so an entry cannot outlive the thing it claims. The
+/// `reason` column is what a reader needs in order to decide whether the entry
+/// is still honest; an entry nobody can evaluate is an entry nobody will
+/// remove.
+///
+/// Two different kinds of entry live here, and conflating them would be wrong:
+///
+/// - **Justified by native upload.** RFC-0850 v1.12.0 settled that chunked
+///   native upload satisfies the broad `supports_fragmentation` flag, because
+///   the flag's meaning is "this adapter can deliver a payload larger than
+///   `max_payload_bytes`, by any mechanism". These adapters do that, in their
+///   own `send_message`, with a real upload call. They are NOT offenders and
+///   must not be flipped to `false`.
+/// - **Known offender.** `bluetooth` encodes but never reassembles. It is
+///   listed so the gate fails only on *new* overclaims; the fix is either a
+///   receive-path reassembly or `false`.
+const FRAGMENTATION_BASELINE: [(&str, &str, &str); 6] = [
+    // Encode-only offender: `send_message` frames through
+    // `fragment_frame::frame_envelope` (src/lib.rs), but `receive_messages`
+    // drains the channel and `canonicalize` calls `from_wire_bytes`, so a
+    // `DOT/F/` frame is never reassembled outside `#[cfg(test)]`.
+    (
+        "octo-adapter-bluetooth",
+        "frame_envelope(",
+        "encode path only — no reassembly outside #[cfg(test)]",
+    ),
+    // Native upload: `send_message` branches to `send_webhook_file_to` when the
+    // wire bytes exceed `max_payload_bytes`, which posts a `reqwest::multipart`
+    // file part; `upload_media` does the same for the media trait.
+    (
+        "octo-adapter-discord",
+        "send_webhook_file_to(",
+        "chunked native upload (multipart) on the large-payload branch",
+    ),
+    // Native upload: `send_message` calls `upload_media`, which POSTs to
+    // `/_matrix/media/v3/upload` and sends an `m.file` referencing the
+    // `content_uri`. This is the `// Via media upload` comment in
+    // `capabilities()`, and RFC-0850 v1.12.0 confirms it satisfies the flag.
+    (
+        "octo-adapter-matrix",
+        "upload_media(",
+        "chunked native upload via /_matrix/media/v3/upload",
+    ),
+    // Native upload: `send_message` calls `client.media().upload(...)` and
+    // emits the §8.6 native reference form via `encode_native_ref`.
+    (
+        "octo-adapter-matrix-sdk",
+        "encode_native_ref(",
+        "chunked native upload via matrix-sdk media upload + DOT/2 native ref",
+    ),
+    // Native upload: `send_message` routes to `client.send_envelope`, the
+    // sendDocument path, once the encoded envelope exceeds the 4096-char text
+    // ceiling; `upload_media_to_domain` uploads a document directly.
+    (
+        "octo-adapter-telegram",
+        "send_envelope(",
+        "chunked native upload via sendDocument above the 4096-char text ceiling",
+    ),
+    // Native upload: `send_message` routes to `client.send_document` once the
+    // `DOT/1/` text exceeds `envelope::TELEGRAM_TEXT_BYTES`.
+    (
+        "octo-adapter-telegram-mtproto",
+        "send_document(",
+        "chunked native upload via sendDocument above TELEGRAM_TEXT_BYTES",
+    ),
+];
+
+/// The `octo-adapter-*` crate a path belongs to, or `None` if it belongs to
+/// none.
+///
+/// The crate name — not the file — is the unit of the rule: an adapter's
+/// implementation is spread across `lib.rs`, `adapter.rs` and helper modules,
+/// and a rule keyed on one file name is exactly the under-matching that
+/// `adapter_canonicalize_files_reaches_beyond_lib_rs` exists to prevent.
+fn adapter_crate_name(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    let start = text.find("/octo-adapter-")? + "/octo-adapter-".len();
+    let rest = &text[start..];
+    let end = rest.find('/').unwrap_or(rest.len());
+    Some(format!("octo-adapter-{}", &rest[..end]))
+}
+
+/// The part of a source file that is compiled into the crate.
+///
+/// Everything from the first `#[cfg(test)]` attribute onwards is test code.
+/// Symbols reached there are not a capability: `octo-adapter-bluetooth` proves
+/// the difference, because its reassembly lives in a test and nowhere else.
+/// Truncating is cruder than parsing module boundaries, and it is the honest
+/// crude choice here because every adapter puts its tests module last — and
+/// the reach assertion below would fail loudly if one stopped doing so.
+fn non_test_source(src: &str) -> &str {
+    match src.find("#[cfg(test)]") {
+        Some(i) => &src[..i],
+        None => src,
+    }
+}
+
+/// Whether any `fn capabilities` body in `src` declares
+/// `supports_fragmentation: true`.
+///
+/// The declaration is read from the `capabilities` body specifically, not from
+/// anywhere in the file: the flag lives in one place, and a `true` appearing
+/// in a fixture, a doc comment or an unrelated struct literal is not an
+/// adapter advertising a capability. Comments are already stripped by the
+/// caller, and whitespace is collapsed because rustfmt may wrap the literal.
+fn declares_fragmentation(src: &str) -> bool {
+    src.lines().enumerate().any(|(i, line)| {
+        if !line.contains("fn capabilities") {
+            return false;
+        }
+        let body = fn_body_from(src, i);
+        let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        flat.contains("supports_fragmentation: true")
+    })
+}
+
+/// Every adapter crate that declares `supports_fragmentation: true`, mapped to
+/// the file that declares it.
+///
+/// RULE: an `octo-adapter-*` crate source file under `src/` whose
+/// `fn capabilities` body declares `supports_fragmentation: true`.
+/// Discovered from the filesystem rather than a hardcoded list — the mission
+/// named thirteen adapters and there are twenty-five, and a hand-maintained
+/// manifest would have hidden both the twelve that were never reached and any
+/// adapter added since.
+fn adapter_fragmentation_declarations() -> BTreeMap<String, PathBuf> {
+    let mut files = walk_rs(&workspace_root().join("crates"));
+    files.sort();
+    let mut out: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for path in files {
+        let text = path.to_string_lossy().to_string();
+        if !text.contains("/octo-adapter-") || !text.contains("/src/") {
+            continue;
+        }
+        if !path.extension().is_some_and(|e| e == "rs") {
+            continue;
+        }
+        let Some(name) = adapter_crate_name(&path) else {
+            continue;
+        };
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if declares_fragmentation(non_test_source(&strip_comments(&raw))) {
+            out.entry(name).or_insert(path);
+        }
+    }
+    out
+}
+
+/// The concatenated non-test, comment-stripped source of one adapter crate.
+fn adapter_non_test_source(crate_name: &str) -> String {
+    let dir = workspace_root().join("crates").join(crate_name).join("src");
+    let mut files = walk_rs(&dir);
+    files.sort();
+    let mut joined = String::new();
+    for file in files {
+        if !file.extension().is_some_and(|e| e == "rs") {
+            continue;
+        }
+        let raw = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("{} must be readable: {e}", file.display()));
+        joined.push_str(non_test_source(&strip_comments(&raw)));
+        joined.push('\n');
+    }
+    joined
+}
+
+/// Whether `source` reaches any of `symbols` as a whole path segment.
+///
+/// `contains_path_call` rather than a bare `contains`: `frame_envelope(` must
+/// not be satisfied by `reframe_envelope(`, and a source-scan guard that can
+/// be satisfied by a longer identifier is a guard that stops failing.
+fn uses_any(source: &str, symbols: &[&str]) -> bool {
+    symbols.iter().any(|s| contains_path_call(source, s))
+}
+
+#[test]
+fn m0850_every_adapter_declaring_fragmentation_implements_rfc_0850_section_9() {
+    let declaring = adapter_fragmentation_declarations();
+
+    // A baseline entry that no longer declares `true` is dead weight, and dead
+    // weight in a baseline is a place for a future finding to hide. This is
+    // checked first so the message names the stale entry rather than letting
+    // the entry silently stop being consulted.
+    for (adapter, _, _) in FRAGMENTATION_BASELINE {
+        assert!(
+            declaring.contains_key(adapter),
+            "RFC-0850: the FRAGMENTATION_BASELINE entry for {adapter} is stale — the \
+             crate no longer declares `supports_fragmentation: true`, so the entry \
+             can no longer absorb anything. Remove it. Declaring adapters: {:?}",
+            declaring.keys().collect::<Vec<_>>()
+        );
+    }
+
+    let mut overclaims: Vec<String> = Vec::new();
+    for (adapter, file) in &declaring {
+        let source = adapter_non_test_source(adapter);
+        let encodes = uses_any(&source, &FRAGMENT_ENCODE_SYMBOLS);
+        let reassembles = uses_any(&source, &FRAGMENT_REASSEMBLY_SYMBOLS);
+        let baseline = FRAGMENTATION_BASELINE
+            .iter()
+            .find(|(name, _, _)| name == adapter);
+
+        if encodes && reassembles {
+            // The baseline may only shrink. An adapter that has been fixed
+            // while its entry stays behind is an entry that will absorb the
+            // next finding in that crate without anyone noticing.
+            assert!(
+                baseline.is_none(),
+                "RFC-0850: {adapter} now implements §9 (encode + reassembly) and is \
+                 still listed in FRAGMENTATION_BASELINE. The entry is stale and must \
+                 be removed, so the baseline can only shrink."
+            );
+            continue;
+        }
+
+        match baseline {
+            Some((_, evidence, reason)) => {
+                // The stated justification must still hold, or the entry is
+                // a comment pretending to be a fact.
+                assert!(
+                    contains_path_call(&source, evidence),
+                    "RFC-0850: the FRAGMENTATION_BASELINE entry for {adapter} claims \
+                     `{reason}`, justified by the symbol `{evidence}`, but that symbol \
+                     is no longer in the crate's non-test source. Either the reason \
+                     changed or the entry is stale; re-verify it against the tree."
+                );
+            }
+            None => overclaims.push(format!(
+                "{adapter} ({}) — encodes: {encodes}, reassembles: {reassembles}",
+                file.display()
+            )),
+        }
+    }
+
+    assert!(
+        overclaims.is_empty(),
+        "RFC-0850: these adapters declare `supports_fragmentation: true` but have \
+         neither a §9 encode path and reassembly nor a FRAGMENTATION_BASELINE entry \
+         justifying the declaration. `TransportMode::Fragment` is selected on the \
+         strength of that flag, so a caller will hand these adapters a payload they \
+         cannot carry. Implement §9, set the flag `false`, or — if the declaration \
+         is satisfied by chunked native upload, which RFC-0850 v1.12.0 accepts — add \
+         a baseline entry naming the upload symbol and the reason. Overclaims: \
+         {overclaims:?}"
+    );
+}
+
+/// The discovery rule must reach every declaring adapter, and must not reach
+/// the ones that say `false`.
+///
+/// A count floor alone cannot distinguish "the rule matches every declaring
+/// adapter" from "the rule matches ten files for the wrong reason" — which is
+/// the same failure the `lib.rs`-only canonicalize rule had. The named files
+/// here are the two non-`lib.rs` declarations (so the rule cannot have
+/// narrowed back to `lib.rs`) and one `lib.rs` declaration (so broadening did
+/// not replace the old rule), plus two crates that declare `false` and must
+/// therefore be absent (so the rule is reading the flag's VALUE, not merely
+/// the presence of the field).
+#[test]
+fn adapter_fragmentation_declarations_reach_beyond_lib_rs() {
+    let declaring = adapter_fragmentation_declarations();
+    let files: Vec<String> = declaring
+        .values()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+
+    // Ten measured: five implementing §9 (bluetooth, lora, twitter, bluesky,
+    // irc) and five justified by chunked native upload (discord, matrix,
+    // matrix-sdk, telegram, telegram-mtproto).
+    assert!(
+        declaring.len() >= 10,
+        "RFC-0850: this guard examined {} adapters declaring \
+         `supports_fragmentation: true`, expected 10 or more — the discovery rule \
+         has probably stopped matching",
+        declaring.len()
+    );
+
+    for required in [
+        "octo-adapter-telegram/src/adapter.rs",
+        "octo-adapter-telegram-mtproto/src/adapter.rs",
+        "octo-adapter-irc/src/lib.rs",
+    ] {
+        assert!(
+            files.iter().any(|f| f.ends_with(required)),
+            "RFC-0850: the discovery rule no longer matches {required}. Declaring \
+             files found: {files:?}"
+        );
+    }
+
+    for absent in [
+        "octo-adapter-p2p/src/lib.rs",
+        "octo-adapter-quic/src/lib.rs",
+        "octo-adapter-whatsapp/src/adapter.rs",
+    ] {
+        assert!(
+            !files.iter().any(|f| f.ends_with(absent)),
+            "RFC-0850: {absent} declares `supports_fragmentation: false` but the \
+             discovery rule matched it. The rule is matching the presence of the \
+             field rather than its value, so it would report an overclaim on an \
+             adapter that is telling the truth. Declaring files found: {files:?}"
+        );
+    }
 }

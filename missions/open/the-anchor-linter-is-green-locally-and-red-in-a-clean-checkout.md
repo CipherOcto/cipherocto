@@ -344,11 +344,11 @@ workflow gives most of its steps a `|| true` suffix and only three lack it:
 | ------------------------------------------------ | ---------------- | -------------------------- |
 | Rust format check                                | yes              | pass                       |
 | Lint GitHub Actions workflows (actionlint 1.7.7) | yes              | pass                       |
-| Rust clippy                                      | no, `            |                            | true` | not run |
-| Run Prettier                                     | no, `            |                            | true` | not run |
+| Rust clippy                                      | no, `\|\| true`  | not run                    |
+| Run Prettier                                     | no, `\|\| true`  | not run                    |
 | Lint RFC section anchors                         | yes              | **fails, 31 new findings** |
 | Lint RFC type references                         | yes              | pass                       |
-| Python format checks                             | no, `            |                            | true` | not run |
+| Python format checks                             | no, `\|\| true`  | not run                    |
 
 So exactly one step goes red, and it is the one this mission is about. The
 actionlint run needed the container to run as the invoking user, since a

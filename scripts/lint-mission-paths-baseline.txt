@@ -22,8 +22,6 @@ missions/archived/0946-b-built-in-guardrails.md:45	crates/quota-router-core/src/
 missions/archived/0946-b-built-in-guardrails.md:46	crates/quota-router-core/src/guardrails/moderation.rs
 missions/archived/0946-b-built-in-guardrails.md:47	crates/quota-router-core/src/guardrails/topic.rs
 missions/archived/0946-b-built-in-guardrails.md:48	crates/quota-router-core/src/guardrails/regex.rs
-missions/archived/0957-c-gossip.md:7	crates/quota-router-storage/src/holder_record.rs
-missions/archived/0957-c-gossip.md:7	crates/quota-router-storage/src/holder_registry.rs
 missions/archived/0968-b-marketplace-integration.md:137	crates/quota-router-core/src/marketplace/scoring_compat.rs
 missions/archived/0968-b-marketplace-integration.md:143	docs/07-developers/reputation-marketplace-bridge.md
 missions/archived/completed/0009-c3-network-verification-dispatch.md:28	missions/archived/completed/0010-a-canonical-did-codec-crate
@@ -575,7 +573,7 @@ missions/open/0960-v37-a-vault-balance-projection-substrate.md:64	crates/octo-va
 missions/open/0960-v37-b-event-log-producer-wiring.md:133	crates/octo-vault-stoolap/
 missions/open/citation-gate-audit-two-unwired-guards-one-failing-on-false-positives.md:253	rfcs/accepted/economics/0960-...md
 missions/open/documentation-asserts-commands-coverage-and-verification-it-does-not-have.md:88	scripts/init-docs.sh
-missions/open/the-only-ci-wired-anchor-linter-checks-rfcs-but-indexes-headings-from-the-whole-tree.md:54	rfcs/_tmp_anchor_probe.md
+missions/open/the-only-ci-wired-anchor-linter-checks-rfcs-but-indexes-headings-from-the-whole-tree.md:88	rfcs/_tmp_anchor_probe.md
 missions/retired/0206-004-adapter-crates-v21.md:134	crates/cipherocto-policy/
 missions/retired/0206-011b-rfc-0206-v22-amendment-stoolap-reexport.md:56	rfcs/draft/0206-cipherocto-octet-storage.md
 missions/retired/0206-cipherocto-policy-rename-alignment.md:3	crates/cipherocto-policy/

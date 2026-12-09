@@ -254,10 +254,10 @@ worth hunting for next.
 A further two checks in the same script, each a different rendering of the same
 content:
 
-| Shape the corpus uses                    | Files affected | Effect |
-| ---------------------------------------- | -------------- | ------ |
-| `                                        | 2.12           | `vs`   | v2.12 | ` in the version column | 28  | −28 |
-| Version History written as a bullet list | 5              | −5     |
+| Shape the corpus uses                                                 | Files affected | Effect |
+| --------------------------------------------------------------------- | -------------- | ------ |
+| A cell holding both a `2.12` and a `v2.12` form in the version column | 28             | −28    |
+| Version History written as a bullet list                              | 5              | −5     |
 
 So the sequence is 51 → 39 → 11 → **6**. The 33 empty-Version-History findings
 were almost entirely populated tables the linter could not read:

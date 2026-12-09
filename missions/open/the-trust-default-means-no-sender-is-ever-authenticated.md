@@ -206,3 +206,41 @@ requests a node has outstanding, which is what the criterion asks.
 
 **AC4 remains open**: the rate limit is still keyed by the attacker-chosen
 `req.context.consumer_id`.
+
+### AC4 is proven unsatisfiable at this site, not merely open (2026-12-09)
+
+AC4 asks that the rate limit be keyed by **an authenticated identity**. No such
+identity exists on the forward path, and the two candidates are both chosen by
+the sender. The criteria applied are the ones this mission's AC5 note was
+decided against: a gate that binds to nothing is a gate that cannot fail, and a
+refusal may land only when the identity it binds to exists at the site.
+
+**The sender identity is self-asserted.** `ReceiveContext.sender_id` is filled
+from `envelope.source_peer` in `PlatformAdapterPoller::dispatch_one` — a field
+the sender writes. The poller checks the frame's `payload_hash`, which proves
+the bytes survived transport, not who wrote them.
+
+**The envelope's signature is never verified on the receive path.**
+`QuotaRouterHandler::on_receive` borsh-decodes the RFC-0871 `NodeEnvelope` and
+dispatches on `payload_kind`; nothing reads its `Authorization::Signature`. The
+legacy discriminator form carries no signature at all, so even a receive path
+that verified the new form would have no identity to key on for the legacy one.
+
+**The inner HMAC proves membership, not identity.** It is computed under
+`derive_network_key(network_secret, network_id)` — one key for every node in
+the network — so any member can produce a valid HMAC for any claimed sender.
+
+**Therefore both keys the limiter could use are attacker-chosen**: `sender_id`
+is written by the sender, and `consumer_id` is written by the sender. Keying on
+`sender_id` instead of `consumer_id` would move the bypass, not remove it, and
+would produce a test that cannot fail.
+
+**What would have to change.** An authenticated identity on the receive path
+means verifying a signature and refusing what does not verify — which is the
+receive path's `admit`, the sibling mission
+`the-quota-router-receive-path-authenticates-nothing`. That mission carries a
+proof that its criteria cannot land: the discovery bootstrap has no admissible
+recipient form under RFC-0875, so an envelope that a node must admit cannot be
+addressed to it. AC4 inherits that proof, because it needs the same gate.
+
+The mission's status is unchanged. Nothing was implemented for AC4.

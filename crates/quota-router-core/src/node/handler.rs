@@ -912,4 +912,98 @@ mod tests {
             Some(octo_determin::Dqa::new(100, 0).expect("dqa"))
         );
     }
+
+    /// Regression gate for the R3-2 authentication defect.
+    ///
+    /// The defect was a **default**: a sender absent from the peer table
+    /// resolved to a trust level that skipped HMAC verification, so a complete
+    /// stranger's `hmac` was treated as opaque bytes and never checked. The
+    /// default is what made it possible, so the gate forbids the default
+    /// rather than pinning the current lookup.
+    ///
+    /// Verification is now the default and skipping it requires an explicit
+    /// `Trusted` entry in `config.peers`. Reintroducing a defaulted trust level
+    /// anywhere in this crate would restore the defect, so this scans every
+    /// `.rs` file under `src/` rather than this file alone — the original
+    /// defect would have been just as reachable from `mod.rs` or a future
+    /// module.
+    ///
+    /// Comments are stripped before matching, because both this file's prose
+    /// and the handler's own history comment name the removed expression
+    /// literally. The needles are assembled at runtime so this test's own body
+    /// cannot match itself.
+    #[test]
+    fn no_defaulted_peer_trust_on_an_authentication_decision() {
+        use std::path::{Path, PathBuf};
+
+        // Assembled at runtime: a literal would match this function's own body.
+        let unwrap_or = ["unwrap", "_or(PeerTrust::"].concat();
+        let unwrap_or_else = ["unwrap", "_or_else(|| PeerTrust::"].concat();
+        let or_insert = ["or_insert", "_with(|| PeerTrust::"].concat();
+        let needles = [
+            unwrap_or.as_str(),
+            unwrap_or_else.as_str(),
+            or_insert.as_str(),
+        ];
+
+        fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+            let entries = std::fs::read_dir(dir)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()));
+            for entry in entries {
+                let entry = entry.expect("dir entry");
+                let path = entry.path();
+                if path.is_dir() {
+                    rust_files(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+
+        // A gate that scans nothing cannot fail. Pin that it actually swept
+        // the crate, so a moved or renamed source root cannot make this pass
+        // vacuously.
+        assert!(
+            files.len() >= 20,
+            "expected to scan the crate's sources, found only {} under {}",
+            files.len(),
+            src.display()
+        );
+
+        let mut checked = 0usize;
+        for path in &files {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            for (idx, line) in text.lines().enumerate() {
+                // Strip line comments (`//`, `///`, `//!`). The removed
+                // expression is named in prose in two places in this file.
+                let code = match line.find("//") {
+                    Some(at) => &line[..at],
+                    None => line,
+                };
+                for needle in needles {
+                    if code.contains(needle) {
+                        panic!(
+                            "a PeerTrust default was introduced on an authentication \
+                             decision: {}:{} matches `{needle}`\n  {line}\n\
+                             Skipping verification must require an explicit entry in \
+                             config.peers, never a default.",
+                            path.display(),
+                            idx + 1
+                        );
+                    }
+                }
+                checked += 1;
+            }
+        }
+
+        assert!(
+            checked >= 1000,
+            "expected to scan the crate's lines, scanned only {checked}"
+        );
+    }
 }

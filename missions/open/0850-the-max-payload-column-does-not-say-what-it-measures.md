@@ -5,7 +5,7 @@
 > graphemes and "Unlimited" — and the number in the substrate field that
 > mirrors it bounds at least **seven** different things depending on which
 > adapter filled it in. `max_payload_unit` (added in RFC-0850 v2.1.0) settles
-> the *unit*. It does not settle *what is measured*, and RFC-0850 v2.1.0 says
+> the _unit_. It does not settle _what is measured_, and RFC-0850 v2.1.0 says
 > so in its own version history: "**What the column measures is still
 > undecided** — payload ceiling, carrier line limit, or whole-event size — and
 > that question is owned by a mission, not settled here"
@@ -21,14 +21,14 @@ Open
 RFC-0850 (Networking): Deterministic Overlay Transport — **§3.1 Broadcast
 Domain**, the **Supported Platform Types** table (`Max Payload` column), and
 **§8.5 Carrier-Specific Fragmentation**, whose replacement `Frame budget`
-column is the one column in this RFC that *is* defined. RFC-0858 §2.7.7
+column is the one column in this RFC that _is_ defined. RFC-0858 §2.7.7
 consumes the undefined column and is corrected in the same change.
 
 ## Dependencies
 
 None blocking. Independent of
 `0850-adapter-carrier-ceilings-disagree-with-rfc-0850`, which owns the
-*values* in the column; this mission owns what the column **measures**.
+_values_ in the column; this mission owns what the column **measures**.
 
 ## Summary
 
@@ -38,12 +38,12 @@ RFC-0850 §3.1's Supported Platform Types table is at
 `rfcs/accepted/networking/0850-deterministic-overlay-transport.md:193-217`.
 Its fourth column is headed `Max Payload` (`:193`) and holds:
 
-| Unit as written | Rows |
-| --- | --- |
-| `bytes` | Telegram 4096, Discord 2000, Matrix 65536, Nostr 65536, Signal 65536, IRC 512, Slack 40000, WhatsApp 65536, Bluetooth 244, LoRa 242, WebRTC 65536 (negotiated), UDP 65535 |
-| `chars` | Reddit 10000, WeChat 2048, DingTalk 20000, Lark 30000, QQ 2000, Twitter `280 chars (~206B)` |
-| `graphemes` | Bluesky `300 graphemes (~221B)` |
-| `Unlimited` | Webhook, NativeP2P, QUIC, TCP |
+| Unit as written | Rows                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bytes`         | Telegram 4096, Discord 2000, Matrix 65536, Nostr 65536, Signal 65536, IRC 512, Slack 40000, WhatsApp 65536, Bluetooth 244, LoRa 242, WebRTC 65536 (negotiated), UDP 65535 |
+| `chars`         | Reddit 10000, WeChat 2048, DingTalk 20000, Lark 30000, QQ 2000, Twitter `280 chars (~206B)`                                                                               |
+| `graphemes`     | Bluesky `300 graphemes (~221B)`                                                                                                                                           |
+| `Unlimited`     | Webhook, NativeP2P, QUIC, TCP                                                                                                                                             |
 
 Four units, one column, one heading.
 
@@ -54,7 +54,7 @@ the whole document:
 
 - `:193` — the column header itself;
 - `:1653` — the v1.7.0 version-history row, which names the column only to
-  say that two *other* columns were added beside it.
+  say that two _other_ columns were added beside it.
 
 There is no definition, no normative sentence, and no cross-reference. The
 only prose anywhere near it is §8.5's, and §8.5 defines a **different**
@@ -74,18 +74,18 @@ units, gross of nothing in particular), and the two are not reconciled.
 bounds differs per adapter. Measured by reading each adapter's send and
 receive paths:
 
-| What the number bounds | Adapters | Evidence |
-| --- | --- | --- |
-| The **envelope alone**, as a send guard | `discord`, `matrix`, `matrix-sdk`, `nostr` | `discord :326`, `matrix :296`, `matrix-sdk :1011`, `nostr :384` — each is `wire_bytes.len() > Self::max_payload_bytes()`; all four bind `_payload` unused (`discord :305`, `matrix :274`, `matrix-sdk :945`, `nostr :380`) |
-| **Envelope + payload**, in one datagram | `udp` | `crates/octo-adapter-udp/src/lib.rs:125-135` — `let total = envelope_bytes.len() + payload.len();` guarded against `MAX_DATAGRAM_SIZE` |
-| An **attacker-declared inbound** frame length | `quic`, `tcp` | `quic :261-275` (`decode_frame_header`, `payload_len as usize > Self::max_payload_bytes()`); `tcp :124` (`frame_len > MAX_FRAME_SIZE`) |
-| A §9.5 **frame budget in encoded characters** | `bluetooth`, `lora`, `bluesky`, `twitter` | passed as `frame_budget` to `fragment_frame::frame_envelope` — `bluetooth :224-228`, `lora :293-297`, `bluesky :262-266`, `twitter :222-226` |
-| A **character or grapheme** limit on a text post | `bluesky`, `twitter`, `reddit`, `wechat`, `dingtalk`, `lark`, `qq`, `telegram`, `whatsapp`, `slack` | declared units `Chars`/`Graphemes` at `bluesky :341`, `twitter :298`, `reddit :301`, `wechat :260`, `dingtalk :254`, `lark :267`, `qq :254`, `telegram adapter.rs :520`, `whatsapp adapter.rs :3202`, `slack :264` |
-| A **line limit minus per-call overhead** | `irc` | `MAX_PAYLOAD_PER_MSG = IRC_MAX_LINE_BYTES - PRIVMSG_OVERHEAD_TYPICAL` = `512 - (12 + 20)` = **480** (`crates/octo-adapter-irc/src/lib.rs:209,226-228`) |
-| **Nothing at all** — declared and never read | `dingtalk`, `lark`, `p2p`, `qq`, `reddit`, `signal`, `slack`, `webhook`, `webrtc`, `wechat`, `whatsapp` | `Self::max_payload_bytes()` appears exactly once in each of these crates, inside `capabilities()` |
+| What the number bounds                           | Adapters                                                                                                | Evidence                                                                                                                                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The **envelope alone**, as a send guard          | `discord`, `matrix`, `matrix-sdk`, `nostr`                                                              | `discord :326`, `matrix :296`, `matrix-sdk :1011`, `nostr :384` — each is `wire_bytes.len() > Self::max_payload_bytes()`; all four bind `_payload` unused (`discord :305`, `matrix :274`, `matrix-sdk :945`, `nostr :380`) |
+| **Envelope + payload**, in one datagram          | `udp`                                                                                                   | `crates/octo-adapter-udp/src/lib.rs:125-135` — `let total = envelope_bytes.len() + payload.len();` guarded against `MAX_DATAGRAM_SIZE`                                                                                     |
+| An **attacker-declared inbound** frame length    | `quic`, `tcp`                                                                                           | `quic :261-275` (`decode_frame_header`, `payload_len as usize > Self::max_payload_bytes()`); `tcp :124` (`frame_len > MAX_FRAME_SIZE`)                                                                                     |
+| A §9.5 **frame budget in encoded characters**    | `bluetooth`, `lora`, `bluesky`, `twitter`                                                               | passed as `frame_budget` to `fragment_frame::frame_envelope` — `bluetooth :224-228`, `lora :293-297`, `bluesky :262-266`, `twitter :222-226`                                                                               |
+| A **character or grapheme** limit on a text post | `bluesky`, `twitter`, `reddit`, `wechat`, `dingtalk`, `lark`, `qq`, `telegram`, `whatsapp`, `slack`     | declared units `Chars`/`Graphemes` at `bluesky :341`, `twitter :298`, `reddit :301`, `wechat :260`, `dingtalk :254`, `lark :267`, `qq :254`, `telegram adapter.rs :520`, `whatsapp adapter.rs :3202`, `slack :264`         |
+| A **line limit minus per-call overhead**         | `irc`                                                                                                   | `MAX_PAYLOAD_PER_MSG = IRC_MAX_LINE_BYTES - PRIVMSG_OVERHEAD_TYPICAL` = `512 - (12 + 20)` = **480** (`crates/octo-adapter-irc/src/lib.rs:209,226-228`)                                                                     |
+| **Nothing at all** — declared and never read     | `dingtalk`, `lark`, `p2p`, `qq`, `reddit`, `signal`, `slack`, `webhook`, `webrtc`, `wechat`, `whatsapp` | `Self::max_payload_bytes()` appears exactly once in each of these crates, inside `capabilities()`                                                                                                                          |
 
 Two rows overlap deliberately: `bluesky` and `twitter` appear twice because
-their number is *both* a character/grapheme limit and the `frame_budget` they
+their number is _both_ a character/grapheme limit and the `frame_budget` they
 hand to §9.5 — which is exactly the conflation this mission exists to
 resolve.
 
@@ -192,7 +192,7 @@ to declare it explicitly
 (`crates/octo-cli/tests/security_regressions.rs:6013`). **The gate is
 currently red.** Running
 `cargo test -p octo-cli --test security_regressions every_adapter_declares_the_ceiling_unit_explicitly`
-at `5c513b94a` fails with:
+at `2be618a4d` fails with:
 
 ```
 these adapters do not set `max_payload_unit` inside `capabilities()`.
@@ -268,8 +268,8 @@ shows is unanswered.
   document away.
 - **Do not fold this into
   `0850-adapter-carrier-ceilings-disagree-with-rfc-0850`.** That mission
-  owns whether the numbers are *right*. This one owns what the numbers
-  *measure*, which is upstream of it.
+  owns whether the numbers are _right_. This one owns what the numbers
+  _measure_, which is upstream of it.
 
 ## Claimant
 
@@ -306,7 +306,7 @@ The declarations may still be right; the citations are not.
 
 ### Verified
 
-Read against the tree at `5c513b94a` on `next`: RFC-0850 §3.1's table and
+Read against the tree at `2be618a4d` on `next`: RFC-0850 §3.1's table and
 §8.5's replacement table and both version-history rows; the literal
 occurrence count of `Max Payload` in RFC-0850; `CapabilityReport` and
 `CeilingUnit` in `crates/octo-network/src/dot/adapters/mod.rs`; every one of

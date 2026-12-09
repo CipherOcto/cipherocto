@@ -58,11 +58,11 @@ A LoRa frame's length field is 8 bits, so the physical layer tops out at 255
 bytes; the LoRaWAN MAC adds 8, giving 242 as the application payload at the
 fastest data rates. It falls from there:
 
-| Configuration | Application payload |
-| --- | --- |
-| Fastest data rates | 242 bytes |
-| EU868, SF10–SF12 | 51 bytes |
-| US915, DR0 | 11 bytes |
+| Configuration      | Application payload |
+| ------------------ | ------------------- |
+| Fastest data rates | 242 bytes           |
+| EU868, SF10–SF12   | 51 bytes            |
+| US915, DR0         | 11 bytes            |
 
 Those figures are stated in the adapter's own constant doc
 (`lora :69-71`) and in RFC-0850's v2.1.0 row
@@ -228,7 +228,7 @@ frame through §9.5 — but the citation is to a column that no longer exists.
 
 ### Verified
 
-Read against the tree at `5c513b94a` on `next`: `MAX_PAYLOAD_BYTES` and its
+Read against the tree at `2be618a4d` on `next`: `MAX_PAYLOAD_BYTES` and its
 doc comment; the `frame_envelope` call site; the newline-terminated write
 loop; `MAX_LINE_BYTES`; the config struct's two fields; the module doc; the
 absence of any `LoRaWAN`/data-rate/region symbol in the crate and of

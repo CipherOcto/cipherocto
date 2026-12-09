@@ -31,6 +31,7 @@ use octo_network::dot::adapters::{
 use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_network::dot::envelope::DeterministicEnvelope;
 use octo_network::dot::error::PlatformAdapterError;
+use octo_network::dot::fragment_frame::{self, FrameReassemblyStore};
 use octo_time::wall::WallClock;
 
 // ── Configuration ──────────────────────────────────────────────────
@@ -75,6 +76,11 @@ pub struct BlueskyAdapter {
     client: reqwest::Client,
     /// Cached session (access_jwt, did)
     session: Arc<Mutex<Option<Session>>>,
+    /// Partial §9 fragment sets awaiting their remaining posts.
+    ///
+    /// Persists across `receive_messages` calls, because a fragmented envelope
+    /// arrives as several independent posts that need not land in one poll.
+    reassembly: Arc<Mutex<FrameReassemblyStore>>,
 }
 
 impl BlueskyAdapter {
@@ -83,7 +89,23 @@ impl BlueskyAdapter {
             config,
             client: reqwest::Client::new(),
             session: Arc::new(Mutex::new(None)),
+            reassembly: Arc::new(Mutex::new(FrameReassemblyStore::new())),
         }
+    }
+
+    /// Collapse any completed §9 fragment sets among `messages`, passing
+    /// everything else through unchanged.
+    ///
+    /// The receive half of the fragment mode. Once `receive_messages` polls,
+    /// it must route fetched posts through here so that fragments become
+    /// complete `DOT/1/` envelopes before `canonicalize` sees them. An
+    /// incomplete set is held rather than emitted.
+    pub fn reassemble_received(
+        &self,
+        messages: &[RawPlatformMessage],
+        now: u64,
+    ) -> Vec<RawPlatformMessage> {
+        fragment_frame::reassemble_batch(messages, &mut self.reassembly.lock(), now)
     }
 
     pub fn from_config_bytes(config: &[u8]) -> Result<Self, String> {
@@ -225,13 +247,32 @@ impl PlatformAdapter for BlueskyAdapter {
         _payload: &[u8],
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         let wire_bytes = envelope.to_wire_bytes();
-        let encoded = Self::encode_envelope(&wire_bytes);
 
-        // Post to Bluesky
-        let uri = self.post_text(&encoded).await?;
+        // A DOT envelope is a fixed 282 bytes, and its `DOT/1/` frame a fixed
+        // 382 characters, against Bluesky's 300-grapheme limit. Posting one
+        // frame overshot the limit on every call. The envelope is now split
+        // into RFC-0850 §9 fragments sized for the character ceiling.
+        //
+        // Each fragment is posted as an **ordinary independent post**: no
+        // reply-chaining and no thread structure. Only a DOT-aware receiver
+        // reassembles them, so the platform's social surface is unchanged and
+        // no thread semantics are invented. Reassembly does not depend on the
+        // platform preserving any ordering or structure, because §9's frames
+        // are self-describing and carry their own index, total and hash.
+        let frames = fragment_frame::frame_envelope(
+            &wire_bytes,
+            envelope.envelope_id,
+            Self::max_payload_bytes(),
+        )
+        .map_err(|e| transport_err(format!("cannot frame envelope for Bluesky: {e:?}")))?;
+
+        let mut last_uri = String::new();
+        for frame in &frames {
+            last_uri = self.post_text(frame).await?;
+        }
 
         Ok(DeliveryReceipt {
-            platform_message_id: uri,
+            platform_message_id: last_uri,
             delivered_at: epoch_millis(),
         })
     }
@@ -242,6 +283,13 @@ impl PlatformAdapter for BlueskyAdapter {
     ) -> Result<Vec<RawPlatformMessage>, PlatformAdapterError> {
         // TODO: Implement polling of app.bsky.feed.getTimeline
         // For now, return empty (outbound-only)
+        //
+        // Polling is still unimplemented, so this yields nothing. The
+        // reassembly seam is `reassemble_received`: once polling lands it must
+        // route the fetched posts through the shared store, so that fragments
+        // become complete envelopes before `canonicalize` sees them. Do not
+        // emit raw `DOT/F/` frames from here — `canonicalize` parses `DOT/1/`
+        // and would reject them with a less specific error.
         Ok(vec![])
     }
 
@@ -433,17 +481,12 @@ pub unsafe extern "C" fn destroy_adapter(adapter: *mut ()) {
 mod tests {
     use super::*;
 
-    /// Characterization, not a specification: Bluesky's 300-grapheme limit is
-    /// a real platform limit, but the fixed `DOT/1/` wire frame is 382
-    /// characters, so `send_message` posts a frame the platform refuses. There
-    /// is no size guard on the send path to notice.
-    ///
-    /// The declared ceiling is correct — the adapter's own wire form is what
-    /// overshoots, by 82 characters on every call. Raising the declared
-    /// ceiling would be the wrong repair. Pinned here so the gap stays visible
-    /// and so a fix has to update this deliberately.
+    /// The unfragmented `DOT/1/` frame is still 382 characters, which is why
+    /// the fragment path exists. Bluesky's 300-grapheme limit is a real
+    /// platform limit and is unchanged — the adapter's wire form is what used
+    /// to overshoot it.
     #[test]
-    fn the_wire_frame_exceeds_the_declared_character_ceiling() {
+    fn the_unfragmented_frame_exceeds_the_declared_character_ceiling() {
         let wire = DeterministicEnvelope::default().to_wire_bytes();
         assert_eq!(wire.len(), 282, "the DOT envelope wire length is fixed");
 
@@ -453,10 +496,89 @@ mod tests {
 
         assert!(
             frame.chars().count() > BlueskyAdapter::max_payload_bytes(),
-            "the frame is {} chars but Bluesky declares {}, so every send \
-             exceeds the platform limit",
+            "the frame is {} chars but Bluesky declares {}, so it cannot be \
+             posted whole",
             frame.chars().count(),
             BlueskyAdapter::max_payload_bytes()
+        );
+    }
+
+    fn test_adapter() -> BlueskyAdapter {
+        BlueskyAdapter::new(BlueskyConfig {
+            handle: "alice.bsky.social".into(),
+            app_password: "test-password".into(),
+            pds_url: "https://bsky.social".into(),
+        })
+    }
+
+    /// The send and receive halves together: every frame the send path builds
+    /// fits Bluesky's character ceiling, and feeding those frames back through
+    /// the receive seam reassembles the original envelope as a `DOT/1/`
+    /// message that `canonicalize` can parse.
+    #[test]
+    fn frames_fit_the_ceiling_and_reassemble_to_the_envelope() {
+        let env = DeterministicEnvelope::default();
+        let wire = env.to_wire_bytes();
+
+        let frames = fragment_frame::frame_envelope(
+            &wire,
+            env.envelope_id,
+            BlueskyAdapter::max_payload_bytes(),
+        )
+        .unwrap();
+        assert!(frames.len() >= 2, "a 382-char frame cannot fit 300 chars");
+
+        for frame in &frames {
+            assert!(
+                frame.chars().count() <= BlueskyAdapter::max_payload_bytes(),
+                "frame is {} chars, over Bluesky's {}",
+                frame.chars().count(),
+                BlueskyAdapter::max_payload_bytes()
+            );
+        }
+
+        // Each fragment arrives as an ordinary independent post.
+        let messages: Vec<RawPlatformMessage> = frames
+            .iter()
+            .map(|f| RawPlatformMessage {
+                platform_id: "post".into(),
+                payload: f.clone().into_bytes(),
+                metadata: Default::default(),
+            })
+            .collect();
+
+        let out = test_adapter().reassemble_received(&messages, 0);
+        assert_eq!(out.len(), 1, "fragments collapse into one message");
+
+        let text = String::from_utf8(out[0].payload.clone()).unwrap();
+        assert!(
+            text.starts_with("DOT/1/"),
+            "canonicalize parses DOT/1/, got {text}"
+        );
+        assert_eq!(
+            BlueskyAdapter::decode_envelope(&text).unwrap(),
+            wire,
+            "the reassembled message must carry the original envelope"
+        );
+    }
+
+    /// An incomplete set must be held, not emitted: a `DOT/F/` frame reaching
+    /// `canonicalize` would fail there with a less specific error.
+    #[test]
+    fn an_incomplete_fragment_set_is_held_back() {
+        let env = DeterministicEnvelope::default();
+        let frames =
+            fragment_frame::frame_envelope(&env.to_wire_bytes(), env.envelope_id, 300).unwrap();
+
+        let messages = vec![RawPlatformMessage {
+            platform_id: "post".into(),
+            payload: frames[0].clone().into_bytes(),
+            metadata: Default::default(),
+        }];
+
+        assert!(
+            test_adapter().reassemble_received(&messages, 0).is_empty(),
+            "one fragment of several must not reach canonicalize"
         );
     }
 

@@ -259,3 +259,26 @@ from the modem's configured data rate, stating raw-LoRa versus LoRaWAN,
 subtracting the serial line terminator, reconciling the payload ceiling with
 the encoded-frame budget, the rate-dependent test, and the RFC-0858 §2.7.7
 correction. The mission's status is unchanged.
+
+### The send-path test has landed (2026-12-09)
+
+`send_message_writes_fragments_that_reassemble_to_the_envelope` now covers
+the serial write. `send_message` opens the port with `write(true)` and no
+`create`, so a regular file stands in for the device and must already exist,
+which is what a real serial device does.
+
+The test asserts the bytes that actually reached the port reassemble to the
+envelope, rather than only that `send_message` returned `Ok`, and it goes
+through the same `reassemble_batch` the receive path uses. It was checked in
+the failing direction by making the send path write only the first frame: the
+test reports one line where framing produced two.
+
+This closes the `send_message` criterion in the sibling mission
+`0850-four-adapters-cannot-transmit-any-envelope`, which said an adapter
+whose send path has no test cannot be said to work. That mission's remaining
+criterion — Twitter and Bluesky polling their timelines — is untouched.
+
+The other criteria on this mission are untouched: deriving the frame budget
+from the modem's data rate, raw-LoRa versus LoRaWAN, the serial line
+terminator, reconciling the payload ceiling with the frame budget, the
+rate-dependent test, and the RFC-0858 §2.7.7 correction.

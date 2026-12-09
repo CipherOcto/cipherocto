@@ -283,6 +283,10 @@ impl PlatformAdapter for SignalAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // UNCERTAIN: 65_536 is not a published Signal character limit and
+            // the send path compares `wire_bytes.len()`, so BYTES is what is
+            // enforced. Settle by citing a Signal attachment/message size rule.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,

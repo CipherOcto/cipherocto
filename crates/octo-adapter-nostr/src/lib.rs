@@ -466,6 +466,11 @@ impl PlatformAdapter for NostrAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // UNCERTAIN: no relay-side character limit is documented for Nostr
+            // events; the send path compares `wire_bytes.len()`, so BYTES is
+            // what this adapter actually enforces. Settle by citing the relay
+            // implementation's own event-size rule.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
             supports_encryption: false, // DOT has its own encryption
             supports_raw_binary: false,

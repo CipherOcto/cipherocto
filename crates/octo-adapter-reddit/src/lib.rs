@@ -297,6 +297,8 @@ impl PlatformAdapter for RedditAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Reddit's 10_000 ceiling is a character count, not a byte count.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,

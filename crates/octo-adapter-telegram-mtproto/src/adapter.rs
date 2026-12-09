@@ -1011,6 +1011,9 @@ impl<C: MtprotoTelegramClient + Send + Sync + 'static> PlatformAdapter
         };
         CapabilityReport {
             max_payload_bytes: envelope::TELEGRAM_TEXT_BYTES,
+            // `envelope::TELEGRAM_TEXT_BYTES` documents its unit explicitly:
+            // BYTES, not characters (see envelope.rs).
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

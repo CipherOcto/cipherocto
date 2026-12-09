@@ -5964,3 +5964,94 @@ fn adapter_fragmentation_declarations_reach_beyond_lib_rs() {
         );
     }
 }
+
+// ── Ceiling unit: `max_payload_bytes` must declare its own unit ────────────
+
+/// Collect every workspace adapter source file that defines `fn capabilities(`.
+///
+/// RULE: a capability surface is any `octo-adapter-*` crate source file under
+/// `src/` that defines `fn capabilities(`. Discovered from the filesystem, and
+/// deliberately **not** restricted to `lib.rs`: `whatsapp`, `telegram` and
+/// `telegram-mtproto` keep their `capabilities()` in `src/adapter.rs`, so a
+/// name-based rule would silently miss three adapters.
+///
+/// The needle carries the `(` so that test functions such as
+/// `fn capabilities_text_limit()` and the unrelated
+/// `fn admin_capabilities(` are not matched.
+fn adapter_capabilities_files() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = walk_rs(&workspace_root().join("crates"))
+        .into_iter()
+        .filter(|p| {
+            let path = p.to_string_lossy();
+            path.contains("/octo-adapter-")
+                && path.contains("/src/")
+                && p.extension().is_some_and(|e| e == "rs")
+                && std::fs::read_to_string(p)
+                    .map(|s| s.contains("fn capabilities("))
+                    .unwrap_or(false)
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Every adapter must state the unit of `max_payload_bytes` out loud.
+///
+/// The defect: `CapabilityReport::max_payload_bytes` is a bare `usize` whose
+/// meaning differs per adapter — some report a byte ceiling, some a character
+/// count — while `PlatformAdapterError::PayloadTooLarge` presents the number as
+/// a byte ceiling. A caller comparing a byte length against a character ceiling
+/// is wrong in both directions. `CeilingUnit` makes the unit a declared field;
+/// this guard makes the declaration mandatory rather than defaulted, because a
+/// silent `..Default::default()` would report `Bytes` for an adapter that means
+/// characters — the exact ambiguity the field exists to remove.
+///
+/// Comments are stripped before matching: a comment naming `max_payload_unit`
+/// must not satisfy the rule, or the guard could pass with the declaration
+/// deleted.
+#[test]
+fn every_adapter_declares_the_ceiling_unit_explicitly() {
+    let files = adapter_capabilities_files();
+    // Measured: 25 adapter sources define `fn capabilities(`.
+    assert!(
+        files.len() >= 25,
+        "this guard examined {} adapter files defining `fn capabilities(`, \
+         expected 25 or more — the discovery rule has probably stopped matching",
+        files.len()
+    );
+
+    // The rule must reach the adapters that keep `capabilities()` outside
+    // `lib.rs`, plus one that does not. A count floor alone cannot tell a
+    // correct discovery rule from one that matches 25 files for the wrong
+    // reason.
+    for required in [
+        "octo-adapter-whatsapp/src/adapter.rs",
+        "octo-adapter-telegram/src/adapter.rs",
+        "octo-adapter-telegram-mtproto/src/adapter.rs",
+        "octo-adapter-p2p/src/lib.rs",
+    ] {
+        assert!(
+            files.iter().any(|f| f.ends_with(required)),
+            "the discovery rule no longer matches {required}. Discovered: {files:?}"
+        );
+    }
+
+    let mut silent: Vec<String> = Vec::new();
+    for file in &files {
+        let raw = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("{} must be readable: {e}", file.display()));
+        let body = strip_comments(fn_body(&raw, "fn capabilities("));
+        if !body.contains("max_payload_unit") {
+            silent.push(file.to_string_lossy().to_string());
+        }
+    }
+
+    assert!(
+        silent.is_empty(),
+        "these adapters do not set `max_payload_unit` inside `capabilities()`. \
+         `CeilingUnit::Bytes` is the derived Default, so relying on \
+         `..Default::default()` would report a byte ceiling for an adapter that \
+         means characters — which is the ambiguity this field exists to remove. \
+         Declare the unit explicitly: {silent:?}"
+    );
+}

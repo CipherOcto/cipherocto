@@ -414,6 +414,11 @@ impl PlatformAdapter for DiscordAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Discord caps a message at 2,000 characters (4,000 with Nitro).
+            // UNCERTAIN whether Discord counts code points or UTF-16 units;
+            // settle by sending an astral-plane emoji sequence and observing
+            // where the API rejects it.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

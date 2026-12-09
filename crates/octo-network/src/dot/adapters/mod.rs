@@ -33,11 +33,60 @@ pub struct RawPlatformMessage {
     pub metadata: std::collections::BTreeMap<String, String>,
 }
 
+/// The unit in which a [`CapabilityReport::max_payload_bytes`] ceiling is
+/// expressed.
+///
+/// This exists because `max_payload_bytes` alone is ambiguous. Before this
+/// enum, the same `usize` meant at least five different things across the
+/// adapters — sometimes a byte ceiling, sometimes a character count — while
+/// `PlatformAdapterError::PayloadTooLarge` reports the number as a byte
+/// ceiling regardless. A caller that compares a byte length against a
+/// character ceiling is wrong in **both** directions: it rejects payloads the
+/// platform would accept, and it accepts payloads the platform will refuse
+/// (a multi-byte character makes one "character" cost up to four bytes, so
+/// the two numbers diverge by a factor of up to four).
+///
+/// "Characters" is itself not one thing. The word has three meanings in the
+/// wild, and the platforms that use it disagree:
+///
+/// - [`CeilingUnit::Chars`] — Unicode scalar values / code points.
+/// - [`CeilingUnit::Utf16Units`] — UTF-16 code units, which is what Telegram
+///   enforces: an emoji outside the BMP costs two.
+/// - [`CeilingUnit::Graphemes`] — grapheme clusters, which is what Bluesky
+///   enforces: a combining sequence or a ZWJ emoji sequence costs one.
+///
+/// The unit must be *declared*, not inferred: [`CeilingUnit::Bytes`] is the
+/// `Default` only so that `..Default::default()` call sites keep compiling,
+/// and the security-regression gate in `octo-cli` requires every adapter's
+/// `capabilities()` to set the field explicitly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CeilingUnit {
+    /// The ceiling counts bytes of the encoded payload.
+    #[default]
+    Bytes,
+    /// The ceiling counts Unicode scalar values (code points).
+    Chars,
+    /// The ceiling counts UTF-16 code units (Telegram's rule).
+    Utf16Units,
+    /// The ceiling counts grapheme clusters (Bluesky's rule).
+    Graphemes,
+}
+
 /// Platform capabilities report
 #[derive(Clone, Debug, Default)]
 pub struct CapabilityReport {
-    /// Maximum payload bytes for this platform
+    /// Maximum payload size for this platform, expressed in
+    /// [`Self::max_payload_unit`].
+    ///
+    /// The field name says "bytes" for historical reasons, but the number is
+    /// **not** always a byte count — the unit is declared in
+    /// [`Self::max_payload_unit`], and that declaration is authoritative.
+    /// Read the two together; neither is meaningful alone.
     pub max_payload_bytes: usize,
+    /// The unit of [`Self::max_payload_bytes`]. Set explicitly by every
+    /// adapter — see [`CeilingUnit`] for why the number alone is not
+    /// interpretable.
+    pub max_payload_unit: CeilingUnit,
     /// Whether the platform supports message fragmentation
     pub supports_fragmentation: bool,
     /// Whether the platform supports encryption

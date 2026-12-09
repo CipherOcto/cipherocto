@@ -419,6 +419,8 @@ impl PlatformAdapter for MatrixAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // The Matrix spec's 65_536 is a BYTE limit on the complete event.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: true, // Via media upload
             supports_encryption: false,
             supports_raw_binary: false,

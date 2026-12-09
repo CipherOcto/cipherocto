@@ -3196,6 +3196,10 @@ impl PlatformAdapter for WhatsAppWebAdapter {
         );
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // The WhatsApp app limit is 65,536 characters. UNCERTAIN between
+            // code points and UTF-16 units; settle by sending an astral-plane
+            // emoji sequence and observing where the app rejects it.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: false,
             supports_encryption: true, // Signal Protocol via whatsapp-rust
             supports_raw_binary: false,

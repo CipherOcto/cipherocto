@@ -333,6 +333,12 @@ impl PlatformAdapter for BlueskyAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // The 300 ceiling is Bluesky's GRAPHEME limit. UNCERTAIN: this
+            // adapter's own fragmentation test counts `frame.chars()` (code
+            // points), which over-counts relative to graphemes. Settle by
+            // replacing the `chars().count()` comparison with a grapheme
+            // segmentation and re-measuring.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Graphemes,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

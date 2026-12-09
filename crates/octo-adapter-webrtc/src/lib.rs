@@ -75,8 +75,28 @@ impl WebRTCAdapter {
     }
 
     pub const PLATFORM_TYPE: u16 = 0x000D;
+    /// The ceiling this adapter declares for one message.
+    ///
+    /// **65,536, not 262,144.** A WebRTC data channel's message ceiling is
+    /// negotiated per connection: each peer declares `a=max-message-size` in
+    /// its SDP (RFC 8841), and the W3C algorithm takes the smaller of the
+    /// remote's declared size and the local send buffer. **When a peer omits
+    /// the attribute, 65,536 is assumed**, so 65,536 is the interop floor — the
+    /// value that is safe against a peer that says nothing.
+    ///
+    /// The previous 262,144 was a best-case-browser figure ("most current
+    /// browsers accept at least 256 KB"). Declaring a best case as a ceiling
+    /// means a send that a modern peer would accept is refused here, and worse,
+    /// a send this adapter permits can fail at runtime against a peer that
+    /// omitted the attribute.
+    ///
+    /// This constant is a floor for planning, not the truth for a given
+    /// connection: the real ceiling is `RTCSctpTransport.maxMessageSize` once a
+    /// channel exists. Reading it requires a wired data channel, which this
+    /// adapter does not have yet — `receive_messages` still returns a stub
+    /// error — so the negotiated value supersedes this constant when one lands.
     pub fn max_payload_bytes() -> usize {
-        262_144
+        65_536
     }
     pub fn rate_limit_per_second() -> u32 {
         1000
@@ -206,6 +226,9 @@ impl PlatformAdapter for WebRTCAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Bytes: an SCTP user message size is a byte count, and the real
+            // value is the negotiated `maxMessageSize` once a channel exists.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
             supports_encryption: true, // WebRTC data channels are encrypted via DTLS
             supports_raw_binary: true,
@@ -342,7 +365,7 @@ mod tests {
             peer_id: "peer-1".into(),
         });
         let c = a.capabilities();
-        assert_eq!(c.max_payload_bytes, 262_144);
+        assert_eq!(c.max_payload_bytes, 65_536);
         assert!(!c.supports_fragmentation);
         assert!(c.supports_encryption);
         assert_eq!(c.rate_limit_per_second, 1000);

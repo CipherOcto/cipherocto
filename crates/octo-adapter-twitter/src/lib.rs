@@ -291,6 +291,11 @@ impl PlatformAdapter for TwitterAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Twitter's 280 ceiling is a character count. UNCERTAIN between
+            // code points and UTF-16 units (X documents 280 "characters");
+            // settle by posting an astral-plane emoji sequence and observing
+            // where the API rejects it.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

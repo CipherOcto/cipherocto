@@ -250,6 +250,8 @@ impl PlatformAdapter for QQAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // QQ's 2000 ceiling is a character count.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             // No fragment path exists here: this adapter neither encodes §9
             // frames nor reassembles them. `select_mode_with_max_text` routes a
             // payload above the text ceiling to `TransportMode::Fragment` when

@@ -513,6 +513,12 @@ impl<C: TelegramClient + Send + Sync> PlatformAdapter for TelegramAdapter<C> {
             // The `send_envelope` method handles routing automatically.
             // SM-L3: 4096 is the base64-encoded envelope text cap; larger goes via sendDocument
             max_payload_bytes: 4096,
+            // Telegram's 4096 is a character count on the base64 envelope
+            // string, per the comment above. UNCERTAIN between code points and
+            // UTF-16 code units: Telegram documents 4096 "characters" and the
+            // tree does not pin which. Settle by sending an astral-plane emoji
+            // sequence and observing where the API rejects it.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Chars,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

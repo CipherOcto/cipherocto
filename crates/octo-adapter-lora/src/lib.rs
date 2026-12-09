@@ -17,11 +17,11 @@
 //!
 //! - **Send:** `DOT/F/<base64>\n` per fragment (base64 URL-safe, no padding,
 //!   newline-delimited). A DOT envelope is a fixed 282 bytes, above LoRa's
-//!   256-byte ceiling, so every envelope is fragmented.
+//!   242-byte best-case ceiling, so every envelope is fragmented.
 //! - **Receive:** serial lines are passed through **undecoded**;
 //!   `receive_messages` reassembles fragment sets and then decodes the
 //!   resulting `DOT/1/` frame to envelope wire bytes.
-//! - **Max payload:** 256 bytes (LoRa typical max)
+//! - **Max payload:** 242 bytes (LoRa best-case application payload)
 //! - **Rate limit:** 1 message/second (LoRa duty cycle)
 
 use async_trait::async_trait;
@@ -58,8 +58,21 @@ fn default_baud_rate() -> u32 {
 
 // ── Constants ──────────────────────────────────────────────────────
 
-/// LoRa typical max payload.
-const MAX_PAYLOAD_BYTES: usize = 256;
+/// The largest LoRa application payload this adapter frames for.
+///
+/// **242, not 256.** A LoRa frame's length field is 8 bits, so the physical
+/// layer tops out at 255 bytes, and the application payload is smaller again
+/// because the MAC adds 8 bytes: 242 is the best case, at the fastest data
+/// rates. The previous value of 256 exceeded even the physical layer's maximum,
+/// so it could only ever have produced frames the radio cannot send.
+///
+/// **No constant is safe at every data rate.** The application payload ranges
+/// from 242 bytes at the fastest rates down to 51 bytes in EU868 at SF10-SF12
+/// and 11 bytes at US915 DR0. This constant is therefore an upper bound, not a
+/// guarantee: an adapter deployed at a slow data rate still frames messages its
+/// radio cannot carry, and reading the modem's configured data rate is the fix.
+/// That is tracked as a mission rather than papered over here.
+const MAX_PAYLOAD_BYTES: usize = 242;
 
 /// DOT/1/ prefix for envelope detection.
 const DOT_PREFIX: &str = "DOT/1/";
@@ -273,7 +286,7 @@ impl PlatformAdapter for LoraAdapter {
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
         let wire_bytes = envelope.to_wire_bytes();
 
-        // A DOT envelope is a fixed 282 bytes, above LoRa's 256-byte frame
+        // A DOT envelope is a fixed 282 bytes, above LoRa's 242-byte frame
         // ceiling. RFC-0850 §8.5 lists LoRa as "Mandatory fragmentation,
         // duty-cycle aware", so the envelope is split into §9 fragments and
         // each is written as its own line.
@@ -383,6 +396,9 @@ impl PlatformAdapter for LoraAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Bytes: a LoRa application payload is counted in bytes, and the
+            // ceiling varies with data rate rather than with encoding.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             // True since `send_message` splits the 282-byte envelope into §9
             // fragments through `dot::fragment_frame`. RFC-0850 §8.5 lists
             // LoRa as "Mandatory fragmentation, duty-cycle aware"; this used

@@ -1254,6 +1254,11 @@ impl PlatformAdapter for IrcAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // UNCERTAIN: IRC's RFC 2812 limit is expressed in bytes (512
+            // including CRLF) rather than characters, so BYTES is the reading
+            // this constant supports. Settle by citing the server's own
+            // line-length rule for the network this adapter targets.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: true,
             supports_encryption: false,
             supports_raw_binary: false,

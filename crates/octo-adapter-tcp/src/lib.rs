@@ -251,6 +251,8 @@ impl PlatformAdapter for TcpAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: MAX_FRAME_SIZE,
+            // A frame ceiling is a byte count.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: true,

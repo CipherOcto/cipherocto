@@ -18,7 +18,7 @@
 //!
 //! - **Send:** `DOT/1/<base64>` (base64 URL-safe, no padding)
 //! - **Receive:** Parse DOT/1/ prefix from BLE characteristic value
-//! - **Max payload:** 512 bytes (BLE mesh typical MTU)
+//! - **Max payload:** 244 bytes (BLE usable payload per advertisement)
 //! - **Rate limit:** 10 messages/second
 
 use async_trait::async_trait;
@@ -50,17 +50,16 @@ pub struct BluetoothConfig {
 
 /// BLE usable payload per advertisement.
 ///
-/// **244, not 512.** RFC-0850 v1.7.2 corrected this ceiling from 512 to 244 and
-/// v1.7.3 ratified it: "244 bytes is correct — it is BLE's usable payload per
-/// advertisement, and §8.5's fragmentation strategy for BLE is
-/// 'Multi-advertisement reassembly', which is only coherent if a single
-/// advertisement carries at most 244 bytes."
+/// RFC-0850 v1.7.2 corrected this ceiling from 512 to 244 and v1.7.3 ratified
+/// it: "244 bytes is correct — it is BLE's usable payload per advertisement,
+/// and §8.5's fragmentation strategy for BLE is 'Multi-advertisement
+/// reassembly', which is only coherent if a single advertisement carries at
+/// most 244 bytes."
 ///
-/// That amendment corrected the RFC's platform table, its §8.5 table, and
-/// `docs/architecture/octo-network-architecture.md` §15.1. **This constant was
-/// left at 512**, so a ratified correction reached three documents and not the
-/// adapter. The doc comment used to say "typical", which is also wrong: the RFC
-/// states a ceiling, not an average.
+/// The correction reached the RFC's platform table, its §8.5 table and
+/// `docs/architecture/octo-network-architecture.md` §15.1, and this constant
+/// now matches all three. It previously stayed at 512, which is the drift the
+/// mission below records. The value is a ceiling, not a "typical" figure.
 ///
 /// See `missions/open/0850-adapter-carrier-ceilings-disagree-with-rfc-0850.md`.
 const MAX_PAYLOAD_BYTES: usize = 244;
@@ -296,6 +295,9 @@ impl PlatformAdapter for BluetoothAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // Bytes: 244 is BLE's usable payload per advertisement, a byte
+            // figure, not a character count.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             // True since `send_message` splits the 282-byte envelope into §9
             // fragments through `dot::fragment_frame`, one per
             // advertisement-sized frame — RFC-0850 §8.5's

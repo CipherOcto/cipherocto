@@ -393,6 +393,10 @@ impl PlatformAdapter for WebhookAdapter {
     fn capabilities(&self) -> CapabilityReport {
         CapabilityReport {
             max_payload_bytes: Self::max_payload_bytes(),
+            // UNCERTAIN: an HTTP body ceiling has no character notion, so BYTES
+            // is the only coherent reading of 1_048_576. Settle by citing the
+            // receiving server's documented body limit.
+            max_payload_unit: octo_network::dot::adapters::CeilingUnit::Bytes,
             supports_fragmentation: false,
             supports_encryption: false,
             supports_raw_binary: false,

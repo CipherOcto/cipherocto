@@ -292,6 +292,19 @@ cosmetic: a daemon whose node has no carrier now reports errors on every
 gossip, announce and forward response it emits, where before it reported
 success. That is the correct signal, and it is not a regression.
 
+### `DummySender` has the same shape and is not a live instance
+
+The table above lists `DummySender` (`crates/quota-router-core/src/node/mod.rs:964`)
+alongside `LocalProviderSender` as a non-test sender whose `send` answers
+`Ok(())` while transmitting nothing. It was **deliberately left unchanged** in
+`70034a435`, because its `Ok(())` is never exercised: `dummy_transport()` is
+passed to `BootstrapOrchestrator::discover_peers`, which threads it to
+`send_bootstrap_requests` as `_transport` — an unused parameter — and contacts
+each seed over **direct TCP** (`octo-transport/src/bootstrap.rs:327-338`). The
+comment in `mod.rs` saying the orchestrator "does not route through the
+transport" is accurate. A reader who sees three no-op senders and assumes three
+live defects would be wrong about this one.
+
 ### Verified
 
 Read against the tree at `f654a9abb` on `next`: `LocalProviderSender`'s full

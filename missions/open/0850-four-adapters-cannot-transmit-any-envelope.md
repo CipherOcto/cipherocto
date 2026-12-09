@@ -115,19 +115,37 @@ declaring `supports_fragmentation: false`, while §8.5 lists LoRa as
 "**Mandatory** fragmentation, duty-cycle aware". Three statements, none
 compatible.
 
-### Nineteen adapters advertise a ceiling they never enforce
+### Nineteen adapters advertise a ceiling they never enforce on send
 
-Only six adapters apply the size guard to the envelope: `bluetooth`, `discord`,
-`lora`, `matrix`, `matrix-sdk`, `nostr`. The other nineteen declare a
-`max_payload_bytes` and never compare anything against it.
+Six adapters apply a send-side size guard to the envelope: `bluetooth`,
+`discord`, `lora`, `matrix`, `matrix-sdk`, `nostr`. The other nineteen declare a
+`max_payload_bytes` and never compare an outbound frame against it.
 
-`twitter` is the sharp case: it declares 280, applies no guard, and posts the
-encoded envelope regardless — so its advertised ceiling is below the frame it
-sends on every single call, and nothing notices.
+`quic` is a **third category** and must not be counted with either group. It
+does compare against the ceiling, but on the **receive** side, and against a
+different quantity — an attacker-declared frame length, not an outbound
+envelope:
 
-This means `CapabilityReport.max_payload_bytes` is, for nineteen of twenty-five
-adapters, a number that constrains nothing. A caller sizing a payload from it is
-reading an advisory value as an enforced limit.
+```rust
+// crates/octo-adapter-quic/src/lib.rs:268 — decode_frame_header
+let payload_len = frame_len - 2;
+if payload_len as usize > Self::max_payload_bytes() {
+    return Err(format!(
+        "payload too large: {payload_len} > {}",
+        Self::max_payload_bytes()
+    ));
+}
+```
+
+That guard exists to stop a 6-byte header declaring `frame_len = 0xFFFFFFFF`
+from driving a ~4 GB allocation. It is a correct DoS guard, and it is not a
+send-side ceiling at all. So `max_payload_bytes` means a **third** thing for
+QUIC — an inbound frame bound — on top of meaning "payload ceiling" and
+"character limit" elsewhere.
+
+This means `CapabilityReport.max_payload_bytes` is, for nineteen of
+twenty-five adapters, a number that constrains no outbound frame. A caller
+sizing a payload from it is reading an advisory value as an enforced limit.
 
 ### The root cause: the adapter trait has no fragment ingress
 
@@ -306,7 +324,11 @@ characters with no padding, and 6 + 376 = 382. Both size guards were read at
 `crates/octo-adapter-bluesky/src/lib.rs:227-231`. `split_for_lora` was
 confirmed to have no non-test caller by searching the whole crate tree. The
 guard was enumerated across all twenty-five adapters by grepping for
-`wire_bytes.len() > Self::max_payload_bytes()`. The `PlatformAdapter` trait was
+`wire_bytes.len() > Self::max_payload_bytes()`, and then re-checked by listing
+every non-declaration use of `max_payload_bytes` in each crate — which is how
+QUIC's receive-side guard was separated from the six send-side ones, and how
+`bluesky`'s and `twitter`'s only remaining uses were confirmed to be the
+characterization tests added by this mission rather than guards. The `PlatformAdapter` trait was
 read at `crates/octo-network/src/dot/adapters/mod.rs:99-131`, confirming no
 fragment ingress. IRC's internal splitting was read at
 `crates/octo-adapter-irc/src/lib.rs:1205-1223`, confirming fragmentation happens

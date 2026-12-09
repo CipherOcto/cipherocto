@@ -1,5 +1,13 @@
 # Mission: 0850 Two Fragment Codecs and Two Base64 Implementations
 
+> **Resolved in `c22127bac`.** `encode_fragment_ref` and `decode_fragment_ref`
+> are deleted, not deprecated — they had no non-test caller across
+> twenty-five adapters. `b64url_encode` and `b64url_decode` now delegate to
+> `base64::engine::general_purpose::URL_SAFE_NO_PAD`, so `DOT/1/` and `DOT/F/`
+> accept exactly the same inputs; the hand-rolled decoder had accepted a
+> single trailing base64 character, which encodes no byte string.
+> `detect_mode`'s stale `RAW/` comment is corrected.
+
 > `octo-network` carries a second `DOT/F/` codec and a hand-rolled base64 alongside the `base64` crate's. The duplicate codec is test-only, and the two base64 implementations disagree on malformed input.
 
 ## Status

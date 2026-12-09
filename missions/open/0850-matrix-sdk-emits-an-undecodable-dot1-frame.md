@@ -1,5 +1,18 @@
 # Mission: 0850 Matrix-SDK Emits a DOT/1 Frame Its Own Decoder Cannot Parse
 
+> **Resolved in `f0075b506`.** The oversize path now emits §8.6's
+> `DOT/2/{content_uri}` rather than a `DOT/1/` frame wrapping a URI, and
+> `receive_messages` surfaces that reference with the token in
+> `metadata["document_id"]` — where `CapabilityReport`'s
+> `supports_receive_fragments` convention says a receiver will look for it.
+> `download_media` already resolved an mxc URI, so the path is now symmetric.
+> `canonicalize` refuses a `DOT/2/` payload with an error naming
+> `download_media`, and `supports_receive_fragments` is `true`.
+>
+> **The end-to-end round-trip criterion stays open.** The three tests pin the
+> invariant and the refusal, but none drives upload, reference, receive,
+> download and verify against a homeserver.
+
 > The oversize path builds `DOT/1/{mxc:// URI}` — a `DOT/1/` frame whose body is a URI rather than base64 — and the receive path never reads the `m.file` event that carries it. The media path is send-only and undecodable.
 
 ## Status

@@ -256,3 +256,55 @@ payload — a wire change, and therefore an RFC matter — or an authenticated
 sender identity at the receive site, which is AC1's subject and is proven
 unsatisfiable above. Until one of those exists, AC3's text names something the
 wire does not carry.
+
+### A second blocker was checked and does not hold (2026-12-10)
+
+The node-path plan's F28 claims that putting this path behind `admit` would
+collide on replay forever, because `build_node_envelope` derives `nonce` from
+`blake3(payload_body)` and "periodic gossip re-emits identical bodies". **That
+is false at HEAD, and a claimant who believed it would discard the one design
+that works.**
+
+Measured: both broadcast paths carry a per-emission timestamp inside the body
+that is hashed into the nonce.
+
+- The announce sets `.timestamp_ms(octo_time::wall::SystemClock.unix_millis())`,
+  so each emission's body differs and its nonce differs.
+- `build_capacity_gossip` sets `timestamp: monotonic_now()`, so the gossip body
+  differs too.
+
+So the content-derived nonce varies per emission and the replay and nonce checks
+do not collide. The code's own comment is right that a CSPRNG nonce would be
+better, and wrong to call this a blocker: it is a latent weakness, not an
+obstacle to admission.
+
+**This leaves exactly one blocker, and it is the recipient rule.** RFC-0875's
+Rule G5.11 refuses `RecipientRef::Broadcast`, and the discovery bootstrap has no
+admissible recipient form.
+
+### The amendment the proof requires now exists as a draft
+
+RFC-0981 (Draft) specifies a narrow third recipient form: an envelope whose
+`payload_kind` is in a closed, normative discovery set may carry `Broadcast` and
+is then admitted under the **complete** check set. It adds no wire field, no
+per-node policy and no configuration.
+
+Two measurements shaped it, and both are recorded in the RFC:
+
+- **The blocked criteria were missing what `admit` already provides.** Check 10
+  verifies every `Authorization::Signature` and binds `from_did` to the signing
+  key. The recipient rule is about **addressing**; the blocked criteria need
+  **authentication**, which the check set already performs. That is why one
+  narrow amendment unlocks AC1, AC2, AC4, AC5, AC6 and AC7 together, plus AC4 of
+  `the-trust-default-means-no-sender-is-ever-authenticated`.
+- **A node id is not a signing key.** `QuotaRouterNodeBuilder::build` draws
+  `identity_key` from `rand::thread_rng()` while `node_id` is separately
+  configured, so an authenticated signer key does not name a `RouterNodeId`. The
+  RFC therefore specifies that an admitted announce **records** the binding
+  rather than deriving it.
+
+**AC3 is not unlocked by this, and the RFC says so.** It needs an origin field on
+the wire, which is its own amendment.
+
+**Status unchanged.** Nothing is implemented and no mission may be created for
+RFC-0981 until it is Accepted.

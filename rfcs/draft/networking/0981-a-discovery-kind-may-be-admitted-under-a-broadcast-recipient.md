@@ -1,21 +1,33 @@
-# RFC-0981 (Networking): The quota router's discovery kinds are admissible under a broadcast recipient
+# RFC-0981 (Networking): The quota router's served kinds are admissible under a broadcast recipient, with bound outcomes
 
 ## Status
 
-Draft, v0.4. Not Accepted. Nothing here may be implemented until it is promoted;
+Draft, v0.5. Not Accepted. Nothing here may be implemented until it is promoted;
 per `docs/BLUEPRINT.md` a mission requires an approved RFC.
 
-**Round 1 and round 2 both returned FAIL on three independent lenses.** This
-revision fixes every CRITICAL and HIGH finding from both rounds. Three rules are
-**withdrawn** rather than repaired, and the kind set is **narrowed** from eleven
-to seven — round 2 found that the four non-discovery kinds were justified on
-reachability rather than safety, which is the axis RFC-0875 measured when it
-removed the `Relay` policy.
+**Rounds 1, 2 and 3 each returned FAIL on three independent lenses.** This
+revision fixes every CRITICAL and HIGH finding from all three.
 
-**One process blocker is not fixable by this document and is recorded as open:**
-BLUEPRINT requires an RFC to name an author, and the mission that motivated this
-document records that BLUEPRINT §Agent Participation Model places **initiating**
-an RFC outside agent authority. See §Authors.
+**v0.5 reverses v0.4's narrowing, and the reason is measured.** v0.4 removed the
+router's four request/response/reject/capacity-request kinds from the broadcast
+set and required them to be addressed (Rule D8). Round 3 measured that this is
+**unimplementable today**: the default `NetworkSender::send_to_peer` returns
+`Unsupported` and `NodeTransport::send_to_peer` then returns `PeerUnbound`; no
+non-test sender overrides it; the router's default transport is
+`LocalProviderSender`, which does not; and the outcome send sites take only a
+`request_id`, so they do not know a requester to address. v0.4 also left those
+four kinds reachable through the **unsigned legacy branch**, which round 3
+identified as a one-byte bypass of the whole document.
+
+**So v0.5 admits all eleven kinds under `Broadcast` and fixes the defects with
+binding rules instead of addressing rules.** The round-2 objections — an unbound
+reject completion, and the capacity-request amplification — are answered by D7
+(outcome binding) and D8 (reply bounding), neither of which needs a transport
+that does not exist.
+
+**One process blocker remains and is not fixable here:** BLUEPRINT requires an
+RFC to name an author, and the motivating mission records that initiating an RFC
+is outside agent authority. See §Authors.
 
 ## Authors
 
@@ -29,30 +41,29 @@ can be promoted.**
 
 ## Maintainers
 
-The RFC-0875 / RFC-0876 pair's maintainer board, which RFC-0876 §Dependencies
-names, because this document amends rules that pair owns.
+**Not yet named.** BLUEPRINT requires `- Maintainer: @username`. The RFC-0875 /
+RFC-0876 pair's maintainer board owns both amended rules and is named in
+RFC-0876 §Dependencies; a human maintainer must be recorded here before
+promotion.
 
 ## Summary
 
 RFC-0875's recipient rule admits exactly one form — `Direct(the receiver's node
 id)` — and RFC-0876's Rule G5.20 adds `Named(the receiver's own canonical DID)`
 on a request. Every other form, including `Broadcast`, is refused. The quota
-router's announce, gossip and withdraw frames are `Broadcast`-addressed, and its
+router is a fifth receiver whose frames are `Broadcast`-addressed, and whose
 announce **is** its discovery bootstrap — so a node with no configured peers and
 none yet discovered has no recipient it may address its first frame to, and its
 inbound path cannot be put behind the check set.
 
-This document specifies that **the router's seven discovery kinds** may carry
-`Broadcast` and are then admitted under the **complete** check set, unchanged. It
-adds no wire field, no per-node policy and no configuration.
+This document specifies that **the router's eleven served kinds** may carry
+`Broadcast` and are then admitted under the **complete** check set, unchanged,
+with three binding rules that close what admission would otherwise expose: an
+outcome must commit to the request it answers (D7), a reply must not be an
+unbounded amplification (D8), and an id asserted in a payload is not a
+credential (D4, D5, D6).
 
-**It does not admit the router's request, response or reject kinds under
-`Broadcast`.** Round 2 measured that those four were admitted on an
-implementation argument rather than a security one, that `QUOTA_CAPACITY_REQUEST`
-turns one small signed frame into a mesh-wide gossip broadcast, and that
-`QUOTA_FORWARD_REJECT` completes on a `request_id` no binding covers. Rule D8
-requires them to be addressed to a named recipient instead, which RFC-0875's
-recipient rule already admits.
+It adds no wire field, no per-node policy and no configuration.
 
 ## Motivation
 
@@ -60,8 +71,8 @@ recipient rule already admits.
 
 Mission `the-quota-router-receive-path-authenticates-nothing` proves its AC1
 cannot land: RFC-0875's recipient check refuses `RecipientRef::Broadcast`, the
-router's discovery frames wrap with `Broadcast`, and the router's announce **is**
-its discovery bootstrap. Addressing cannot fix it, because the first frame of the
+router's frames wrap with `Broadcast`, and the router's announce **is** its
+discovery bootstrap. Addressing cannot fix it, because the first frame of the
 mesh protocol cannot name a recipient that does not exist yet.
 
 ### RFC-0875's own argument against broadcast admission, and why it does not apply here
@@ -69,30 +80,31 @@ mesh protocol cannot name a recipient that does not exist yet.
 RFC-0875 §Alternatives Considered, the `Relay` row, clause (iii), argues that a
 broadcast-admitting policy "buys nothing":
 
-> the only Broadcast-addressed envelopes the tree **produces in production** are
-> the announce envelopes … no node serves an announce kind in its served-kind
-> set … so an announce is refused by check 5 regardless of the recipient rule. A
-> policy that admits a broadcast buys nothing and opens the handler to mesh-wide
-> traffic. The Broadcast envelopes the tree produces in the quota router's own
-> tests are test-only fixtures.
+> (iii) the only Broadcast-addressed envelopes the tree produces in production
+> are the announce envelopes (`crates/octo-protocol/src/node.rs:399-408`,
+> `crates/quota-router-core/src/node/envelope_v2.rs`) — no node serves an
+> announce kind in its served-kind set … so an announce is refused by check 5
+> regardless of the recipient rule. A policy that admits a broadcast buys nothing
+> and opens the handler to mesh-wide traffic. The Broadcast envelopes the tree
+> produces in the quota router's own tests are test-only fixtures.
 
-**The premise is false for the quota router, and that is the whole of this
-document's justification.** The router _does_ serve announce kinds:
+**The premise — "no node serves an announce kind" — is false for the quota
+router, and that is the whole of this document's justification.**
 `QuotaRouterHandler` routes `QUOTA_ROUTER_ANNOUNCE`, `WALLET_ANNOUNCE`,
 `IDENTITY_ANNOUNCE`, `REPUTATION_ANNOUNCE` and `CAPABILITY_ANNOUNCE` to
-`handle_router_announce`. For the four specialized nodes, clause (iii) holds and
-admitting a broadcast would buy nothing.
+`handle_router_announce`. RFC-0875 already cites the quota router as a production
+producer of broadcast announces; what it did not record is that the router is
+also a **consumer** of them. For the four specialized nodes clause (iii) holds.
 
-**This document addresses only that clause, and not the second ground.** Clause
-(iii) has a second half — "opens the handler to mesh-wide traffic" — which
-RFC-0875 states as a **cost**, not a premise. Round 2 found that v0.3 answered it
-with a `SHOULD`, which is not an answer. Rule D9 makes the bound a `MUST`.
+**The second ground is a cost, and this document answers it normatively.**
+"Opens the handler to mesh-wide traffic" is stated as a ground for removing
+`Relay`, not a footnote. Rule D9 bounds it.
 
-**This document does not close FW-0875-3.** RFC-0875's FW-0875-3 names three
-components: the router's own envelope handling, its TTL and **HMAC** checks, and a
-**legacy dual-form classifier**. This document addresses the first, closes the
-third (Rule D10), and leaves the HMAC regime untouched. It **partially
-addresses** FW-0875-3; claiming closure would be false.
+**FW-0875-3 offers two outcomes and this document takes the first.** RFC-0875's
+FW-0875-3 reads "Reconciling that regime with this check set — **or declaring the
+two protocols separate**". This document takes the **reconciliation** branch. It
+does **not** declare the regimes separate, and it does **not** discharge
+FW-0875-3: the router's TTL and HMAC regime is untouched.
 
 ### The review that removed the policy asked for exactly this
 
@@ -104,9 +116,7 @@ and its concrete fix states the condition for re-opening the question:
 > policy; **if a future protocol genuinely needs broadcast admission, specify it
 > then with the concrete inbound path that would carry it.**
 
-The quota router is that concrete inbound path: `QuotaRouterHandler::on_receive`
-is a registered `NetworkReceiver`, and `NodeTransport::dispatch` hands it every
-inbound payload.
+The quota router is that concrete inbound path.
 
 ### What an admitted envelope provides, stated at the strength it has
 
@@ -120,9 +130,8 @@ RFC-0875 states plainly that the check set "**does not deliver authentication**"
 Without a key registry, check 10 requires only that `from_did` _name_ the signing
 key — a keypair any peer can mint. So an admitted envelope yields an
 **authenticated signing key that is self-asserted as an identity**. Keying a rate
-limit on such a key "would move the bypass, not remove it". **This document
-therefore does not claim to unblock the trust-default mission's AC4, and no
-section of it does.**
+limit on such a key "would move the bypass, not remove it". **This document does
+not claim to unblock the trust-default mission's AC4, and no section of it does.**
 
 What it does buy is that a frame cannot be _forged in transit_ by a party holding
 no key, and that a captured envelope cannot be re-addressed or re-kinded — check
@@ -131,13 +140,13 @@ authorization, so `payload_kind` and `to_node_id` are committed by the signature
 
 ## Specification
 
-### Rule D1 — the router's discovery kinds may be broadcast-addressed
+### Rule D1 — the router's served kinds may be broadcast-addressed
 
 > **Rule D1.** An inbound envelope whose `payload_kind` is a member of the
-> **discovery kind set** (Rule D2) MAY carry `RecipientRef::Broadcast`. Such an
-> envelope MUST be admitted under the complete check set of RFC-0875 Rule G5.9,
-> with no check relaxed, skipped or reordered. Every other `payload_kind` MUST
-> be refused under `Broadcast` with `ProtocolError::InvalidRecipient`.
+> **router served-kind set** (Rule D2) MAY carry `RecipientRef::Broadcast`. Such
+> an envelope MUST be admitted under the complete check set of RFC-0875 Rule
+> G5.9, with no check relaxed, skipped or reordered. Every other `payload_kind`
+> MUST be refused under `Broadcast` with `ProtocolError::InvalidRecipient`.
 
 > **Rule D1a (served kinds, a precondition of D1).** A receiver admitting a Rule
 > D1 envelope MUST have a **non-empty** `DispatcherConfig::served_kinds` that
@@ -149,48 +158,37 @@ authorization, so `payload_kind` and `to_node_id` are committed by the signature
 > unset MUST refuse a Rule D1 envelope with `ProtocolError::InvalidRecipient`,
 > exactly as RFC-0875 Rule G5.12 requires for every other inbound envelope.
 
-### Rule D2 — the discovery kind set
+### Rule D2 — the router served-kind set
 
-> **Rule D2.** The discovery kind set is exactly:
->
-> | Kind                | Constant                | Handler                  |
-> | ------------------- | ----------------------- | ------------------------ |
-> | router announce     | `QUOTA_ROUTER_ANNOUNCE` | `handle_router_announce` |
-> | wallet announce     | `WALLET_ANNOUNCE`       | `handle_router_announce` |
-> | identity announce   | `IDENTITY_ANNOUNCE`     | `handle_router_announce` |
-> | reputation announce | `REPUTATION_ANNOUNCE`   | `handle_router_announce` |
-> | capability announce | `CAPABILITY_ANNOUNCE`   | `handle_router_announce` |
-> | capacity gossip     | `QUOTA_CAPACITY_GOSSIP` | `handle_capacity_gossip` |
-> | router withdraw     | `QUOTA_ROUTER_WITHDRAW` | `handle_router_withdraw` |
+> **Rule D2.** The router served-kind set is exactly the eleven kinds
+> `QuotaRouterHandler`'s `New`-branch dispatches: `QUOTA_FORWARD_REQUEST`,
+> `QUOTA_FORWARD_RESPONSE`, `QUOTA_FORWARD_REJECT`, `QUOTA_CAPACITY_GOSSIP`,
+> `QUOTA_CAPACITY_REQUEST`, `QUOTA_ROUTER_ANNOUNCE`, `WALLET_ANNOUNCE`,
+> `IDENTITY_ANNOUNCE`, `REPUTATION_ANNOUNCE`, `CAPABILITY_ANNOUNCE`,
+> `QUOTA_ROUTER_WITHDRAW`.
 >
 > The set is **normative and closed**. A deployment MUST NOT extend it by
 > configuration; adding a kind is an amendment to this document.
 
 **The normative anchor is the `on_receive` `New`-branch match, and nothing
 else.** An implementer MUST NOT anchor on `QUOTA_PAYLOAD_KINDS` or
-`is_quota_payload_kind`, which are a **different, narrower** list of seven kinds
-that contains **none** of the announce kinds.
+`is_quota_payload_kind`, which is a **different, narrower** list of seven kinds
+that contains only one of the five announce kinds.
 
-**Why the set shrank from eleven to seven.** v0.3 admitted the router's whole
-dispatch table. Round 2 found that four of those kinds — `QUOTA_FORWARD_REQUEST`,
-`QUOTA_FORWARD_RESPONSE`, `QUOTA_FORWARD_REJECT`, `QUOTA_CAPACITY_REQUEST` — were
-admitted on an implementation argument, not a security one, and that admitting
-them created three defects: `handle_capacity_request` ignores its payload and
-answers with a mesh-wide gossip broadcast, so one small signed frame becomes N
-frames each carrying up to 32 `known_peers`; `handle_forward_reject` completes on
-a `request_id` derived from `blake3(consumer_id ‖ monotonic_now())` at
-one-second granularity, so any self-minted key holder can deny in-flight
-forwards; and the response kind has no reachable binding (see §Withdrawn rules).
-Rule D8 addresses all three by requiring those kinds to be addressed to a named
-recipient, which the recipient rule already admits.
+**Why the set is all eleven.** Round 2 narrowed it to seven and required the
+other four to be addressed; round 3 measured that requirement as unimplementable
+(see §Withdrawn rules). Every kind the router dispatches must be admissible for
+its inbound path to run the check set at all, so the set is the dispatch table.
+What admission would otherwise expose is closed by D7 and D8 rather than by
+removing kinds.
 
 ### Rule D3 — a signature authorization is required on the set
 
-> **Rule D3.** An envelope whose `payload_kind` is in the discovery kind set MUST
-> carry at least one `Authorization::Signature` that verifies under check 10. An
-> envelope whose `authorization` vector is empty, or contains only `Capability`,
-> `Proof` or `ThresholdSignature`, MUST be refused with
-> `ProtocolError::AuthorizationFailed`.
+> **Rule D3.** An envelope whose `payload_kind` is in the router served-kind set
+> MUST carry **exactly one** `Authorization::Signature` that verifies under
+> check 10. An envelope whose `authorization` vector is empty, contains only
+> `Capability`, `Proof` or `ThresholdSignature`, or contains more than one
+> `Signature`, MUST be refused with `ProtocolError::AuthorizationFailed`.
 
 **D3 amends RFC-0875's Rule G5.10 (the authorization rule), not the recipient
 rule.** G5.10 rejects failing closed on unverified authorization **kinds** on the
@@ -198,77 +196,74 @@ ground that it "would refuse envelopes the owning specifications have not yet
 taught the substrate to verify — a decision that belongs to the specifications
 that own those authorization kinds", and tracks it as **FW-0875-6**.
 
-**No discovery kind is specified to carry a `Capability`, a `Proof` or a
+**No served kind is specified to carry a `Capability`, a `Proof` or a
 `ThresholdSignature`.** Every outbound builder in the router attaches an
 `Authorization::Signature`, and no construction site for those kinds was found in
-the crate. **D3 therefore displaces FW-0875-6 for the discovery kind set and for
-no other kind**; the four specialized nodes keep G5.10's delegation unchanged.
+the crate. **D3 therefore displaces FW-0875-6 for the router served-kind set and
+for no other kind**; the four specialized nodes keep G5.10's delegation
+unchanged.
 
-D3 is a delta over check 10, not a new guarantee: the empty vector is already
-refused, so only the non-signature arm is new. **D3 applies to the discovery
-kinds regardless of recipient form**, so a `Direct`- or `Named`-addressed
-announce is subject to it too.
+**"Exactly one" is load-bearing.** `verify_all` loops over every authorization
+and derives a signer key per entry, so "the verified signing key" is undefined
+when more than one signature is present. D3 makes it singular, which is what D4
+needs.
+
+D3 is a delta over check 10: the empty vector is already refused, so the
+non-signature arm and the cardinality arm are new. **D3 applies to the served
+kinds regardless of recipient form.**
 
 ### Rule D4 — a sender-bound node id is checked per kind, at the handler
 
-> **Rule D4.** For each discovery kind, the node id the payload asserts for **the
+> **Rule D4.** For each served kind, the node id the payload asserts for **the
 > sender** MUST equal the node id derived from the envelope's verified signing
-> key. A receiver MUST refuse a mismatch with `ProtocolError::SenderSignerMismatch`.
+> key by `node_id_from_signature_did`. A receiver MUST refuse a mismatch with
+> `ProtocolError::SenderSignerMismatch`.
 >
-> | Kind                | Sender-bound field |
-> | ------------------- | ------------------ |
-> | announce (all five) | `announce.node_id` |
-> | capacity gossip     | `gossip.sender_id` |
-> | router withdraw     | `withdraw.node_id` |
+> | Kind                      | Sender-bound field |
+> | ------------------------- | ------------------ |
+> | announce (all five)       | `announce.node_id` |
+> | capacity gossip           | `gossip.sender_id` |
+> | router withdraw           | `withdraw.node_id` |
+> | forward request           | none — see below   |
+> | forward response / reject | none — see D7      |
+> | capacity request          | none               |
 
 > **Rule D4a (the plumbing this requires).** `admit` MUST expose the verified
-> signing key to the receiver — a new variant returning it, such as
+> signing key to the receiver — a variant returning it, such as
 > `admit_with_signer(&NodeEnvelope) -> Result<VerifiedSigner, ProtocolError>` —
 > and `on_receive` MUST pass the `NodeEnvelope`, not only `&envelope.payload`, to
 > each handler. **D4 is a handler-level rule and not a check-set rule**, because
-> the dispatcher treats `payload` as opaque bytes and cannot decode a node id out
-> of it.
+> the dispatcher treats `payload` as opaque bytes.
 
-> **Rule D4b (persistence).** The signing key MUST be persistent across restarts.
-> A node MUST NOT draw a fresh identity key per process.
+> **Rule D4b (persistence, and the gate on D4).** The signing key MUST be
+> persistent across restarts. A node MUST NOT draw a fresh identity key per
+> process. **D4 MUST NOT be enabled on a node whose key is not persistent**: it
+> would refuse every announce, gossip and withdraw the node itself emits, because
+> `announce.node_id` is `config.node_id` while the signing key would differ.
 
-**Round 2 found D4 as v0.3 wrote it unimplementable, and this is the repair.**
-`verify_all` computes `signer_key` as a local and discards it, `admit` returns
-`Result<(), ProtocolError>`, and `on_receive` passes only `&envelope.payload` to
-every handler — so no verified identity reaches the payload check. v0.3 marked
-the round-1 finding "withdrawn" while re-introducing it; **D4a is the mechanism
-that was missing.**
+**`ForwardRequestPayload.origin_node` is deliberately not sender-bound.** A relay
+clones `req` — preserving `origin_node` as the **origin's** id — and re-signs it
+with **its own** key. Binding it would refuse every relayed hop. It is governed
+by D5 instead.
 
-**D4 is scoped per kind, and that scoping is load-bearing.** v0.3 applied D4 to
-"any envelope whose payload asserts a `node_id`", which would have refused every
-relayed forward request: a relay clones `req` — preserving `origin_node` as the
-**origin's** id — and re-signs it with **its own** key. `ForwardRequestPayload`
-is no longer in the D2 set (Rule D8), so D4 does not reach it; if it is ever
-re-added, `origin_node` MUST be explicitly exempted and governed by D5 instead.
-
-**D4b is unverified as satisfiable.** No persistent-key path exists in the router
-today: the builder draws `identity_key` from `rand::thread_rng()` inside `build`
-and exposes no identity-key parameter. D4b is tracked as FW-0981-2 and gated on
-RFC-0979's operational key derivation.
-
-**D4 and RFC-0979.** Under RFC-0979 an envelope may be signed by a rotated
-operational key whose public key is not the node id, which `check_key_binding`
-explicitly supports. **D4 binds to the node id derived from whichever key signed
-the envelope**, and reconciling that with RFC-0979's operational keys is
-FW-0981-2, not a decision this document takes.
+**D4b is unverified as satisfiable.** No persistent-key path exists in the router:
+the builder draws `identity_key` from `rand::thread_rng()` inside `build` and
+exposes no identity-key parameter. D4b depends on RFC-0979's operational key
+derivation, which is a **Draft**; that dependency is recorded in §Dependencies.
 
 ### Rule D5 — an id learned from a payload is not an authenticated peer
 
 > **Rule D5.** A `RouterNodeId` read from a Rule D1 envelope's payload, other
 > than a field Rule D4 binds to the sender, MUST NOT be recorded as an
-> authenticated peer. In particular an entry of
-> `CapacityGossipPayload::known_peers` MUST NOT enter the peer cache with
-> `PeerTrust::Verified`, and no id read from a payload MUST be inserted by a path
-> that sets `PeerTrust::Verified`.
+> authenticated peer. No path that consumes a payload-asserted id MUST set
+> `PeerTrust::Verified`.
 
-`handle_capacity_gossip` `try_add`s **every** `known_peers` entry and `try_add`
-sets `PeerTrust::Verified`. D5 forbids that: a list of ids asserted by one frame
-is a hint, not a credential.
+**The paths that set `Verified` are `add_direct` and `add_announced`, on the
+announce path; `try_add` — which `handle_capacity_gossip` uses for
+`known_peers` — inserts `PeerTrust::Untrusted`.** An earlier revision of this
+document cited `try_add` as setting `Verified`; that was wrong, and the rule is
+retargeted at the announce path, which is where a payload-asserted id does
+become `Verified` today.
 
 ### Rule D6 — a withdraw may only withdraw its sender
 
@@ -277,73 +272,97 @@ is a hint, not a credential.
 > verified signing key under Rule D4.
 
 `handle_router_withdraw` removes `withdraw.node_id` from the peer cache, and its
-only authentication is a group HMAC every mesh member holds. Without D6,
-admitting the kind would give any member a peer-eviction primitive.
+only authentication is a group HMAC every mesh member holds.
 
-### Rule D8 — request, response and reject kinds are addressed, not broadcast
+### Rule D7 — an outcome must commit to the request it answers
 
-> **Rule D8.** `QUOTA_FORWARD_REQUEST`, `QUOTA_FORWARD_RESPONSE`,
-> `QUOTA_FORWARD_REJECT` and `QUOTA_CAPACITY_REQUEST` MUST NOT be admitted under
-> `RecipientRef::Broadcast`. A sender MUST address them to a named recipient:
-> `RecipientRef::Named` for a request, and `RecipientRef::Direct(the requester's
-node id)` for a response or reject.
+> **Rule D7.** A receiver MUST NOT complete or reject a pending entry on
+> `request_id` alone. `PendingEntry` MUST record the request's `envelope_id` and
+> the node the request was forwarded to, and a `QUOTA_FORWARD_RESPONSE` or
+> `QUOTA_FORWARD_REJECT` MUST be refused unless it commits to that request — by
+> carrying `response_nonce(responder_node_id, request_envelope_id, response_payload_kind, response_payload)`
+> as its envelope nonce, or by an equivalent binding the receiver can verify.
 
-`build_response_envelope` already addresses `RecipientRef::Direct(requester_node_id)`,
-and `PeerCache::canonical_did_for` already derives a canonical DID from a node id,
-so the addressing mechanism exists. D8 makes it mandatory for these four kinds and
-removes them from the broadcast question entirely.
+> **Rule D7a (the plumbing this requires).** `on_receive` MUST thread
+> `envelope.envelope_id` into `handle_forward_request`, `PendingEntry` MUST store
+> it, and the router's outcome builders MUST construct their envelopes with
+> `response_nonce` — which today they do not, because they use
+> `wrap_outbound_envelope`, whose nonce is `blake3(payload_body)`.
 
-**D8 is the answer to three round-2 findings at once:** it removes the
-capacity-request amplification primitive, it removes the unbound
-`QUOTA_FORWARD_REJECT` completion, and it removes the response kind whose
-binding v0.3 could not implement.
+**D7 is the answer to the defect v0.4 claimed to have fixed and did not.**
+`pending.complete(resp.request_id, …)` and `pending.reject(reject.request_id, …)`
+key on `request_id` alone, and `request_id` is
+`blake3(consumer_id ‖ monotonic_now())` at **one-second granularity**, derived
+from a caller-supplied `consumer_id` and sent in cleartext. So any self-minted
+key holder can complete or deny an in-flight forward. v0.4's D8 removed the
+broadcast reachability of those kinds but not the unbound completion; **D7 binds
+it.**
 
-### Rule D9 — discovery-frame bounds are normative
+**D7 does not answer AC3 of the receive-path mission.** AC3 asks that `complete`
+refuse a response whose **origin** does not match the recorded `origin_node`.
+D7 binds an outcome to the request it answers, which is a different and smaller
+property. AC3 remains open.
 
-> **Rule D9.** A receiver MUST bound the rate of admitted discovery frames **per
-> sender key**, and MUST bound discovery-kind reservations in the replay cache
-> **separately from** the general seen-id set. Both bounds MUST be enforced before
-> check 8.
+### Rule D8 — a reply must not be an unbounded amplification
 
-RFC-0875 states the cost of broadcast admission — "opens the handler to
-mesh-wide traffic" — as a ground for removing `Relay`, not as a footnote. v0.3
-answered it with a `SHOULD`, which round 2 correctly rejected. `MAX_SEEN_ENVELOPE_IDS`
-is 65 536 with oldest-first eviction, and the dispatcher's own comment records
-that an evicted id can be replayed; D1 makes broadcast frames reach check 8 for
-the first time, so that eviction becomes attacker-reachable at one Ed25519
-verification per frame.
+> **Rule D8.** A handler that answers a request MUST NOT emit a mesh-wide
+> broadcast as the reply unless the reply is bounded by D9. In particular
+> `handle_capacity_request` MUST NOT answer with an unbounded
+> `QUOTA_CAPACITY_GOSSIP` broadcast.
 
-### Rule D10 — the legacy discriminator form is refused
+`handle_capacity_request` ignores its payload and answers with a gossip frame
+carrying up to 32 `known_peers` and full capacity lists, sent through
+`send_best`. **No tree path sends `QUOTA_CAPACITY_REQUEST`** — it is receiver-only
+and `request_capacity_from` is a no-op — so the amplifying frame is the **reply**,
+not the request. v0.4 claimed D8 removed the primitive by addressing the request;
+that was wrong, because the request is not what amplifies.
 
-> **Rule D10.** A receiver MUST NOT dispatch any discovery kind from the legacy
-> discriminator form. The legacy branch MUST be removed, or MUST refuse every
-> discovery kind, in the same change that enables Rule D1.
+### Rule D9 — the cost RFC-0875 measured is bounded normatively
 
-`on_receive`'s `EnvelopeForm::Legacy { disc, body }` branch routes discriminators
-`0xC3..=0xCB` to the same seven handlers with **no envelope id, no recipient and
-no authorization** — and never reaches `admit`. Without D10, D1 and D3 are
-bypassable by a one-byte discriminator. This closes the third component of
-RFC-0875's FW-0875-3.
+> **Rule D9.** A receiver MUST bound admitted frames using **receiver-controlled
+> material** — the transport peer or source address, and a global discovery
+> budget — and MUST bound discovery-kind reservations in the replay cache
+> **separately from** the general seen-id set, without evicting a reservation to
+> admit attacker traffic.
+
+**D9 MUST NOT key on sender-asserted material.** Checks 8 and 9 reserve before
+check 10, so a signer key does not exist at the point a pre-admission bound would
+run, and `from_did` is self-asserted. v0.4 said "per sender key … before check 8",
+which contradicts both the check order and D1's "no check reordered".
+
+### Rule D10 — the legacy discriminator form is removed
+
+> **Rule D10.** A receiver MUST NOT dispatch **any** payload kind from the legacy
+> discriminator form. The legacy branch MUST be deleted in the same change that
+> enables Rule D1.
+
+`on_receive`'s `EnvelopeForm::Legacy { disc, body }` branch routes **seven**
+discriminators — `0xC3`, `0xC4`, `0xC5`, `0xC6`, `0xC7`, `0xCA`, `0xCB` — to the
+same handlers with **no envelope id, no recipient and no authorization**, and
+never reaches `admit`. Four of those are the forward request, response, reject
+and capacity request. v0.4's D10 refused "every discovery kind", which left four
+discriminators live and made D1 and D3 bypassable by a one-byte frame. `0xC8` and
+`0xC9` are not dispatched and fall to the default arm.
+
+**D10 closes the third component of RFC-0875's FW-0875-3** — the legacy dual-form
+classifier — by removing it. It does not discharge FW-0875-3, whose HMAC regime
+is untouched.
 
 ## Withdrawn rules
 
-**D7 (the response nonce binding) is withdrawn.** v0.3 specified that a receiver
-refuse a `QUOTA_FORWARD_RESPONSE` whose nonce is not
-`response_nonce(responder_node_id, request_envelope_id, response_payload_kind, response_payload)`.
-Round 2 measured that its precondition is **false**: the router's response path
-uses `wrap_outbound_envelope`, whose nonce is `blake3(payload_body)`, and
-`response_nonce` has exactly one non-test call site in the tree — in
-`build_response_envelope`, which the router never calls. A responder also has no
-`request_envelope_id`: handlers never see `envelope.envelope_id` and
-`PendingEntry` stores only `tx`, `origin_node` and `registered_at`. **Enforcing
-D7 would have refused every legitimate response and killed the forward path.**
+**v0.4's D8 (addressed sends for four kinds) is withdrawn.** Round 3 measured it
+as unimplementable: the default `NetworkSender::send_to_peer` returns
+`Unsupported`, `NodeTransport::send_to_peer` then returns `PeerUnbound`, no
+non-test sender overrides it, the router's default transport is
+`LocalProviderSender` which does not, and the outcome send sites take only a
+`request_id` so they do not know a requester. The node-path plan already owns
+this work as **F29**, **B1b** and **B2**, ordered "after B2, after B0, and after
+C". Those four kinds therefore stay in D2 and are governed by D7 and D8 instead.
 
-**AC3 of the receive-path mission is therefore NOT answered by this document.**
-D8 moves the response kind out of the broadcast set, which is a different and
-smaller thing. A response binding needs the plumbing D7 lacked, and is recorded
-as FW-0981-1.
-
-**v0.3's D4 receiver check is withdrawn** and replaced by D4 plus D4a above.
+**v0.4's D7 (`response_nonce` binding as an assumed precondition) is withdrawn and
+reinstated as a normative requirement.** v0.3 made it a MUST resting on a
+precondition its own audit called unverified. v0.5 makes the plumbing itself
+normative (D7a), so the rule no longer rests on an assumption.
 
 ## Rationale
 
@@ -353,7 +372,7 @@ RFC-0875 v1.1 removed the policy because "the recipient rule is single and
 fail-closed, so there is nothing to configure". A per-node policy makes the rule
 configurable, which is what R1-4 measured as a hole. D2 keeps the rule single:
 the admissible set is normative, closed, and derived from the router's own
-discovery handlers rather than from operator configuration. The discriminator is
+dispatch table rather than from operator configuration. The discriminator is
 `payload_kind`, which is committed by the same signature that authenticates the
 sender.
 
@@ -363,19 +382,19 @@ The mechanism exists — `wrap_outbound_envelope_to` takes a `RecipientRef` and
 `PeerCache::canonical_did_for` derives a canonical DID from a node id. It cannot
 work for the bootstrap, and the reason is structural: the router's announce **is**
 how peers are learned, so a node with no configured peers has no recipient to
-name. D8 applies that mechanism to the four kinds that _can_ use it.
+name.
 
 ### Alternatives Considered
 
-| Approach                                                      | Pros                                                                  | Cons                                                                                                                        |
-| ------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **Kind-scoped broadcast for discovery kinds (this document)** | Answers R1-4's stated condition; the rule stays single; no wire field | Widens what a broadcast reaches; requires D9 bounds and D10                                                                 |
-| Re-introduce `Relay`                                          | Nothing new to specify                                                | Admits **every** broadcast at a node's handler; re-opens the hole R1-4 measured and removed                                 |
-| Address everything, including discovery                       | No recipient amendment at all                                         | **Impossible** — the discovery bootstrap has no recipient to name                                                           |
-| Admit all eleven dispatched kinds (v0.3)                      | No per-kind argument needed                                           | Admits four kinds on reachability grounds; creates the capacity-request amplification and the unbound reject                |
-| A stored `(from_did → key, node_id)` binding                  | Would not need derivation                                             | Unimplementable — no signer key reaches the handler, no store, no conflict policy; self-defeating against a per-process key |
-| An `origin_node` field on `ForwardResponsePayload`            | Would give AC3 a field to compare                                     | `response_nonce` already binds responder and request; the field made §Impact false                                          |
-| Leave the router outside the check set                        | No change                                                             | The status quo, and the defect the mission was filed for                                                                    |
+| Approach                                                                | Pros                                                                              | Cons                                                                                                                          |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **All eleven kinds broadcast-admitted, outcomes bound (this document)** | Answers R1-4's condition; no transport that does not exist; the rule stays single | Requires D7, D8, D9 and D10 to close what admission exposes                                                                   |
+| Seven discovery kinds, other four addressed (v0.4)                      | Smaller broadcast surface                                                         | **Unimplementable today** — no non-test `send_to_peer`, no requester at the send site; leaves four legacy discriminators live |
+| Re-introduce `Relay`                                                    | Nothing new to specify                                                            | Admits **every** broadcast at a node's handler; re-opens the hole R1-4 measured and removed                                   |
+| Address everything, including discovery                                 | No recipient amendment at all                                                     | **Impossible** — the discovery bootstrap has no recipient to name                                                             |
+| A stored `(from_did → key, node_id)` binding                            | Would not need derivation                                                         | Unimplementable — no signer key reaches the handler, no store, no conflict policy                                             |
+| An `origin_node` field on `ForwardResponsePayload`                      | Would give AC3 a field to compare                                                 | `response_nonce` already binds responder and request; the field made §Impact false                                            |
+| Leave the router outside the check set                                  | No change                                                                         | The status quo, and the defect the mission was filed for                                                                      |
 
 ## Roles and Authorities
 
@@ -390,6 +409,19 @@ assertion; D9 bounds what a node will spend on a sender's behalf.
 | Node operator | the deployment            | admin — the node's identity and served kinds      | the deployment, at construction            | by restarting the node  | bounded by the node's lifetime    | RFC-0871 §Roles    |
 | The check set | `octo_protocol::dispatch` | none — a pure admission predicate                 | —                                          | —                       | stateless except the replay cache | RFC-0875 Rule G5.9 |
 
+### Role transitions
+
+| From                         | To                           | Trigger                                                   | Deterministic? | Side Effects                                                  | Signing requirement                     |
+| ---------------------------- | ---------------------------- | --------------------------------------------------------- | -------------- | ------------------------------------------------------------- | --------------------------------------- |
+| A node with an ephemeral key | A node with a persistent key | the operator restarts the node with a persistent identity | yes            | D4 becomes enforceable; the node's id is derived from its key | none — the identity's key is the node's |
+
+### Out-of-scope roles
+
+The **peer table** (`$OCTO_HOME/mesh/peers.toml`), the transport adapters (Layer
+D), and every node's business logic are out of scope, as in RFC-0875. The
+**addressed send and its carrier** are out of scope: the node-path plan owns them
+as F29, B1b and B2, and this document withdraws any requirement on them.
+
 ### Role/Authority Coverage Table
 
 | Role          | Identifier                | Authority Scope | Lifecycle                         | Source/Ref         |
@@ -403,6 +435,10 @@ assertion; D9 bounds what a node will spend on a sender's behalf.
 
 **Requires.** RFC-0870, RFC-0871, RFC-0872, RFC-0875, RFC-0876.
 
+**Optional, and load-bearing for D4b.** RFC-0979 (operational key derivation),
+which is a **Draft**. D4b depends on it, and a Draft dependency is an assumption
+this document records rather than hides.
+
 **Amends.**
 
 - **RFC-0876 Rule G5.20** — the in-force recipient rule, which restates RFC-0875's
@@ -410,24 +446,29 @@ assertion; D9 bounds what a node will spend on a sender's behalf.
   RFC-0875's G5.11 as the rule G5.20 restates. **G5.20's sentence "The rule has
   no policy dimension" is qualified**: D1 introduces a kind-scoped exception,
   which is not a policy dimension because the set is normative and closed.
-- **RFC-0875 Rule G5.10** — the authorization rule. D3 displaces FW-0875-6 for the
-  discovery kind set.
+- **RFC-0875 Rule G5.10** — the authorization rule. D3 displaces FW-0875-6 for
+  the router served-kind set.
 
-**Partially addresses.** RFC-0875 **FW-0875-3**. This document addresses the
-router's envelope handling and closes the legacy dual-form classifier (D10). It
-does **not** address the router's TTL and HMAC regime, so FW-0875-3 is **not
-discharged**.
+**Partially addresses.** RFC-0875 **FW-0875-3**, taking its **reconciliation**
+branch. D10 closes the legacy dual-form classifier; the router's TTL and HMAC
+regime is untouched, so FW-0875-3 is **not discharged**.
+
+**The amended pair must be re-certified together.** RFC-0876 records that "the
+2-cycle's shared version pin has to stay in agreement", and RFC-0875's §Status
+states "No other RFC is amended by this document" — which this document makes
+stale. See §Promotion Path.
 
 ## Design Goals
 
-| ID  | Goal                                                                                    | Metric                                                   |
-| --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| G1  | the router's discovery path can run the check set                                       | every discovery kind the router dispatches is admissible |
-| G2  | no check is relaxed to achieve G1                                                       | the ordered check set is unchanged                       |
-| G3  | the rule stays single and fail-closed                                                   | no per-node policy, no configuration surface             |
-| G4  | an id asserted in a payload never becomes an authenticated peer without a key behind it | D4, D5, D6                                               |
-| G5  | no unsigned path reaches a discovery handler                                            | D10                                                      |
-| G6  | the cost RFC-0875 measured is bounded normatively, not by convention                    | D9                                                       |
+| ID  | Goal                                                                                    | Metric                                         |
+| --- | --------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| G1  | the router's inbound path can run the check set                                         | every kind the router dispatches is admissible |
+| G2  | no check is relaxed to achieve G1                                                       | the ordered check set is unchanged             |
+| G3  | the rule stays single and fail-closed                                                   | no per-node policy, no configuration surface   |
+| G4  | an id asserted in a payload never becomes an authenticated peer without a key behind it | D4, D5, D6                                     |
+| G5  | no unsigned path reaches any handler                                                    | D10                                            |
+| G6  | the cost RFC-0875 measured is bounded normatively                                       | D9                                             |
+| G7  | an outcome cannot complete or deny a request it does not commit to                      | D7                                             |
 
 ## RFC-0008 Execution Class Mapping
 
@@ -437,25 +478,29 @@ discharged**.
 | D3's authorization arm             | deterministic   | a pure predicate over the authorization vector              |
 | D4's per-kind sender-id comparison | deterministic   | a pure comparison; requires D4a's signer key                |
 | D5/D6 peer-cache refusals          | deterministic   | a pure predicate over the payload                           |
-| D9's per-sender rate bound         | stateful        | reads and updates per-sender counters and the replay cache  |
-| D10's legacy refusal               | deterministic   | a pure predicate over the envelope form                     |
+| D7's outcome binding               | deterministic   | a pure comparison over the recorded request                 |
+| D8's reply bounding                | stateful        | reads and updates per-sender and global budgets             |
+| D9's bounds                        | stateful        | reads and updates counters and the replay cache             |
+| D10's legacy removal               | deterministic   | the branch is deleted                                       |
 
 ## Lifecycle, Determinism and Error Handling
 
 **Determinism.** Admission is a pure function of the envelope, the receiver's
-configuration and the replay cache, except for D9's bounds, which are stateful by
-necessity and are the only non-deterministic element this document introduces.
+configuration and the replay cache, except for D8 and D9's bounds, which are
+stateful by necessity and are the only non-deterministic elements this document
+introduces.
 
 **Nonce granularity.** `CapacityGossipPayload::timestamp` is `monotonic_now()`,
 which is `elapsed().as_secs()` — **one-second granularity, process-relative** —
 and the router's envelope nonce is `blake3(payload_body)`. Two emissions inside
 one second with unchanged state produce byte-identical bodies and identical
-nonces, and the second is refused as `NonceReuse`. **A receiver implementing D1
-MUST derive the envelope nonce for every discovery kind from a CSPRNG or a
-per-emission counter, not from the payload hash.** This is a precondition of D1,
-not a follow-on.
+nonces, and the second is refused as `NonceReuse`. **A sender implementing this
+document MUST derive the envelope nonce for every served kind from a CSPRNG or a
+per-emission counter, not from the payload hash.** The nonce is derived by the
+**sender** in `build_node_envelope_to`, so this is an outbound builder change and
+a precondition of D1.
 
-**Error variants.** `InvalidRecipient` (D1, D1b, D8, D10), `AuthorizationFailed`
+**Error variants.** `InvalidRecipient` (D1, D1b, D10), `AuthorizationFailed`
 (D3), `SenderSignerMismatch` (D4, D6), `NonceReuse` (the nonce rule). No new
 variant is required.
 
@@ -463,149 +508,170 @@ variant is required.
 
 **Amplification.** The recipient check runs at check 6, **before** replay
 reservation and check 10, so an attacker-authored envelope freely selects the
-discovery branch and a broadcast frame costs every node a cache lock and an
-Ed25519 verification instead of a free check-6 refusal. D9 bounds this
-normatively.
+branch and a broadcast frame costs every node a cache lock and an Ed25519
+verification instead of a free check-6 refusal. D9 bounds this on
+receiver-controlled material, and D8 bounds the reply.
 
 **Replay cache.** `MAX_SEEN_ENVELOPE_IDS` is 65 536 with oldest-first eviction,
 and the dispatcher's own comment records that an evicted id can be replayed. D1
-makes broadcast frames reach check 8 for the first time. D9 requires a separate
-discovery-kind reservation bound.
+makes broadcast frames reach check 8 for the first time, so a flood can evict a
+legitimate reservation and let a captured announce replay — re-inserting a
+withdrawn peer inside the 24-hour freshness window. D9 requires a separate
+discovery-kind reservation that does not evict for attacker traffic.
 
 **Sybil eviction is not defended.** A key minter cannot impersonate a node (D4)
-but **can** flush legitimate announce-derived peers: `make_room_for_announce`
-evicts the oldest announce-derived entry to admit a new one, and
-`add_direct`/`add_announced` set `PeerTrust::Verified`. Bounding announce-derived
-insertions per sender is recorded as FW-0981-4; **this document does not close
-it.**
+but **can** flush legitimate state: `make_room_for_announce` evicts the oldest
+announce-derived peer to admit a new one, `add_direct` and `add_announced` set
+`PeerTrust::Verified`, and `GossipCache::merge` evicts oldest-first at its cap.
+Bounding per-sender insertions in both the peer table and the gossip cache is
+**FW-0981-4**; this document does not close it.
 
 **What this document does not deliver.** It does not deliver authentication of a
 node. See §Motivation.
 
 ## Adversary Analysis
 
-| #   | Adversary                               | Attack                                             | Defense                                                                        |
-| --- | --------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| A1  | any mesh member with the group HMAC key | withdraw an arbitrary peer                         | D6 — a withdraw may only withdraw its own sender                               |
-| A2  | any mesh member                         | inject ids via `known_peers` to become `Verified`  | D5 — payload ids are not credentials                                           |
-| A3  | holder of any Ed25519 key               | assert a victim's `node_id`                        | D4 — the sender-bound id must match the signing key                            |
-| A4  | injector with no key                    | forge a discovery frame                            | D3 — a signature authorization is required; check 1b binds kind and recipient  |
-| A5  | captor of a signed envelope             | re-address or re-kind it into the discovery set    | check 1b recomputes `envelope_id` over kind and recipient                      |
-| A6  | sender of a one-byte legacy frame       | reach a discovery handler with no authorization    | D10 — the legacy form is refused for every discovery kind                      |
-| A7  | Sybil key minter                        | mint keys to bypass a rate limit                   | **not defended** — see §Security Considerations                                |
-| A8  | Sybil key minter                        | evict announce-derived peers by flooding announces | **not defended** — FW-0981-4                                                   |
-| A9  | flooder                                 | exhaust the seen-id set or the receiver's CPU      | D9 — per-sender and per-kind bounds, enforced before check 8                   |
-| A10 | self-minted key holder                  | deny in-flight forwards with a forged reject       | D8 — rejects are not broadcast-admitted and must be addressed to the requester |
+| #   | Adversary                               | Attack                                               | Defense                                                                                 |
+| --- | --------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| A1  | any mesh member with the group HMAC key | withdraw an arbitrary peer                           | D6 — a withdraw may only withdraw its own sender                                        |
+| A2  | any mesh member                         | assert a node id in an announce to become `Verified` | D4, D5 — payload ids are not credentials                                                |
+| A3  | holder of any Ed25519 key               | assert a victim's `node_id`                          | D4 — the sender-bound id must match the signing key                                     |
+| A4  | injector with no key                    | forge a frame                                        | D3 — exactly one signature authorization is required; check 1b binds kind and recipient |
+| A5  | captor of a signed envelope             | re-address or re-kind it                             | check 1b recomputes `envelope_id` over kind and recipient                               |
+| A6  | sender of a one-byte legacy frame       | reach any handler with no authorization              | D10 — the legacy branch is deleted                                                      |
+| A7  | Sybil key minter                        | mint keys to bypass a rate limit                     | **not defended** — see §Security Considerations                                         |
+| A8  | Sybil key minter                        | evict announce-derived peers or gossip entries       | **not defended** — FW-0981-4                                                            |
+| A9  | flooder                                 | exhaust the seen-id set or the receiver's CPU        | D9 — receiver-controlled bounds, no eviction for attacker traffic                       |
+| A10 | self-minted key holder                  | complete or deny an in-flight forward                | D7 — an outcome must commit to the request                                              |
+| A11 | requester                               | amplify one request into a mesh-wide reply           | D8 — the reply must be bounded                                                          |
 
 ## Implicit Assumptions Audit
 
-| Assumption                                              | Where Relied Upon | Blast Radius if False                                   | Mitigation / Status                                                                                                 |
-| ------------------------------------------------------- | ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| The router serves announce kinds                        | §Motivation, D2   | high — clause (iii) would hold and D1 would buy nothing | verified: the handler routes five announce kinds                                                                    |
-| The router has a `DispatcherConfig` at all              | D1a               | high — D1a is unenforceable                             | **verified absent** — `quota-router-core` has no `DispatcherConfig` or `served_kinds`; D1a is a construction change |
-| A verified signer key can reach a handler               | D4, D4a           | high — D4 is unimplementable                            | **absent today** — D4a specifies the change                                                                         |
-| The signing key can be made persistent                  | D4b               | high — a restart changes the node's identity            | **unverified** — no persistent-key path exists; FW-0981-2                                                           |
-| No discovery kind legitimately carries Capability/Proof | D3                | high — D3 would refuse a legitimate path                | verified: every outbound builder attaches a Signature; no construction site found                                   |
-| The four addressed kinds can be re-addressed            | D8                | high — D8 has no mechanism                              | verified: `build_response_envelope` addresses `Direct`; `canonical_did_for` exists                                  |
+| Assumption                                                    | Where Relied Upon | Blast Radius if False                                   | Mitigation / Status                                                                                    |
+| ------------------------------------------------------------- | ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The router serves announce kinds                              | §Motivation, D2   | high — clause (iii) would hold and D1 would buy nothing | verified: the handler routes five announce kinds                                                       |
+| The router has a `DispatcherConfig` at all                    | D1a               | high — D1a is unenforceable                             | **verified absent** — D1a is a construction change                                                     |
+| A verified signer key can reach a handler                     | D4, D4a           | high — D4 is unimplementable                            | **absent today** — D4a specifies the change                                                            |
+| The signing key can be made persistent                        | D4b               | high — a restart changes the node's identity            | **unverified** — depends on RFC-0979, a Draft                                                          |
+| No served kind legitimately carries Capability/Proof          | D3                | high — D3 would refuse a legitimate path                | verified: every outbound builder attaches a Signature; no construction site found                      |
+| `PendingEntry` can record the request envelope id             | D7, D7a           | high — D7 is unimplementable                            | **absent today** — D7a specifies the change; the entry holds only `tx`, `origin_node`, `registered_at` |
+| `response_nonce` can be used by the router's outcome builders | D7, D7a           | high — D7 has no binding to check                       | **absent today** — the router uses `wrap_outbound_envelope`; D7a makes it normative                    |
+| A reply can be bounded                                        | D8                | medium — the amplification survives                     | verified: D9's budgets are receiver-controlled                                                         |
 
 ## Performance Targets
 
 No new per-envelope cost beyond the check set the four specialized nodes already
-pay. A discovery frame costs one Ed25519 verification plus the replay reservation,
+pay. A broadcast frame costs one Ed25519 verification plus the replay reservation,
 bounded by D9.
 
 ## Test Vectors
 
-| ID         | Vector                                                                                                             |
-| ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| TV-0981-1  | a `Broadcast` envelope of each of the seven D2 kinds is admitted                                                   |
-| TV-0981-2  | a `Broadcast` envelope of a kind outside D2 is refused `InvalidRecipient`                                          |
-| TV-0981-3  | a D2 kind with an empty authorization vector is refused `AuthorizationFailed`                                      |
-| TV-0981-4  | a D2 kind with only a `Capability` is refused `AuthorizationFailed`                                                |
-| TV-0981-5  | a `Direct`-addressed announce with only a `Capability` is refused `AuthorizationFailed` (D3 is recipient-agnostic) |
-| TV-0981-6  | an announce whose `node_id` is not derived from the signing key is refused `SenderSignerMismatch`                  |
-| TV-0981-7  | a gossip whose `sender_id` is not derived from the signing key is refused `SenderSignerMismatch`                   |
-| TV-0981-8  | a `known_peers` entry does not enter the peer cache as `Verified`                                                  |
-| TV-0981-9  | a withdraw naming another node is refused `SenderSignerMismatch`                                                   |
-| TV-0981-10 | a receiver with an empty `served_kinds` does not admit a D1 envelope                                               |
-| TV-0981-11 | a receiver with an unset `node_id` refuses a D1 envelope `InvalidRecipient`                                        |
-| TV-0981-12 | a node that restarts presents the same derived node id (D4b)                                                       |
-| TV-0981-13 | a legacy-discriminator frame of a discovery kind is refused                                                        |
-| TV-0981-14 | a `Broadcast` `QUOTA_FORWARD_REJECT` is refused `InvalidRecipient` (D8)                                            |
-| TV-0981-15 | two gossip emissions in one second produce distinct nonces                                                         |
-| TV-0981-16 | a flood of discovery frames from one sender is bounded before check 8 (D9)                                         |
+| ID         | Vector                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------ |
+| TV-0981-1  | a `Broadcast` envelope of each of the eleven D2 kinds is admitted                                      |
+| TV-0981-2  | a `Broadcast` envelope of a kind outside D2 is refused `InvalidRecipient`                              |
+| TV-0981-3  | a D2 kind with an empty authorization vector is refused `AuthorizationFailed`                          |
+| TV-0981-4  | a D2 kind with only a `Capability` is refused `AuthorizationFailed`                                    |
+| TV-0981-5  | a D2 kind with two `Signature` authorizations is refused `AuthorizationFailed`                         |
+| TV-0981-6  | a `Direct`-addressed announce with only a `Capability` is refused (D3 is recipient-agnostic)           |
+| TV-0981-7  | an announce whose `node_id` is not derived from the signing key is refused `SenderSignerMismatch`      |
+| TV-0981-8  | a gossip whose `sender_id` is not derived from the signing key is refused                              |
+| TV-0981-9  | an announce-asserted id does not enter the peer cache as `Verified`                                    |
+| TV-0981-10 | a withdraw naming another node is refused `SenderSignerMismatch`                                       |
+| TV-0981-11 | a receiver with an empty `served_kinds` does not admit a D1 envelope                                   |
+| TV-0981-12 | a receiver with an unset `node_id` refuses a D1 envelope `InvalidRecipient`                            |
+| TV-0981-13 | a node that restarts presents the same derived node id (D4b)                                           |
+| TV-0981-14 | a response whose nonce does not commit to the pending request does not complete it (D7)                |
+| TV-0981-15 | a reject whose nonce does not commit to the pending request does not reject the entry (D7)             |
+| TV-0981-16 | a relayed forward request preserving the origin's `origin_node` is admitted (D4 exempts it)            |
+| TV-0981-17 | a legacy-discriminator frame of any kind is refused (D10)                                              |
+| TV-0981-18 | a capacity-request reply is bounded rather than an unbounded broadcast (D8)                            |
+| TV-0981-19 | two gossip emissions in one second produce distinct nonces                                             |
+| TV-0981-20 | a flood of frames from one transport peer is bounded, and does not evict a legitimate reservation (D9) |
 
 ## Key Files to Modify
 
 - `crates/octo-protocol/src/dispatch.rs` — the D1 `Broadcast` arm in `check_recipient`, D3's arm in the authorization rule, and D4a's signer-returning `admit` variant.
-- `crates/quota-router-core/src/node/handler.rs` — D4 (per-kind), D5, D6, D8, D10, and passing `&NodeEnvelope` to handlers.
+- `crates/quota-router-core/src/node/handler.rs` — D4 (per-kind), D5, D6, D7, D8, D10, and passing `&NodeEnvelope` to handlers.
+- `crates/quota-router-core/src/node/forward.rs` — D7a: `PendingEntry` records the request envelope id and the forwarded-to node.
 - `crates/quota-router-core/src/node/mod.rs` — D4b: a persistent identity key and a derived node id.
-- `crates/quota-router-core/src/node/envelope_v2.rs` — the CSPRNG or counter nonce, and the legacy-form classifier for D10.
+- `crates/quota-router-core/src/node/envelope_v2.rs` — the CSPRNG or counter nonce, `response_nonce` on the outcome path, and the legacy-form classifier for D10.
 
 ## Implementation
 
-Path from RFC to missions, once Accepted. **Mission 1 blocks Missions 2, 3 and 6.**
+Path from RFC to missions, once Accepted. **Mission 1 blocks Missions 2, 3 and 4.
+Mission 5 blocks Mission 4.**
 
-- **Mission 1 — the signer key reaches the handler.** D4a: the signer-returning `admit` variant and passing `&NodeEnvelope` to handlers. No rule lands without it.
-- **Mission 2 — the discovery recipient form.** D1, D1a, D1b, with TV-0981-1, -2, -10, -11.
-- **Mission 3 — the signature requirement.** D3, with TV-0981-3, -4, -5.
-- **Mission 4 — payload ids are not credentials.** D4, D5, D6, with TV-0981-6, -7, -8, -9.
-- **Mission 5 — derived node identity.** D4b, with TV-0981-12. **Gated on FW-0981-2.**
-- **Mission 6 — the legacy form and the addressed kinds.** D10 and D8, with TV-0981-13, -14.
-- **Mission 7 — discovery bounds.** D9 and the nonce precondition, with TV-0981-15, -16.
-- **Mission 8 — the router's inbound path behind `admit`.** With Missions 1–7 landed, AC1 of the receive-path mission becomes satisfiable. **AC3, AC4 and AC6 are NOT claimed by this document**; AC2, AC5 and AC7 land only if the missions above leave them reachable.
+- **Mission 1 — the signer key reaches the handler.** D4a: the signer-returning `admit` variant and passing `&NodeEnvelope` to handlers.
+- **Mission 2 — the served-kind recipient form.** D1, D1a, D1b, with TV-0981-1, -2, -11, -12.
+- **Mission 3 — the signature requirement.** D3, with TV-0981-3, -4, -5, -6.
+- **Mission 4 — payload ids are not credentials.** D4, D5, D6, with TV-0981-7, -8, -9, -10, -16. **Blocked by Mission 5** (D4b), because D4 without a persistent key refuses the node's own frames.
+- **Mission 5 — derived node identity.** D4b, with TV-0981-13. **Gated on FW-0981-2 and RFC-0979.**
+- **Mission 6 — outcomes are bound.** D7 and D7a, with TV-0981-14, -15.
+- **Mission 7 — replies are bounded and the legacy form is removed.** D8 and D10, with TV-0981-17, -18.
+- **Mission 8 — admission bounds.** D9 and the sender nonce precondition, with TV-0981-19, -20.
+- **Mission 9 — the router's inbound path behind `admit`.** With Missions 1–8 landed, AC1 of the receive-path mission becomes satisfiable. **AC3 and AC4 are NOT claimed by this document. AC2 depends on D7. AC6 is discharged by D10**, which refuses the legacy form — an outcome AC6 explicitly permits.
 
 ## Impact
 
 **No field is added, removed or retyped.** `RecipientRef::Broadcast` already
-exists and is already produced; D1 makes it admissible for seven kinds.
+exists and is already produced; D1 makes it admissible for eleven kinds. D7 uses
+a binding the substrate already has.
 
 **Value-level changes on existing fields — a clean break.** D4 imposes a new
 invariant on `announce.node_id`, `gossip.sender_id` and `withdraw.node_id`: each
-must equal the node id derived from the signing key. D8 changes the recipient
-form of four kinds. The nonce precondition changes how the `nonce` field is
-derived. **Old-code peers are refused by new-code receivers.** The tree is
-pre-production, so there is no compatibility window and no dual-write period.
+must equal the node id derived from the signing key. D7 changes how the outcome
+envelope's `nonce` is derived. The sender nonce precondition changes how every
+`nonce` is derived. **Old-code peers are refused by new-code receivers.** The
+tree is pre-production, so there is no compatibility window and no dual-write
+period.
 
-**Tree changes: five.** The signer-returning `admit` variant and envelope-passing
+**Tree changes: six.** The signer-returning `admit` variant and envelope-passing
 handlers (D4a); a `DispatcherConfig` for the router (D1a); a persistent identity
-key and derived node id (D4b); the legacy branch removed or refused (D10); the
-CSPRNG or counter nonce.
+key and derived node id (D4b); `PendingEntry` recording the request envelope id
+and forwarded-to node (D7a); the legacy branch deleted (D10); the CSPRNG or
+counter nonce and `response_nonce` on the outcome path.
 
-**Behaviour change.** A router behind `admit` refuses every frame it accepts today
-that does not carry a valid signature authorization, every legacy-discriminator
-discovery frame, and every broadcast request, response or reject.
+**Behaviour change.** A router behind `admit` refuses every frame it accepts
+today that does not carry exactly one valid signature authorization, and every
+legacy-discriminator frame.
 
 ## Compatibility
 
-This document breaks wire **values**, not wire **shapes**. A v0.4 receiver refuses
-a pre-v0.4 sender's discovery frames whose asserted node id is not derived from
-its signing key, and refuses broadcast request/response/reject frames. Because the
-tree is pre-production, the rule is a clean break with no window and no
-dual-write period, per `docs/BLUEPRINT.md` §Compatibility.
+This document breaks wire **values**, not wire **shapes**. A v0.5 receiver refuses
+a pre-v0.5 sender's frames whose asserted node id is not derived from its signing
+key, and refuses an outcome that does not commit to its request. Because the tree
+is pre-production, the rule is a clean break with no window and no dual-write
+period, per `docs/BLUEPRINT.md` §Compatibility.
 
 ## Promotion Path
 
 RFC-0875 and RFC-0876 are **already Accepted**, so BLUEPRINT's 2-cycle
-atomic-promotion rule does not apply. Promotion of RFC-0981 requires:
+atomic-promotion rule does not apply to RFC-0981's own promotion. But this
+document **amends both members of an Accepted coupled pair**, and RFC-0876
+records that "the 2-cycle's shared version pin has to stay in agreement".
+Promotion therefore requires:
 
-1. A human author adopting the document (§Authors) — **currently unmet**.
+1. A human author and maintainer adopting the document (§Authors, §Maintainers) —
+   **currently unmet**.
 2. An independent adversarial review reaching no open CRITICAL or HIGH finding —
-   in progress; rounds 1 and 2 both returned FAIL.
+   in progress; rounds 1, 2 and 3 each returned FAIL.
 3. Re-verification that D1 does not contradict RFC-0876 Rule G5.20's in-force
    text, and that D3's displacement of FW-0875-6 is scoped to the D2 set.
-4. Acceptance by the RFC-0875 / RFC-0876 maintainer board.
+4. **Both pair members re-version and re-certify together**, and RFC-0875's
+   §Status sentence "No other RFC is amended by this document" is corrected.
+5. Acceptance by the RFC-0875 / RFC-0876 maintainer board.
 
 ## Future Work
 
-- **FW-0981-1** — a response binding for `QUOTA_FORWARD_RESPONSE`: threading the
-  request envelope id into `PendingEntry` and building responses through
-  `build_response_envelope`. AC3 depends on it.
-- **FW-0981-2** — a persistent identity key for the router (D4b), and its
+- **FW-0981-1** — a persistent identity key for the router (D4b), and its
   reconciliation with RFC-0979's operational keys.
-- **FW-0981-3** — what the transport exposes to a non-addressed peer.
-- **FW-0981-4** — bounding announce-derived peer-table insertions per sender, the
-  Sybil eviction vector.
+- **FW-0981-2** — bounding per-sender insertions in the peer table and the gossip
+  cache, the Sybil eviction vector (A8).
+- **FW-0981-3** — what the transport exposes to a non-addressed peer, which
+  decides whether D7 is a boundary or a raised bar.
+- **FW-0981-4** — the addressed send and its carrier, which the node-path plan
+  owns as F29, B1b and B2. Not required by this document.
 
 ## Related RFCs
 
@@ -614,6 +680,7 @@ atomic-promotion rule does not apply. Promotion of RFC-0981 requires:
 - RFC-0872
 - RFC-0875
 - RFC-0876
+- RFC-0979
 
 ## References
 
@@ -622,69 +689,85 @@ atomic-promotion rule does not apply. Promotion of RFC-0981 requires:
 - `docs/reviews/rfc-0875-adversarial-review-r2.md` — R2-11 (the quota router as a
   fifth receiver) and **R2-14** (the strength of the evidence for R1-4's closure).
 - `missions/open/the-quota-router-receive-path-authenticates-nothing.md` — the
-  proof this document answers.
+  proof this document answers. **That mission's note that an admitted announce
+  "records" the binding, and its AC4-unlock sentence, are stale against v0.5 and
+  must be corrected.**
+- `docs/plans/2026-12-06-the-node-path-the-spend-ledger-and-the-onion-route-v3.md`
+  — F29, B1b, B2: the addressed send this document withdrew any requirement on.
 
-## Round-1 and Round-2 Findings and Disposition
+## Round-1, Round-2 and Round-3 Findings and Disposition
 
-Two rounds, three independent lenses each. Every CRITICAL and HIGH finding is
+Three rounds, three independent lenses each. Every CRITICAL and HIGH finding is
 disposed of here.
 
 ### Round 1
 
-| Finding                                                                       | Severity | Disposition in v0.3                                                                     |
-| ----------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
-| Kind set omits kinds the router serves                                        | CRITICAL | Fixed in v0.3, then **reversed** in v0.4 — see round 2                                  |
-| D4 unimplementable: signer key discarded, node id in opaque payload, no store | CRITICAL | Marked "withdrawn" in v0.3 but **re-introduced**; now fixed by D4 + D4a                 |
-| Mission AC claims unreachable because response/reject stay Broadcast          | CRITICAL | Fixed, then superseded by D8 in v0.4                                                    |
-| §Impact contradicts D5 on the wire                                            | CRITICAL | Fixed — the field is withdrawn                                                          |
-| Wrong amendment target: the in-force rule is RFC-0876 G5.20                   | HIGH     | Fixed                                                                                   |
-| D3 amends G5.10, which rejects failing closed on authorization kinds          | HIGH     | Fixed                                                                                   |
-| RFC-0875's clause (iii) not engaged                                           | HIGH     | Fixed in v0.3; **extended in v0.4** to quote it in full and to answer the second ground |
-| Overclaims authentication; the AC4 unlock claim is false                      | HIGH     | Fixed — and v0.4 removes the residual AC4 claim from Mission 8                          |
-| Withdraw is a peer-eviction primitive                                         | HIGH     | Fixed — D6                                                                              |
-| Gossip `known_peers` injects `Verified` peers                                 | HIGH     | Fixed — D5                                                                              |
-| Binding records a claim and does not prevent rebinding                        | HIGH     | Fixed — D4 derives                                                                      |
-| Identity key is per-process random                                            | HIGH     | Fixed — D4b, recorded unverified                                                        |
-| Origin field attacker-echoable                                                | HIGH     | Withdrawn                                                                               |
-| Missing BLUEPRINT-required sections                                           | HIGH     | Fixed — and v0.4 adds the execution-class mapping and §Compatibility                    |
-| Atomic-promotion rule misapplied                                              | HIGH     | Fixed                                                                                   |
+| Finding                                                                       | Severity | Disposition                                                                    |
+| ----------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------ |
+| Kind set omits kinds the router serves                                        | CRITICAL | Fixed in v0.3; narrowed in v0.4; **restored to eleven in v0.5**                |
+| D4 unimplementable: signer key discarded, node id in opaque payload, no store | CRITICAL | **Fixed** — D4 + D4a specify the signer-returning `admit`                      |
+| §Impact contradicts the origin field on the wire                              | CRITICAL | **Fixed** — the field is withdrawn                                             |
+| Wrong amendment target: the in-force rule is RFC-0876 G5.20                   | HIGH     | **Fixed**                                                                      |
+| D3 amends G5.10, which rejects failing closed on authorization kinds          | HIGH     | **Fixed**                                                                      |
+| RFC-0875's clause (iii) not engaged                                           | HIGH     | **Fixed** — quoted in full in v0.5, including the test-only clause             |
+| Overclaims authentication; the AC4 unlock claim is false                      | HIGH     | **Fixed** — no AC4 claim survives                                              |
+| Withdraw is a peer-eviction primitive                                         | HIGH     | **Fixed** — D6                                                                 |
+| Gossip `known_peers` injects `Verified` peers                                 | HIGH     | **Corrected** — `try_add` sets `Untrusted`; D5 retargeted at the announce path |
+| Binding records a claim and does not prevent rebinding                        | HIGH     | **Fixed** — D4 derives                                                         |
+| Identity key is per-process random                                            | HIGH     | **Fixed** — D4b, gated, recorded unverified                                    |
+| Missing BLUEPRINT-required sections                                           | HIGH     | **Fixed**, and extended in v0.5 with role transitions and out-of-scope roles   |
+| Atomic-promotion rule misapplied                                              | HIGH     | **Fixed**, and extended in v0.5 with the pair re-certification condition       |
 
 ### Round 2
 
-| Finding                                                                                | Severity | Disposition in v0.4                                                                          |
-| -------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------- |
-| D4's receiver rule is the withdrawn round-1 CRITICAL — no signer key reaches a handler | CRITICAL | **Fixed** — D4a specifies the signer-returning `admit` variant and envelope-passing handlers |
-| D4 as written refuses every relayed forward request                                    | CRITICAL | **Fixed** — D4 is scoped per kind; `origin_node` is out of D2's reach via D8                 |
-| D7's precondition is false — the router never calls `response_nonce`                   | CRITICAL | **Withdrawn** — D7 removed; AC3 recorded as not answered                                     |
-| The unsigned legacy discriminator form bypasses D1 and D3                              | CRITICAL | **Fixed** — D10                                                                              |
-| AC4 claimed in Mission 6 while §Motivation withdraws it                                | CRITICAL | **Fixed** — Mission 8 claims AC1, AC2, AC5, AC7 only                                         |
-| D2 admits four non-discovery kinds on reachability grounds                             | HIGH     | **Fixed** — D2 shrinks to seven; D8 requires the other four to be addressed                  |
-| `QUOTA_CAPACITY_REQUEST` is an amplification primitive                                 | HIGH     | **Fixed** — removed from D2 by D8                                                            |
-| `QUOTA_FORWARD_REJECT` completes on an unbound `request_id`                            | HIGH     | **Fixed** — removed from D2 by D8                                                            |
-| `release_relay_forward` runs before any response check                                 | HIGH     | **Moot** — D7 withdrawn; the response kind is no longer broadcast-admitted                   |
-| Sybil eviction via `make_room_for_announce`                                            | HIGH     | **Recorded, not fixed** — FW-0981-4; A8 states it is not defended                            |
-| RFC-0875's "opens the handler to mesh-wide traffic" answered with a SHOULD             | HIGH     | **Fixed** — D9 makes both bounds a MUST                                                      |
-| §Impact "none on the wire" false in substance                                          | HIGH     | **Fixed** — value-level breaks and five tree changes enumerated                              |
-| The legacy dual-form branch is unaddressed (FW-0875-3)                                 | HIGH     | **Fixed** — D10; FW-0875-3 downgraded to "partially addresses"                               |
-| FW-0875-3 closure claimed without discharging it                                       | HIGH     | **Fixed** — the claim is withdrawn                                                           |
-| Missing RFC-0008 execution class mapping and §Compatibility                            | HIGH     | **Fixed**                                                                                    |
-| No human author named, against the Agent Participation Model                           | HIGH     | **Not fixable here** — recorded as an open blocker in §Authors                               |
-| D1a unenforceable: empty `served_kinds` is permissive                                  | MEDIUM   | **Fixed** — folded into D1 as a precondition                                                 |
-| D2's normative anchor ambiguous (`QUOTA_PAYLOAD_KINDS` is narrower)                    | MEDIUM   | **Fixed** — the anchor is named and the wrong list is excluded                               |
-| D4/D5 do not enumerate which payload fields are sender-bound                           | MEDIUM   | **Fixed** — D4's table; D5 generalized                                                       |
-| D4a has no mechanism and depends on Future Work                                        | MEDIUM   | **Fixed** — Mission 5 is gated on FW-0981-2                                                  |
-| Test vectors do not cover every rule                                                   | MEDIUM   | **Fixed** — sixteen vectors                                                                  |
-| D3 does not answer G5.10's reason for rejecting the change                             | MEDIUM   | **Fixed** — D3 states no discovery kind is specified to carry those kinds                    |
-| D4 conflicts with RFC-0979's operational keys                                          | MEDIUM   | **Fixed** — D4 binds to whichever key signed; reconciliation is FW-0981-2                    |
-| Replay-cache eviction newly reachable                                                  | MEDIUM   | **Fixed** — D9                                                                               |
-| Date, Alternatives table, amended-sentence precision                                   | LOW      | **Fixed**                                                                                    |
-| AC3 silently dropped                                                                   | LOW      | **Fixed** — stated as not answered                                                           |
+| Finding                                                         | Severity | Disposition                                                        |
+| --------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| D4's receiver rule re-introduces the withdrawn round-1 CRITICAL | CRITICAL | **Fixed** — D4a                                                    |
+| D4 as written refuses every relayed forward request             | CRITICAL | **Fixed** — D4 exempts `origin_node`, governed by D5               |
+| D7's precondition is false                                      | CRITICAL | **Fixed** — D7a makes the plumbing normative rather than assumed   |
+| The unsigned legacy form bypasses D1 and D3                     | CRITICAL | **Fixed** — D10 deletes the branch for **every** kind              |
+| AC4 claimed while §Motivation withdraws it                      | CRITICAL | **Fixed**                                                          |
+| D2 admits four non-discovery kinds on reachability grounds      | HIGH     | **Reversed** — round 3 measured the alternative as unimplementable |
+| `QUOTA_CAPACITY_REQUEST` is an amplification primitive          | HIGH     | **Fixed** — D8 bounds the **reply**, which is what amplifies       |
+| `QUOTA_FORWARD_REJECT` completes on an unbound `request_id`     | HIGH     | **Fixed** — D7 binds the outcome                                   |
+| `release_relay_forward` runs before any response check          | HIGH     | **Fixed** — D7's comparison precedes completion                    |
+| Sybil eviction via `make_room_for_announce`                     | HIGH     | **Recorded, not fixed** — FW-0981-2                                |
+| RFC-0875's cost answered with a SHOULD                          | HIGH     | **Fixed** — D9 is a MUST                                           |
+| §Impact, "none on the wire", false in substance                 | HIGH     | **Fixed**                                                          |
+| Missing execution class mapping and §Compatibility              | HIGH     | **Fixed**                                                          |
+| No human author named                                           | HIGH     | **Not fixable here** — §Authors                                    |
+
+### Round 3
+
+| Finding                                                                          | Severity | Disposition                                                    |
+| -------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
+| D10's disjunction leaves four legacy discriminators live, bypassing D8 and D3    | CRITICAL | **Fixed** — D10 deletes the branch for every kind              |
+| D8 changes addressing, not binding: outcomes still complete on `request_id`      | CRITICAL | **Fixed** — D7 binds the outcome; D8's addressing is withdrawn |
+| D8's addressed send is unimplementable: no non-test `send_to_peer`, no requester | HIGH     | **Withdrawn** — the four kinds stay in D2 under D7 and D8      |
+| D9 keys on sender-asserted material before check 10                              | HIGH     | **Fixed** — D9 keys on receiver-controlled material            |
+| D4 is unsatisfiable today and Mission 4 is not gated on D4b                      | HIGH     | **Fixed** — D4b gates D4; Mission 5 blocks Mission 4           |
+| Capacity-request amplification survives: the reply is the broadcast              | HIGH     | **Fixed** — D8 bounds the reply                                |
+| D8 duplicates node-path plan F29/B1b/B2 without declaring it                     | HIGH     | **Fixed** — the plan is cited; D8's requirement is withdrawn   |
+| Amending an Accepted coupled pair without a re-certification condition           | HIGH     | **Fixed** — §Promotion Path condition 4                        |
+| D5's evidence is false (`try_add` sets `Untrusted`)                              | MEDIUM   | **Fixed** — corrected and retargeted                           |
+| D3 does not define "the verified signing key" with multiple signatures           | MEDIUM   | **Fixed** — D3 requires exactly one                            |
+| `QUOTA_PAYLOAD_KINDS` contains one announce kind, not none                       | MEDIUM   | **Fixed**                                                      |
+| Legacy branch routes seven discriminators, not nine                              | MEDIUM   | **Fixed** — enumerated; `0xC8`/`0xC9` fall to the default arm  |
+| The nonce MUST is on the receiver, not the sender                                | MEDIUM   | **Fixed** — re-scoped to senders                               |
+| Gossip-cache Sybil eviction                                                      | MEDIUM   | **Recorded** — A8, FW-0981-2                                   |
+| Replay reservation evicts legitimate ids under flood                             | MEDIUM   | **Fixed** — D9 forbids eviction for attacker traffic           |
+| RFC-0979 is load-bearing and a Draft but absent from Dependencies                | MEDIUM   | **Fixed**                                                      |
+| FW-0875-3's second branch ("or declaring the regimes separate") not engaged      | MEDIUM   | **Fixed** — §Motivation states the reconciliation branch       |
+| Role transitions and out-of-scope roles missing                                  | MEDIUM   | **Fixed**                                                      |
+| Mission staleness not recorded                                                   | MEDIUM   | **Fixed** — §References                                        |
+| `build_response_envelope` errors on a canonical-form `from_did`                  | LOW      | **Recorded** — D7a's builder choice must handle both forms     |
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.1    | 2026-12-10 | Initial draft: discovery recipient form, closed kind set, authorization rule, key binding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| v0.2    | 2026-12-10 | Adds the forward response origin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| v0.3    | 2026-12-10 | Round-1 FAIL. Kind set widened to eleven; binding replaced by derivation; origin field withdrawn for `response_nonce`; payload-id rules added; amendment targets corrected; overclaim withdrawn; BLUEPRINT sections added.                                                                                                                                                                                                                                                                                                                                          |
-| v0.4    | 2026-12-10 | Round-2 FAIL. D2 **narrowed to seven discovery kinds**; D8 requires request/response/reject/capacity-request to be addressed rather than broadcast; D7 **withdrawn** (its precondition is false) and AC3 recorded as unanswered; D4 scoped per kind with **D4a**, the signer-key plumbing that was missing; **D10** closes the unsigned legacy bypass; **D9** makes the RFC-0875 cost bound normative; §Impact restated with value-level breaks; execution-class mapping, §Compatibility and the author blocker added; FW-0875-3 downgraded to partially addressed. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.1    | 2026-12-10 | Initial draft: discovery recipient form, closed kind set, authorization rule, key binding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| v0.2    | 2026-12-10 | Adds the forward response origin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| v0.3    | 2026-12-10 | Round-1 FAIL. Kind set widened to eleven; binding replaced by derivation; origin field withdrawn; payload-id rules added; amendment targets corrected; overclaim withdrawn; BLUEPRINT sections added.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| v0.4    | 2026-12-10 | Round-2 FAIL. Kind set narrowed to seven; D8 requires four kinds to be addressed; D7 withdrawn; D4a plumbing added; D10 legacy refusal; D9 normative bounds; §Impact restated; execution-class mapping and §Compatibility added.                                                                                                                                                                                                                                                                                                                                                                            |
+| v0.5    | 2026-12-10 | Round-3 FAIL. **D8's addressed-send requirement withdrawn as unimplementable** and the four kinds restored to D2; **D7 reinstated as a normative requirement with D7a plumbing** so outcomes are bound to their request; **D8 redefined** to bound the reply rather than address the request; **D10 now deletes the legacy branch for every kind**; D9 re-keyed to receiver-controlled material; D4 gated on D4b; D3 requires exactly one signature; D5's evidence corrected; RFC-0979 dependency, role transitions, out-of-scope roles, the pair re-certification condition and the plan overlap declared. |

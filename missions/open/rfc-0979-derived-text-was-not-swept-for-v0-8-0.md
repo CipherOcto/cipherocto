@@ -40,7 +40,7 @@ Missions that must be completed before this one:
 ### 2. The saturation framing is not restated as tree state
 
 - [ ] `missions/open/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has no writer.
-- [ ] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy any earlier revision's wording** — R3's accounting has now been wrong in three consecutive revisions (allocated purposes, then signing purposes in use, then published methods), and the middle one is the wording this criterion previously prescribed. The current account is: the bound is 2; the root key is a separate field; the bound counts **every method the document holds**, not the purposes RFC-0979 allocates; a signing key MUST be published to be admitted, while a non-signing key is never checked but may still occupy a slot; and the budget is `2 - M` with `M` published methods.
+- [ ] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy any earlier revision's wording** — R3's accounting has now been wrong in four consecutive revisions, and this criterion has prescribed two of the wrong versions. The current account is: the bound is 2; the root key is a separate field; the bound counts **every method the document holds**; a signing key must be published to be admitted **when a registry is attached**, while a non-signing key is never checked but may still occupy a slot; and — the distinction every earlier version missed — **the bound caps retention depth, not rotation count**. `register` rewrites `verification_methods` wholesale and never calls `validate_methods`, so `{current, most-recent-retired}` is a valid write on every rotation indefinitely and rotation is unbounded at the current bound. What the bound costs is the record of older retired epochs.
 
 ### 3. R2's second permitted use is stated completely
 
@@ -56,6 +56,11 @@ Missions that must be completed before this one:
 
 - [ ] `missions/open/0979-operational-key-derivation.md` Scope item 2 no longer demands vectors pinning the derived **key** for a fixed root key, epoch and purpose.
 - [ ] It demands the derived **seed**, matching RFC-0979's R5 and §Test Vectors, so an implementer following the mission does not write key vectors and diverge from the RFC.
+
+### 6. The vector's header drops the retention-depth distinction
+
+- [ ] `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` no longer says "a third epoch would have nowhere to go", which conflates retention depth with rotation count the way RFC-0979's R3 did before v0.14.0.
+- [ ] It states what is true: the rotated document holds two methods, which is the whole bound, so the identity retains the most recent retired epoch and loses the record of any older one — while rotation itself remains unbounded, because `register` rewrites the method list wholesale.
 
 ### Type Coverage
 

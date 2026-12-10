@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.13.0
+version: 0.14.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.13.0.
+Draft (2026-12-10), v0.14.0.
 
 ## Authors
 
@@ -214,55 +214,66 @@ Retention beyond that bound is out of this RFC's scope.
 **What the bound costs, stated rather than left for a reader to derive.** The
 identity's root key is a separate field, so the whole bound is available to
 operational methods, and the bound counts **every method the document holds** —
-not the purposes this RFC allocates. Two distinct facts were conflated by an
-earlier revision, and separating them is what makes the accounting right:
+not the purposes this RFC allocates.
 
-- **A signing key MUST be published to be admitted.** `check_key_binding` is
-  reached only from the `Authorization::Signature` arm, so a signing key that is
-  not an unrevoked verification method is refused.
+**The bound caps retention depth, not rotation count.** This distinction is the
+one an implementer must get right, and three earlier revisions of this paragraph
+got it wrong by counting rotations. `StoolapDidRegistry::register` rewrites
+`verification_methods` wholesale and never calls `validate_methods`, so a
+document holding `{current, most-recent-retired}` is a valid write on **every**
+rotation, indefinitely: the new key is admitted as an unrevoked method, the
+retired key is refused as `RevokedMethod`, the DID does not move, and `M` never
+exceeds the bound. Rotation is therefore **unbounded at the current bound**.
+
+What the bound costs is the **record**, not the rotation. An identity may retain
+at most `2 - M_current` retired epochs, so at the current bound it keeps the most
+recent retirement and loses the record of every older one. "MUST NOT reuse a
+retired epoch" remains checkable against the epochs still retained, and
+unverifiable for the ones evicted — which is why R3's retention clause places
+retention beyond the bound out of this RFC's scope rather than calling eviction a
+failure.
+
+Two facts an earlier revision conflated, and separating them is what makes the
+accounting right:
+
+- **A signing key must be published to be admitted _when a registry is
+  attached_.** `check_key_binding` runs only inside `if let Some(registry)`, so a
+  registry-less dispatcher admits by key equality and never consults the document.
+  Every node crate is registry-less today (§Where the derivation is called), and
+  Q10 states the scoped version.
 - **A non-signing key is never checked, but may still occupy a slot.** Nothing
-  obliges publishing a `key-agreement` key, and nothing forbids it. Mission
-  `0010-verification-relationships-and-key-rotation`'s first scope item
-  allocates a key-agreement verification relationship on `VerificationMethod`,
-  so an identity that publishes one spends a slot the admission check never
-  inspects — and the over-bound write still succeeds and bricks the identity
-  (Q6).
+  obliges publishing a `key-agreement` key and nothing forbids it, and mission
+  `0010-verification-relationships-and-key-rotation`'s first scope item allocates
+  four verification relationships — authentication, assertion, key agreement,
+  capability invocation — on `VerificationMethod`. Each published method spends a
+  slot the admission check never inspects, and an over-bound write still succeeds
+  and bricks the identity (Q6).
 
-With `M` methods published and `C` of them current signing keys, `2 - M` slots
-remain for retired epochs. **The rotation budget is a property of what the
-document holds, not of R4's allocated set.** An identity publishing one signing
-key and nothing else gets one current plus one retired and can rotate **once**;
-an identity that also publishes a key-agreement method holds two current methods
-and **no retired slot at all**, so it cannot rotate even once while retaining the
-record. Both ways out are bad: exceeding the bound makes the identity
-unverifiable (Q6), and dropping the retired record leaves "MUST NOT reuse a
-retired epoch" with nothing to check against.
+So an identity publishing one signing key and nothing else rotates freely and
+retains one retired epoch. An identity that also publishes a non-signing method
+retains **no** retired record, so it can still rotate, but "MUST NOT reuse a
+retired epoch" becomes unverifiable immediately rather than eventually.
 
-An implementer MUST count published methods, not allocated purposes. Two earlier
-revisions of this paragraph counted the wrong thing in opposite directions —
-allocated purposes, then signing purposes in use — and both were wrong for the
-same reason: the bound is enforced against the document, and the document holds
-whatever was published into it.
-
-**The bound permits one rotation; the tree permits none.** The two are
-different claims and the paragraph above states only the first. At the current
-bound an identity publishing one signing key and nothing else has room for one
-current plus one retired method, so the bound would allow one rotation — but the
-next paragraph records that no path publishes a verification method at all, so
-in the tree today **no** rotation is possible. §Summary's promise that a DID
-outlives the keys that sign on its behalf is therefore not delivered at the
-current bound, and is not delivered at any bound until a publication path
-lands. Raising the bound is mission
-`0010-verification-relationships-and-key-rotation`'s third scope item, and it is
-necessary but not sufficient: the publication path is the other half.
+**The tree permits no rotation at all, and the missing piece is not the
+retention home.** The document is the home and `register` persists methods into
+it; what the tree lacks is a **producer** that publishes a method (Q5) and an
+**authorization artifact** saying who may add one (Q7). An earlier revision said
+there was "nowhere to retain a retired epoch", which is over-strong: the write
+path exists and persists methods. §Summary's promise that a DID outlives the
+keys that sign on its behalf is therefore not delivered today, and raising the
+bound — mission `0010-verification-relationships-and-key-rotation`'s third scope
+item — is neither necessary for rotation nor sufficient for the promise. The
+publication path is what is missing.
 
 **R3 is stated, and is not satisfiable in the tree today.** Both halves fail for
 the same reason, and this RFC says so rather than presenting the bounding as a
-resolution. No path in the tree publishes a verification method (Q5), so there
-is nowhere to retain a retired epoch; and with no record to consult, "MUST NOT
-reuse a retired epoch" has nothing to check against — a re-derivation under a
-retired epoch is silent, which §Security Considerations names as the failure.
-Q6 records the bound and corrects an earlier revision's claim that it was
+resolution. No path in the tree **produces** a verification method (Q5) and
+nothing authorizes one to be added (Q7), so no identity ever holds a current
+method or a retired record; with no record, "MUST NOT reuse a retired epoch" has
+nothing to check against — a re-derivation under a retired epoch is silent, which
+§Security Considerations names as the failure. The retention home is not the
+missing piece: the DID document is the home and `register` persists methods into
+it. Q6 records the bound and corrects an earlier revision's claim that it was
 already saturated.
 
 **The unit of `revoked_at` is not defined by this RFC, and is undefined in the
@@ -656,6 +667,7 @@ recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.14.0  | 2026-12-10 | **Round-9 review response, and the root cause of four wrong revisions of one paragraph.** An exhaustive enumeration of reachable document shapes found that the bound caps **retention depth, not rotation count**. register rewrites verification_methods wholesale and never calls validate_methods, so a document holding current plus most-recent-retired is a valid write on every rotation indefinitely: rotation is unbounded at the current bound, and what the bound costs is the record of older retired epochs. Three earlier revisions counted rotations and were wrong for that one reason. The paragraph now states the distinction, drops the false dichotomy that called eviction a failure, and scopes the publication precondition to a registry being attached. R3's not-satisfiable paragraph no longer says there is nowhere to retain a retired epoch, which contradicted R3's own sentence naming the document as the home: the home exists and register persists into it, and what is missing is a producer and an authorization artifact. Raising the bound is neither necessary for rotation nor sufficient for the Summary promise.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.13.0  | 2026-12-10 | **Round-8's second lens, and v0.12.0 overshot in the opposite direction.** R3 said the Summary promise holds for one rotation at the current bound, while R3's own next paragraph says no path publishes a verification method, so the tree permits zero rotations. The paragraph now separates the two claims: the bound permits one rotation and the tree permits none, so the promise is not delivered at the current bound, nor at any bound until a publication path lands. Raising the bound is necessary but not sufficient. The family section named R3's record as the detector of the hash-then-use divergence, when R3 says that record has no carrier; it now attributes detection to a future publication requirement, as R5 already did. R7's bullet asserted the un-narrowed exposure that Q7 says overstates it; the bullet now carries Q7's narrowing, and records that the narrowing does not weaken the withdrawal because the missing authorization artifact is the ground.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 0.12.0  | 2026-12-10 | **Round-8 review response, and the third consecutive wrong version of one paragraph.** R3's accounting conditioned on nothing obliging a key-agreement key to be published, which establishes non-obligation, not non-publication — and mission 0010's first scope item allocates a key-agreement verification relationship on VerificationMethod, so an identity that publishes one spends a slot the admission check never inspects. The paragraph now counts **every method the document holds**, separates the two facts an earlier revision conflated, and states the budget as 2 - M with M published methods rather than as a function of R4's allocated set. It records that v0.10.0 and v0.11.0 counted the wrong thing in opposite directions and were wrong for the same reason.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.11.0  | 2026-12-10 | **Round-7's second lens, and v0.10.0's per-purpose arithmetic was itself wrong.** The second lens independently confirmed the three findings the first one returned against v0.9.0, and found a fourth against v0.10.0. R3 counted a key-agreement current key against the verification-method bound, but check_key_binding is reached only from the Authorization::Signature arm, so a key-agreement key is never checked against the document and this RFC obliges nothing to publish one. The accounting is over signing purposes in use, not over R4's allocated set: P is at most 1 today, such an identity can rotate once, and a second signing purpose would leave no retired slot at all. The paragraph no longer says the Summary promise holds only while the bound is raised, which overstated the single-purpose case. The integration-test target is now described precisely: compiled with cfg(test) enabled, source carrying no attribute. The dependency rows drop status words, per the house rule that a reference carries only the number.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

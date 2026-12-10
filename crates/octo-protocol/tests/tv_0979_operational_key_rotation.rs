@@ -8,6 +8,14 @@
 //! vector, and it is the reference for what a node adopting RFC-0979 has to
 //! do — derive, publish, sign, rotate.
 //!
+//! **What this vector does not show.** It demonstrates a document *shape*, not a
+//! reachable publication path. Its registry is an in-memory one that stores
+//! whatever document it is handed, and no non-test code in the tree publishes a
+//! verification method at all — so a key RFC-0979 derives is refused as
+//! `Unbound` by every dispatcher outside this file (RFC-0979 Q5, Q10). The
+//! rotated document below carries exactly two methods, which is the whole of
+//! `MAX_VERIFICATION_METHODS`, so a third epoch would have nowhere to go.
+//!
 //! It also pins the shape R3 needs. R3 says a retired epoch is retained as a
 //! record rather than discarded, and that the identity's DID document is where
 //! that record lives: the retired epoch stays in `verification_methods` with a

@@ -79,40 +79,47 @@ and the claim about who sent it is not.
 
 That check is also the gate RFC-0979 has to pass through. An operational key
 signs with `signer_did != from_did` by design, so the dispatcher refuses it
-until something proves the operational key belongs to the identity. What proves
-it is the identity's document, not a string comparison — see below.
+until something ties the operational key to the identity. What the dispatcher
+consults is the identity's document, not a string comparison — see below. That
+is a **lookup, not an authorization**: nothing in the tree authorizes an entry
+in a document's method list, which is why RFC-0979's R7 was withdrawn.
 
 ## What R2 actually needs
 
 R2 was previously recorded as blocked on rollout order — every envelope in the
 tree is root-signed, so refusing a root signer breaks all current traffic. That
 framing was incomplete, and the follow-up measurement corrected it twice: first
-to "a missing mechanism", then to "the mechanism is already here".
+to "a missing mechanism", then to "the mechanism is already here". **The second
+correction was itself wrong and is withdrawn here.** The dispatcher can read a
+method list, but no artifact in the tree can authorize an entry in it, so there
+is no mechanism that authorizes a key — only a lookup that would admit one if
+some path published it. No path does.
 
-| Question                                              | What the tree has                                                                                                                                                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Is there a type saying "identity X authorizes key K"? | **Yes.** `octo-ident`'s `DidDocument` carries the identity's root `public_key` plus typed `verification_methods`, each with its own `revoked_at` and custody posture.                |
-| Does adding a key move the DID?                       | No, by design: the canonical hash covers only `(public_key, revoked)`, so a verification method is a document update and not a DID regeneration. That is exactly RFC-0979's premise. |
-| Is there a source of documents?                       | Yes. `DidRegistry` is an object-safe trait in `octo-ident`, implemented over storage in `octo-ident-storage` and already injected as `Arc<dyn DidRegistry>` by the resolver node.    |
-| Is there a root-key rotation record?                  | Yes, and only locally: `octo-wallet`'s `IdentityRotationEvent` in the wallet index, for **root** rotation.                                                                           |
+| Question                                              | What the tree has                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is there a type saying "identity X authorizes key K"? | **No.** `octo-ident`'s `DidDocument` carries the identity's root `public_key` plus typed `verification_methods`, each with its own `revoked_at` and custody posture — but it carries **no authorization, signature or proof field**, so nothing says who may add an entry. An earlier revision of this mission answered "yes" and that answer was wrong. |
+| Does adding a key move the DID?                       | No, by design: the canonical hash covers only `(public_key, revoked)`, so a verification method is a document update and not a DID regeneration. That is exactly RFC-0979's premise.                                                                                                                                                                     |
+| Is there a source of documents?                       | Yes. `DidRegistry` is an object-safe trait in `octo-ident`, implemented over storage in `octo-ident-storage` and already injected as `Arc<dyn DidRegistry>` by the resolver node.                                                                                                                                                                        |
+| Is there a root-key rotation record?                  | Yes, and only locally: `octo-wallet`'s `IdentityRotationEvent` in the wallet index, for **root** rotation.                                                                                                                                                                                                                                               |
 
-So the linkage does not travel in the envelope. It lives where the tree already
-put it — in the identity's document — and the dispatcher is given the registry
-trait rather than any store, which keeps storage out of the protocol.
+So the linkage does not travel in the envelope. It would live in the identity's
+document, and the dispatcher is given the registry trait rather than any store,
+which keeps storage out of the protocol. What is missing is not the place but
+the act: nothing authorizes a method to be there, and nothing publishes one.
 
 ### What landed
 
 `ReferenceDispatcher::with_key_registry` wires an `Arc<dyn DidRegistry>` into
 check 10. With one, `from_did` names an **identity** and the signing key must
-be a key that identity's document authorizes:
+appear as an unrevoked verification method of that identity's document:
 
-| The signing key is…              | Outcome                                               |
-| -------------------------------- | ----------------------------------------------------- |
-| the identity's own root key      | refused — RFC-0979 R2                                 |
-| an unrevoked verification method | admitted — this is what an operational key looks like |
-| a revoked verification method    | refused                                               |
-| not in the document              | refused                                               |
-| and the identity has no document | refused                                               |
+| The signing key is…              | Outcome                                                                                                         |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| the identity's own root key      | refused — RFC-0979 R2                                                                                           |
+| an unrevoked verification method | admitted — and this branch has no producer: no path publishes a verification method, so no key reaches it today |
+| a revoked verification method    | refused                                                                                                         |
+| not in the document              | refused                                                                                                         |
+| and the identity has no document | refused                                                                                                         |
 
 Without a registry the dispatcher keeps the RFC-0976 Rule G5/G6 rule, because it
 cannot tell an operational key from a stranger's. The two are not alternatives:
@@ -124,12 +131,19 @@ without a document source can honestly enforce.
 R3 was recorded as having no home: nothing held operational-key epoch history,
 so a free-standing type would have had no consumer. The document is that home,
 and the end-to-end vector in
-`crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` proves it.
+`crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` exercises it.
+
+**The home has no writer.** No non-test code in the tree publishes a
+verification method, so every row below is exercised by that vector and by
+nothing else, and RFC-0979 states in R3 that the requirement is not satisfiable
+in the tree today. A retired epoch has nowhere to be retained, and with no
+record to consult, "MUST NOT reuse a retired epoch" has nothing to check
+against.
 
 | R3's requirement                                  | How the document carries it                                                                                                                                                                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it.                                                                                                                    |
-| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped.                                                                                                 |
+| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it. The id is the only place the epoch is recorded, and only the vector writes one.                                    |
+| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped. The bound is `MAX_VERIFICATION_METHODS = 2`, so two methods is the whole budget.                |
 | A retired epoch is refused, not silently accepted | The record is what makes it refusable — the receiver can see which epoch signed. It does **not** make the signature evaluable as of a time, because the unit of `revoked_at` is undefined. |
 
 The vector derives epoch 1, publishes it, signs with it, rotates to epoch 2, and
@@ -138,6 +152,13 @@ the retired epoch is refused **and still present in the document**, and the
 canonical DID is the same string before and after. That is the whole RFC-0979
 story in one place, and it is the reference for what a node adopting RFC-0979
 has to do.
+
+Two limits of the vector are worth stating, because a reader would otherwise
+take it as proof that the mechanism is live. Its registry is an in-memory one
+that stores whatever document it is handed, so it demonstrates a document
+**shape** rather than a reachable publication path; and its rotated document
+carries exactly two methods, which is the entire bound, so a third epoch would
+have nowhere to go.
 
 ### Decided: no `signed_at` field
 
@@ -247,7 +268,9 @@ enforcement point cannot be turned on without refusing everything.
    enforcement point:** `ReferenceDispatcher::with_key_registry` refuses a root
    key and admits only an unrevoked verification method of the identity's
    document. What remains is a node that derives a key, publishes it, signs
-   with it, and wires the registry — see §What R2 actually needs.
+   with it, and wires the registry — see §What R2 actually needs. Until that
+   node exists, **a key RFC-0979 derives is refused as `Unbound` by every
+   dispatcher in the tree**, which RFC-0979 records as Q10.
 4. Record retired epochs in the identity's DID document rather than as a
    floor, so a verifier can see which epoch signed. RFC-0979's R3 does **not**
    claim a verifier can decide whether a signature was valid when it was made:

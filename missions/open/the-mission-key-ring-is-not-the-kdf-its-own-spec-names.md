@@ -54,9 +54,10 @@ RFC-0979 at `8bd26ef43`.
 **The Status's one open item has also landed, which the Status does not record.**
 "Still open: RFC-0979's R5 names 'the identity substrate' as the derivation's
 home." RFC-0979 is at **v0.3.0** and R5 has been amended:
-`rfcs/draft/networking/0979-operational-key-derivation.md:165-173` now names the
-primitive's Layer A home and the derivation's home **separately**, and the
-version-history row at `:244` records the amendment and its reason.
+§Requirements R5 now names the primitive's Layer A home and the derivation's
+home **separately**, and the v0.3.0 version-history row records the amendment
+and its reason. (This correction cited both by line number when it was written;
+line numbers drift, so they are named by section and by version row here.)
 
 **What remains open.** Nothing I can find in the tree. If something else is
 still owed, it is not recorded in this file.

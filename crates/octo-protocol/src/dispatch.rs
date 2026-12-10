@@ -341,6 +341,15 @@ pub struct ReferenceDispatcher {
     /// root key must not sign envelopes — and admits a key only when the
     /// identity's document lists it as an unrevoked verification method.
     ///
+    /// **This is a lookup, not an authorization.** `DidDocument` carries no
+    /// authorization, signature or proof field, so nothing in the tree says who
+    /// may add a method to an identity's document; RFC-0979's R7, which would
+    /// have required such an authorization, is withdrawn. A key is admitted
+    /// here because it is *listed*, not because anything authorized the
+    /// listing — and no path in the tree publishes a verification method at
+    /// all, so the admitting branch has no producer today. See RFC-0979 Q5,
+    /// Q7 and Q10.
+    ///
     /// The trait lives in `octo-ident` and the implementation in storage, so
     /// this crate depends on the abstraction and not on any store.
     key_registry: Option<std::sync::Arc<dyn octo_ident::DidRegistry>>,
@@ -366,9 +375,11 @@ impl ReferenceDispatcher {
     /// Give the dispatcher a source of identity documents.
     ///
     /// With one, check 10 stops requiring `from_did` to name the signing key
-    /// and starts requiring the signing key to be a key the identity's
-    /// document authorizes — refusing the identity's own root key, which
-    /// RFC-0979 R2 forbids from signing envelopes.
+    /// and starts requiring the signing key to be listed as an unrevoked
+    /// verification method of that identity's document — refusing the
+    /// identity's own root key, which RFC-0979 R2 forbids from signing
+    /// envelopes. The document is consulted, not trusted: nothing authorizes
+    /// an entry in it (RFC-0979 Q7), and nothing publishes one (Q5).
     #[must_use]
     pub fn with_key_registry(
         mut self,
@@ -419,7 +430,7 @@ impl ReferenceDispatcher {
         &self.config
     }
 
-    /// Refuse a signing key the identity's document does not authorize.
+    /// Refuse a signing key the identity's document does not list.
     ///
     /// This is RFC-0979 R2's enforcement point and the admission rule for
     /// operational keys. Three outcomes, and only the middle one admits:
@@ -428,10 +439,16 @@ impl ReferenceDispatcher {
     ///   operational keys and signs rotation linkage; signing envelopes with it
     ///   is the exposure the derivation exists to prevent.
     /// - the key is an **unrevoked verification method** of the identity →
-    ///   admitted. This is what an RFC-0979 operational key looks like once it
-    ///   is published in the identity's document.
+    ///   admitted. This is what an RFC-0979 operational key would look like if
+    ///   one were published in the identity's document. None is: no path in the
+    ///   tree publishes a verification method, so this branch is currently
+    ///   unreachable outside tests (RFC-0979 Q5, Q10).
     /// - anything else → refused: a revoked method, a key that is not in the
     ///   document, or an identity with no document at all.
+    ///
+    /// The middle branch reads the document; it does not verify that the
+    /// identity authorized what the document lists. No field can carry that
+    /// authorization (RFC-0979 Q7).
     fn check_key_binding(
         &self,
         registry: &std::sync::Arc<dyn octo_ident::DidRegistry>,
@@ -519,10 +536,15 @@ impl ReferenceDispatcher {
                     // any key from signing an envelope claiming any sender.
                     //
                     // **With a key registry the rule changes shape.** `from_did`
-                    // then names an *identity*, and the signing key must be one
-                    // that identity's document authorizes — which is what makes
-                    // RFC-0979's operational keys usable at all. The rule is not
-                    // deleted, it is replaced by a stronger one.
+                    // then names an *identity*, and the signing key must be
+                    // listed as an unrevoked verification method of that
+                    // identity's document — which is what would make RFC-0979's
+                    // operational keys usable. The rule is not deleted, it is
+                    // replaced by a stronger one. The stronger rule is a lookup
+                    // rather than an authorization: nothing in the tree
+                    // authorizes a method to be listed (RFC-0979 Q7), and
+                    // nothing publishes one (Q5), so today this path refuses an
+                    // operational key as `Unbound` (Q10).
                     let signer_key = crate::authorization::did_payload(signer_did)?;
                     if let Some(registry) = &self.key_registry {
                         self.check_key_binding(registry, envelope, signer_did, &signer_key)?;

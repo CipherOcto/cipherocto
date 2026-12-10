@@ -405,6 +405,12 @@ roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.m
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:642
 roles virtual-key operator	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:805
 roles/§adversary (5-question a1-a5)/§lifecycle (ask + marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:998
+rule d2	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1019
+rule d2	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1127
+rule d2	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1149
+rule d8	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1021
+rule d8	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1149
+rule d8	rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:981
 s1 + appendix a (substrate	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:277
 s1 + appendix a must	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:351
 s1 + §s2	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:805

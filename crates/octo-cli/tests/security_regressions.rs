@@ -6154,3 +6154,211 @@ fn every_adapter_declares_native_fragmentation_and_earns_a_true() {
          the field false: {unearned:?}"
     );
 }
+
+// ── The receive paths must run the admission check set ─────────────────────
+
+/// Every production receive path, discovered by its `impl NetworkReceiver`.
+///
+/// A receive path is a type implementing `NetworkReceiver` outside a test
+/// module. The production text of a file is everything before its first
+/// `#[cfg(test)]`, which is where every such impl in this tree sits — the four
+/// node receivers and the router handler declare theirs before it, and the
+/// transport's own `MockReceiver`, `CountingReceiver` and `CaptureReceiver`
+/// sit after it.
+///
+/// This is AC8 of `the-node-envelope-id-is-never-recomputed-on-receive`: the
+/// mission's finding was that `envelope_id` is used as an opaque key on a
+/// receive path that never recomputes it, so the signature covers a *claimed*
+/// id and `nonce`, `expires_at_unix_ms`, `to_node_id`, `payload_kind` and
+/// `version_tag` are unauthenticated. Nothing in the tree could notice a new
+/// path doing the same.
+fn receive_path_files() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in [
+        workspace_root().join("crates"),
+        workspace_root().join("octo-transport").join("src"),
+    ] {
+        found.extend(
+            walk_rs(&root)
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+                // `/src/` only: an integration test's `TestObserver` is a
+                // receive path in the type sense and not in the sense this
+                // guard is about.
+                .filter(|p| p.to_string_lossy().contains("/src/"))
+                .filter(|p| {
+                    std::fs::read_to_string(p)
+                        .map(|s| production_source(&s).contains("impl NetworkReceiver for"))
+                        .unwrap_or(false)
+                }),
+        );
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The part of a source file that is compiled into a non-test build.
+fn production_source(src: &str) -> &str {
+    match src.find("#[cfg(test)]") {
+        Some(i) => &src[..i],
+        None => src,
+    }
+}
+
+/// Receive paths that are known not to run the check set, each with the
+/// mission that owns it. A new entry here is a decision, not a bookkeeping
+/// step: it says a live receive path consumes envelope fields without
+/// authenticating any of them.
+const UNCHECKED_RECEIVE_PATHS: &[(&str, &str)] = &[(
+    "quota-router-core/src/node/handler.rs",
+    "the-quota-router-receive-path-authenticates-nothing",
+)];
+
+/// Identifiers called in `body`, excluding Rust keywords and control flow.
+fn called_names(body: &str) -> Vec<String> {
+    const KEYWORDS: &[&str] = &[
+        "if", "else", "for", "while", "match", "return", "Some", "None", "Ok", "Err", "fn", "let",
+        "move", "self", "await", "as", "in", "loop", "break", "continue",
+    ];
+    let bytes = body.as_bytes();
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let name = &body[start..i];
+            let mut j = i;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'(' && !KEYWORDS.contains(&name) {
+                names.push(name.to_string());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Whether `body`, or a function it calls **in this file**, runs the admission
+/// check set or recomputes the envelope id.
+///
+/// The four node receivers share one shape — `on_receive` decodes and calls
+/// `handle_envelope`, which calls `self.dispatcher.admit(envelope)?` — so a
+/// guard that demanded the call inside `on_receive` would fail every one of
+/// them while proving nothing. The resolution is depth-limited and
+/// same-file: a path that delegates the check to another crate is reported
+/// rather than assumed safe, because this guard cannot read that far and an
+/// unread path is not a checked one.
+fn reaches_admission(src: &str, body: &str, depth: usize, seen: &mut Vec<String>) -> bool {
+    if body.contains("admit(") || body.contains("compute_envelope_id(") {
+        return true;
+    }
+    if depth == 0 {
+        return false;
+    }
+    for name in called_names(body) {
+        if seen.contains(&name) {
+            continue;
+        }
+        let anchor = format!("fn {name}(");
+        if !src.contains(&anchor) {
+            continue;
+        }
+        seen.push(name.clone());
+        let inner = fn_body(src, &anchor);
+        if reaches_admission(src, inner, depth - 1, seen) {
+            return true;
+        }
+    }
+    false
+}
+
+/// AC8 — a receive path either runs the admission check set or recomputes the
+/// envelope id itself.
+///
+/// `ReferenceDispatcher::admit` runs Check 1b, which recomputes
+/// `compute_envelope_id` and refuses a mismatch, so calling `admit` is the
+/// normal way a path discharges this. A path that cannot call `admit` must
+/// recompute the id itself; there is no third option, because the fields the
+/// id binds are otherwise unauthenticated.
+#[test]
+fn every_receive_path_runs_the_admission_check_set() {
+    let files = receive_path_files();
+    // Measured: 4 node receivers and the router handler. The floor is what
+    // stops the discovery rule from silently under-matching, which is the
+    // failure mode the m15 adapter guard's own history records.
+    assert!(
+        files.len() >= 5,
+        "expected at least 5 production receive paths, found {} — the discovery \
+         rule has probably stopped matching: {files:?}",
+        files.len()
+    );
+
+    for file in &files {
+        let raw = std::fs::read_to_string(file).unwrap();
+        let src = strip_comments(production_source(&raw));
+        let path = file.to_string_lossy().to_string();
+        let body = fn_body(&src, "async fn on_receive");
+
+        let baselined = UNCHECKED_RECEIVE_PATHS
+            .iter()
+            .find(|(suffix, _)| path.ends_with(suffix));
+        if let Some((_, mission)) = baselined {
+            // Assert the baseline still describes reality. A baselined path that
+            // has since started running the check set must be removed from the
+            // list, or the list becomes a place a defect hides.
+            let mut seen = Vec::new();
+            assert!(
+                !reaches_admission(&src, body, 3, &mut seen),
+                "{path} is listed as an unchecked receive path owned by \
+                 {mission}, but its receive path now runs the check set. \
+                 Remove it from UNCHECKED_RECEIVE_PATHS — the entry exists to \
+                 name a defect, and the defect is gone."
+            );
+            continue;
+        }
+
+        let mut seen = Vec::new();
+        assert!(
+            reaches_admission(&src, body, 3, &mut seen),
+            "{path} receives without running the admission check set and \
+             without recomputing the envelope id, and no function it calls in \
+             this file does either. Its signature covers a claimed id, so \
+             nonce, expires_at_unix_ms, to_node_id, payload_kind and \
+             version_tag are unauthenticated. Call admit, or recompute the id \
+             and refuse a mismatch."
+        );
+    }
+}
+
+/// The discovery rule is asserted on the specific paths it must reach, not
+/// only on an aggregate count — the lesson the adapter guard recorded when a
+/// `lib.rs`-only rule under-matched and two adapters verified nothing.
+#[test]
+fn receive_path_discovery_reaches_the_node_receivers() {
+    let names: Vec<String> = receive_path_files()
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    for required in [
+        "octo-wallet-node/src/node.rs",
+        "octo-capability-issuer-node/src/node.rs",
+        "octo-reputation-anchor-node/src/node.rs",
+        "octo-identity-resolver-node/src/node.rs",
+        "quota-router-core/src/node/handler.rs",
+    ] {
+        assert!(
+            names.iter().any(|n| n.ends_with(required)),
+            "the receive-path discovery rule no longer matches {required}. \
+             Discovered: {names:?}"
+        );
+    }
+}

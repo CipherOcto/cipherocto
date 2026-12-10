@@ -46,8 +46,8 @@ transitive-coverage claim true".
 refused, so an envelope whose id was evicted can be replayed — the same shape as
 RFC-0858's item 13. Bounding the set met AC6; it did not make replay impossible.
 
-**What is still open** is AC5, AC7 and AC8, and each is now sharper than as
-written:
+**What is still open** is AC5 and AC7, and each is now sharper than as
+written. AC8 has landed as a gate (see below).
 
 - **AC5 is superseded, not met.** The check set is **signature-only by design**:
   `dispatch.rs` states that a `Capability`, a `Proof` or a `ThresholdSignature`
@@ -63,11 +63,11 @@ written:
   `the-quota-router-receive-path-authenticates-nothing` records that the
   `QuotaRouterHandler` receive path never calls `admit` — so the claim is scoped
   to a set that excludes a live receive path.
-- **AC8 is open.** No gate in
-  `crates/octo-cli/tests/security_regressions.rs` fails when a receive path
-  consumes `envelope_id` without recomputing it; the file's `envelope_id`
-  references belong to the M-15 adapter-canonicalize gate, which is a different
-  property.
+- **AC8 has landed.** The gate it asked for now exists in
+  `crates/octo-cli/tests/security_regressions.rs` as
+  `every_receive_path_runs_the_admission_check_set` plus the reach test
+  `receive_path_discovery_reaches_the_node_receivers`. See AC8 below for what it
+  proves and what it cannot prove.
 
 ## The finding
 
@@ -173,10 +173,56 @@ quota-router's case guessable, request id.
       that it does not hold on a path that never calls `admit` — and
       `the-quota-router-receive-path-authenticates-nothing` records a live
       receive path that never does.
+      **AC8's gate does not close this AC, and cannot while that path is
+      unchecked.** What it does is make the gap _named and guarded_ rather than
+      silent: the router receive path is the one `UNCHECKED_RECEIVE_PATHS`
+      entry, so the set RFC-0875 scopes the claim to is now a set this tree can
+      print. Closing AC7 needs either the RFC-0872 sentence corrected or that
+      path brought into the check set — and the latter is gated on the sibling
+      mission's AC1, which is unsatisfiable without an RFC amendment.
 - [ ] AC8 — a gate exists that fails if a new receive path consumes
       `envelope_id` without recomputing it, mutation-checked.
-      **Open.** No such gate exists in
-      `crates/octo-cli/tests/security_regressions.rs`.
+      **Landed as a note; the box stays unticked because the gate is narrower
+      than the AC's wording.** `every_receive_path_runs_the_admission_check_set`
+      in `crates/octo-cli/tests/security_regressions.rs` fails when a production
+      `impl NetworkReceiver` neither calls `admit` nor calls
+      `compute_envelope_id` on its receive path. `admit` runs Check 1b, which
+      recomputes the id and refuses a mismatch, so reaching `admit` discharges
+      the property; recomputing directly discharges it the other way. There is
+      no third option, because the fields the id binds are otherwise
+      unauthenticated.
+
+      **What it proves.** Five production receive paths are discovered: the four
+          node receivers (`octo-wallet-node`, `octo-capability-issuer-node`,
+          `octo-reputation-anchor-node`, `octo-identity-resolver-node`) and
+          `quota-router-core/src/node/handler.rs`. The four node receivers call
+          `self.dispatcher.admit(envelope)?` one hop from `on_receive`, through
+          `handle_envelope`. The router handler calls neither and is the single
+          `UNCHECKED_RECEIVE_PATHS` entry, naming
+          `the-quota-router-receive-path-authenticates-nothing`.
+
+          **What it cannot prove, and says so.** Call resolution is depth-limited
+          and same-file. A path that delegates the check to another crate is
+          **reported as unchecked** rather than assumed safe, because a guard that
+          cannot read a path has not checked it. Discovery is restricted to `/src/`
+          — an integration test crate's `TestObserver` is a receive path in the type
+          sense and not in the sense this AC is about — and `production_source`
+          truncates at the first `#[cfg(test)]`, which excludes `octo-transport`'s
+          own `MockReceiver`, `CountingReceiver` and `CaptureReceiver`.
+
+          **Mutation-checked, five of five.** Removing `admit` from
+          `octo-wallet-node`, giving the router handler an `admit` call, disabling
+          the depth resolution, narrowing discovery to `lib.rs`, and deleting the
+          baseline entry each make the gate fail; the unmutated tree passes 74 of
+          74. The fourth mutation fails **both** tests, which is the point of the
+          named-file reach test: an aggregate count alone would have passed while
+          the rule under-matched, the failure mode the m15 adapter guard's history
+          records.
+
+          **The baseline asserts it still describes reality.** A baselined path that
+          has since started running the check set fails the gate with a message
+          telling the reader to remove the entry — otherwise the list becomes a
+          place a defect hides.
 
 ## Out of scope
 

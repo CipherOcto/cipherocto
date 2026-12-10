@@ -58,19 +58,29 @@ The contracting rule therefore has an object, and the object is narrow:
 
 A requirement whose enforcement point does not exist is not a reason to record it
 as an open question and stop. **Record the gap, then close it: write the RFC that
-specifies the missing surface.** Drafting an RFC requires no approval —
+specifies the missing surface.** The lifecycle transition needs no approval —
 `Planned → Draft → Accepted` is the ordinary path, and the mission rules say it
 directly: `No RFC = Create one first`. A mission is not the only way to spawn
 work, and it is not the first one.
+
+**The transition needs no approval; an agent initiating one does.** §Agent
+Participation Model lists `Initiate RFCs` under what agents cannot do, with the
+reason "Requires human approval", and its §RFC Initiation allows an agent to
+draft "based on human-provided requirements". So the sentence above is a fact
+about the lifecycle, not a licence: an agent that drafts an RFC without the
+human's intent has broken a rule even though the Draft itself is a legitimate
+state. The two are easy to conflate, and conflating them is how a process
+constraint gets written down as absent.
 
 > **A claim this section once made, and why it was wrong.** An earlier version
 > asserted that a Draft cannot spawn the work that closes its own gap. That was
 > inferred from the mission rule `Missions REQUIRE an approved RFC`, and the tree
 > contradicts it: `missions/open/0979-operational-key-derivation.md` is an open
 > mission whose RFC is a Draft. The inference was also beside the point — the
-> action available was to draft the missing RFC, which needs no approval. A
-> constraint that sounds structural is worth checking against the tree before it
-> is written down as a rule.
+> action available was to draft the missing RFC, which needs no lifecycle
+> approval. A constraint that sounds structural is worth checking against the
+> tree before it is written down as a rule, **and against the rest of the
+> document that states it**.
 
 **A named carrier is a claim about the tree.** Before deferring work to a mission
 or to another RFC, read that artifact's actual scope and confirm it carries the
@@ -98,6 +108,19 @@ nothing. Ten review rounds then corrected prose about a mechanism that had never
 been specified, while the derivation itself — byte-exact and independently
 recomputed in every round — stayed unusable, and RFC-0981's D4b and RFC-0982's
 promotion condition stayed blocked on RFC-0979 being accepted.
+
+**The surface is now specified, as RFC-0983.** It is a Draft, so the gap is
+named and designed rather than closed: nothing in the tree publishes a
+verification method yet. Writing it produced two things the review rounds had
+not. The first was the mechanism itself — a proof-carrying document write,
+authorized by the root key and discharged at the storage boundary, reusing
+RFC-0975's existing proof construction rather than inventing a second one. The
+second was a defect nobody had found in ten rounds: **a verification method has
+no field that can carry `key_epoch`**, and `VerificationMethodId` is a
+non-reversible UUIDv5, so RFC-0979's "MUST NOT reuse a retired epoch" was
+unverifiable even for the epochs it retains. A round that reads an RFC's prose
+cannot find that; only writing the surface that would have to satisfy the prose
+can.
 
 ---
 

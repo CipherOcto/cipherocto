@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.15.0
+version: 0.16.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.15.0.
+Draft (2026-12-10), v0.16.0.
 
 ## Authors
 
@@ -202,6 +202,15 @@ verification method — was specified in an earlier revision and is **withdrawn*
 The tree has no artifact that could carry such an authorization. §Open
 Questions Q7 records the gap.
 
+**A Draft now specifies that artifact, and the withdrawal's ground is
+contested rather than settled.** RFC-0983 specifies a proof-carrying document
+write authorized by the root key and discharged at the storage boundary. It
+does not implement one, so the sentence above remains true of the tree, and R2
+is **not** amended by this revision. What changes is that the third use is no
+longer unspecifiable: if RFC-0983 is accepted, R2 must admit it, because the
+ground for withdrawing it — that no artifact could carry the authorization —
+would then be gone. RFC-0983 §W10 states the amendment it requires.
+
 **R3 — epochs are monotonic and never repeat.** For a given identity and
 purpose, `key_epoch` MUST be strictly increasing across rotations, and an
 implementation MUST NOT reuse a retired epoch.
@@ -239,10 +248,19 @@ single case is the general one:
 | two non-signing keys                           | 2   | 0 — none at all           |
 | no current key, two retired records            | 0   | 2                         |
 
-"MUST NOT reuse a retired epoch" remains checkable against the epochs still
-retained and unverifiable for the ones evicted — which is why R3's retention
-clause places retention beyond the bound out of this RFC's scope rather than
-calling eviction a failure.
+**An earlier revision said the rule was "checkable against the epochs still
+retained", and that is wrong.** A `VerificationMethod` has no field that can
+carry `key_epoch`: its fields are `id`, `algorithm_id`, `public_key`,
+`revoked_at` and `custody`. `VerificationMethodId` is a 16-byte UUIDv5 of a
+caller-supplied name and the derivation is not reversible, so an epoch encoded
+in the id cannot be read back. A verifier holding `{current, retired}` therefore
+cannot order the two, and cannot tell whether the current key is epoch 3 or
+epoch 9. **The rule is unverifiable for retained epochs too**, not only for
+evicted ones, until a method carries its provenance. RFC-0983 specifies that
+field; see its §W6.
+
+R3's retention clause still places retention beyond the bound out of this RFC's
+scope rather than calling eviction a failure, and that part is unchanged.
 
 Two facts an earlier revision conflated, and separating them is what makes the
 accounting right:
@@ -508,30 +526,36 @@ resolver node is the worked example: its registry is already in scope and only
 the construction order is in the way.
 
 **What carries the wiring.** Mission `0979-operational-key-derivation` carries
-the derivation and the vectors. The DID-document publication surface that Q5 and
-Q7 record as missing lands on `0010-verification-relationships-and-key-rotation`,
-and the retired-epoch
-record on the same surface. The two revocation missions —
-`0009-cg-key-revocation-is-never-checked-at-verify-time` and
+the derivation and the vectors. **The DID-document publication surface that Q5
+and Q7 record as missing has no mission carrier, and an earlier revision's claim
+that it "lands on `0010-verification-relationships-and-key-rotation`" was
+withdrawn** — that mission's scope is the document _shape_ (a verification
+relationship, key epoch and successor linkage, raising the method bound, keeping
+the DID stable), it contains no producer, no proof-carrying request, no
+authorization check and no writer-to-identity binding, and its own text says it
+was filed rather than attempted because the decision belongs in an RFC amendment
+nobody had written. RFC-0983 specifies the surface. The two revocation
+missions — `0009-cg-key-revocation-is-never-checked-at-verify-time` and
 `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever` —
 are the consumers that would need an allocated revocation purpose.
 
 ## Dependencies and Related RFCs
 
-| RFC                | Relationship                                                                                                                             |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                           |
-| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                        |
-| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                    |
-| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.    |
-| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                  |
-| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                             |
-| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                            |
-| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                 |
-| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                            |
-| RFC-0957-a2        | Reasons from this RFC's R3; A2.43 retracts the premise, and the D8 decision row is still flagged for correction. See §Open Questions.    |
-| RFC-0981           | Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition requires this RFC. See Q10. |
-| RFC-0982           | Carries the same promotion condition on this RFC. See Q10.                                                                               |
+| RFC                | Relationship                                                                                                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                                                                                                  |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                                                                                               |
+| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                                                           |
+| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                                                           |
+| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                                                         |
+| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                                                                                                    |
+| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                                                   |
+| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                                                        |
+| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                                                                                                   |
+| RFC-0957-a2        | Reasons from this RFC's R3; A2.43 retracts the premise, and the D8 decision row is still flagged for correction. See §Open Questions.                                                                           |
+| RFC-0981           | Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition requires this RFC. See Q10.                                                                        |
+| RFC-0982           | Carries the same promotion condition on this RFC. See Q10.                                                                                                                                                      |
+| RFC-0983           | Specifies the write path this RFC's output needs: a proof-carrying document write authorized by the root key at the storage boundary. Closes Q5 and Q7, and makes Q10's refusal resolvable. See Q5, Q7 and Q10. |
 
 ## Open Questions
 
@@ -586,8 +610,22 @@ workspace — `experiments/octo-auth-spike/src/bin/ext_wallet.rs` builds a
 document that does set `verification_methods` — but it registers into an
 in-memory registry and is outside `members = ["crates/*"]`, so the operative
 conclusion stands: no network path can publish a verification method today.
-Mission `0010-verification-relationships-and-key-rotation` is the natural
-carrier.
+**An earlier revision ended this question with "Mission
+`0010-verification-relationships-and-key-rotation` is the natural carrier."
+That claim was never checked against the mission's scope and is withdrawn.**
+Mission 0010's four scope items are the document _shape_: a verification
+relationship on `VerificationMethod`, key epoch and successor linkage, raising
+`MAX_VERIFICATION_METHODS`, and keeping the DID stable. It contains no producer
+that publishes a method, no proof-carrying registration request, no
+authorization check and no writer-to-identity binding, and its §Why this is
+filed rather than attempted says the relationship vocabulary "should be made
+once, in an RFC amendment". A deferral to it reads like a plan and is not one.
+
+**RFC-0983 specifies the publication surface**, and this RFC does not restate
+it. Two of its decisions bear on Q5 directly: a published method carries its
+`(purpose, key_epoch)` provenance, which is the field R3 needs and which no
+existing field can carry; and a write is authorized by the identity's **root**
+key at the storage boundary, not by the operational key it publishes.
 
 **Q6 — `MAX_VERIFICATION_METHODS` is 2, and it is not measured as saturated.**
 An earlier revision of this question recorded the bound as "already saturated,
@@ -616,6 +654,17 @@ module carries `revoker_public_key` and `revoker_proof: IdentityProof`;
 registration request, an authorization field on the document, and a check that
 binds the writer to the identity — none of which this RFC may specify on the
 tree's behalf.
+
+**RFC-0983 specifies two of those three and rejects the third, with a reason.**
+It specifies a proof-carrying write and a check that binds the writer to the
+identity, both discharged at the storage boundary. It does **not** put an
+authorization field on the document, and this question's prescription of one is
+withdrawn: a stored proof is replayable forever, and because the proof would
+have to exclude `revoked_at` to survive a revocation, replaying it would
+un-revoke a retired key — the silent failure R3 exists to prevent. RFC-0983
+§W2 records the argument. The remaining gap in this question is therefore
+narrower than an earlier revision stated: it is that no such write path exists,
+not that the document lacks a field.
 
 **The exposure is narrower than an earlier revision stated, and the correction
 does not restore R7.** That revision said a caller who learns an identity's root
@@ -659,6 +708,12 @@ registry attached, `SenderSignerMismatch` without one — and no implementer can
 make it work without landing a publication path first. The derivation is correct
 and specified; its output has no admission surface.
 
+**RFC-0983 is that publication path, as a specification.** It does not land it,
+so every sentence above stays true of the tree. What it changes is that the
+refusal now has a named cause and a named fix rather than an open question:
+Q5's producer, Q7's authorization and this question's admission surface are one
+mechanism, specified once, and this RFC's derivation is its first user.
+
 **The refusal is scoped to this RFC's shape, which is the point.** Without a
 registry the dispatcher admits a key whose own canonical DID equals `from_did`,
 because the comparison is by key. That is not an operational key signing for an
@@ -678,6 +733,7 @@ recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.16.0  | 2026-12-10 | Withdraws the false carrier claim in Q5 and in §Where the derivation is called: mission 0010's scope is the document shape and carries no producer, no proof-carrying request and no authorization check. Corrects R3's checkability sentence, which claimed the no-reuse rule is checkable against retained epochs — a `VerificationMethod` has no field that can carry `key_epoch`, and `VerificationMethodId` is a non-reversible UUIDv5, so the rule is unverifiable for retained epochs too. Withdraws Q7's prescription of an authorization field on the document, with RFC-0983's replay argument. Records that RFC-0983 specifies the artifact R2's withdrawn third use was withdrawn for, so the withdrawal's ground is contested rather than settled, and R2 is not amended here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.15.0  | 2026-12-10 | **Round-10 review response.** The enumeration confirmed that v0.14.0's central claim survives — the bound caps retention depth, not rotation count, and a current-plus-most-recent-retired document is a valid write on every rotation indefinitely. Both Substantive findings were in the retention-budget sentence. Its unconditional clause gave one answer for every shape and contradicted R3's own later paragraph for any shape whose non-retired method count is not 1, and its symbol was undefined while the document's only definition of M read as the total method count, which makes the arithmetic wrong. The budget is now stated per shape in a table, over N defined as the number of methods whose revoked_at is None. Q4 no longer says retention has no carrier, which read as the formulation R3 withdrew.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 0.14.0  | 2026-12-10 | **Round-9 review response, and the root cause of four wrong revisions of one paragraph.** An exhaustive enumeration of reachable document shapes found that the bound caps **retention depth, not rotation count**. register rewrites verification_methods wholesale and never calls validate_methods, so a document holding current plus most-recent-retired is a valid write on every rotation indefinitely: rotation is unbounded at the current bound, and what the bound costs is the record of older retired epochs. Three earlier revisions counted rotations and were wrong for that one reason. The paragraph now states the distinction, drops the false dichotomy that called eviction a failure, and scopes the publication precondition to a registry being attached. R3's not-satisfiable paragraph no longer says there is nowhere to retain a retired epoch, which contradicted R3's own sentence naming the document as the home: the home exists and register persists into it, and what is missing is a producer and an authorization artifact. Raising the bound is neither necessary for rotation nor sufficient for the Summary promise.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.13.0  | 2026-12-10 | **Round-8's second lens, and v0.12.0 overshot in the opposite direction.** R3 said the Summary promise holds for one rotation at the current bound, while R3's own next paragraph says no path publishes a verification method, so the tree permits zero rotations. The paragraph now separates the two claims: the bound permits one rotation and the tree permits none, so the promise is not delivered at the current bound, nor at any bound until a publication path lands. Raising the bound is necessary but not sufficient. The family section named R3's record as the detector of the hash-then-use divergence, when R3 says that record has no carrier; it now attributes detection to a future publication requirement, as R5 already did. R7's bullet asserted the un-narrowed exposure that Q7 says overstates it; the bullet now carries Q7's narrowing, and records that the narrowing does not weaken the withdrawal because the missing authorization artifact is the ground.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

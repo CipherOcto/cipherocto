@@ -16,6 +16,10 @@ metadata:
 
 ## Status
 
+> **Read §Correction before this section.** The paragraph below was true when
+> it was written and its one open item has since landed; §Correction records
+> that and is the current account.
+
 **Landed, except the RFC-0979 amendment.** The primitive now lives in
 `crates/cipherocto-hkdf-blake3` — a Layer A crate, below `octo-ident`,
 `octo-sync` and `octo-network` alike. `octo_network::ocrypt::hkdf_blake3`
@@ -53,7 +57,7 @@ RFC-0979 at `8bd26ef43`.
 
 **The Status's one open item has also landed, which the Status does not record.**
 "Still open: RFC-0979's R5 names 'the identity substrate' as the derivation's
-home." RFC-0979 is at **v0.3.0** and R5 has been amended:
+home." RFC-0979's R5 has been amended (the revision has moved well past v0.3.0 since):
 §Requirements R5 now names the primitive's Layer A home and the derivation's
 home **separately**, and the v0.3.0 version-history row records the amendment
 and its reason. (This correction cited both by line number when it was written;

@@ -132,15 +132,22 @@ breaking change to an Accepted RFC's determinism table.
 Three facts, each verified by reading the code and by an executable gate, sharpen
 D8 from "there is no rotation path" to something more useful.
 
-**1. The tree already has a rotation mechanism — for the keys that sign
-envelopes.** RFC-0979's operational keys derive from the root's private key per
-`(epoch, purpose)`, the DID does not move when they rotate, and R3's retired-epoch
-discipline already has a home: **the identity's DID document retains a retired
-epoch as a verification method with a `revoked_at`, and the method's id names the
-epoch it was derived under** (`operational:envelope-sign:{epoch}`). The
-dispatcher's `check_key_binding` already refuses a **revoked** verification
-method, a key that is not in the document, and an identity with no document. So
-"a retired key stops being honoured" is not a mechanism this tree lacks.
+**1. The tree has a rotation mechanism for the keys that sign envelopes, and the
+record it would need is missing.** RFC-0979's operational keys derive from the
+root's private key per `(epoch, purpose)` and the DID does not move when they
+rotate. The dispatcher's `check_key_binding` already refuses a **revoked**
+verification method, a key that is not in the document, and an identity with no
+document — that half stands.
+
+**Corrected 2026-12-10.** This section previously said R3's retired-epoch
+discipline "already has a home: the identity's DID document retains a retired
+epoch as a verification method with a `revoked_at`", and concluded that "a
+retired key stops being honoured" is not a mechanism this tree lacks. **No
+non-test code in the tree publishes a verification method at all**, so a retired
+epoch has nowhere to be retained, and RFC-0979 v0.7.0 states R3 as not satisfiable
+today. The refusal logic exists; the record it would consult has no writer. The
+conclusion is therefore the opposite of the one this section drew: what the tree
+lacks is precisely the retention that would make a retired key identifiable.
 
 **2. Revocation cannot use it, and the reason is structural rather than an
 omission.** `RevocationRecord::check` requires the record's DID to be the one its
@@ -220,9 +227,10 @@ determinism table, so it is not this mission's to make.
    and the per-peer rate is an RFC-level change, recorded rather than promised.
 2. ~~Specify a **revoker-key rotation** path~~ — **scoped 2026-12-06, and it is
    an RFC decision rather than a mission's.** The tree already has a rotation
-   mechanism for envelope-signing keys (RFC-0979's operational keys, with retired
-   epochs retained in the DID document and the dispatcher refusing a revoked
-   method), and revocation structurally cannot use it: the record's DID must be
+   mechanism for envelope-signing keys (RFC-0979's operational keys, with the
+   dispatcher refusing a revoked method — though no path publishes a method, so
+   nothing is retained; see the correction above), and revocation structurally
+   cannot use it: the record's DID must be
    derived from the key it carries, which makes the revoker the **root** key. The
    two options and what Option B would need are stated above. **No code is to be
    written against Option B until an RFC makes the decision.**

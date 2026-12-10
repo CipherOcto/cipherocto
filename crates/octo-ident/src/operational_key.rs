@@ -13,7 +13,8 @@
 //!
 //! ```text
 //! salt   = "ocrypt:identity:v1:operational"        (30 bytes, the label)
-//! ikm    = root private key                        (32 bytes)
+//! ikm    = root private key                        (32 bytes, the Ed25519
+//!                                                   seed — see R1 below)
 //! info   = label ‖ key_epoch (u64 BE) ‖ purpose_tag
 //! output = 32 bytes — a seed, consumed by the purpose's algorithm
 //! ```
@@ -30,6 +31,13 @@
 //!   at this boundary. RFC-0976's discipline — a rule the type can carry should
 //!   not be a runtime check a caller can forget — applies to the width, not to
 //!   this.
+//! - **R1 — the input's byte form is the Ed25519 seed.** `ikm` MUST be what
+//!   `SigningKey::to_bytes` yields, and MUST NOT be the clamped scalar or any
+//!   expanded form of it. Both are 32 bytes and both read as "the private
+//!   key", so a caller that passes the scalar derives a different operational
+//!   key from the same identity and cannot verify another implementation's
+//!   signatures. The type cannot carry this either; it is a caller obligation,
+//!   and the RFC's vectors are computed over a seed.
 //! - **R4 — the purpose is allocated, not free-form.** [`OperationalPurpose`]
 //!   is a closed set extended by an RFC amendment, so two callers cannot spell
 //!   one purpose two ways and derive two keys for one intent.
@@ -43,6 +51,11 @@
 //! whether a signature was valid when it was made: the unit of
 //! `VerificationMethod::revoked_at` is undefined, so the record's only supported
 //! use is whether a key is revoked, not when.
+//!
+//! **R3 is also not satisfiable in the tree today.** No non-test code publishes a
+//! verification method, so there is nowhere to retain a retired epoch and no
+//! record for the monotonicity rule to consult. The requirement is stated; its
+//! carrier is not built. See RFC-0979 Q5, Q6 and Q10.
 //!
 //! R2's prohibition — a root key MUST NOT sign an envelope — is enforced where
 //! envelopes are signed, not where keys are derived.
@@ -185,6 +198,9 @@ mod tests {
     /// The expected value was computed by an implementation independent of the
     /// tree's — the `blake3` Python package — so this pins RFC-0979's
     /// construction rather than pinning this implementation against itself.
+    ///
+    /// The output is a **seed**, consumed by the purpose's algorithm; it is not
+    /// itself a signing key.
     #[test]
     fn tv_0979_1_envelope_sign_at_epoch_one() {
         assert_eq!(
@@ -193,7 +209,7 @@ mod tests {
         );
     }
 
-    /// TV-0979-2: a different epoch derives a different key.
+    /// TV-0979-2: a different epoch derives a different seed.
     #[test]
     fn tv_0979_2_a_different_epoch_derives_a_different_key() {
         assert_eq!(

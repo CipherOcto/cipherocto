@@ -81,8 +81,9 @@ const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
 /// The verification-method id an operational key is published under.
 ///
 /// The epoch is in the id, and that is the point: a retired epoch stays
-/// identifiable after it is revoked, which is what lets R3's "retained as a
-/// set" be a property of the document rather than a side table.
+/// identifiable after it is revoked, which is what would let R3's "retained as a
+/// record" be a property of the document rather than a side table — if any path
+/// published one, which none does outside this file.
 fn method_id(epoch: u64) -> VerificationMethodId {
     VerificationMethodId::derive(&format!("operational:envelope-sign:{epoch}"))
 }

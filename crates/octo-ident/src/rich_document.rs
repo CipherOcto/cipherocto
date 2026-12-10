@@ -51,8 +51,14 @@ pub const MAX_CONTROLLERS: usize = 3;
 /// Maximum number of verification methods per DID (RFC-0010 §Bounds).
 ///
 /// The dual-format design is exactly one identity carrying two keys, under
-/// Ed25519 and the STARK curve, so this bound is **saturated, with no
-/// headroom**. An earlier version of this comment justified the value as
+/// Ed25519 and the STARK curve, so **the design is intended to occupy both
+/// slots**. That is a statement about the design, not about the tree: no
+/// non-test code currently writes any verification method at all, so an
+/// identity in the tree today uses none of this bound. Do not read this
+/// comment as evidence that a further method has nowhere to go — RFC-0979 Q6
+/// records the distinction, because an earlier reading of this comment was
+/// taken as a measured tree state and it is not one. An earlier version of
+/// this comment justified the value as
 /// covering "the canonical Ed25519 + PQC future combination", which described
 /// a design that is no longer the one specified — the same class of defect as
 /// the dangling `§VerificationMethodKind` citation that BC#13 removes: a

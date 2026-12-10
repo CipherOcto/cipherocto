@@ -141,7 +141,7 @@ pub enum ProtocolError {
     /// registry. Without one the dispatcher keeps the RFC-0976 Rule G5/G6
     /// rule — `from_did` must name the signing key — because it has no way to
     /// tell an operational key from a stranger's.
-    #[error("signing key {signer_did} is not authorized for {from_did}: {binding:?}")]
+    #[error("signing key {signer_did} is not bound to {from_did}: {binding:?}")]
     SignerNotBound {
         /// The identity the envelope claims to come from.
         from_did: String,

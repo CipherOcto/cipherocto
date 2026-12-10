@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.6.0
+version: 0.8.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.6.0.
+Draft (2026-12-10), v0.8.0.
 
 ## Authors
 
@@ -431,20 +431,20 @@ are the consumers that would need an allocated revocation purpose.
 
 ## Dependencies and Related RFCs
 
-| RFC                | Relationship                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                                         |
-| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                                      |
-| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                  |
-| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                  |
-| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                |
-| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                                           |
-| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                          |
-| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                               |
-| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                                          |
-| RFC-0957-a2        | Accepted, and already reasons from this RFC's R3 as settled. See §Open Questions.                                                                      |
-| RFC-0981           | Draft, and depends on this RFC: its D4b is marked required because it gates D4, and its promotion condition requires this RFC to be accepted. See Q10. |
-| RFC-0982           | Draft, and carries the same promotion condition on this RFC. See Q10.                                                                                  |
+| RFC                | Relationship                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                                                                  |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                                                               |
+| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                           |
+| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                           |
+| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                         |
+| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                                                                    |
+| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                   |
+| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                        |
+| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                                                                   |
+| RFC-0957-a2        | Accepted, and already reasons from this RFC's R3 as settled. See §Open Questions.                                                                                               |
+| RFC-0981           | Draft, and depends on this RFC: its dependency row for this RFC is marked required because D4b gates D4, and its promotion condition requires this RFC to be accepted. See Q10. |
+| RFC-0982           | Draft, and carries the same promotion condition on this RFC. See Q10.                                                                                                           |
 
 ## Open Questions
 
@@ -558,22 +558,31 @@ The three facts compose, and no earlier revision stated the composition.
 `check_key_binding` admits a signing key only when it is an unrevoked
 verification method of `from_did`'s document; Q5 records that no path can
 publish a verification method; Q6 records that the retention R3 needs has no
-publisher. A key this RFC derives is therefore refused — `SignerBinding::Unbound`
-with a registry attached, `SenderSignerMismatch` without one — and no
-implementer can make it work without landing a publication path first. The
-derivation is correct and specified; its output has no admission surface.
+publisher. A key this RFC derives is therefore refused — `SignerBinding::Unbound` with a
+registry attached, `SenderSignerMismatch` without one — and no implementer can
+make it work without landing a publication path first. The derivation is correct
+and specified; its output has no admission surface.
 
-**Two Drafts gate rules on this RFC being usable.** RFC-0981's D4b is marked
-"Required, not Optional" because it gates D4, and both RFC-0981's and RFC-0982's
-promotion conditions require this RFC to be accepted or D4b to be re-specified
-not to depend on it. Neither appears in §Dependencies and Related RFCs before
-this revision. That dependency is recorded here so the maintainer deciding Q1
-sees what is waiting on it.
+**The refusal is scoped to this RFC's shape, which is the point.** Without a
+registry the dispatcher admits a key whose own canonical DID equals `from_did`,
+because the comparison is by key. That is not an operational key signing for an
+identity — it is the operational key signing as itself, which moves the sender
+and is not what R2 is for. Q10's claim is about `from_did` naming the identity
+and `signer_did` naming the operational key, which is the shape §Where the
+derivation is called describes.
+
+**Two Drafts gate rules on this RFC being usable.** RFC-0981's dependency row
+for this RFC is marked "Required, not Optional", and the reason it gives is that
+D4b gates D4; both RFC-0981's and RFC-0982's promotion conditions require this
+RFC to be accepted or D4b to be re-specified not to depend on it. Neither
+appeared in §Dependencies and Related RFCs before v0.7.0. That dependency is
+recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 ## Version History
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.8.0   | 2026-12-10 | **Round-5 review response.** Two lenses returned FAIL. The first verified every substantive v0.7.0 claim against source and all seven hold; the defects were one misattributed quotation, unswept derived text, and a version pin this revision had not advanced. Q10's quotation is corrected: in RFC-0981 the phrase "Required, not Optional" is attached to this RFC's dependency row, not to D4b, and the reason it gives is that D4b gates D4. Q10 also states the scope of its own refusal — without a registry the dispatcher admits a key whose own canonical DID equals from_did, which is the operational key signing as itself rather than for an identity. The unswept sites are corrected in the same change: the revocation-growth mission no longer says R3's retention has a home; mission 0010's frontmatter no longer calls the method bound saturated; RFC-0957-a2 gains A2.43 retracting A2.42's retention premise, because an Accepted RFC stating a false tree fact is worse than a Draft citing one; and the saturation wording in rich_document.rs and did_registry.rs now separates the design's intent from the tree's state, which is the distinction Q6 was corrected to make. The implementation module's doc carries R1's seed pin, and the key-ring mission's Status points at the section that supersedes it.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.7.0   | 2026-12-10 | **Round-4 review response.** Round 4 returned one HIGH and nine MEDIUM across two lenses, and every one was a consequence of v0.6.0's own text or of derived text v0.6.0 did not sweep. R1 now pins the input's byte form to the Ed25519 seed, as the output's form was already pinned. R3 states that it is not satisfiable in the tree: no path publishes a verification method, so retention has nowhere to live and epoch monotonicity has no record to consult — stated rather than presented as resolved by the bounding. Q4 is corrected from a process asymmetry to a false premise: RFC-0957-a2's A2.42 argument that a retired key ceasing to be honoured is not a mechanism this tree lacks rests on a retention that has no carrier. Q5 records the second DidDocument producer outside the workspace. Q6 is corrected again: the saturation an earlier revision recorded is the constant's doc-comment rationale, not a measured state, and it contradicts Q5 — no non-test code writes any verification method, so an identity today uses none of the bound. Q7's exposure is narrowed: the network path refuses at the coordinator step with CoordinatorUnavailable and every construction site passes None, so the exposure is a direct local storage write, not a remote filing. R7 stays withdrawn, and the ground is restated — the authorization artifact does not exist anywhere, which is not the same claim. Q10 is new: a key this RFC derives is refused as Unbound by every dispatcher in the tree, and RFC-0981's D4b and RFC-0982's promotion condition both wait on that. The mission, the dispatcher's doc comments and the end-to-end vector were swept in the same change. The v0.6.0 sweep was incomplete and this row does not claim otherwise. |
 | 0.6.0   | 2026-12-10 | **Round-3 review response, and R7 is withdrawn.** Round 3 returned two HIGH findings, both consequences of R7, which v0.4.0 added. R7 is withdrawn rather than reworded: `RegisterRequest` carries no key-holder proof while `RevokeRequest` in the same module carries `revoker_public_key` and `revoker_proof`, `DidDocument` has no authorization field, and `register` overwrites `verification_methods` wholesale, so a caller who learns an identity's public root key can file a document under its DID. A requirement whose enforcement point does not exist, and whose absence is exploitable, is not a requirement this RFC may state. R2 returns to two permitted uses, and the third is recorded as withdrawn. R3's retention is bounded by the verification-method limit instead of left as an unbounded MUST. Q6 is corrected twice: the bound is already saturated by the dual-format identity, so an operational key has no slot at all, and the failure mode is not a refused write — `validate_methods` is never called from `register`, so an over-bound document is written and every subsequent resolve fails, making the identity unverifiable. Q7 records the missing authorization, Q8 the unamended `from_did` conflict with RFC-0872 Rule G1.2, and Q9 that `ocrypt:identity:v1` is already RFC-0853's overlay-identity domain. The seed-to-key step is now specified: the 32 bytes are the algorithm's key material directly, with no further hash or wrap. The v0.5.0 sweep was incomplete and this row does not repeat its claim.                                                                                                                                                                                                                    |
 | 0.5.0   | 2026-12-10 | **Round-2 review response.** R2's list of permitted root-key uses now names authorizing publication, which v0.4.0's R7 required without listing it. The claim that substitution needs no builder change is corrected: `build_announce_envelope` binds `signer_did` to `from_did`, so an operational-key signer cannot be expressed until the builder takes `signer_did` separately — an API change, not a wire change. §Test Vectors is swept to seeds: the column is renamed, the prose says seed, TV-0979-3 is marked as the unclamped `key-agreement` seed, and the `0x42` root is stated as a fixed test input that does not satisfy R1. §Security Considerations gains entries for R7 and for R1's entropy requirement. The lead sentence no longer calls RFC-0858's table the tree's family while Q1 is open, and the registry claim is narrowed to node crates. Q5 records that the registration surface cannot carry a verification method, and Q6 that `MAX_VERIFICATION_METHODS` is 2, which R3 and R7 share. The derived sites are swept: the implementation module, the end-to-end vector and the mission no longer state the withdrawn R3 capability, the module no longer calls the output unconditionally an Ed25519 seed, and the mission's frontmatter no longer states the exhaustiveness reading as settled.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

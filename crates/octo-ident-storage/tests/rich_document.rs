@@ -430,8 +430,10 @@ fn resolve_rejects_an_oversized_public_key() {
 
 #[test]
 fn resolve_rejects_more_verification_methods_than_the_bound() {
-    // The dual-format design saturates MAX_VERIFICATION_METHODS exactly, so a
-    // row carrying more is not a document this substrate can represent.
+    // The dual-format design is intended to occupy MAX_VERIFICATION_METHODS
+    // exactly, so a row carrying more is not a document this substrate can
+    // represent. No non-test code writes any verification method today, so this
+    // is a ceiling on a future shape rather than a description of a current one.
     let reg = raw_registry();
     let hash = sample_hash(0x75);
     let many: Vec<VerificationMethod> = (0..=octo_ident::MAX_VERIFICATION_METHODS)

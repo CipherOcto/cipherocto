@@ -118,10 +118,13 @@ struct LegacyVerificationMethod {
 /// where the value is untrusted; the constructor's assert stays as the
 /// programmer-error check.
 ///
-/// `MAX_VERIFICATION_METHODS` is a design limit the dual-format identity
-/// saturates exactly, so a row carrying more is corrupt or not a document this
-/// substrate knows how to represent. The `register` path never checked it
-/// either, which is pre-existing and out of scope here.
+/// `MAX_VERIFICATION_METHODS` is a design limit the dual-format identity is
+/// intended to occupy exactly, so a row carrying more is corrupt or not a
+/// document this substrate knows how to represent. The tree writes no
+/// verification method outside tests today, so this is a ceiling on a future
+/// shape rather than a description of a current one (RFC-0979 Q6). The
+/// `register` path never checked it either, which is pre-existing and out of
+/// scope here.
 fn validate_methods(methods: &[VerificationMethod]) -> Result<(), String> {
     if methods.len() > octo_ident::MAX_VERIFICATION_METHODS {
         return Err(format!(

@@ -1,6 +1,6 @@
 ---
 name: 0010-verification-relationships-and-key-rotation
-description: "The DID document already separates the root key from additional keys, and the registry already stores and validates them, but a verification method carries no relationship and no validity window. Nothing says what a key is for, so a cold root key and a hot signing key are indistinguishable by type, and nothing records which operational key is current or which key succeeded it. RFC-0853 specifies the rotation shape for overlay identity; this mission binds that shape to the DID document's verification methods and raises the method bound, which is saturated."
+description: "The DID document already separates the root key from additional keys, and the registry already stores and validates them, but a verification method carries no relationship and no validity window. Nothing says what a key is for, so a cold root key and a hot signing key are indistinguishable by type, and nothing records which operational key is current or which key succeeded it. RFC-0853 specifies the rotation shape for overlay identity; this mission binds that shape to the DID document's verification methods and raises the method bound, which the dual-format design is intended to occupy but which no code currently uses."
 metadata:
   node_type: mission
   type: implementation
@@ -76,9 +76,12 @@ made the collision a decision instead of an accident.
    specifies for overlay identity — signed successor linkage, a revocation
    carrying the compromised key, the revocation epoch and the successor key —
    rather than inventing a second rotation vocabulary.
-3. Raise `MAX_VERIFICATION_METHODS`. It is documented as saturated with no
-   headroom, and both this mission's requirements push against it: a root plus
-   a rotatable operational key, with history, is more than the current bound.
+3. Raise `MAX_VERIFICATION_METHODS`. The dual-format design is intended to
+   occupy both slots, and both this mission's requirements push against that: a
+   root plus a rotatable operational key, with history, is more than the current
+   bound. **The bound is not saturated in the tree** — no non-test code writes
+   any verification method today, so an identity uses none of it (RFC-0979 Q6).
+   Raising it is still required, because the design intends to fill it.
    The bound is enforced at decode in
    `crates/octo-ident-storage/src/did_registry.rs`, so raising it is a live
    change to a validator, not a comment.

@@ -83,6 +83,7 @@ DERIVATION = ROOT / "crates/octo-ident/src/operational_key.rs"
 DERIVATION_MANIFEST = ROOT / "crates/octo-ident/Cargo.toml"
 SYNC_MANIFEST = ROOT / "octo-sync/Cargo.toml"
 RFC_0853 = ROOT / "rfcs/accepted/networking/0853-overlay-cryptography.md"
+COORDINATOR_SITE = ROOT / "crates/octo-identity-resolver-node/src/node.rs"
 REVIEWS = ROOT / "docs/reviews"
 
 SKIP_DIRS = {".git", "target", "node_modules", ".claude", "docs", "rfcs", "missions"}
@@ -495,6 +496,116 @@ def claim_rfc_0853(report: Report) -> None:
     report.ok("rfc-0853-forbids-rfc-5869", "extract-and-expand, substitution forbidden")
 
 
+# The two shapes a publication takes: a struct literal carrying a literal list,
+# and a struct literal or assignment carrying a list built elsewhere. Storage's
+# decode and SQL paths name the field too, so the second pattern refuses `match`
+# and requires the identifier to be the whole right-hand side.
+PUBLISH_PATTERNS = (
+    re.compile(r"verification_methods\s*:\s*(?:vec!\[|\[)"),
+    re.compile(r"verification_methods\s*(?:=|:)\s*(?!match\b)[A-Za-z_][A-Za-z0-9_]*\s*[,;]"),
+    re.compile(r"verification_methods\s*\.\s*(?:push|extend|insert)\s*\("),
+)
+
+# The one file whose whole purpose is to publish an operational key. It is the
+# reach test: if neither pattern finds a publisher here, the extractors are
+# broken and the zero below means nothing.
+PUBLISH_REACH = "crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs"
+
+
+def claim_no_method_publisher(report: Report) -> None:
+    """Q5 and Q6: no non-test code in the scan scope publishes a method.
+
+    Both questions were wrong once each — Q5 said the resolver's request was
+    the only producer, and Q6 called the bound saturated on the strength of a
+    doc comment — so the fact is gated rather than asserted. A zero is only
+    assertable against a discovery rule that can be shown to match something,
+    which is what PUBLISH_REACH is for.
+    """
+    reach_hits = 0
+    non_test: list[str] = []
+    for path in rust_files():
+        text = strip_cfg_test(read(path))
+        if rel(path) == PUBLISH_REACH:
+            reach_hits = sum(len(p.findall(text)) for p in PUBLISH_PATTERNS)
+            continue
+        if "tests" in path.parts:
+            continue
+        for pattern in PUBLISH_PATTERNS:
+            for match in pattern.finditer(text):
+                line = text[: match.start()].count("\n") + 1
+                non_test.append(f"{rel(path)}:{line}")
+
+    if reach_hits < 1:
+        report.cannot(
+            "no-non-test-method-publisher",
+            f"neither extractor found a publisher in {PUBLISH_REACH}; the "
+            "extractors are broken, not the tree clean",
+        )
+        return
+    if non_test:
+        report.fail(
+            "no-non-test-method-publisher",
+            "Q5 and Q6 are stale: a non-test path publishes a verification "
+            f"method at {', '.join(sorted(set(non_test)))}",
+        )
+        return
+    report.ok(
+        "no-non-test-method-publisher",
+        f"no non-test publisher in scan scope ({reach_hits} in the reach file)",
+    )
+
+
+def claim_coordinator_unwired(report: Report) -> None:
+    """Q7: every construction site passes no write coordinator.
+
+    Q7's exposure was overstated once — it described a remote filing that the
+    coordinator step refuses — so the scope of the exposure is gated. A site
+    that names a coordinator, rather than `None` or a pass-through of the
+    field it already holds, changes what Q7 may claim.
+    """
+    text = strip_cfg_test(read(COORDINATOR_SITE))
+    initializers = re.findall(r"write_coordinator\s*:\s*([^\n]*)", text)
+    if not initializers:
+        report.cannot(
+            "coordinator-unwired",
+            f"no write_coordinator initializer found in {rel(COORDINATOR_SITE)}; "
+            "the extractor is broken",
+        )
+        return
+
+    unwired = 0
+    wired: list[str] = []
+    for raw in initializers:
+        value = raw.strip().rstrip(",").strip()
+        if value.startswith("Option<"):
+            continue  # the field declaration, not an initializer
+        if value == "None":
+            unwired += 1
+            continue
+        if value.endswith(".clone()"):
+            continue  # a pass-through of a field the node already holds
+        wired.append(value[:70])
+
+    if unwired < 1:
+        report.cannot(
+            "coordinator-unwired",
+            "no initializer passes None; the extractor's classification is "
+            "wrong or the file moved",
+        )
+        return
+    if wired:
+        report.fail(
+            "coordinator-unwired",
+            "Q7's scope is stale: a construction site wires a coordinator "
+            f"({', '.join(wired)})",
+        )
+        return
+    report.ok(
+        "coordinator-unwired",
+        f"{unwired} site passes None, the rest pass the node's own field through",
+    )
+
+
 # --------------------------------------------------------------------------
 # Severity floor
 # --------------------------------------------------------------------------
@@ -597,6 +708,8 @@ def main() -> int:
         claim_primitive_is_layer_a,
         claim_reachability,
         claim_rfc_0853,
+        claim_no_method_publisher,
+        claim_coordinator_unwired,
     ):
         try:
             claim(report)

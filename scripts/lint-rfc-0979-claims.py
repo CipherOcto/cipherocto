@@ -112,6 +112,9 @@ DERIVATION_MANIFEST = ROOT / "crates/octo-ident/Cargo.toml"
 SYNC_MANIFEST = ROOT / "octo-sync/Cargo.toml"
 RFC_0853 = ROOT / "rfcs/accepted/networking/0853-overlay-cryptography.md"
 COORDINATOR_SITE = ROOT / "crates/octo-identity-resolver-node/src/node.rs"
+RICH_DOCUMENT = ROOT / "crates/octo-ident/src/rich_document.rs"
+REGISTRY = ROOT / "crates/octo-ident/src/registry.rs"
+DISPATCH = ROOT / "crates/octo-protocol/src/dispatch.rs"
 REVIEWS = ROOT / "docs/reviews"
 
 SKIP_DIRS = {".git", "target", "node_modules", ".claude", "docs", "rfcs", "missions"}
@@ -512,6 +515,69 @@ def claim_reachability(report: Report) -> None:
     report.ok("substrate-reaches-primitive", "octo-ident and octo-sync both depend on it")
 
 
+def claim_bound_premises(report: Report) -> None:
+    """R3's bound accounting rests on three source facts, and all three are gated.
+
+    R3's arithmetic was wrong in three consecutive revisions — allocated
+    purposes, then signing purposes in use, then published methods — and each
+    was verified by its author before it was committed. The prose was wrong
+    while every premise stayed true, which is why the premises are gated here
+    and the composition is left to review: a gate can assert that the bound is
+    2 and that the root key is a separate field, and cannot assert what a
+    reader would conclude from them.
+    """
+    rich = read(RICH_DOCUMENT)
+    registry = read(REGISTRY)
+    dispatch = read(DISPATCH)
+
+    bound = re.search(r"pub const MAX_VERIFICATION_METHODS:\s*usize\s*=\s*(\d+)", rich)
+    if bound is None:
+        report.cannot(
+            "r3-bound-premises",
+            f"no MAX_VERIFICATION_METHODS in {rel(RICH_DOCUMENT)}; the extractor is broken",
+        )
+        return
+    if bound.group(1) != "2":
+        report.fail(
+            "r3-bound-premises",
+            f"R3's arithmetic assumes a bound of 2 and the tree now has {bound.group(1)}",
+        )
+        return
+
+    # The root key must be a field of its own, or it consumes a slot and every
+    # rotation count in R3 is wrong by one.
+    if not re.search(r"pub\s+public_key\s*:\s*\[u8;\s*32\]", registry):
+        report.cannot(
+            "r3-bound-premises",
+            f"no root public_key field in {rel(REGISTRY)}; the extractor is broken",
+        )
+        return
+    if not re.search(r"pub\s+verification_methods\s*:\s*Vec<VerificationMethod>", registry):
+        report.cannot(
+            "r3-bound-premises",
+            f"no verification_methods field in {rel(REGISTRY)}; the extractor is broken",
+        )
+        return
+
+    # check_key_binding is reached only from the Signature arm, which is what
+    # makes a non-signing method an unchecked slot occupant rather than a
+    # refused one. One definition and one call site.
+    definitions = len(re.findall(r"fn\s+check_key_binding\s*\(", dispatch))
+    calls = len(re.findall(r"self\.check_key_binding\s*\(", dispatch))
+    if definitions != 1 or calls != 1:
+        report.fail(
+            "r3-bound-premises",
+            f"R3 assumes check_key_binding has one definition and one call site; "
+            f"found {definitions} and {calls}",
+        )
+        return
+
+    report.ok(
+        "r3-bound-premises",
+        "bound is 2, the root key is a separate field, check_key_binding has "
+        "one definition and one call site",
+    )
+
 def claim_rfc_0853(report: Report) -> None:
     """RFC-0853 §1.1 is extract-and-expand, and forbids the RFC 5869 form."""
     text = read(RFC_0853)
@@ -738,6 +804,7 @@ def main() -> int:
         claim_rfc_0853,
         claim_no_method_publisher,
         claim_coordinator_unwired,
+        claim_bound_premises,
     ):
         try:
             claim(report)

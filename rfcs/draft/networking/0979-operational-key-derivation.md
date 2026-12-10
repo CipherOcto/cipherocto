@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.11.0
+version: 0.12.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.11.0.
+Draft (2026-12-10), v0.12.0.
 
 ## Authors
 
@@ -212,22 +212,36 @@ Retention beyond that bound is out of this RFC's scope.
 
 **What the bound costs, stated rather than left for a reader to derive.** The
 identity's root key is a separate field, so the whole bound is available to
-operational methods. Admission requires each **signing** key to be an unrevoked
-verification method of the identity's document: `check_key_binding` is reached
-only from the `Authorization::Signature` arm, so a `key-agreement` key is never
-checked against the document, and this RFC obliges nothing to publish one. The
-accounting is therefore over **signing purposes in use**, not over R4's allocated
-set — with `P` signing purposes active, `P` slots hold current keys and `2 - P`
-remain for retired epochs.
+operational methods, and the bound counts **every method the document holds** —
+not the purposes this RFC allocates. Two distinct facts were conflated by an
+earlier revision, and separating them is what makes the accounting right:
 
-`P` is at most 1 today, because `envelope-sign` is the only allocated signing
-purpose. Such an identity gets one current plus one retired, so it can rotate
-**once** and a **third** epoch has nowhere to go. A second signing purpose would
-be an RFC amendment to R4's allocated set, and it would leave **no retired slot
-at all** — the identity could not rotate even once while retaining the record.
-Both ways out are bad: exceeding the bound makes the identity unverifiable
-(Q6), and dropping the retired record leaves "MUST NOT reuse a retired epoch"
-with nothing to check against.
+- **A signing key MUST be published to be admitted.** `check_key_binding` is
+  reached only from the `Authorization::Signature` arm, so a signing key that is
+  not an unrevoked verification method is refused.
+- **A non-signing key is never checked, but may still occupy a slot.** Nothing
+  obliges publishing a `key-agreement` key, and nothing forbids it. Mission
+  `0010-verification-relationships-and-key-rotation`'s first scope item
+  allocates a key-agreement verification relationship on `VerificationMethod`,
+  so an identity that publishes one spends a slot the admission check never
+  inspects — and the over-bound write still succeeds and bricks the identity
+  (Q6).
+
+With `M` methods published and `C` of them current signing keys, `2 - M` slots
+remain for retired epochs. **The rotation budget is a property of what the
+document holds, not of R4's allocated set.** An identity publishing one signing
+key and nothing else gets one current plus one retired and can rotate **once**;
+an identity that also publishes a key-agreement method holds two current methods
+and **no retired slot at all**, so it cannot rotate even once while retaining the
+record. Both ways out are bad: exceeding the bound makes the identity
+unverifiable (Q6), and dropping the retired record leaves "MUST NOT reuse a
+retired epoch" with nothing to check against.
+
+An implementer MUST count published methods, not allocated purposes. Two earlier
+revisions of this paragraph counted the wrong thing in opposite directions —
+allocated purposes, then signing purposes in use — and both were wrong for the
+same reason: the bound is enforced against the document, and the document holds
+whatever was published into it.
 
 §Summary's promise that a DID outlives the keys that sign on its behalf
 therefore holds for one rotation at the current bound, and past that only while
@@ -628,6 +642,7 @@ recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.12.0  | 2026-12-10 | **Round-8 review response, and the third consecutive wrong version of one paragraph.** R3's accounting conditioned on nothing obliging a key-agreement key to be published, which establishes non-obligation, not non-publication — and mission 0010's first scope item allocates a key-agreement verification relationship on VerificationMethod, so an identity that publishes one spends a slot the admission check never inspects. The paragraph now counts **every method the document holds**, separates the two facts an earlier revision conflated, and states the budget as 2 - M with M published methods rather than as a function of R4's allocated set. It records that v0.10.0 and v0.11.0 counted the wrong thing in opposite directions and were wrong for the same reason.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.11.0  | 2026-12-10 | **Round-7's second lens, and v0.10.0's per-purpose arithmetic was itself wrong.** The second lens independently confirmed the three findings the first one returned against v0.9.0, and found a fourth against v0.10.0. R3 counted a key-agreement current key against the verification-method bound, but check_key_binding is reached only from the Authorization::Signature arm, so a key-agreement key is never checked against the document and this RFC obliges nothing to publish one. The accounting is over signing purposes in use, not over R4's allocated set: P is at most 1 today, such an identity can rotate once, and a second signing purpose would leave no retired slot at all. The paragraph no longer says the Summary promise holds only while the bound is raised, which overstated the single-purpose case. The integration-test target is now described precisely: compiled with cfg(test) enabled, source carrying no attribute. The dependency rows drop status words, per the house rule that a reference carries only the number.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.10.0  | 2026-12-10 | **Round-7 review response, and two of v0.9.0's own corrections were wrong.** Round 7 returned FAIL on three Substantive findings, and two of them are errors this revision introduced while fixing round 6. R5's justification for pinning the seed was inverted: a hash-then-use implementation derives the same seed and publishes different verification-method bytes, so a vector over the **key** would catch that divergence and the seed vector will not. R5 now pins the seed because the seed is what R5 governs, and states plainly what the seed vector does not catch, which is what §The family already said. R3's bound arithmetic ignored the purpose dimension: R4 allocates two purposes and admission requires each signing key to be an unrevoked verification method, so the accounting is per purpose in use — a single-purpose identity gets one current plus one retired, and an identity using both gets two current and no retired slot at all, so it cannot rotate even once while retaining the record. §Where the derivation is called said both registry-attaching callers are under cfg(test); one is an integration-test target that carries no cfg(test). The 0.9.0 row's claim that all four of its corrections were verified is withdrawn.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 0.9.0   | 2026-12-10 | **Round-6 review response.** Round 6 returned FAIL: one lens passed with zero Substantive findings, the other returned four, and each of the four would have decided it alone. All four are verified against source and all four are real. Q4 and the RFC-0957-a2 dependency row claimed this RFC had not amended RFC-0957-a2, when v0.8.0 added A2.43 in the same commit — the stale sentence is withdrawn and Q4 now records the amendment and what it left uncorrected. R5 required a vector pinning the derived key while §Test Vectors publishes seeds; R5 now pins the seed, with the reason the distinction is load-bearing rather than a wording preference. R3 now states what its bound costs: the root key is a separate field, so the whole bound holds one current plus one retired epoch, a third epoch has nowhere to go, and §Summary's promise is bounded at two epochs until mission 0010 raises the method bound. §Where the derivation is called said one caller attaches a registry when there are two, both under cfg(test). The three Drift findings this round produced are flagged as a mission rather than edited.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |

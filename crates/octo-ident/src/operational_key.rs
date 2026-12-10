@@ -15,7 +15,7 @@
 //! salt   = "ocrypt:identity:v1:operational"        (30 bytes, the label)
 //! ikm    = root private key                        (32 bytes)
 //! info   = label ‖ key_epoch (u64 BE) ‖ purpose_tag
-//! output = 32 bytes — an Ed25519 seed
+//! output = 32 bytes — a seed, consumed by the purpose's algorithm
 //! ```
 //!
 //! `purpose_tag` is one byte of big-endian length followed by the purpose's
@@ -37,9 +37,12 @@
 //! # What is not here
 //!
 //! R3's epoch discipline — monotonic, never reused, retired epochs retained as
-//! a set so a signature made under a retired epoch stays evaluable — is state,
-//! and this module is a pure function. It belongs with whatever holds an
-//! identity's key history, not here.
+//! a record in the identity's DID document — is state, and this module is a pure
+//! function. It belongs with whatever holds an identity's key history, not here.
+//! RFC-0979 does **not** claim that a retained record lets a verifier decide
+//! whether a signature was valid when it was made: the unit of
+//! `VerificationMethod::revoked_at` is undefined, so the record's only supported
+//! use is whether a key is revoked, not when.
 //!
 //! R2's prohibition — a root key MUST NOT sign an envelope — is enforced where
 //! envelopes are signed, not where keys are derived.
@@ -129,8 +132,12 @@ impl OperationalPurpose {
 
 /// Derive the operational key an identity uses for `purpose` at `key_epoch`.
 ///
-/// The result is a 32-byte **Ed25519 seed**; a caller that needs a signing key
-/// constructs one from it.
+/// The result is a 32-byte **seed**, and the purpose decides which algorithm
+/// consumes it: [`OperationalPurpose::EnvelopeSign`] seeds an Ed25519 signing
+/// key, and [`OperationalPurpose::KeyAgreement`] seeds an X25519 static secret,
+/// clamped as RFC 7748 requires. A caller MUST NOT feed one purpose's seed to
+/// the other purpose's algorithm. The return type is a bare `[u8; 32]`, so this
+/// rule has no enforcement point here.
 ///
 /// # Errors
 /// [`OperationalKeyError::PurposeTooLong`] when the purpose's ASCII form

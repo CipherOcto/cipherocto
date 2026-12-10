@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.4.0
+version: 0.5.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.4.0.
+Draft (2026-12-10), v0.5.0.
 
 ## Authors
 
@@ -57,9 +57,10 @@ a DID document's verification methods.
 
 ## Why this is a new RFC and not an amendment to RFC-0858
 
-This was surveyed rather than assumed. RFC-0858 §4.1 carries the tree's
-labelled-derivation family, and four properties put it at the wrong home for
-this derivation.
+This was surveyed rather than assumed. RFC-0858 §4.1 carries the onion family's
+labelled derivations, and four properties put it at the wrong home for this
+derivation. Whether its table is exhaustive over every labelled derivation in
+the tree, or only over its own, is Q1 and is open.
 
 | Criterion            | Finding                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -175,9 +176,10 @@ obligation with no enforcement point at the derivation's boundary.
 
 **R2 — the root key does not sign envelopes.** A root private key MUST NOT be
 used to sign an envelope, a response, or any per-message or per-session
-artifact. Its uses are limited to deriving operational keys and signing
-rotation and revocation linkage. This is the requirement that keeps the root
-cold, and it is a prohibition rather than a recommendation.
+artifact. Its uses are limited to **three**: deriving operational keys, signing
+rotation and revocation linkage, and authorizing the publication of an
+operational key as a verification method (R7). This is the requirement that
+keeps the root cold, and it is a prohibition rather than a recommendation.
 
 **R3 — epochs are monotonic and never repeat.** For a given identity and
 purpose, `key_epoch` MUST be strictly increasing across rotations, and an
@@ -259,6 +261,17 @@ while the root key's public bytes are what the DID derives from, so the two are
 bound by the document and not by the derivation. A key that is not published
 MUST NOT be used to sign.
 
+**Two constraints this requirement meets in the tree, both recorded rather than
+assumed away.** The registration surface cannot yet carry a verification
+method: `RegisterRequest::document()` constructs its document with
+`..Default::default()`, so `verification_methods` is always empty and no
+network path can publish one. And `MAX_VERIFICATION_METHODS` is **2**, which
+R3's retained records and R7's current key share: one rotation exactly
+saturates the bound, and a second produces a document the storage backend
+refuses. R7 is therefore a requirement against a surface that does not exist
+yet, and R3 is unimplementable past one rotation. Both are recorded in
+§Open Questions as Q5 and Q6.
+
 ## Security Considerations
 
 **The root is the whole identity.** A root key compromise is an identity
@@ -274,6 +287,20 @@ one purpose could be presented for another. The purpose tag is in the info
 string precisely so that the separation is carried by the derivation rather
 than by a caller's discipline.
 
+**An unpublished key is an unattributable one.** R7 exists because a key that
+signs without being published cannot be attributed to the identity it speaks
+for. A verifier holding only an operational public key and a DID has no way to
+connect them, and the connection cannot be made by the derivation — it is made
+by the document. Publication is what turns a derived key into a claim about an
+identity, and a key that is not published is a key no peer can check.
+
+**Entropy is the whole margin.** R1 requires a uniformly random root because
+nothing downstream adds any. The salt is a fixed public constant, so the
+extract step contributes no whitening: a low-entropy root makes every derived
+operational key offline-searchable from any one leaked key, and no property of
+this construction prevents that. The requirement is on the input, not on the
+construction.
+
 **Cold storage is an operational obligation.** This RFC specifies what the root
 key may and may not do. It does not specify how it is stored, and an
 implementation that keeps the root key in the same store as its operational
@@ -283,13 +310,20 @@ keys has satisfied this RFC and lost the benefit of it.
 
 A byte-exact vector is required before this RFC leaves Draft. It MUST pin, for
 a fixed root private key, a fixed `key_epoch` and a fixed `purpose_tag`, the
-32-byte derived operational key. Two further vectors MUST pin that a different
-`key_epoch` derives a different key, and that a different `purpose_tag` derives
-a different key.
+32-byte derived **seed**. Two further vectors MUST pin that a different
+`key_epoch` derives a different seed, and that a different `purpose_tag` derives
+a different seed.
 
-All three use `root_private_key = 0x42` repeated 32 times.
+All three use `root_private_key = 0x42` repeated 32 times. That value is a
+fixed test input, **not** a conforming root key: R1 requires a uniformly random
+32-byte value, and `0x42` repeated is the opposite. A vector exists to pin the
+construction, and no implementation may treat it as an example of a valid root.
 
-| Vector    | `key_epoch` | `purpose_tag`   | Derived operational key                                            |
+The published values are seeds, not keys. TV-0979-3 is the **unclamped** seed
+for `key-agreement`; an implementer MUST apply RFC 7748's clamping before using
+it as an X25519 static secret, and MUST NOT feed it to Ed25519.
+
+| Vector    | `key_epoch` | `purpose_tag`   | Derived seed                                                       |
 | --------- | ----------- | --------------- | ------------------------------------------------------------------ |
 | TV-0979-1 | 1           | `envelope-sign` | `047dc4809cae09cab25817fa829be9e67ae51703bdf082e1c68384fdbabacd45` |
 | TV-0979-2 | 2           | `envelope-sign` | `27bf8768de98c0d44092491cec3470b2a1261ff24d91f380d059bf9baf9dd31f` |
@@ -308,12 +342,22 @@ revision and what the tree's `octo-sync` key ring did for its mission keys.
 
 ## Where the derivation is called
 
-**The substitution is caller-side and costs no wire change.** Envelope
-construction takes an injected signer rather than a key — `build_announce_envelope`
-takes a `sign` closure — and the transport's `EnvelopeSigner` trait owns no key
-and takes one from its caller. An implementation of this RFC therefore replaces
-the key a node passes in. It does not change the envelope builder, and it does
-not change the wire.
+**The substitution is caller-side and costs no wire change, but the announce
+builder must change.** Envelope construction takes an injected signer rather
+than a key — `build_announce_envelope` takes a `sign` closure — and the
+transport's `EnvelopeSigner` trait owns no key and takes one from its caller.
+So an implementation replaces the key a node passes in, and no field is added
+to or removed from the wire.
+
+The builder change is real and this RFC must not hide it. `build_announce_envelope`
+binds `signer_did` to `from_did`, and the signature is verified against the key
+recovered from `signer_did`. An operational-key signer therefore cannot be
+expressed through the current builder: leaving `from_did` as the root's DID
+produces a signature that does not verify against the key `signer_did` names,
+and setting `from_did` to the operational key's DID makes `check_key_binding`
+resolve an identity the registry does not hold. The builder MUST accept
+`signer_did` separately from `from_did` before an operational key can sign an
+announce. That is an API change, not a wire change.
 
 **The two public values.** `EnvelopeSigner::public_key` is written into
 `source_peer`, overriding whatever the caller's send context named, and is bound
@@ -324,9 +368,10 @@ the two through the DID document; the derivation does not.
 **R2's enforcement point.** `check_key_binding` refuses a root signer, a revoked
 method, an unbound signer and an unknown identity. It runs only when a DID
 registry is attached to the dispatcher. Attaching one is the caller's
-obligation, and nothing in the tree attaches one today: four node crates build a
-dispatcher at two sites each, and none passes a registry. That is work to do,
-and this RFC states the obligation rather than assuming it is met.
+obligation, and no node crate attaches one today: four node crates build a
+dispatcher at two sites each, and none passes a registry. The only caller that
+attaches one is this RFC's own end-to-end test. That is work to do, and this RFC
+states the obligation rather than assuming it is met.
 
 **Call sites.** The eight dispatcher construction sites, in
 `octo-identity-resolver-node`, `octo-reputation-anchor-node`,
@@ -388,11 +433,26 @@ R3 as settled, and attributes to it a DID-document retention mechanism that this
 revision has only now stated. The asymmetry is a process decision for the
 maintainer.
 
+**Q5 — the publication surface cannot carry a verification method.** R7
+requires an operational key to be published before it signs, and
+`RegisterRequest::document()` builds its document with `..Default::default()`,
+so `verification_methods` is always empty. No network path can publish one
+today. R7 is therefore unimplementable until the registration surface carries
+verification methods. Mission
+`0010-verification-relationships-and-key-rotation` is the natural carrier.
+
+**Q6 — `MAX_VERIFICATION_METHODS` is 2.** R3 retains every retired epoch and R7
+publishes the current one, and they share a bound of two: one rotation exactly
+saturates it, and a second produces a document the storage backend refuses.
+Either the bound is raised or R3's retention is bounded, and that is a decision
+this RFC does not make alone.
+
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4.0   | 2026-12-10 | **Round-1 review response.** The primitive is now specified byte for byte, including the one-byte counter, so this RFC's own vectors are reproducible from it; RFC-0858 §4.1 is cited for the zero-padding rule it actually owns. R6's rationale is corrected: non-recoverability rests on one-wayness under a fixed public key plus R1's high-entropy requirement, not on PRF security in the key, and the RFC 5869 mis-citation is removed. The purpose set's output is stated as a seed per purpose, with `key-agreement` seeding an X25519 secret clamped as RFC 7748 requires. R3 names the DID document as the record's home and withdraws the claim that a verifier can decide whether a signature was valid when it was made, because the unit of `revoked_at` is undefined. **R7 is added**: an operational key MUST be published as a verification method before it signs. §Where the derivation is called states that substitution is caller-side with no wire change, names the enforcement point and the eight call sites, and records that nothing attaches a registry today. §Dependencies and Related RFCs and §Open Questions are added; Q1 records the RFC-0853 §10 versus RFC-0858 §4.1 conflict as blocking and a maintainer decision. The stale wire-freeze row is corrected to `0x0106`. |
-| 0.3.0   | 2026-12-05 | **R5 names both homes.** v0.2.0 required "exactly one implementation in the tree, in the identity substrate", which read as one home for both the primitive and the derivation. The RFC-0853 §1.1 primitive is shared by every labelled derivation and therefore cannot live in the identity substrate, which sits above it; it is in the Layer A crate that hosts it, and `octo-ident` reaches it. R5 now names the two homes separately, states that a delegating function keeping its signature is not a second implementation, and forbids a second copy of the construction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.5.0   | 2026-12-10 | **Round-2 review response.** R2's list of permitted root-key uses now names authorizing publication, which v0.4.0's R7 required without listing it. The claim that substitution needs no builder change is corrected: `build_announce_envelope` binds `signer_did` to `from_did`, so an operational-key signer cannot be expressed until the builder takes `signer_did` separately — an API change, not a wire change. §Test Vectors is swept to seeds: the column is renamed, the prose says seed, TV-0979-3 is marked as the unclamped `key-agreement` seed, and the `0x42` root is stated as a fixed test input that does not satisfy R1. §Security Considerations gains entries for R7 and for R1's entropy requirement. The lead sentence no longer calls RFC-0858's table the tree's family while Q1 is open, and the registry claim is narrowed to node crates. Q5 records that the registration surface cannot carry a verification method, and Q6 that `MAX_VERIFICATION_METHODS` is 2, which R3 and R7 share. The derived sites are swept: the implementation module, the end-to-end vector and the mission no longer state the withdrawn R3 capability, the module no longer calls the output unconditionally an Ed25519 seed, and the mission's frontmatter no longer states the exhaustiveness reading as settled. |
+| 0.4.0   | 2026-12-10 | **Round-1 review response.** The primitive is now specified byte for byte, including the one-byte counter, so this RFC's own vectors are reproducible from it; RFC-0858 §4.1 is cited for the zero-padding rule it actually owns. R6's rationale is corrected: non-recoverability rests on one-wayness under a fixed public key plus R1's high-entropy requirement, not on PRF security in the key, and the RFC 5869 mis-citation is removed. The purpose set's output is stated as a seed per purpose, with `key-agreement` seeding an X25519 secret clamped as RFC 7748 requires. R3 names the DID document as the record's home and withdraws the claim that a verifier can decide whether a signature was valid when it was made, because the unit of `revoked_at` is undefined. **R7 is added**: an operational key MUST be published as a verification method before it signs. §Where the derivation is called states that substitution is caller-side with no wire change, names the enforcement point and the eight call sites, and records that nothing attaches a registry today. §Dependencies and Related RFCs and §Open Questions are added; Q1 records the RFC-0853 §10 versus RFC-0858 §4.1 conflict as blocking and a maintainer decision. The stale wire-freeze row is corrected to `0x0106`.                  |
+| 0.3.0   | 2026-12-05 | **R5 names both homes.** v0.2.0 required "exactly one implementation in the tree, in the identity substrate", which read as one home for both the primitive and the derivation. The RFC-0853 §1.1 primitive is shared by every labelled derivation and therefore cannot live in the identity substrate, which sits above it; it is in the Layer A crate that hosts it, and `octo-ident` reaches it. R5 now names the two homes separately, states that a delegating function keeping its signature is not a second implementation, and forbids a second copy of the construction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

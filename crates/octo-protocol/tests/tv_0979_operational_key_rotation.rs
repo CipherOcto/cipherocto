@@ -9,10 +9,13 @@
 //! do — derive, publish, sign, rotate.
 //!
 //! It also pins the shape R3 needs. R3 says a retired epoch is retained as a
-//! record rather than discarded, so a verifier can decide whether a signature
-//! was valid when it was made. The identity's DID document is where that
-//! record lives: the retired epoch stays in `verification_methods` with a
-//! `revoked_at`, and its id still names the epoch it was derived under.
+//! record rather than discarded, and that the identity's DID document is where
+//! that record lives: the retired epoch stays in `verification_methods` with a
+//! `revoked_at`, and its id still names the epoch it was derived under. R3 does
+//! **not** claim that this record lets a verifier decide whether a signature was
+//! valid when it was made — the unit of `revoked_at` is undefined, so the record
+//! supports whether a key is revoked, not when. This vector writes a
+//! `revoked_at` value and reads it only through `is_revoked()`.
 
 use ed25519_dalek::{Signer, SigningKey};
 use octo_ident::did_forms::{canonical_did_from_key, signature_did_from_key};

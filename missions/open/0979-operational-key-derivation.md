@@ -1,6 +1,6 @@
 ---
 name: 0979-operational-key-derivation
-description: "A root key that outlives its derived operational keys needs a labelled derivation, and the tree has none. RFC-0858 carries the labelled-derivation family but is the wrong home: its family is onion-routing purposes, its wire is frozen after ninety-eight review rounds, and its exhaustiveness obligation is scoped to its own derivations. RFC-0979 specifies the derivation at its own home. This mission carries the implementation and the byte-exact test vector."
+description: "A root key that outlives its derived operational keys needs a labelled derivation, and the tree has none. RFC-0858 carries the onion family's labelled derivations but is the wrong home: its family is onion-routing purposes, its wire is frozen at 0x0106, and whether its exhaustiveness obligation is scoped to its own derivations or is global is open and blocking (RFC-0979 Q1). RFC-0979 specifies the derivation at its own home. This mission carries the implementation and the byte-exact test vector."
 metadata:
   node_type: mission
   type: implementation
@@ -121,11 +121,11 @@ so a free-standing type would have had no consumer. The document is that home,
 and the end-to-end vector in
 `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` proves it.
 
-| R3's requirement                                  | How the document carries it                                                                               |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it.                                   |
-| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped.                |
-| A signature under a retired epoch stays evaluable | The record is what makes it evaluable — the receiver can see which epoch signed, and when it was retired. |
+| R3's requirement                                  | How the document carries it                                                                                                                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it.                                                                                                                    |
+| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped.                                                                                                 |
+| A retired epoch is refused, not silently accepted | The record is what makes it refusable — the receiver can see which epoch signed. It does **not** make the signature evaluable as of a time, because the unit of `revoked_at` is undefined. |
 
 The vector derives epoch 1, publishes it, signs with it, rotates to epoch 2, and
 asserts four things: the operational key is admitted, the root key is refused,
@@ -243,10 +243,12 @@ enforcement point cannot be turned on without refusing everything.
    key and admits only an unrevoked verification method of the identity's
    document. What remains is a node that derives a key, publishes it, signs
    with it, and wires the registry — see §What R2 actually needs.
-4. Record retired epochs as a set rather than a floor, so a verifier can decide
-   whether a signature was valid when it was made. The staleness-gate work
-   already reached the same conclusion for writer epochs, and the two should
-   not diverge.
+4. Record retired epochs in the identity's DID document rather than as a
+   floor, so a verifier can see which epoch signed. RFC-0979's R3 does **not**
+   claim a verifier can decide whether a signature was valid when it was made:
+   the unit of `revoked_at` is undefined, so the record supports whether a key
+   is revoked, not when. The staleness-gate work already reached the same
+   conclusion for writer epochs, and the two should not diverge.
 5. Keep the DID stable. Deriving, rotating and retiring an operational key must
    not move the canonical hash, and a test must pin that.
 
@@ -257,8 +259,10 @@ enforcement point cannot be turned on without refusing everything.
 - The three test vectors pass, and mutating the label, the epoch binding or the
   purpose binding turns at least one of them red.
 - A root key presented as an envelope signer is refused.
-- Retired epochs are retained as a set, and a signature made under a retired
-  epoch is still evaluable.
+- Retired epochs are retained in the identity's DID document, and a signature
+  made under a retired epoch is refused rather than silently accepted. RFC-0979
+  does not claim the retired record makes such a signature evaluable as of a
+  time, because the unit of `revoked_at` is undefined.
 - The DID does not move across a derivation, a rotation or a retirement, and a
   test pins that.
 

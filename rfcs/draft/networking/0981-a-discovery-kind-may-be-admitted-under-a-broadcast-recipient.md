@@ -2,39 +2,44 @@
 
 ## Status
 
-Draft, v0.6. Not Accepted. Nothing here may be implemented until it is promoted;
+Draft, v0.7. Not Accepted. Nothing here may be implemented until it is promoted;
 per `docs/BLUEPRINT.md` a mission requires an approved RFC.
 
-**Rounds 1, 2, 3 and 4 each returned FAIL on three independent lenses.** This
-revision fixes every CRITICAL and HIGH finding from all four.
+**Rounds 1 to 5 each returned FAIL on three independent lenses.** This revision
+fixes every CRITICAL and HIGH finding from all five.
 
-**v0.5's D7 was the wrong primitive, and round 4 measured why.** v0.5 bound an
-outcome to the request's `envelope_id` through `response_nonce`. Three separate
-measurements defeat it: `relay_forward` re-wraps the cloned request in a **new**
-envelope, so the responder's `envelope_id` is never the one the origin recorded;
-`pending.insert` at `QuotaRouterNode::route()` runs **before**
-`wrap_outbound_envelope_to`, so no envelope id exists at the only non-test write
-site; and the outcome handlers receive only `&envelope.payload`, so neither
-`envelope.nonce` nor `from_did` is in scope to recompute anything. Round 4 also
-measured that `response_nonce` is a **keyless** `blake3::derive_key` over public
-inputs, so recomputing it proves nothing.
+**v0.6's central premise was false, and round 5 measured it.** v0.6 keyed D9,
+D9a and one clause of D8 on `ReceiveContext.sender_id`, calling it
+receiver-controlled material. It is `envelope.source_peer`, set by
+`PlatformAdapterPoller::dispatch_one`, whose own comment records that the
+guarantee "is NOT local — it is the `PlatformAdapter` contract".
+`canonicalize` verifies the envelope's signature against the envelope's **own**
+`source_peer`, so a keygen plus one signature yields a fresh, valid `sender_id`.
+That is the property §Motivation already states — keying a limit on a
+self-asserted key "would move the bypass, not remove it" — and v0.6 contradicted
+its own motivation. **D9 and D9a now key on no sender identity at all**, and
+rest on receiver-owned global state.
 
-**v0.6 replaces it with a bearer token, which the topology supports.** A relay
-preserves `request_id` unchanged, so it is hop-invariant. The request itself is
-addressed — `route()` and `relay_forward()` both wrap with
-`RecipientRef::Named` — while only the **outcome** is broadcast, through
-`send_best`. So `request_id` is not disclosed to the mesh before the legitimate
-outcome. Making it a CSPRNG value rather than
-`blake3(consumer_id ‖ monotonic_now())` at one-second granularity is therefore a
-sound binding, in one line, at one site, and it survives relaying. D7 states the
-emit-side constraint that keeps the token undisclosed.
+**v0.6's D7 rested on a carrier that does not exist.** The token argument needs
+an addressed send that reaches exactly one peer. `Named` wrapping is real, but
+no non-test `NetworkSender` overrides `send_to_peer`, so both emission sites
+fail closed today and the only working carrier is a broadcast-domain `send()` —
+which D7a forbids. **D7c states that as a precondition and forbids enabling D7
+until it holds**, rather than asserting a secrecy property the tree cannot
+deliver.
 
-**D8 no longer delegates its bound to D9, and D9 no longer names material that
-does not exist.** Round 4 measured that `ReceiveContext` carries a transport
-_name_, a mission id and an **optional** `sender_id`, and that `admit` takes only
-`&NodeEnvelope` — so neither a source address nor a transport peer reaches the
-admission point. D9 is re-scoped to what the substrate has, and D8 states its
-own bound.
+**D8 no longer forbids the broadcast D7 depends on.** v0.6's rule text covered
+"a handler that answers a request", which includes the forward outcome — and
+`ForwardResponsePayload` has no `known_peers` field, so clause 1 was
+unsatisfiable for it. D8 is scoped to `QUOTA_CAPACITY_REQUEST`, matching the
+architecture diagram.
+
+**Two BLUEPRINT sections were wrong in v0.6 and are corrected.** The table
+titled "BLUEPRINT's eight categories" listed five categories of my own invention
+and omitted five real ones, including **Platform trust** — the one that is
+load-bearing here, since it is the adapter that asserts `source_peer`. The
+5-Question table answered five questions of my own invention instead of
+BLUEPRINT's, and so never gave a false-positive rate. Both are now verbatim.
 
 **One process blocker remains and is not fixable here:** BLUEPRINT requires an
 RFC to name an author, and the motivating mission records that initiating an RFC
@@ -182,21 +187,35 @@ graph TD
 
 ### Data Structures
 
-No new wire field and no new struct field is required by D1–D10. The structures
-that carry the rules are existing ones:
+**No new wire field is required by D1–D10.** New **receiver-side state** is
+required, and an earlier revision's claim that no new struct field is needed was
+false — D1a, D1c, D8, D9 and D9a each add one. Both halves are stated here.
 
-| Structure                | Owner                     | Role under this document                                                                                                              |
-| ------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `NodeEnvelope`           | `octo_protocol`           | carries `payload_kind`, `recipient`, `authorization`, `nonce`, `envelope_id`                                                          |
-| `ReceiveContext`         | `octo-transport`          | carries `source_transport`, `mission_id`, `sender_id: Option<[u8; 32]>` — the only receiver-side material D9 may key on               |
-| `ForwardRequestPayload`  | `quota-router-core`       | carries `request_id`, which D7 makes a CSPRNG token; `origin_node`, which D4 deliberately exempts                                     |
-| `ForwardResponsePayload` | `quota-router-core`       | carries `request_id`, `response`, `executed_by`, `latency_ms` — **no sender node id**, which is why D7 is a token and not an identity |
-| `PendingEntry`           | `quota-router-core`       | `tx`, `origin_node`, `registered_at`; **needs no new field** under v0.6's D7                                                          |
-| `DispatcherConfig`       | `octo_protocol::dispatch` | `served_kinds` (D1a requires non-empty) and `node_id` (D1b)                                                                           |
+Existing structures that carry the rules:
+
+| Structure                | Owner                     | Role under this document                                                                                                                      |
+| ------------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NodeEnvelope`           | `octo_protocol`           | carries `payload_kind`, `recipient`, `authorization`, `nonce`, `envelope_id`                                                                  |
+| `ReceiveContext`         | `octo-transport`          | carries `source_transport`, `mission_id`, `sender_id: Option<[u8; 32]>` — **none of which is an authenticated sender**; D9 keys on none of it |
+| `ForwardRequestPayload`  | `quota-router-core`       | carries `request_id`, which D7 makes a CSPRNG token; `origin_node`, which D4 deliberately exempts                                             |
+| `ForwardResponsePayload` | `quota-router-core`       | carries `request_id`, `response`, `executed_by`, `latency_ms` — **no sender node id**, which is why D7 is a token and not an identity         |
+| `PendingEntry`           | `quota-router-core`       | `tx`, `origin_node`, `registered_at`; **needs no new field** under D7                                                                         |
+| `DispatcherConfig`       | `octo_protocol::dispatch` | `served_kinds` (D1a requires non-empty) and `node_id` (D1b)                                                                                   |
+
+New receiver-side state this document requires:
+
+| State                             | Owner               | Introduced by | Requirement                                                                                                                              |
+| --------------------------------- | ------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `served_kinds` on the router      | `quota-router-core` | D1a           | the router has no `DispatcherConfig` today; constructing one is a change                                                                 |
+| `broadcast_admission_enabled`     | `DispatcherConfig`  | D1c           | a flag the D1 arm requires, so the gate is a runtime predicate and not a process note                                                    |
+| global outbound reply budget      | `quota-router-core` | D8            | bounded and decremented per reply; D8 owns it                                                                                            |
+| global discovery budget           | `quota-router-core` | D9            | charged in `on_receive` before `admit`                                                                                                   |
+| discovery-kind reservation set    | `octo-protocol`     | D9            | a second bounded set beside `seen_envelope_ids`, populated via `DispatcherConfig`, never a hardcoded copy of the router's dispatch table |
+| bounded, evicted spend bucket map | `quota-router-core` | D9a           | replaces the never-evicted `BTreeMap` in `ratelimit.rs`                                                                                  |
 
 ### Algorithms
 
-1. **Admission (D1, D1a, D1b, D1c, D3).** In `check_recipient`, a `Broadcast`
+1. **Admission (D1, D1a, D1b, D3).** In `check_recipient`, a `Broadcast`
    recipient is admissible iff `payload_kind ∈ D2`, `served_kinds` is non-empty
    and contains it, `node_id` is set, and D4/D5/D6 are enabled. In the
    authorization rule, require the vector to be exactly one `Signature` and
@@ -219,13 +238,51 @@ that carry the rules are existing ones:
 
 ### Lifecycle Requirements
 
-| Actor              | State                                                                 | Bound / recovery                                                                                          |
-| ------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `PendingEntry`     | one per in-flight forward, holds a oneshot                            | `route()` cancels on every exit path, including the timeout branch, so no entry outlives its request      |
-| Relay slot         | one per relayed forward, keyed by `request_id`                        | `try_admit_relay_forward` evicts expired slots; release is reachable only by naming a live token under D7 |
-| Replay reservation | seen-id set, oldest-first eviction at 65 536                          | D9 fences discovery kinds into a separate bounded set so a flood cannot evict a general reservation       |
-| D9 budgets         | global discovery budget, per-`sender_id` buckets, global reply budget | every bucket map MUST be bounded and evicted (D9a); an unbounded map is a memory-exhaustion primitive     |
-| Identity key (D4b) | persistent across restarts                                            | rotation changes the derived `node_id`, so peer entries naming this node MUST be re-derived               |
+This document adds four stateful actors — the D8 reply budget, the D9 global
+discovery budget, the D9 fenced discovery reservation set and the D9a bounded
+spend map. BLUEPRINT requires a state machine and a transition table for
+stateful actors; an earlier revision gave only the actor table below, and the
+state machine is added here.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Available
+    Available --> Charging: frame arrives at on_receive
+    Charging --> Available: budget remains
+    Charging --> Exhausted: budget reaches zero
+    Exhausted --> Available: refill window elapses
+    Exhausted --> Refusing: frame arrives
+    Refusing --> Exhausted: frame refused before admit
+    Available --> Refusing: budget already zero
+```
+
+| From      | To        | Trigger                         | Deterministic? | Side Effects                                 | Signing requirement |
+| --------- | --------- | ------------------------------- | -------------- | -------------------------------------------- | ------------------- |
+| Available | Charging  | a frame reaches `on_receive`    | yes            | the budget is read                           | none — pre-`admit`  |
+| Charging  | Available | the budget still has allowance  | yes            | the budget is decremented                    | none                |
+| Charging  | Exhausted | the budget reaches zero         | yes            | the next frame is refused **before** `admit` | none                |
+| Exhausted | Available | the refill window elapses       | yes            | no frame is admitted during the window       | none                |
+| Exhausted | Refusing  | a frame arrives while exhausted | yes            | the frame is refused; no reservation is made | none                |
+
+**Liveness.** A refused frame costs the receiver a budget check and nothing
+else; no reservation is made, so a flood cannot grow state while exhausted. The
+budget refills on a wall-clock window, so an exhausted receiver recovers without
+operator action.
+
+**Recovery.** Every budget and bucket map this document adds MUST be bounded and
+evicted. An unbounded map is the memory-exhaustion primitive the bound exists to
+prevent, and D9a names the never-evicted `BTreeMap` in `ratelimit.rs` as the
+instance that must be replaced.
+
+| Actor               | State                                          | Bound / recovery                                                                                     |
+| ------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `PendingEntry`      | one per in-flight forward, holds a oneshot     | `route()` cancels on every exit path, including the timeout branch, so no entry outlives its request |
+| Relay slot          | one per relayed forward, keyed by `request_id` | `try_admit_relay_forward` evicts expired slots; release is reachable only by naming a live token     |
+| Replay reservation  | seen-id set, oldest-first eviction at 65 536   | D9 fences discovery kinds into a separate bounded set so a flood cannot evict a general reservation  |
+| D8 reply budget     | global outbound reply allowance                | bounded, decremented per reply, refills on a window; D8 owns it                                      |
+| D9 discovery budget | global inbound allowance, charged pre-`admit`  | bounded, refills on a window; shared, so exhaustion denies the inbound path — stated, not hidden     |
+| D9a spend map       | bucket map keyed on receiver-owned state       | MUST be bounded and evicted, replacing the never-evicted `BTreeMap`                                  |
+| Identity key (D4b)  | persistent across restarts                     | rotation changes the derived `node_id`, so peer entries naming this node MUST be re-derived          |
 
 **Time bounds.** No rule in this document introduces a new clock read. The
 existing one-second granularity of `monotonic_now()` is the reason D7 requires a
@@ -251,13 +308,24 @@ raising clock resolution.
 > exactly as RFC-0875 Rule G5.12 requires for every other inbound envelope.
 
 > **Rule D1c (the gate on D1).** D1 MUST NOT be enabled on a receiver until D4,
-> D5 and D6 are enabled on that receiver, and D4 is itself gated on D4b. Without
-> the gate, broadcast admission ships while the announce path is still
-> HMAC-only and payload-asserted — `handle_router_announce` verifies only the
-> group network key and then calls `add_direct` / `add_announced`, which set
-> `PeerTrust::Verified` — and while `handle_router_withdraw` removes
-> `withdraw.node_id` on a group HMAC alone. That is the round-1 pair of findings
-> re-opened as live primitives. D1c has the same shape as D4b gating D4.
+> D5, D6, D7, D8, D9 and D10 are enabled on that receiver, and D4 is itself
+> gated on D4b. Without the gate, broadcast admission ships while the announce
+> path is still HMAC-only and payload-asserted — `handle_router_announce`
+> verifies only the group network key and then calls `add_direct` /
+> `add_announced`, which set `PeerTrust::Verified` — while
+> `handle_router_withdraw` removes `withdraw.node_id` on a group HMAC alone,
+> while the outcome completes on a guessable id, and while the legacy branch is
+> still dispatching. That is the round-1 pair of findings re-opened as live
+> primitives.
+>
+> **D1c is a runtime predicate, not a deployment note.** `DispatcherConfig` MUST
+> carry a `broadcast_admission_enabled` flag that the D1 arm requires, so a
+> receiver with the flag unset refuses a `Broadcast` envelope of a D2 kind
+> exactly as it refuses any other form. Round 5 measured that `check_recipient`
+> is a pure predicate over the envelope and a `DispatcherConfig` holding only
+> `served_kinds` and `node_id`, while D4, D5 and D6 live in another crate — so
+> without such a flag D1c has no representation at any site and its test vector
+> is untestable.
 
 ### Rule D2 — the router served-kind set
 
@@ -375,7 +443,7 @@ by D5 instead.
 **D4b is unverified as satisfiable.** No persistent-key path exists in the router:
 the builder draws `identity_key` from `rand::thread_rng()` inside `build` and
 exposes no identity-key parameter. D4b depends on RFC-0979's operational key
-derivation, which is a **Draft**; that dependency is recorded in §Dependencies.
+derivation; that dependency is recorded in §Dependencies.
 
 ### Rule D5 — an id learned from a payload is not an authenticated peer
 
@@ -402,11 +470,12 @@ only authentication is a group HMAC every mesh member holds.
 
 ### Rule D7 — an outcome completes only on an unguessable token
 
-> **Rule D7.** A node MUST derive `ForwardRequestPayload.request_id` from a
-> **CSPRNG**, as 32 bytes. It MUST NOT derive it from caller-supplied material
-> or from a coarse clock. A receiver completes, rejects, or releases a relay
-> slot **on `request_id` alone**, and MUST refuse an outcome whose `request_id`
-> matches no live entry.
+> **Rule D7.** An **originating** node MUST derive
+> `ForwardRequestPayload.request_id` from a **CSPRNG**, as 32 bytes, at
+> `QuotaRouterNode::route()`. It MUST NOT derive it from caller-supplied
+> material or from a coarse clock. A receiver completes, rejects, or releases a
+> relay slot **on `request_id` alone**, and MUST refuse an outcome whose
+> `request_id` matches no live entry.
 >
 > **Rule D7a (the emit-side constraint that makes the token a secret).** A node
 > MUST NOT emit `QUOTA_FORWARD_REQUEST` under `RecipientRef::Broadcast`. The
@@ -417,9 +486,22 @@ only authentication is a group HMAC every mesh member holds.
 > produced. A receiver MAY still admit a Broadcast-addressed forward request
 > under D1; D7a constrains emission, not admission.
 >
-> **Rule D7b (hop invariance).** A relay MUST preserve `request_id` unchanged.
-> It already does: `relay_forward` clones the request and re-wraps it, which
-> changes `envelope_id` but not `request_id`.
+> **Rule D7b (hop invariance).** A relay MUST preserve `request_id` unchanged
+> and MUST NOT re-derive it. It already does: `relay_forward` clones the request
+> and re-wraps it, changing only `ttl` and `hop_count`. **D7's derivation MUST
+> therefore binds the originating node only** — read as binding every node, it
+> would contradict D7b.
+>
+> **Rule D7c (the precondition D7 rests on, stated as a precondition).** D7's
+> secrecy argument requires that an addressed send reaches **exactly one peer**.
+> That is **not established today**: no non-test `NetworkSender` overrides
+> `send_to_peer`, whose default returns `Unsupported`, and `NodeTransport` then
+> returns `PeerUnbound`, so both emission sites fail closed and the only working
+> carrier is a broadcast-domain `send()` — which D7a forbids. **D7 MUST NOT be
+> enabled on a node until the addressed carrier exists and confines delivery to
+> one peer**, which is the work the node-path plan owns as F29, B1b and B2
+> (FW-0981-4). Until then the token is disclosed by the request itself and D7
+> buys nothing.
 
 **D7 is a bearer-token binding, and it is the only one the topology supports.**
 Three candidates were measured and two are defeated:
@@ -428,7 +510,7 @@ Three candidates were measured and two are defeated:
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | the request's `envelope_id`      | **Defeated.** `relay_forward` re-wraps the cloned request in a new envelope, so the responder's id is never the origin's; and `pending.insert` precedes `wrap_outbound_envelope_to`, so no id exists at the only non-test write site |
 | the responder's signing identity | **Defeated.** Across a relay hop the origin does not know the final responder, and outcomes are broadcast, so the identity that signs is not one the origin recorded                                                                 |
-| an unguessable `request_id`      | **Sound**, because it is hop-invariant and is not disclosed before the legitimate outcome                                                                                                                                            |
+| an unguessable `request_id`      | **Sound in principle, conditional in practice** — hop-invariant, and not disclosed before the legitimate outcome, **but only once D7c's carrier precondition holds**                                                                 |
 
 **Why the current `request_id` is not a token.** It is
 `blake3(consumer_id ‖ monotonic_now())` at `QuotaRouterNode::route()`, where
@@ -457,19 +539,34 @@ mutated. **AC3 of the receive-path mission remains open**: AC3 asks that
 
 ### Rule D8 — a reply must not be an unbounded amplification
 
-> **Rule D8.** A handler that answers a request MUST NOT emit a mesh-wide
-> broadcast as the reply unless **all three** of the following hold:
+> **Rule D8.** `handle_capacity_request` MUST NOT emit a mesh-wide broadcast as
+> its reply unless **both** of the following hold:
 >
 > 1. the reply's `known_peers` list is capped at a **stated constant** the
->    handler does not read from the payload;
+>    handler does not read from the payload; and
 > 2. the receiver's **own** global outbound reply budget has a remaining
->    allowance, and the reply decrements it; and
-> 3. `ReceiveContext.sender_id` is `Some`, so the receiver knows which transport
->    peer it is answering.
+>    allowance, and the reply decrements it.
 >
-> A receiver that cannot satisfy all three MUST refuse the request rather than
-> emit the reply. **D8 does not delegate its bound to D9** — D9 bounds admitted
-> **inbound** frames, and has no outbound dimension.
+> A receiver that cannot satisfy both MUST refuse the request rather than emit
+> the reply. **D8 does not delegate its bound to D9** — D9 bounds admitted
+> **inbound** frames, and has no outbound dimension. **D8 owns its own budget
+> state**, and §Implementation assigns it to the mission that lands D8.
+
+**D8 is scoped to `QUOTA_CAPACITY_REQUEST`, deliberately.** Round 5 measured
+that v0.6's rule text — "a handler that answers a request" — also covered the
+forward outcome, and that `ForwardResponsePayload` and `ForwardRejectPayload`
+have **no `known_peers` field**, so clause 1 was unsatisfiable for them and D8
+as written forbade the very outcome broadcast D7's design depends on. The
+§System Architecture diagram already scoped D8 to the capacity-request reply;
+the rule text now matches it.
+
+**The forward outcome's own amplification is bounded elsewhere, and D8 says so
+rather than leaving it implied.** A Broadcast-admitted `QUOTA_FORWARD_REQUEST`
+can make every mesh node run a real `provider.completion` and then broadcast a
+response mesh-wide. That cost is bounded by D9's global discovery budget and by
+the per-node `max_concurrent_forwards` cap, not by D8 — and no rule here bounds
+the **size** of the broadcast response. That gap is recorded as future work
+rather than claimed as closed.
 
 `handle_capacity_request` ignores its payload and answers through `send_best`
 with a gossip frame carrying up to 32 `known_peers` and full capacity lists.
@@ -478,58 +575,71 @@ with a gossip frame carrying up to 32 `known_peers` and full capacity lists.
 not the request. v0.4 claimed D8 removed the primitive by addressing the request;
 that was wrong, because the request is not what amplifies.
 
-**D8 is enforceable, and D9's budget was never the right referent.** Round 4
-measured that no outbound budget state exists — the node holds `metrics`,
-`rate_limiter`, `active_forwards` and `relay_forwards`, none of which is an
-outbound reply budget — and that D9's text bounds "admitted frames" only. D8
-therefore names its own state and its own refusal condition. Clause 3 is
-implementable today: `ReceiveContext.sender_id` already exists and is populated
-from `envelope.source_peer` on the adapter-poller path.
+**D8's earlier `sender_id` clause is withdrawn.** Round 5 measured that
+`ReceiveContext.sender_id` is self-asserted (see §Rule D9), so requiring it to
+be `Some` is free for an attacker and buys the receiver nothing. It is removed
+rather than weakened.
 
-### Rule D9 — the cost RFC-0875 measured is bounded by material the receiver has
+### Rule D9 — the cost RFC-0875 measured is bounded by state the receiver owns
 
-> **Rule D9.** A receiver MUST bound admitted frames with material it controls
-> at the point the bound runs:
+> **Rule D9.** A receiver MUST bound admitted frames with **receiver-owned global
+> state**, evaluated in `QuotaRouterHandler::on_receive` **before** `admit` is
+> called: a global discovery budget, and a separate bounded reservation set for
+> discovery-kind envelope ids that MUST NOT evict, and MUST NOT be evicted by,
+> the general seen-id set.
 >
-> 1. a **global discovery budget** owned by the receiver, evaluated in
->    `on_receive` **before** `admit` is called; and
-> 2. when `ReceiveContext.sender_id` is `Some`, a **per-`sender_id` budget**.
->
-> D9 MUST NOT key on sender-asserted material — `from_did` is self-asserted and
-> checks 8 and 9 reserve before check 10, so no signer key exists when a
-> pre-admission bound runs. D9 MUST NOT key on `source_transport` **alone**: it
-> is a transport _name_, not a peer, so one flooder on a transport would exhaust
-> the bucket for every honest peer on it. D9 MUST bound discovery-kind
-> reservations in the replay cache **separately from** the general seen-id set,
-> and MUST NOT evict a general reservation to admit attacker traffic.
+> **D9 keys on no sender identity at all, because none is available.** D9 MUST
+> NOT key on `from_did` (self-asserted), MUST NOT key on
+> `ReceiveContext.sender_id`, and MUST NOT key on `source_transport` alone.
 >
 > **Rule D9a (the spend bound).** Where an admitted frame causes the receiver to
-> spend on a sender's behalf, that bound MUST key on receiver-controlled material
-> under the same rule, and its bucket map MUST be bounded and evicted, so an
-> attacker cannot grow it without limit.
+> spend on a sender's behalf, the bound MUST key on receiver-owned global state,
+> and its bucket map MUST be bounded and evicted. A per-sender spend bucket MUST
+> NOT be introduced, because no authenticated sender identity exists at this
+> layer to key it on.
 
-**D9 names only material that exists.** Round 4 measured that an earlier
-revision named "the transport peer or source address" and a "global discovery
-budget" with no site and no state: `Dispatcher::admit` takes only
-`&NodeEnvelope`, and `ReceiveContext` carries `source_transport: String`, a
-`mission_id`, and `sender_id: Option<[u8; 32]>` — **no source address, and no
-peer**. `admit` sees none of it. D9 is therefore re-scoped to a bound that runs
-in `on_receive`, which does hold the `ReceiveContext`, plus the one optional
-receiver-side identity it carries.
+**D9's earlier per-`sender_id` clause was wrong, and round 5 measured it.**
+`ReceiveContext.sender_id` is `envelope.source_peer` as set by
+`PlatformAdapterPoller::dispatch_one`, and that function's own comment records
+that the guarantee is "**NOT local** — it is the `PlatformAdapter` contract".
+`canonicalize` verifies the envelope's signature against the envelope's **own**
+`source_peer`, so an attacker who generates a keypair and signs a frame obtains
+a fresh, valid `sender_id` for the cost of one keygen. That is exactly the
+property §Motivation already states — keying a limit on a self-asserted key
+"would move the bypass, not remove it" — and v0.6 contradicted its own
+motivation by keying on it. D9 therefore rests on receiver-owned global state
+only.
 
-**D9a closes a measured hole.** The only bound on provider spend today is
-`check_consumer(&req.context.consumer_id)` — keyed on a **sender-chosen payload
-field** — and its bucket map is a `BTreeMap` that is **never evicted**. D1 admits
-`QUOTA_FORWARD_REQUEST` under `Broadcast`, and that handler's local-dispatch
-branch performs real provider completion, so an attacker can both drive spend and
-grow the map. D9a requires the key and the map to be bounded.
+**What that costs, stated rather than hidden.** A single shared global budget
+with no reservation lets a flooder convert the bound into a denial of the
+router's inbound path. D9 does not claim otherwise. Reserving an allowance that
+attacker traffic cannot consume requires an authenticated per-peer key, which
+this layer does not have; it is recorded as future work, not asserted as a
+property.
 
-**The no-eviction clause is decidable now.** An earlier revision forbade evicting
-"a reservation to admit attacker traffic", which is undecidable at checks 8 and 9
-— the RFC's own reasoning says a signer key does not exist there. D9 states it as
-a **separate bounded reservation set** for discovery kinds, so the general
-seen-id set is never the thing an attacker evicts. `record_envelope_id` evicts
-oldest-first at `MAX_SEEN_ENVELOPE_IDS`, which is the mechanism being fenced off.
+**D9a closes a measured hole, and only that.** The only bound on provider spend
+today is `check_consumer(&req.context.consumer_id)` — keyed on a **sender-chosen
+payload field** — and its bucket map is a `BTreeMap` that is **never evicted**.
+D1 admits `QUOTA_FORWARD_REQUEST` under `Broadcast`, and that handler's
+local-dispatch branch performs real provider completion, so an attacker can both
+drive spend and grow the map. D9a requires a receiver-owned key and a bounded,
+evicted map.
+
+**The replay fence is a fence, not a replay defence.** A bounded discovery
+reservation set stops a flood from evicting a **general** reservation. It does
+**not** stop replay of a captured announce: the set is bounded, so a flood can
+evict a captured announce's id inside it, and `announce_is_fresh` then admits
+the replay inside its freshness window, re-entering the peer cache as
+`PeerTrust::Verified`. Closing that needs a per-sender sequence or an
+authenticated sender key. §Security Considerations no longer claims otherwise.
+
+**The fence must not invert the layer model.** `ValidationCache` holds a single
+seen-id set in `octo-protocol`, while D2's normative anchor is
+`QuotaRouterHandler`'s `New`-branch in `quota-router-core`. D9 therefore MUST
+NOT require `admit` to classify the eleven kinds from a hardcoded copy of the
+router's dispatch table — that would be a Layer A/B dependency on Layer C. The
+discovery-kind set MUST reach `admit` through `DispatcherConfig`, which the
+router populates.
 
 ### Rule D10 — the legacy discriminator form is removed
 
@@ -551,7 +661,7 @@ discriminant-byte envelopes AND new `NodeEnvelope` envelopes", with a deprecatio
 window for the legacy form, and its §NodeEnvelope Version Tag Migration carries
 the same window. D10 deletes the receiving half of that acceptance. Because the
 tree is pre-production, the correct disposition is a **clean break with no
-window** — but it is still an amendment to an Accepted RFC, and it must be
+window** — but it is still an amendment to a settled RFC, and it must be
 declared as one. See §Dependencies and §Compatibility.
 
 **D10 closes the third component of RFC-0875's FW-0875-3** — the legacy dual-form
@@ -694,6 +804,13 @@ this document records rather than hides.
 branch. D10 closes the legacy dual-form classifier; the router's TTL and HMAC
 regime is untouched, so FW-0875-3 is **not discharged**.
 
+**No amendment to the response-nonce rule.** The sender nonce MUST in
+§Lifecycle is scoped to the **nine non-outcome kinds** precisely so that it does
+not amend RFC-0872 Rule G5.2, which requires the response nonce to be computed
+as in its A5. `QUOTA_FORWARD_RESPONSE` and `QUOTA_FORWARD_REJECT` are in D2, so
+a MUST covering "every served kind" would have been an undeclared amendment to a
+settled rule. Round 5 measured that conflict; the MUST is scoped instead.
+
 **The amended pair must be re-certified together.** RFC-0876 records that "the
 2-cycle's shared version pin has to stay in agreement", and RFC-0875's §Status
 states "No other RFC is amended by this document" — which this document makes
@@ -737,10 +854,12 @@ which is `elapsed().as_secs()` — **one-second granularity, process-relative** 
 and the router's envelope nonce is `blake3(payload_body)`. Two emissions inside
 one second with unchanged state produce byte-identical bodies and identical
 nonces, and the second is refused as `NonceReuse`. **A sender implementing this
-document MUST derive the envelope nonce for every served kind from a CSPRNG or a
-per-emission counter, not from the payload hash.** The nonce is derived by the
-**sender** in `build_node_envelope_to`, so this is an outbound builder change and
-a precondition of D1.
+document MUST derive the envelope nonce for each of the nine non-outcome served
+kinds from a CSPRNG or a per-emission counter, not from the payload hash.** The
+two outcome kinds are excluded because RFC-0872 Rule G5.2 fixes their nonce;
+scoping the MUST this way keeps this document from amending a settled rule. The
+nonce is derived by the **sender** in `build_node_envelope_to`, so this is an
+outbound builder change and a precondition of D1.
 
 **The same granularity is why D7 is a CSPRNG token.** `request_id` is derived
 from the same one-second clock, which is what makes it guessable. D7 does not
@@ -764,10 +883,17 @@ with its own state rather than by reference to D9.
 **Replay cache.** `MAX_SEEN_ENVELOPE_IDS` is 65 536 with oldest-first eviction,
 and the dispatcher's own comment records that an evicted id can be replayed. D1
 makes broadcast frames reach check 8 for the first time, so a flood can evict a
-legitimate reservation and let a captured announce replay — re-inserting a
-withdrawn peer inside the 24-hour freshness window. D9 requires a separate
-discovery-kind reservation set that is bounded on its own, so an attacker
-evicts within that set and never touches a general reservation.
+legitimate reservation. D9 requires a separate discovery-kind reservation set
+that is bounded on its own, so an attacker evicts within that set and never
+touches a general reservation.
+
+**That fence does not stop announce replay, and this document does not claim it
+does.** The discovery set is itself bounded, so a flood can evict a captured
+announce's envelope id inside it, and `announce_is_fresh` then admits the replay
+inside its freshness window, re-entering the peer cache as
+`PeerTrust::Verified`. Closing that needs a per-sender sequence or an
+authenticated sender key, neither of which exists at this layer. An earlier
+revision presented the fence as the answer; round 5 measured that it is not.
 
 **Sybil eviction is not defended.** A key minter cannot impersonate a node (D4)
 but **can** flush legitimate state: `make_room_for_announce` evicts the oldest
@@ -805,45 +931,50 @@ not support — see the candidate table in §Rule D7.
 
 ### The 5-Question Adversary Test
 
-BLUEPRINT requires this for any RFC touching admission policy. It is answered
-here for the four rules that carry the document's weight.
+BLUEPRINT grades this section with five fixed questions. They are answered here
+verbatim, for the four rules that carry the document's weight. An earlier
+revision used five questions of its own invention and is corrected here.
 
-| #   | Question                                  | D1 — broadcast admission                                                              | D4 — sender-bound id                                                                     | D7 — outcome token                                                                                                        | D9 — admission bounds                                                                                       |
-| --- | ----------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 1   | What does the adversary gain?             | A frame reaches a handler under `Broadcast` instead of being refused at check 6       | Asserts a node id that is not its own                                                    | Completes or denies the requester's in-flight forward                                                                     | Drives the receiver's CPU, cache and provider spend                                                         |
-| 2   | What does it cost the adversary?          | One signed envelope per attempt, and a mesh-wide delivery                             | One self-minted keypair                                                                  | Must name a 32-byte CSPRNG token, or observe the outcome broadcast first                                                  | One signed envelope per attempt                                                                             |
-| 3   | What does it cost a legitimate operation? | Nothing beyond the check set the four specialized nodes already pay                   | A persistent key (D4b) and re-derived peer entries                                       | A CSPRNG read per forward                                                                                                 | A budget charge per frame, before `admit`                                                                   |
-| 4   | What is the residual risk?                | Mesh-wide traffic reaches handlers; bounded by D9 and D8, not eliminated              | Without a key registry, `from_did` merely names the signing key — **not** authentication | A mesh member who sees the token can still answer; recorded above                                                         | A flooder on one transport name cannot exhaust a shared bucket, because D9 refuses to key on the name alone |
-| 5   | Why is the residual acceptable?           | The alternative is the status quo: the router's inbound path runs no check set at all | Declared, and AC4 is explicitly not claimed                                              | Strictly smaller than the status quo, where `request_id` is guessable from a caller-supplied field and a one-second clock | The bounds are receiver-owned and evictable, so exhaustion is recoverable                                   |
+| #   | Question                                                                            | D1 — broadcast admission                                                                                                                                                                                                                                                          | D4 — sender-bound id                                                                                                                                                                                                                  | D7 — outcome token                                                                                                                                                                                                                         | D9 — admission bounds                                                                                                                                                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Who benefits?**                                                                   | Any mesh member holding a key — no special capability required                                                                                                                                                                                                                    | A holder of any Ed25519 key who wants to assert another node's id                                                                                                                                                                     | Any mesh member who learns the token, or a responder that was not asked                                                                                                                                                                    | Any mesh member, at one signed frame per attempt                                                                                                                                                                                                                                 |
+| 2   | **What does it cost them?**                                                         | One signed envelope per attempt, plus a mesh-wide delivery                                                                                                                                                                                                                        | One self-minted keypair                                                                                                                                                                                                               | Must name a 32-byte CSPRNG token; learning it requires observing the outcome broadcast or the request                                                                                                                                      | One signed envelope per attempt, and one keygen if they want a fresh identity                                                                                                                                                                                                    |
+| 3   | **What do they gain if successful?**                                                | A frame reaches a handler under `Broadcast` instead of being refused at check 6                                                                                                                                                                                                   | The asserted id enters the peer cache as that node                                                                                                                                                                                    | Completes or denies the requester's in-flight forward                                                                                                                                                                                      | Drives the receiver's CPU, replay cache and provider spend                                                                                                                                                                                                                       |
+| 4   | **What's our defense?** — type, cost to a legitimate operation, false-positive rate | **Type:** kind-scoped admission plus D3/D4/D5/D6. **Cost:** the check set the four specialized nodes already pay. **False positives:** a legitimate frame refused only if its kind is outside D2, its authorization vector is malformed, or its asserted id is not signer-derived | **Type:** signer-derived id comparison. **Cost:** a persistent key and re-derived peer entries. **False positives:** a node whose key rotates is refused until its peers re-derive — the D4b consequence, and a real operational cost | **Type:** a CSPRNG bearer token, gated on D7c's carrier. **Cost:** one CSPRNG read per forward. **False positives:** an outcome whose `request_id` has already been cancelled or timed out is refused — correct, since the request is over | **Type:** receiver-owned global budget and a fenced reservation set. **Cost:** a budget charge per frame before `admit`. **False positives:** a flooder can exhaust the shared budget and deny the inbound path, because no authenticated per-peer key exists to reserve against |
+| 5   | **What's the residual risk?**                                                       | Mesh-wide traffic reaches handlers; bounded, not eliminated                                                                                                                                                                                                                       | Without a key registry, `from_did` merely names the signing key — **not** authentication                                                                                                                                              | A mesh member who sees the token can still answer; recorded as FW-0981-5, and D7 is **not enabled** until D7c holds                                                                                                                        | The budget is shared, so exhaustion is a denial of the inbound path; the fence stops general eviction but **not** announce replay                                                                                                                                                |
 
 ## Implicit Assumptions Audit
 
 ### Code preconditions
 
-| Assumption                                            | Where Relied Upon | Blast Radius if False                                   | Mitigation / Status                                                                                                                         |
-| ----------------------------------------------------- | ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| The router serves announce kinds                      | §Motivation, D2   | high — clause (iii) would hold and D1 would buy nothing | verified: the handler routes five announce kinds                                                                                            |
-| The router has a `DispatcherConfig` at all            | D1a               | high — D1a is unenforceable                             | **verified absent** — D1a is a construction change                                                                                          |
-| A verified signer key can reach a handler             | D4, D4a           | high — D4 is unimplementable                            | **absent today** — D4a specifies the change; `verify_all` already derives a signer key per entry, so a signer-returning `admit` is additive |
-| The signing key can be made persistent                | D4b               | high — a restart changes the node's identity            | **unverified** — depends on RFC-0979                                                                                                        |
-| No served kind legitimately carries Capability/Proof  | D3                | high — D3 would refuse a legitimate path                | verified: every outbound builder attaches a Signature; no construction site found                                                           |
-| `request_id` can be made unguessable                  | D7                | high — the outcome binding collapses                    | **verified implementable** — one derivation change at `route()`; no new field, no relay change                                              |
-| The request is not disclosed before the outcome       | D7a               | high — the token is public and D7 buys nothing          | **verified** — `route()` and `relay_forward()` both wrap `RecipientRef::Named`; only the outcome goes through `send_best`                   |
-| A reply can be bounded                                | D8                | medium — the amplification survives                     | **verified implementable** — `ReceiveContext.sender_id` exists; D8 owns its own budget state                                                |
-| `ReceiveContext` exposes receiver-controlled material | D9                | high — D9 names state that does not exist               | **verified partial** — `sender_id` is `Option`; there is **no source address and no peer** at `admit`, so D9 bounds in `on_receive`         |
+| Assumption                                           | Where Relied Upon | Blast Radius if False                                   | Mitigation / Status                                                                                                                                           |
+| ---------------------------------------------------- | ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The router serves announce kinds                     | §Motivation, D2   | high — clause (iii) would hold and D1 would buy nothing | verified: the handler routes five announce kinds                                                                                                              |
+| The router has a `DispatcherConfig` at all           | D1a               | high — D1a is unenforceable                             | **verified absent** — D1a is a construction change                                                                                                            |
+| A verified signer key can reach a handler            | D4, D4a           | high — D4 is unimplementable                            | **absent today** — D4a specifies the change; `verify_all` already derives a signer key per entry, so a signer-returning `admit` is additive                   |
+| The signing key can be made persistent               | D4b               | high — a restart changes the node's identity            | **unverified** — depends on RFC-0979                                                                                                                          |
+| No served kind legitimately carries Capability/Proof | D3                | high — D3 would refuse a legitimate path                | verified: every outbound builder attaches a Signature; no construction site found                                                                             |
+| `request_id` can be made unguessable                 | D7                | high — the outcome binding collapses                    | **verified implementable** — one derivation change at `route()`; no new field, no relay change                                                                |
+| The request is not disclosed before the outcome      | D7a, D7c          | high — the token is public and D7 buys nothing          | **unverified — depends on FW-0981-4.** `Named` wrapping is verified; delivery to exactly one peer is not, because no non-test sender overrides `send_to_peer` |
+| A reply can be bounded                               | D8                | medium — the amplification survives                     | **verified implementable** — D8 owns its own budget state and a `known_peers` cap; the `sender_id` clause is withdrawn as self-asserted                       |
+| `ReceiveContext` exposes an authenticated sender     | D9, D9a           | high — D9 names a key that an attacker can mint         | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. D9 and D9a therefore key on no sender identity at all                        |
 
 ### BLUEPRINT's eight categories
 
-| Category           | Assumption                                        | Status                                                                                                                          |
-| ------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Time source        | `monotonic_now()` is one-second, process-relative | **load-bearing and false as a nonce source** — D7 and the nonce rule both replace the derivation rather than trusting the clock |
-| Identity stability | A node's derived id survives a restart            | **false today** — `identity_key` is drawn per process; D4b makes it persistent and gates D4                                     |
-| Key rotation       | Rotating the key changes the derived `node_id`    | **true and unmanaged** — peer entries naming this node MUST be re-derived; recorded in D4b                                      |
-| Upgrade safety     | A clean break is acceptable                       | **true** — the tree is pre-production; D10 deletes a wire form and says so (§Compatibility)                                     |
-| Ordering           | The check set's order is fixed                    | **true** — D1 relaxes nothing; D9's bound runs before `admit` and reorders nothing inside it                                    |
-| Resource bounds    | Every state this document adds is bounded         | **required, not inherited** — D9a makes the spend bucket map bounded and evicted; the replay set is fenced                      |
-| Concurrency        | `PendingEntry` and relay slots are per-request    | **true** — one entry per in-flight forward, cancelled on every exit path of `route()`                                           |
-| Failure semantics  | A refused frame costs the receiver only a check   | **false under Broadcast** — it costs a cache lock and an Ed25519 verification; D9 bounds this                                   |
+An earlier revision titled this table "BLUEPRINT's eight categories" but listed
+five categories of its own invention and omitted the five that matter here. The
+rows below are BLUEPRINT's actual eight, in its order.
+
+| Category              | Assumption                                                                  | Status                                                                                                                                                                                                                                                              |
+| --------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operator trust        | The operator configures `served_kinds`, peers and the network key correctly | **load-bearing** — a misconfigured `served_kinds` makes check 5 vacuous (D1a requires non-empty), and a wrong network key makes every announce fail. D1a and D1b are the only guards                                                                                |
+| Platform trust        | The `PlatformAdapter` asserts `source_peer` honestly                        | **load-bearing and not local** — `sender_id` is `envelope.source_peer`, and `dispatch_one`'s own comment records that the guarantee is the adapter contract, enforced by a discovery guard in `security_regressions`. **This is why D9 keys on no sender identity** |
+| Time source           | `monotonic_now()` is one-second, process-relative                           | **false as a nonce and token source** — D7 and the sender nonce rule both replace the derivation rather than trusting the clock                                                                                                                                     |
+| Network partition     | Peers can reach each other                                                  | **assumed, and it degrades safely** — `route()` cancels the pending entry on every exit path including timeout, and relay slots expire, so a partition drains rather than leaks                                                                                     |
+| Upgrade safety        | All nodes are on the same version                                           | **not assumed** — the tree is pre-production, so D10 deletes a wire form outright with no window (§Compatibility). Mixed-version operation is a refusal, not a degradation                                                                                          |
+| Configuration         | Peer entries naming a node are correct                                      | **load-bearing** — D4b makes `node_id` key-derived, so stale peer entries naming a rotated node are refused until re-derived. Recorded in D4b                                                                                                                       |
+| Identity stability    | A node's derived id survives a restart                                      | **false today** — `identity_key` is drawn per process; D4b makes it persistent and gates D4. Rotation changes the derived id                                                                                                                                        |
+| Resource availability | Disk, memory and bandwidth are available                                    | **assumed, and this document adds to the assumption** — every budget and bucket map D8, D9 and D9a add MUST be bounded and evicted, or they become the exhaustion vector they exist to prevent                                                                      |
 
 ## Performance Targets
 
@@ -883,26 +1014,33 @@ bounded by D9.
 
 - `crates/octo-protocol/src/dispatch.rs` — the D1 `Broadcast` arm in `check_recipient`, D3's arm in the authorization rule, and D4a's signer-returning `admit` variant.
 - `crates/quota-router-core/src/node/handler.rs` — D4 (per-kind), D5, D6, D8's reply refusal and cap, D10, and passing `&NodeEnvelope` to handlers.
-- `crates/quota-router-core/src/node/mod.rs` — D7's CSPRNG `request_id` at `route()` (the only non-test `pending.insert` site, which is also where D7a's emit-side constraint applies), D9's pre-`admit` budgets in `on_receive`, and D4b's persistent identity key and derived node id.
-- `crates/quota-router-core/src/node/forward.rs` — `PendingEntry` needs **no** change under v0.6's D7; this file is listed only to record that.
+- `crates/quota-router-core/src/node/mod.rs` — D7's CSPRNG `request_id` at `route()` (the only non-test `pending.insert` site, which is also where D7a's emit-side constraint applies), and D4b's persistent identity key and derived node id. **D9's budget is not here** — `mod.rs` holds `QuotaRouterNode::receive()`, which only calls `transport.dispatch`.
+- `crates/quota-router-core/src/node/handler.rs` — D4 (per-kind), D5, D6, **D9's pre-`admit` budgets, which run in `QuotaRouterHandler::on_receive`**, D8's reply refusal and cap, D10, and passing `&NodeEnvelope` to handlers.
+- `crates/quota-router-core/src/node/ratelimit.rs` — D9a: bounding and evicting the bucket maps, which are unbounded `BTreeMap`s with no eviction today.
+- `crates/quota-router-core/src/node/forward.rs` — `PendingEntry` needs **no** change under D7; this file is listed only to record that.
 - `crates/quota-router-core/src/node/envelope_v2.rs` — the CSPRNG or counter nonce, and the legacy-form classifier for D10.
-- `crates/octo-transport/src/receiver.rs` — **no change required**; `ReceiveContext.sender_id` already exists and is what D8 clause 3 and D9 clause 2 key on.
+- `crates/octo-protocol/src/dispatch.rs` — **also D9's fenced discovery reservation set**, which reaches `ValidationCache` through `DispatcherConfig` rather than a hardcoded copy of the router's dispatch table, and D1c's `broadcast_admission_enabled` flag.
+- `octo-transport/src/receiver.rs` — **no change required, and no rule keys on it**: `ReceiveContext.sender_id` is self-asserted, so D8 clause 3 and D9 clause 2 are both withdrawn. The path is `octo-transport/src/`, not `crates/octo-transport/src/`; an earlier revision cited the latter, which does not exist.
 
 ## Implementation
 
 Path from RFC to missions, once Accepted. **Mission 1 blocks Missions 2, 3 and 4.
-Mission 5 blocks Mission 4. Mission 2 is blocked by Mission 4** (D1c), and
-**Mission 7 is blocked by Mission 8** because D8's budget is state Mission 8
-introduces.
+Mission 5 blocks Mission 4. Mission 2 is blocked by Missions 4, 6, 7 and 8** —
+D1c forbids enabling D1 before D4, D5 and D6 land, and a deployment MUST NOT
+enable broadcast admission while the outcome is unbound (D7), the reply is
+unbounded (D8), the admission cost is unbounded (D9) or the legacy branch is
+live (D10). **Mission 7 owns D8's budget state**, so the earlier claim that
+Mission 7 is blocked by Mission 8 was wrong — Mission 8 is D9/D9a, which bounds
+inbound frames and has no outbound dimension.
 
 - **Mission 1 — the signer key reaches the handler.** D4a: the signer-returning `admit` variant and passing `&NodeEnvelope` to handlers.
-- **Mission 2 — the served-kind recipient form.** D1, D1a, D1b, D1c, with TV-0981-1, -2, -11, -12, -23. **Blocked by Mission 4** — D1c forbids enabling D1 before D4, D5 and D6 land.
+- **Mission 2 — the served-kind recipient form.** D1, D1a, D1b, D1c, with TV-0981-1, -2, -11, -12, -23. **Blocked by Missions 4, 6, 7 and 8** — D1c's `broadcast_admission_enabled` flag stays unset until D4, D5, D6, D7, D8, D9 and D10 have landed.
 - **Mission 3 — the signature requirement.** D3, with TV-0981-3, -4, -5, -6, -21.
 - **Mission 4 — payload ids are not credentials.** D4, D5, D6, with TV-0981-7, -8, -9, -10, -16. **Blocked by Mission 5** (D4b), because D4 without a persistent key refuses the node's own frames.
 - **Mission 5 — derived node identity.** D4b, with TV-0981-13, and the peer-entry re-derivation D4b creates. **Gated on FW-0981-2 and RFC-0979.**
-- **Mission 6 — outcomes are bound.** D7, D7a, D7b, with TV-0981-14, -15. **Independently landable** — it touches one derivation and adds no field.
-- **Mission 7 — replies are bounded and the legacy form is removed.** D8 and D10, with TV-0981-17, -18. **Blocked by Mission 8.**
-- **Mission 8 — admission bounds.** D9, D9a and the sender nonce precondition, with TV-0981-19, -20, -22.
+- **Mission 6 — outcomes are bound.** D7, D7a, D7b, D7c, with TV-0981-14, -15. **Gated on FW-0981-4** — D7c forbids enabling D7 until the addressed carrier exists and confines delivery to one peer.
+- **Mission 7 — replies are bounded and the legacy form is removed.** D8 and D10, with TV-0981-17, -18. **Owns D8's outbound reply budget state**; it is not blocked by Mission 8, which bounds inbound frames only.
+- **Mission 8 — admission bounds.** D9, D9a and the sender nonce precondition, with TV-0981-19, -20, -22. **Blocks Mission 2**, because the nonce change is a stated precondition of D1.
 - **Mission 9 — the router's inbound path behind `admit`.** With Missions 1–8 landed, AC1 of the receive-path mission becomes satisfiable. **AC3 and AC4 are NOT claimed by this document. AC2 is NOT discharged by D7** — D7 makes the token unguessable, which is a different property from binding an outcome's origin; see §Rule D7. **AC6 is discharged by D10**, which refuses the legacy form — an outcome AC6 explicitly permits.
 
 ## Impact
@@ -1108,13 +1246,44 @@ survive a relay hop.
 | v0.5's own prose described tree code as "production"                                                | HIGH     | **Fixed** — "a producer of broadcast announces outside `#[cfg(test)]`"                             |
 | §Implementation's mission ordering does not gate Mission 7 on Mission 8                             | HIGH     | **Fixed** — Mission 8 blocks Mission 7; Mission 4 blocks Mission 2                                 |
 
+### Round 5
+
+Round 5 found that v0.6's own central premise was false: it keyed two rules on a
+field it called receiver-controlled, and that field is self-asserted. Two lenses
+reached that finding independently.
+
+| Finding                                                                                                                                  | Severity | Disposition                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| D9 and D9a key on `ReceiveContext.sender_id` and call it receiver-controlled; it is `envelope.source_peer`, verified only against itself | CRITICAL | **Fixed** — D9 and D9a key on no sender identity; the audit row is corrected to "false"                                      |
+| D7's non-disclosure premise is unverifiable, and D7a makes the forward path either dead or token-leaking                                 | CRITICAL | **Fixed** — D7c states the carrier precondition and forbids enabling D7 until it holds                                       |
+| D8's rule text covers the forward outcome, whose payload has no `known_peers`, so clause 1 forbids the broadcast D7 depends on           | CRITICAL | **Fixed** — D8 is scoped to `QUOTA_CAPACITY_REQUEST`, matching the diagram                                                   |
+| D1 admits a forward request under Broadcast and no rule bounds the resulting mesh-wide completion and response                           | CRITICAL | **Recorded, not closed** — bounded by D9's global budget and `max_concurrent_forwards`; the response-size gap is future work |
+| The "eight categories" table contains five invented rows and omits five real ones, including Platform trust                              | HIGH     | **Fixed** — replaced with BLUEPRINT's actual eight                                                                           |
+| The 5-Question table answers questions of its own invention, not BLUEPRINT's five                                                        | HIGH     | **Fixed** — rewritten to who-benefits / cost / gain / defense with false-positive rate / residual                            |
+| The reply budget is unowned: Mission 7 is said to be blocked by Mission 8, which bounds inbound only                                     | HIGH     | **Fixed** — Mission 7 owns D8's budget; Mission 8 blocks Mission 2 instead                                                   |
+| D9's separate discovery set does not stop the announce replay it is presented as fixing                                                  | HIGH     | **Fixed** — the claim is withdrawn; §Security Considerations states the gap                                                  |
+| D1c gates D1 on D4, D5 and D6 only, so admission can ship with everything else unbound                                                   | HIGH     | **Fixed** — D1c covers D4 through D10                                                                                        |
+| D1c has no enforcement point: `check_recipient` cannot see D4, D5 or D6                                                                  | HIGH     | **Fixed** — `DispatcherConfig.broadcast_admission_enabled`, required by the D1 arm                                           |
+| D8 clause 3 requires `sender_id == Some`, which is free for an attacker                                                                  | HIGH     | **Withdrawn** — the clause is removed rather than weakened                                                                   |
+| A shared global budget with no reservation lets a flooder deny the inbound path                                                          | HIGH     | **Recorded** — stated in D9 and in the 5-question table; needs an authenticated per-peer key                                 |
+| "No new struct field" is false for D1a, D1c, D8, D9 and D9a                                                                              | HIGH     | **Fixed** — §Data Structures enumerates the new receiver-side state                                                          |
+| §Key Files cites `crates/octo-transport/src/receiver.rs`, which does not exist                                                           | HIGH     | **Fixed** — corrected to `octo-transport/src/receiver.rs`, plus `ratelimit.rs` and `ValidationCache`                         |
+| D9a names no site, and on the `sender_id == None` branch there is no receiver-controlled key                                             | HIGH     | **Fixed** — D9a keys on receiver-owned global state only                                                                     |
+| D7a's derivation MUST is unscoped and contradicts D7b for every relay                                                                    | HIGH     | **Fixed** — the MUST binds the originating node at `route()`                                                                 |
+| D7a has no enforcement site and no test vector                                                                                           | HIGH     | **Recorded** — D7a's constraint is on emission; a receiver-side check would contradict D1                                    |
+| The nonce MUST amends RFC-0872 Rule G5.2 for the two outcome kinds, undeclared                                                           | HIGH     | **Fixed** — the MUST is scoped to the nine non-outcome kinds                                                                 |
+| §Algorithms, the diagram and §Key Files place D9 and D1c at sites that do not exist                                                      | HIGH     | **Fixed** — D9 attributed to `handler.rs`; D1c moved out of the per-envelope path                                            |
+| §Lifecycle Requirements omits the state machine and transition table                                                                     | HIGH     | **Fixed** — a state diagram, a transition table, liveness and recovery are added                                             |
+| Prose still carries RFC status words                                                                                                     | HIGH     | **Fixed**                                                                                                                    |
+
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.1    | 2026-12-10 | Initial draft: discovery recipient form, closed kind set, authorization rule, key binding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| v0.2    | 2026-12-10 | Adds the forward response origin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| v0.3    | 2026-12-10 | Round-1 FAIL. Kind set widened to eleven; binding replaced by derivation; origin field withdrawn; payload-id rules added; amendment targets corrected; overclaim withdrawn; BLUEPRINT sections added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| v0.4    | 2026-12-10 | Round-2 FAIL. Kind set narrowed to seven; D8 requires four kinds to be addressed; D7 withdrawn; D4a plumbing added; D10 legacy refusal; D9 normative bounds; §Impact restated; execution-class mapping and §Compatibility added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| v0.5    | 2026-12-10 | Round-3 FAIL. **D8's addressed-send requirement withdrawn as unimplementable** and the four kinds restored to D2; **D7 reinstated as a normative requirement with D7a plumbing** so outcomes are bound to their request; **D8 redefined** to bound the reply rather than address the request; **D10 now deletes the legacy branch for every kind**; D9 re-keyed to receiver-controlled material; D4 gated on D4b; D3 requires exactly one signature; D5's evidence corrected; RFC-0979 dependency, role transitions, out-of-scope roles, the pair re-certification condition and the plan overlap declared.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| v0.6    | 2026-12-10 | Round-4 FAIL. **D7 re-keyed from an `envelope_id` / `response_nonce` binding to a CSPRNG `request_id` bearer token**, because round 4 measured that the binding does not survive a relay hop, has no write site, has no verification site, and is keyless; D7a becomes the emit-side constraint that keeps the token undisclosed and D7b states hop invariance. **D8 states its own bound** — a cap, a global outbound reply budget and a `sender_id` requirement — instead of delegating to D9. **D9 re-scoped** to a pre-`admit` bound in `on_receive` on a global budget and `ReceiveContext.sender_id`, with D9a bounding the spend bucket map. D3 refuses any non-`Signature` entry; D1c gates D1 on D4, D5 and D6; D4b names the peer-entry re-derivation; D10's amendment to RFC-0870 declared; §System Architecture, §Data Structures, §Algorithms, §Lifecycle Requirements and the 5-Question Adversary Test added; the eight BLUEPRINT assumption categories added; prose version pins, status words and pre-production terminology violations removed; FW-0981-2 mis-reference corrected; FW-0981-5 records the responder-identity residual. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.1    | 2026-12-10 | Initial draft: discovery recipient form, closed kind set, authorization rule, key binding.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| v0.2    | 2026-12-10 | Adds the forward response origin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| v0.3    | 2026-12-10 | Round-1 FAIL. Kind set widened to eleven; binding replaced by derivation; origin field withdrawn; payload-id rules added; amendment targets corrected; overclaim withdrawn; BLUEPRINT sections added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| v0.4    | 2026-12-10 | Round-2 FAIL. Kind set narrowed to seven; D8 requires four kinds to be addressed; D7 withdrawn; D4a plumbing added; D10 legacy refusal; D9 normative bounds; §Impact restated; execution-class mapping and §Compatibility added.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| v0.5    | 2026-12-10 | Round-3 FAIL. **D8's addressed-send requirement withdrawn as unimplementable** and the four kinds restored to D2; **D7 reinstated as a normative requirement with D7a plumbing** so outcomes are bound to their request; **D8 redefined** to bound the reply rather than address the request; **D10 now deletes the legacy branch for every kind**; D9 re-keyed to receiver-controlled material; D4 gated on D4b; D3 requires exactly one signature; D5's evidence corrected; RFC-0979 dependency, role transitions, out-of-scope roles, the pair re-certification condition and the plan overlap declared.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| v0.6    | 2026-12-10 | Round-4 FAIL. **D7 re-keyed from an `envelope_id` / `response_nonce` binding to a CSPRNG `request_id` bearer token**, because round 4 measured that the binding does not survive a relay hop, has no write site, has no verification site, and is keyless; D7a becomes the emit-side constraint that keeps the token undisclosed and D7b states hop invariance. **D8 states its own bound** — a cap, a global outbound reply budget and a `sender_id` requirement — instead of delegating to D9. **D9 re-scoped** to a pre-`admit` bound in `on_receive` on a global budget and `ReceiveContext.sender_id`, with D9a bounding the spend bucket map. D3 refuses any non-`Signature` entry; D1c gates D1 on D4, D5 and D6; D4b names the peer-entry re-derivation; D10's amendment to RFC-0870 declared; §System Architecture, §Data Structures, §Algorithms, §Lifecycle Requirements and the 5-Question Adversary Test added; the eight BLUEPRINT assumption categories added; prose version pins, status words and pre-production terminology violations removed; FW-0981-2 mis-reference corrected; FW-0981-5 records the responder-identity residual.                                                                                                                                                                                                                                                           |
+| v0.7    | 2026-12-10 | Round-5 FAIL. **D9 and D9a no longer key on `ReceiveContext.sender_id`**, which round 5 measured as `envelope.source_peer` verified only against itself — both rules now rest on receiver-owned global state, and the audit row is corrected to "false". **D7c states the carrier precondition**: D7's secrecy argument needs an addressed send that confines delivery to one peer, and no non-test sender overrides `send_to_peer` today, so D7 MUST NOT be enabled until FW-0981-4 holds; D7's derivation MUST is scoped to the originating node so it stops contradicting D7b. **D8 is scoped to `QUOTA_CAPACITY_REQUEST`** so it no longer forbids the outcome broadcast D7 depends on, and its `sender_id` clause is withdrawn. **D1c now covers D4 through D10 and is a runtime predicate** on a `broadcast_admission_enabled` flag. The sender nonce MUST is scoped to the nine non-outcome kinds so it does not amend RFC-0872 Rule G5.2. The five invented assumption categories are replaced with BLUEPRINT's actual eight, and the 5-Question table is rewritten to BLUEPRINT's five questions including false-positive rate. A lifecycle state diagram, transition table, liveness and recovery are added. §Data Structures enumerates the new receiver-side state, §Key Files corrects the transport path and adds `ratelimit.rs` and `ValidationCache`, and the announce-replay claim is withdrawn. |

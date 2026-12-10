@@ -13,28 +13,41 @@ metadata:
 
 # Mission `the-trust-default-means-no-sender-is-ever-authenticated` v1.0
 
-> **Reconciled against the tree at `5c513b94a`.** The plan's "four unmet R3-2
-> conditions" counts a different list from this mission's six ACs: the plan's list
-> matches this mission's **"What must be true when this closes"** bullets, not its
-> `## Acceptance criteria`. Measured state of each acceptance criterion:
+> **Reconciled against the tree at `5c513b94a`, and re-measured 2026-12-09.**
+> The plan's "four unmet R3-2 conditions" counts a different list from this
+> mission's six ACs: the plan's list matches this mission's **"What must be true
+> when this closes"** bullets, not its `## Acceptance criteria`. Measured state of
+> each acceptance criterion:
 >
 > - **AC1 — met.** An unknown sender is refused, with
->   `handle_forward_request_without_a_valid_hmac_is_refused`
->   (`crates/quota-router-core/src/node/handler.rs:655-673`).
+>   `handle_forward_request_without_a_valid_hmac_is_refused`.
 > - **AC2 — deliberately not met, and the reason is recorded in code.**
 >   `PeerTrust` is parsed from operator configuration and the CLI, so renaming a
->   variant changes that surface; the inversion is documented at
->   `handler.rs:213-258` instead. This is a decision already taken, and it belongs
->   here rather than only in a code comment.
-> - **AC3 — met.** The `sender_id: None` branch requires a valid HMAC
->   (`handler.rs:252-256`), and the test above exercises exactly that path:
->   `make_ctx()` sets `sender_id: None` (`handler.rs:587-593`).
-> - **AC4 — open.** `check_consumer(&req.context.consumer_id)` remains
->   attacker-chosen.
-> - **AC5 — open.** The relay forward branch still has no concurrency cap.
-> - **AC6 — open, and the cheapest item here.** A mutation-checked gate against a
->   new `unwrap_or(PeerTrust::…)` default on an authentication decision is exactly
->   the rule that would have caught the original defect.
+>   variant changes that surface; the inversion is documented in
+>   `handle_forward_request` instead. This is a decision already taken, and it
+>   belongs here rather than only in a code comment. **It is a decision not to
+>   meet AC2, not a decision that AC2 is met** — `PeerTrust::Trusted` still names
+>   a level that performs no verification.
+> - **AC3 — met.** The `sender_id: None` branch requires a valid HMAC, and the
+>   test above exercises exactly that path: `make_ctx` sets `sender_id: None`.
+> - **AC4 — proven unsatisfiable at this site, not merely open.** See
+>   §AC4 is proven unsatisfiable at this site. Both keys the limiter could use
+>   are sender-chosen, so keying on either would move the bypass rather than
+>   remove it.
+> - **AC5 — landed.** The relay forward branch enforces the same
+>   `forwarding.max_concurrent_forwards` cap `route()` enforces. See
+>   §AC5 has landed.
+> - **AC6 — landed.** `no_defaulted_peer_trust_on_an_authentication_decision`
+>   fails if `unwrap_or`, `unwrap_or_else` or `or_insert_with` is given a
+>   `PeerTrust` anywhere under `quota-router-core/src`. See §AC6 has landed.
+>
+> **The citations above are symbols, not line numbers, and that is a
+> correction.** This banner used to cite `handler.rs:655-673` for the AC1 test
+> and `handler.rs:587-593` for `make_ctx`; by 2026-12-09 those ranges held
+> `make_node` and outbound envelope wrapping, because the file had moved under
+> them. A line citation in a document that outlives the file it cites is a
+> citation that will be wrong again, so the fix is the symbol rather than a
+> refreshed number.
 >
 > This mission's `## Status` line reads "Open" without recording that its
 > headline defect is gone, while the plan records it as fixed. The two documents
@@ -42,11 +55,21 @@ metadata:
 
 ## Status
 
-Open. Found by the round-3 self-pass and confirmed by the independent round-3
-closure lens, both recorded in
+Open, and **its headline defect is gone** — the `unwrap_or(PeerTrust::Trusted)`
+default no longer exists, and an unknown sender must now present a valid HMAC.
+The mission stays open because AC2 is a decision not to meet it and AC4 is
+proven unsatisfiable at this site, neither of which is closed work. Found by the
+round-3 self-pass and confirmed by the independent round-3 closure lens, both
+recorded in
 `docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`.
 
 ## The finding
+
+> **This section describes the tree as it was.** The default it names has been
+> removed; read the reconciliation banner at the top of this document for the
+> measured state of each criterion, and `handle_forward_request` for the
+> current resolution. The finding is kept because it is why the criteria are
+> what they are.
 
 In `crates/quota-router-core/src/node/handler.rs`, `handle_forward_request`
 resolves the sender's trust like this:
@@ -144,16 +167,25 @@ separately: each is caught and reported with its file and line.
 
 ### What remains open on this mission
 
-**AC4** — the rate limit is still keyed by the attacker-chosen
-`req.context.consumer_id` (`handler.rs:282`), so rotating `consumer_id`
-bypasses it. Keying it by an authenticated identity is a larger change than
-AC6 and touches what identity the forward path can actually attest.
+**Nothing is left that this mission can land.** Every acceptance criterion is
+accounted for, and the two that are not implemented are not open work:
 
-**AC5** — the relay forward branch still has no concurrency cap.
+**AC4 — proven unsatisfiable at this site.** The rate limit is still keyed by
+the attacker-chosen `req.context.consumer_id`, but keying it by an
+authenticated identity cannot land, because no authenticated identity exists on
+the forward path. See §AC4 is proven unsatisfiable at this site below.
 
-**AC1 and AC3** are met and are recorded in the mission's own reconciliation
-banner. **AC2** is a decision already taken, recorded in code at
-`handler.rs:213-258`. The mission's status is unchanged.
+**AC2 — a decision not to meet it.** `PeerTrust::Trusted` still names a level
+that performs no verification. The decision taken is to document the inversion
+rather than rename the variant, because `PeerTrust` is parsed from operator
+configuration and the CLI. A claimant must not read "a decision already taken"
+as AC2 being met: the criterion's text asks for the name to change, and the
+name did not change.
+
+**AC1 and AC3** are met, as the reconciliation banner records. **AC5** and
+**AC6** have landed; this section used to list both as open, which the sections
+below contradict. The mission's status is unchanged: it stays in
+`missions/open/` because archiving is human-initiated.
 
 ### AC5 has landed (2026-12-09)
 
@@ -204,8 +236,9 @@ measured rather than slept through.
 receives — a relay still forwards nothing back. It bounds how many relayed
 requests a node has outstanding, which is what the criterion asks.
 
-**AC4 remains open**: the rate limit is still keyed by the attacker-chosen
-`req.context.consumer_id`.
+**AC4 is not merely open — it is proven unsatisfiable at this site, in the
+section below.** This note used to read "AC4 remains open", which invited a
+claimant to attempt it. The proof names why the attempt cannot succeed.
 
 ### AC4 is proven unsatisfiable at this site, not merely open (2026-12-09)
 

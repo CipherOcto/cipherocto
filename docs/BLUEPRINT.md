@@ -33,6 +33,63 @@ We maintain four distinct layers that must never mix:
 
 ---
 
+## What Is the Source of Truth
+
+Two sources, and they answer different questions. Confusing them is the most
+expensive mistake available in review, because it looks like rigour.
+
+| Source          | Answers                    | Authoritative for                                            |
+| --------------- | -------------------------- | ------------------------------------------------------------ |
+| **Source code** | What the tree does **now** | Every claim about the present state                          |
+| **The RFC**     | What the tree **must** do  | Every requirement, including one that no code implements yet |
+
+**A requirement with no implementation is not an unsupported claim.** It is the
+RFC doing its job. The absence of code is the gap the RFC exists to close, never
+evidence against the requirement.
+
+The contracting rule therefore has an object, and the object is narrow:
+
+- **Contract** a claim that asserts the tree _does_ something it does not. A
+  descriptive sentence contradicted by source is deleted.
+- **Never contract** a requirement that specifies something the tree _should_ do
+  and does not. Deleting that inverts the purpose of an RFC.
+
+### When a requirement has no carrier
+
+A requirement whose enforcement point does not exist is not a reason to record it
+as an open question inside a Draft. **A Draft cannot spawn the work that closes
+its own gap.** The action is to write the RFC that specifies the missing surface,
+or the mission that builds it.
+
+**A named carrier is a claim about the tree.** Before deferring work to a mission
+or to another RFC, read that artifact's actual scope and confirm it carries the
+work. A deferral that reads like a plan is worse than no deferral, because it is
+invisible — the gap looks owned when it is not.
+
+### The failure that produced this section
+
+RFC-0979 specifies a derivation whose output no dispatcher can admit: no code
+path publishes a verification method, `DidDocument` carries no authorization
+field, and `check_key_binding` admits a signing key only when it is an unrevoked
+verification method of the identity's document.
+
+The gap was recorded as open questions inside the Draft, and Q5 named mission
+`0010-verification-relationships-and-key-rotation` as "the natural carrier".
+**That claim was never checked.** Mission 0010's scope is the document _shape_ —
+verification relationships, key epoch and successor linkage, raising the method
+bound, keeping the DID stable. It contains no producer, no proof-carrying
+registration request, no authorization field and no writer-to-identity binding
+check, and its own text says it was filed rather than attempted because the
+decision belongs in an RFC amendment nobody had written.
+
+The chain was therefore RFC-0979 → mission 0010 → an unwritten RFC amendment →
+nothing. Ten review rounds then corrected prose about a mechanism that had never
+been specified, while the derivation itself — byte-exact and independently
+recomputed in every round — stayed unusable, and RFC-0981's D4b and RFC-0982's
+promotion condition stayed blocked on RFC-0979 being accepted.
+
+---
+
 ## Governance Stack
 
 ```

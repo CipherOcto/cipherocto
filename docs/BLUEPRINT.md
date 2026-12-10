@@ -1028,29 +1028,89 @@ Agents may fail during implementation (API errors, tool failures, stuck processe
 
 ### Severity Classification
 
-| Severity     | Definition                                                             | Action                   |
-| ------------ | ---------------------------------------------------------------------- | ------------------------ |
-| **CRITICAL** | Consensus-breaking, security vulnerability, or spec violation          | MUST fix before Accept   |
-| **HIGH**     | Missing required sections, incorrect types, broken cross-references    | SHOULD fix before Accept |
-| **MEDIUM**   | Incomplete coverage, naming inconsistencies, missing optional sections | SHOULD fix               |
-| **LOW**      | Style, dead code, minor improvements                                   | NICE to fix              |
+Severity says how bad a finding is. **Class** says what it is about. They are
+two axes, and a round's verdict reads the class — a round that produced only
+housekeeping has not failed.
+
+| Class           | What it is about                                                                                                                                                                               | May it be CRITICAL or HIGH? |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| **Substantive** | The business the RFC targets: its derivation, wire and byte layout, test vectors, requirements, security property, admission surface, and what an implementer must build or must not build     | Yes                         |
+| **Drift**       | A substantive-class falsehood located **outside** the RFC — in a dependent RFC, a mission, or a source comment that restates it                                                                | No                          |
+| **Meta**        | Process and document-structure conformance: missing required sections, template conformance, review-round records, index presence, version pins, frontmatter, promotion                        | No                          |
+| **Sweep**       | Housekeeping: author and maintainer fields, handles, formatting, padding, whitespace, heading style, typos, spelling, wording, version-history phrasing, citation style, line-number citations | No                          |
+
+**The floor.** Sweep and Meta are never CRITICAL and never HIGH, and they are
+excluded from the counts a review summary prints, so a summary cannot inflate
+its own severity by reclassifying housekeeping or process conformance. A
+CRITICAL or HIGH row MUST name a concrete anchor — a path, a symbol, or an RFC
+section — and the severity MUST stand alone in its own table cell. An
+unanchored finding is not evidence, and a finding that cannot name what it is
+about cannot be the most severe thing in a review.
+
+The floor exists because anchoring alone did not stop meta being graded HIGH:
+round 1 of RFC-0979's review returned two HIGH findings about missing template
+sections, and both named paths and sections, so the anchor rule passed them.
+
+The floor applies to **review findings**, not to the `Impact` column of a
+threat table in an RFC's Adversary Analysis. A threat's impact is a statement
+about the system; a finding's severity is a statement about the document.
+
+| Severity     | Definition (substantive findings)                                                                                                                                      | Action                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| **CRITICAL** | Breaks the specification: consensus-breaking, a security vulnerability, a spec violation, or a wire shape two implementations would disagree on                        | MUST fix before Accept   |
+| **HIGH**     | Makes the specification wrong or unimplementable as written: an incorrect type, a claim source contradicts, a requirement stated as enforced with no enforcement point | SHOULD fix before Accept |
+| **MEDIUM**   | Incomplete substantive coverage, an unstated assumption, a naming inconsistency inside the specification                                                               | SHOULD fix               |
+| **LOW**      | Any Drift, Meta or Sweep finding that is recorded rather than fixed                                                                                                    | NICE to fix              |
+
+### The Round Verdict
+
+**FAIL if and only if there is at least one Substantive finding.** Drift, Meta
+and Sweep are reported with counts and do not affect the verdict.
+
+**The loop stops when a round returns PASS. That is the whole stop condition.**
+
+**Drift is flagged, not edited.** A Drift finding becomes a mission or a note
+naming what must be fixed and where. The round that found it does not edit the
+dependent document: the verdict is evidence about the RFC under review, and a
+dependent document misstating it is evidence about that document.
+
+An earlier rule failed a round on any MEDIUM row stating a false claim. That
+was wrong in a specific way worth recording — a stale version pin is a false
+claim, it is Meta, and it must not fail a round. Severity alone cannot carry a
+verdict, because severity does not know what a finding is about.
+
+### What the rounds actually taught
+
+- **The dominant defect is an incomplete sweep.** Across five rounds of one RFC, every response corrected the RFC and left derived text stating the superseded claim. Sweeping is not a footnote to a fix; it is most of the fix.
+- **Reading an enforcement mechanism without checking its callers is false assurance.** A mechanism with no caller outside `#[cfg(test)]` is not an enforcement point, and a review that reads only the mechanism will grade the requirement as met.
+- **A lens finding that contradicts your own measurement must be checked, not accepted — and so must your own refutation.** One refutation was wrong and a later round overturned it.
+- **Withdrawing a rule is a legitimate fix.** Where a claim is not supported by source, delete it; where a fix would require new normative surface, record it as open rather than inventing it.
+- **A gate that cannot fail is not a gate, and an unmeasured metric is `null`, never `0`.** The same discipline applies to a review verdict.
+
+### Claim Gates
+
+A review round re-derives facts by hand. A claim gate re-derives them on every
+run. Where an RFC asserts measured facts about source, a gate script owns them.
+`scripts/lint-rfc-0979-claims.py` and `scripts/lint-rfc-0981-0982-claims.py`
+are the worked examples.
+
+- Every claim is recomputed from source. If source moved, the claim is stale and the gate fails.
+- A claim whose source cannot be read is **reported, never passed** — a guard that cannot read a path is not a guard.
+- Every extractor asserts a **floor**. A discovery rule that under-matches is the recorded failure mode, so a count below the floor is a broken extractor, not a clean tree.
+- A **zero needs a named-file reach test** proving the extractor can find something, or the zero asserts nothing.
+- Where a single extractor was measured evadable, use two independent ones and require them to agree.
+- Test vectors are recomputed with an implementation independent of the tree's, so a determinism test cannot pass while disagreeing with the spec.
+- Exit codes: `0` clean, `1` stale, `2` unverifiable.
 
 ### Multi-Round Review Loop
 
-```
-Round 1: Initial adversarial review
-   │
-   ├─ Findings → Fix all CRITICAL + HIGH
-   │
-   ▼
-Round 2: Post-fix verification
-   │
-   ├─ Verify Round 1 fixes applied correctly
-   ├─ Scan for NEW issues introduced by fixes
-   │
-   ├─ 0 CRITICAL/HIGH → Summary, done
-   │
-   └─ Issues remain → Fix → Round 3
+```mermaid
+flowchart TD
+    R1[Round N: adversarial review] --> C{Any Substantive finding?}
+    C -->|Yes| F[Fix every Substantive finding in the RFC]
+    C -->|No| P[PASS — the loop stops]
+    F --> D[Flag each Drift finding as a mission or note]
+    D --> R1
 ```
 
 ### Review Artifact Management

@@ -53,6 +53,34 @@ SEVERITY FLOOR
     A review round on this RFC produced zero findings rows today. That is
     reported as "the floor verified nothing", never as a pass.
 
+ROUND VERDICT
+    The severity floor grades a row. The verdict decides whether a review
+    round failed, and it is a separate axis because a round that only
+    produced housekeeping is not a round that failed.
+
+    Every finding carries exactly one class:
+
+      SUBSTANTIVE  the business this RFC targets — the derivation, its byte
+                   layout, the test vectors, R1-R6, the security property,
+                   the admission surface, what an implementer must build or
+                   must not build. A false statement in this RFC about any
+                   of these is substantive.
+      DRIFT        a substantive-class falsehood located OUTSIDE this RFC,
+                   in a dependent RFC, mission or source comment that
+                   restates it.
+      META         process and document-structure conformance.
+      SWEEP        housekeeping.
+
+    FAIL if and only if there is at least one SUBSTANTIVE finding. Drift,
+    meta and sweep are reported with counts and do not affect the verdict.
+    This is the recorded correction to an earlier rule that failed a round
+    on any MEDIUM row stating a false claim: a stale version pin is a false
+    claim, and it is meta, and it must not fail a round.
+
+    The loop's stop condition is one thing: a round returns PASS.
+    Drift is fixed by flagging a mission or a note, never by editing the
+    dependent document in the round that found it.
+
 SCAN SCOPE
     Rust sources are scanned across every top-level crate directory, not
     only `crates/`. `quota-router-e2e-tests` is a top-level crate, and a

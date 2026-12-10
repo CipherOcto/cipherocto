@@ -47,6 +47,16 @@ Missions that must be completed before this one:
 - [ ] `crates/octo-ident/src/operational_key.rs`, `crates/octo-protocol/src/error.rs` and `crates/octo-protocol/src/dispatch.rs` (two sites) state the root key's second permitted use as signing rotation **and revocation** linkage, matching RFC-0979's R2 and §Motivation.
 - [ ] No site is left reading "signs rotation linkage" alone.
 
+### 4. The cfg(test) characterization is corrected
+
+- [ ] `missions/open/0979-operational-key-derivation.md` no longer says `with_key_registry` has "no caller outside `#[cfg(test)]`".
+- [ ] It states what is true: the two callers are this RFC's end-to-end test, which is an integration-test target carrying no `#[cfg(test)]`, and the dispatcher's own test module, which is under `#[cfg(test)]`.
+
+### 5. The vectors pin seeds, not keys
+
+- [ ] `missions/open/0979-operational-key-derivation.md` Scope item 2 no longer demands vectors pinning the derived **key** for a fixed root key, epoch and purpose.
+- [ ] It demands the derived **seed**, matching RFC-0979's R5 and §Test Vectors, so an implementer following the mission does not write key vectors and diverge from the RFC.
+
 ### Type Coverage
 
 This mission corrects derived prose. It defines no RFC type and defers none.

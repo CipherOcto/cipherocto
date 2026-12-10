@@ -128,6 +128,72 @@ cross-crate review, which is precisely the coupling §Open/Closed forbids. Old
 code fails closed on an unknown discriminator, which is the safe default — a
 refusal, not a wrong answer.
 
+## Toolbox, not a single design
+
+When a decision can go two or more ways and **each way is a good compromise
+serving a real set of use cases**, do not pick one. A single pick makes the
+library opinionated and rigid, and it marks the project unsuitable for every use
+case the pick does not serve. The goal is that third-party customization is
+always possible and that almost no use case is one the project cannot handle.
+
+This is §Extension over enumeration applied to **decisions** rather than to
+types: **separate the stable name from the volatile behaviour.**
+
+| Part          | What it is                                                 | Stability                                                                |
+| ------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| The id        | a wire discriminant naming _which_ thing is in use         | frozen; adding one is an allocation in a namespace, never a central edit |
+| The behaviour | what that id _does_ — the rule, the source, the derivation | volatile; churns; third parties extend it                                |
+
+Every such seam in this tree follows one shape:
+
+```text
+Id  (open newtype, canonical constants + extension namespace)   ← stable, frozen
+  +
+Registry<Id, Arc<dyn Behaviour>>                                ← volatile, extensible
+  +
+A few built-in behaviours registered at construction            ← "options to start"
+  +
+Honest capability declarations the registry enforces            ← a gate that can fail
+```
+
+Worked examples already in the tree: `octo-scope::ScopeKind`,
+`octo-ident::AlgorithmRegistry`, `octo-coordinator-types::ElectionPolicy`, and
+the `octo-policy` per-kind traits.
+
+**`#[non_exhaustive]` is not a substitute.** It forces a wildcard arm at match
+sites, but nobody outside the crate can register a behaviour. A closed enum
+conflates the name and the behaviour: the only way to add a behaviour is to edit
+the enum.
+
+**A default is not a pick.** Shipping built-in behaviours and a default is how a
+seam starts; it is not a decision that the others are wrong. A pick is a closed
+enum with one arm.
+
+### The constraint that separates parametrizing from configuring
+
+When a behaviour governs **agreed state** — a replicated write, an admission
+decision two readers must agree on — the _selection_ of the behaviour is itself
+state. Two readers that select differently hold different state, and RFC-0978
+classes an unrecoverable divergence as HIGH.
+
+So a seam over an agreed decision needs **one fixed root above it** — a chain, a
+scope, a governance binding — and parametrizes below that root. **Do not
+parametrize the root.** The registry, the id namespace and the capability
+declarations are fixed; what a policy _does_ is not.
+
+The corollary is sharp and easy to get wrong: **a behaviour that can refuse an
+agreed write must be evaluable from agreed state alone.** Either it is in the
+RFC-allocated canonical set that every reader knows, or its body travels in the
+agreed state. A behaviour that only reports cannot cause divergence, so it may
+be a local registry extension. Failing closed on an unknown discriminator is the
+right default for a type; for an admission decision it is a divergence.
+
+### Two counter-examples in the tree
+
+`octo-network::mon::membership::AdmissionPolicy` and
+`octo-network::orr::cover_traffic::CoverPolicy` are central enums where a seam
+belongs. Recorded here, not fixed here — they are other surfaces' work.
+
 ## Substrate truth
 
 Multi-concern modules are split early (§No god-objects). The substrate owns the

@@ -4,7 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Architectural Principles (Apply from Project Start)
 
-Generic SE principles that guide any new RFC, mission, or crate. Full reference: `~/.claude/projects/.../memory/`docs/architecture/design-principles.md`.md`.
+Generic SE principles that guide any new RFC, mission, or crate. Full reference:
+[`docs/architecture/design-principles.md`](docs/architecture/design-principles.md)
+— read it before designing a new type, trait, crate or RFC. It carries
+§Extension over enumeration, §Toolbox not a single design, the layer table and
+the reference conventions, and it is the document the RFCs cite by section name.
 
 ### Rust crate-level stability (match crate stability to design depth)
 

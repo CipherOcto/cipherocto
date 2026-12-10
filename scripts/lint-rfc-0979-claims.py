@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Guard RFC-0979's measured claims, and its review severity register.
+
+Two registers, both mechanical.
+
+MEASURED CLAIMS
+    Numbers and structural facts RFC-0979 asserts about source. Each is
+    recomputed from source on every run. If source moved, the claim is stale
+    and the gate fails, forcing the prose to be re-checked.
+
+    A claim whose source cannot be read is REPORTED, never passed. A guard
+    that cannot read a path is not a guard. Every extractor also asserts a
+    floor: a discovery rule that under-matches is the recorded failure mode
+    of the m15 guard, so a count below the floor is treated as a broken
+    extractor rather than a pass.
+
+    The derivation's test vectors are recomputed here with the `blake3`
+    Python package, which is independent of the tree's Rust implementation.
+    That is the point of the vectors: a derivation whose only evidence is a
+    determinism test passes while disagreeing with the spec.
+
+SEVERITY FLOOR
+    Sweep work is never HIGH and never CRITICAL, and it is never counted at
+    all. Sweep is housekeeping and self-correction: an author or maintainer
+    field, formatting, a typo, wording, a version-history row, a citation
+    style. None of it changes what a reader must build.
+
+    Two rules enforce that, and both are mechanical:
+
+      1. A row graded CRITICAL or HIGH that matches a sweep signature
+         fails the gate.
+      2. A row graded CRITICAL or HIGH that names no source symbol and no
+         RFC section fails the gate. An unanchored finding is not evidence,
+         and a finding that cannot name what it is about cannot be the
+         most severe thing in a review.
+
+    Sweep rows are excluded from the CRITICAL and HIGH counts the gate
+    prints, so a review summary cannot inflate its own severity by
+    reclassifying housekeeping.
+
+    A review round on this RFC produced zero findings rows today. That is
+    reported as "the floor verified nothing", never as a pass.
+
+SCAN SCOPE
+    Rust sources are scanned across every top-level crate directory, not
+    only `crates/`. `quota-router-e2e-tests` is a top-level crate, and a
+    `crates/`-only scan is the defect the RFC-0981/0982 gate already
+    recorded and fixed.
+
+Exit codes:
+    0  clean
+    1  a stale claim, an unmet requirement, or a severity-floor violation
+    2  a source could not be read, so the run verified nothing
+
+Usage:
+    lint-rfc-0979-claims.py
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+RFC = ROOT / "rfcs/draft/networking/0979-operational-key-derivation.md"
+PRIMITIVE = ROOT / "crates/cipherocto-hkdf-blake3/src/lib.rs"
+PRIMITIVE_MANIFEST = ROOT / "crates/cipherocto-hkdf-blake3/Cargo.toml"
+DERIVATION = ROOT / "crates/octo-ident/src/operational_key.rs"
+DERIVATION_MANIFEST = ROOT / "crates/octo-ident/Cargo.toml"
+SYNC_MANIFEST = ROOT / "octo-sync/Cargo.toml"
+RFC_0853 = ROOT / "rfcs/accepted/networking/0853-overlay-cryptography.md"
+REVIEWS = ROOT / "docs/reviews"
+
+SKIP_DIRS = {".git", "target", "node_modules", ".claude", "docs", "rfcs", "missions"}
+
+# The label RFC-0979 allocates, and the purposes R4 allocates.
+LABEL = b"ocrypt:identity:v1:operational"
+PURPOSES = {"EnvelopeSign": "envelope-sign", "KeyAgreement": "key-agreement"}
+ROOT_KEY = bytes([0x42] * 32)
+
+# TV-0979-1..3, as the RFC's Test Vectors table publishes them.
+VECTORS = [
+    ("TV-0979-1", 1, "envelope-sign", "047dc4809cae09cab25817fa829be9e67ae51703bdf082e1c68384fdbabacd45"),
+    ("TV-0979-2", 2, "envelope-sign", "27bf8768de98c0d44092491cec3470b2a1261ff24d91f380d059bf9baf9dd31f"),
+    ("TV-0979-3", 1, "key-agreement", "b25a5023bc7fd4ac8fa221eb6548624542c066e0131d1bdbd43fe42c4d293bd7"),
+]
+
+# What counts as sweep. Each entry is a signature, not a judgement: the gate
+# must be able to fail without an agent deciding whether something is
+# housekeeping.
+SWEEP_SIGNATURES = [
+    (r"\bauthor\b", "author field"),
+    (r"\bmaintainer\b", "maintainer field"),
+    (r"@[a-z][a-z0-9_-]*\b", "a handle"),
+    (r"\bprettier\b", "formatting"),
+    (r"\bformat(?:ting|ted)?\b", "formatting"),
+    (r"\bpadding\b", "table padding"),
+    (r"\bwhitespace\b", "whitespace"),
+    (r"\bheading (?:level|hierarchy)\b", "heading style"),
+    (r"\btypo\b", "typo"),
+    (r"\bspell(?:ing)?\b", "spelling"),
+    (r"\bwording\b", "wording"),
+    (r"\bprose\b", "prose"),
+    (r"\bversion[- ]history row\b", "version-history row"),
+    (r"\bchangelog\b", "changelog wording"),
+    (r"\bcitation style\b", "citation style"),
+    (r"\bline[- ]number\b", "line-number citation"),
+    (r"\bfile:line\b", "line-number citation"),
+    (r"\bhousekeeping\b", "self-described housekeeping"),
+]
+
+# What anchors a finding. A CRITICAL or HIGH row must name at least one.
+ANCHOR = re.compile(
+    r"(?:crates/[a-z0-9_-]+/|octo-[a-z0-9-]+/"
+    r"|\b(?:fn|struct|const|enum|impl|mod|trait)\s+[A-Za-z_][A-Za-z0-9_]*"
+    r"|[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*"
+    r"|§|RFC-\d{4})"
+)
+
+SEVERITY = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b")
+
+
+class Unverifiable(Exception):
+    """A source could not be read, so nothing about it was verified."""
+
+
+def read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Unverifiable(f"{path.relative_to(ROOT)}: {exc}") from exc
+
+
+def rel(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
+def rust_files() -> list[Path]:
+    """Every .rs under a top-level crate directory, not only `crates/`."""
+    found: list[Path] = []
+    for entry in sorted(ROOT.iterdir()):
+        if not entry.is_dir() or entry.name in SKIP_DIRS:
+            continue
+        if entry.name == "crates":
+            for sub in sorted(entry.iterdir()):
+                if sub.is_dir():
+                    found.extend(sub.rglob("*.rs"))
+        elif (entry / "Cargo.toml").exists():
+            found.extend(entry.rglob("*.rs"))
+    return [p for p in found if "target" not in p.parts]
+
+
+def strip_cfg_test(text: str) -> str:
+    """Remove `#[cfg(test)]` items by balanced-brace matching.
+
+    A test module is conventionally the last item in a file, so a naive
+    "cut from the marker to end of file" would also work today. It would
+    stop working the first time a test item is not last, and it would
+    silently under-count implementations. Brace matching does not care
+    where the item sits. The floor assertions below catch the case where
+    a brace inside a string breaks the match.
+    """
+    out = text
+    while True:
+        marker = re.search(r"#\[cfg\(test\)\]", out)
+        if marker is None:
+            return out
+        open_brace = out.find("{", marker.end())
+        if open_brace < 0:
+            return out[: marker.start()]
+        depth = 0
+        index = open_brace
+        while index < len(out):
+            if out[index] == "{":
+                depth += 1
+            elif out[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        out = out[: marker.start()] + out[index + 1 :]
+
+
+def hkdf_blake3(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
+    """RFC-0853 §1.1 extract-and-expand, via the independent `blake3` package."""
+    import blake3
+
+    salt_key = bytearray(32)
+    keep = min(len(salt), 32)
+    salt_key[:keep] = salt[:keep]
+    prk = blake3.blake3(ikm, key=bytes(salt_key)).digest()
+    out = b""
+    counter = 1
+    while len(out) < length:
+        out += blake3.blake3(info + bytes([counter]), key=prk).digest(length=32)
+        counter = (counter + 1) & 0xFF
+    return out[:length]
+
+
+def info_string(epoch: int, purpose: str) -> bytes:
+    raw = purpose.encode("ascii")
+    return LABEL + epoch.to_bytes(8, "big") + bytes([len(raw)]) + raw
+
+
+class Report:
+    def __init__(self) -> None:
+        self.failures: list[str] = []
+        self.unverifiable: list[str] = []
+        self.checks = 0
+
+    def ok(self, name: str, detail: str) -> None:
+        self.checks += 1
+        print(f"  ok    {name}: {detail}")
+
+    def fail(self, name: str, detail: str) -> None:
+        self.checks += 1
+        self.failures.append(f"{name}: {detail}")
+        print(f"  STALE {name}: {detail}")
+
+    def cannot(self, name: str, detail: str) -> None:
+        self.unverifiable.append(f"{name}: {detail}")
+        print(f"  BLIND {name}: {detail}")
+
+
+# --------------------------------------------------------------------------
+# Measured claims
+# --------------------------------------------------------------------------
+
+
+def claim_label(report: Report) -> None:
+    """The label is 30 bytes, so the 32-byte salt rule cannot truncate it."""
+    source = read(DERIVATION)
+    rfc = read(RFC)
+    match = re.search(r'pub const OPERATIONAL_LABEL: &\[u8\] = b"([^"]*)"', source)
+    if match is None:
+        report.cannot("label-is-30-bytes", "OPERATIONAL_LABEL not found in the derivation")
+        return
+    label = match.group(1).encode("ascii")
+    if label != LABEL:
+        report.fail("label-is-30-bytes", f"source label is {label!r}, RFC allocates {LABEL!r}")
+        return
+    if len(label) != 30:
+        report.fail("label-is-30-bytes", f"label is {len(label)} bytes, RFC says 30")
+        return
+    if LABEL.decode() not in rfc:
+        report.fail("label-is-30-bytes", "the RFC does not name the label source carries")
+        return
+    report.ok("label-is-30-bytes", f"{len(label)} bytes, not truncated by the salt rule")
+
+
+def claim_purposes(report: Report) -> None:
+    """R4's allocated set matches the enum, and both purposes are 13 bytes."""
+    source = read(DERIVATION)
+    rfc = read(RFC)
+    arms = dict(re.findall(r'Self::(\w+) => b"([^"]*)"', source))
+    if not arms:
+        report.cannot("purpose-set-matches", "no OperationalPurpose::as_bytes arms found")
+        return
+    if arms != PURPOSES:
+        report.fail("purpose-set-matches", f"source allocates {arms}, RFC allocates {PURPOSES}")
+        return
+    for name, purpose in PURPOSES.items():
+        if len(purpose) != 13:
+            report.fail("purpose-set-matches", f"{name} is {len(purpose)} bytes, RFC says 13")
+            return
+        if f"`{purpose}`" not in rfc:
+            report.fail("purpose-set-matches", f"RFC's R4 table does not name {purpose}")
+            return
+    report.ok("purpose-set-matches", "two allocated purposes, 13 ASCII bytes each")
+
+
+def claim_info_length(report: Report) -> None:
+    """The info string is 30 + 8 + 1 + 13 = 52 bytes for both purposes."""
+    for purpose in PURPOSES.values():
+        length = len(info_string(1, purpose))
+        if length != 52:
+            report.fail("info-string-is-52-bytes", f"{purpose} yields {length} bytes, RFC says 52")
+            return
+    if "52" not in read(RFC):
+        report.fail("info-string-is-52-bytes", "RFC no longer states the 52-byte total")
+        return
+    report.ok("info-string-is-52-bytes", "30 label + 8 epoch + 1 length + 13 purpose")
+
+
+def claim_length_prefix(report: Report) -> None:
+    """The prefix is one byte, and a wider one is not substituted."""
+    source = read(DERIVATION)
+    if "u8::try_from(purpose.len())" not in source:
+        report.fail("length-prefix-is-one-byte", "the one-byte prefix is not in the derivation")
+        return
+    if re.search(r"purpose\.len\(\)\.to_be_bytes\(\)", source):
+        report.fail("length-prefix-is-one-byte", "a wider prefix replaced the u8 prefix")
+        return
+    report.ok("length-prefix-is-one-byte", "u8 prefix, no wider substitution")
+
+
+def claim_vectors(report: Report) -> None:
+    """TV-0979-1..3, recomputed independently and compared to both consumers."""
+    rfc = read(RFC)
+    source = read(DERIVATION)
+    try:
+        import blake3  # noqa: F401
+    except ImportError:
+        report.cannot("test-vectors", "the `blake3` package is absent, so nothing was recomputed")
+        return
+    for name, epoch, purpose, expected in VECTORS:
+        derived = hkdf_blake3(LABEL, ROOT_KEY, info_string(epoch, purpose), 32).hex()
+        if derived != expected:
+            report.fail("test-vectors", f"{name} recomputes to {derived}, RFC publishes {expected}")
+            return
+        if expected not in rfc:
+            report.fail("test-vectors", f"{name} is no longer in the RFC's vector table")
+            return
+        if expected not in source:
+            report.fail("test-vectors", f"{name} is no longer pinned by the derivation's tests")
+            return
+    report.ok("test-vectors", "three vectors recompute independently and match RFC and source")
+
+
+def claim_primitive_count(report: Report) -> None:
+    """R5: the RFC-0853 §1.1 primitive has exactly one implementation."""
+    hits: list[tuple[str, int]] = []
+    for path in rust_files():
+        text = strip_cfg_test(read(path))
+        count = len(re.findall(r"new_keyed\(&salt_key\)", text))
+        if count:
+            hits.append((rel(path), count))
+    total = sum(count for _, count in hits)
+    if total < 1:
+        report.cannot(
+            "primitive-has-one-implementation",
+            "no extract step found anywhere; the extractor is broken, not the tree clean",
+        )
+        return
+    if total > 1:
+        where = ", ".join(f"{path} x{count}" for path, count in hits)
+        report.fail(
+            "primitive-has-one-implementation",
+            f"R5 is unmet: {total} copies of the extract step ({where})",
+        )
+        return
+    report.ok("primitive-has-one-implementation", f"one extract step, in {hits[0][0]}")
+
+
+def claim_derivation_count(report: Report) -> None:
+    """R5: the derivation has exactly one implementation, in the substrate."""
+    hits: list[str] = []
+    for path in rust_files():
+        text = strip_cfg_test(read(path))
+        if re.search(r"\bfn\s+derive_operational_key\b", text):
+            hits.append(rel(path))
+    if not hits:
+        report.cannot(
+            "derivation-has-one-implementation",
+            "no derive_operational_key found; the extractor is broken",
+        )
+        return
+    if len(hits) > 1:
+        report.fail(
+            "derivation-has-one-implementation",
+            f"R5 is unmet: {len(hits)} implementations ({', '.join(hits)})",
+        )
+        return
+    report.ok("derivation-has-one-implementation", f"one implementation, in {hits[0]}")
+
+
+def claim_primitive_is_layer_a(report: Report) -> None:
+    """The primitive's home depends on nothing in the tree."""
+    manifest = read(PRIMITIVE_MANIFEST)
+    body = manifest.split("[dependencies]", 1)[-1] if "[dependencies]" in manifest else ""
+    if not body:
+        report.cannot("primitive-is-layer-a", "no [dependencies] section in the manifest")
+        return
+    path_deps = re.findall(r'path\s*=\s*"([^"]+)"', body)
+    if path_deps:
+        report.fail("primitive-is-layer-a", f"the primitive depends on tree crates: {path_deps}")
+        return
+    if "blake3" not in body:
+        report.cannot("primitive-is-layer-a", "the manifest names no blake3 dependency")
+        return
+    report.ok("primitive-is-layer-a", "no path dependencies; the arrow points inward only")
+
+
+def claim_reachability(report: Report) -> None:
+    """Both crates that need the primitive can reach it."""
+    missing = []
+    for manifest_path in (DERIVATION_MANIFEST, SYNC_MANIFEST):
+        manifest = read(manifest_path)
+        if "cipherocto-hkdf-blake3" not in manifest:
+            missing.append(rel(manifest_path))
+    if missing:
+        report.fail("substrate-reaches-primitive", f"no dependency in {', '.join(missing)}")
+        return
+    report.ok("substrate-reaches-primitive", "octo-ident and octo-sync both depend on it")
+
+
+def claim_rfc_0853(report: Report) -> None:
+    """RFC-0853 §1.1 is extract-and-expand, and forbids the RFC 5869 form."""
+    text = read(RFC_0853)
+    if "NOT RFC 5869's HKDF" not in text:
+        report.fail("rfc-0853-forbids-rfc-5869", "the forbidding statement is gone from RFC-0853")
+        return
+    if "extract-and-expand" not in text:
+        report.fail("rfc-0853-forbids-rfc-5869", "RFC-0853 no longer names extract-and-expand")
+        return
+    report.ok("rfc-0853-forbids-rfc-5869", "extract-and-expand, substitution forbidden")
+
+
+# --------------------------------------------------------------------------
+# Severity floor
+# --------------------------------------------------------------------------
+
+
+def finding_sources() -> list[Path]:
+    """The RFC, plus any review document that names it."""
+    sources = [RFC]
+    if REVIEWS.is_dir():
+        for path in sorted(REVIEWS.rglob("*.md")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "0979" in text:
+                sources.append(path)
+    return sources
+
+
+def classify(row: str) -> tuple[str | None, list[str], bool]:
+    """Return (severity, sweep reasons, anchored) for one findings row."""
+    match = SEVERITY.search(row)
+    if match is None:
+        return None, [], False
+    severity = match.group(1)
+    reasons = [label for pattern, label in SWEEP_SIGNATURES if re.search(pattern, row, re.I)]
+    return severity, reasons, bool(ANCHOR.search(row))
+
+
+def severity_floor(report: Report) -> None:
+    rows = 0
+    counted = {"CRITICAL": 0, "HIGH": 0}
+    sweep_excluded = 0
+    for path in finding_sources():
+        try:
+            text = read(path)
+        except Unverifiable as exc:
+            report.cannot("severity-floor", str(exc))
+            return
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("|"):
+                continue
+            severity, reasons, anchored = classify(stripped)
+            if severity is None:
+                continue
+            rows += 1
+            if severity not in ("CRITICAL", "HIGH"):
+                continue
+            if reasons:
+                sweep_excluded += 1
+                report.fail(
+                    "severity-floor",
+                    f"{rel(path)}: a {severity} row is sweep "
+                    f"({', '.join(sorted(set(reasons)))}): {stripped[:90]}",
+                )
+                continue
+            if not anchored:
+                report.fail(
+                    "severity-floor",
+                    f"{rel(path)}: a {severity} row names no symbol and no section: "
+                    f"{stripped[:90]}",
+                )
+                continue
+            counted[severity] += 1
+
+    if rows == 0:
+        print("  NOTE  severity-floor: no findings rows exist, so the floor verified nothing")
+        return
+    report.checks += 1
+    print(
+        f"  ok    severity-floor: {rows} graded rows, "
+        f"{counted['CRITICAL']} CRITICAL and {counted['HIGH']} HIGH counted, "
+        f"{sweep_excluded} sweep rows excluded from the counts"
+    )
+
+
+def main() -> int:
+    report = Report()
+    print(f"RFC-0979 claim gate ({rel(RFC)})")
+    print("\nmeasured claims")
+    for claim in (
+        claim_label,
+        claim_purposes,
+        claim_info_length,
+        claim_length_prefix,
+        claim_vectors,
+        claim_primitive_count,
+        claim_derivation_count,
+        claim_primitive_is_layer_a,
+        claim_reachability,
+        claim_rfc_0853,
+    ):
+        try:
+            claim(report)
+        except Unverifiable as exc:
+            report.cannot(claim.__name__, str(exc))
+
+    print("\nseverity floor")
+    severity_floor(report)
+
+    print()
+    if report.unverifiable:
+        for item in report.unverifiable:
+            print(f"UNVERIFIABLE: {item}")
+        return 2
+    if report.failures:
+        for item in report.failures:
+            print(f"FAIL: {item}")
+        return 1
+    print(f"clean ({report.checks} checks)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

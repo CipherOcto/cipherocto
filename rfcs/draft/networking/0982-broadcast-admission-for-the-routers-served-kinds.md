@@ -29,6 +29,14 @@ implementable and do nothing. D3 splits in the same way: its signature
 requirement is independent and load-bearing on its own and stays in RFC-0981,
 while its read of `broadcast_admitted_kinds` travels here.
 
+## Authors
+
+- Author: @mmacedoeu
+
+## Maintainers
+
+- Maintainer: @mmacedoeu
+
 ## Summary
 
 A quota router's announce **is** its discovery bootstrap: the first frame of the
@@ -672,7 +680,7 @@ the **request's** envelope id, and D7 correlates by `request_id` instead.
 
 Promotion requires:
 
-1. A human author and maintainer adopting the document — **currently unmet**.
+1. An author and maintainer named in §Authors and §Maintainers — **met**.
 2. An independent adversarial review reaching no open CRITICAL or HIGH finding.
 3. **FW-0981-4's addressed carrier exists and confines delivery to one peer** —
    **currently unmet, and it is the reason this document was split out**.

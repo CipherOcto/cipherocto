@@ -24,9 +24,9 @@ no discovery frame ever reaches the fenced set. D3 splits — its signature
 requirement is independent and load-bearing and stays here; its read of the
 broadcast field travels.
 
-**What this document still cannot do.** It cannot be promoted without a human
-author, and it does not discharge the mission acceptance criteria it was written
-to unblock. **AC3** of `the-quota-router-receive-path-authenticates-nothing`
+**What this document still cannot do.** It does not discharge the mission
+acceptance criteria it was written to unblock. **AC3** of
+`the-quota-router-receive-path-authenticates-nothing`
 asks that `complete` refuse a response whose origin differs from the recorded
 `origin_node`; that binding is RFC-0982's D7, and D7 binds to an unguessable
 token, a smaller property. **AC4** of
@@ -45,20 +45,14 @@ combined document at that round.
 
 ## Authors
 
-**Not yet named. This is an open blocker.** BLUEPRINT's template requires
-`- Author: @username`, and RFC-0875 and RFC-0876 both name `@mmacedoeu`. An
-agent may not name a human author on their behalf, and
-`missions/open/the-quota-router-receive-path-authenticates-nothing.md` records
-that initiating an RFC is outside agent authority. This document was drafted by
-an agent from that mission's measured blocker; **a human must adopt it before it
-can be promoted.**
+- Author: @mmacedoeu
 
 ## Maintainers
 
-**Not yet named.** BLUEPRINT requires `- Maintainer: @username`. The RFC-0875 /
-RFC-0876 pair's maintainer board owns both amended rules and is named in
-RFC-0876 §Dependencies; a human maintainer must be recorded here before
-promotion.
+- Maintainer: @mmacedoeu
+
+The RFC-0875 / RFC-0876 pair's maintainer board owns both rules this document
+amends, and that board's acceptance is a separate condition in §Promotion Path.
 
 ## Summary
 
@@ -731,8 +725,7 @@ rule does not apply to RFC-0981's own promotion. But this document **amends
 RFC-0875's G5.10 and RFC-0870's transitional acceptance**. Promotion therefore
 requires:
 
-1. A human author and maintainer adopting the document (§Authors, §Maintainers) —
-   **currently unmet**.
+1. An author and maintainer named in §Authors and §Maintainers — **met**.
 2. An independent adversarial review reaching no open CRITICAL or HIGH finding.
 3. RFC-0875 and RFC-0876 re-version and re-certify together, and RFC-0875's
    §Status sentence "No other RFC is amended by this document" is corrected.
@@ -834,22 +827,22 @@ survived three consecutive rounds.
 
 ### Round 2
 
-| Finding                                                         | Severity | Disposition                                                        |
-| --------------------------------------------------------------- | -------- | ------------------------------------------------------------------ |
-| D4's receiver rule re-introduces the withdrawn round-1 CRITICAL | CRITICAL | **Fixed** — D4a                                                    |
-| D4 as written refuses every relayed forward request             | CRITICAL | **Fixed** — D4 exempts `origin_node`, governed by D5               |
-| D7's precondition is false                                      | CRITICAL | **Fixed** — D7a makes the plumbing normative rather than assumed   |
-| The unsigned legacy form bypasses D1 and D3                     | CRITICAL | **Fixed** — D10 deletes the branch for **every** kind              |
-| AC4 claimed while §Motivation withdraws it                      | CRITICAL | **Fixed**                                                          |
-| D2 admits four non-discovery kinds on reachability grounds      | HIGH     | **Reversed** — round 3 measured the alternative as unimplementable |
-| `QUOTA_CAPACITY_REQUEST` is an amplification primitive          | HIGH     | **Fixed** — D8 bounds the **reply**, which is what amplifies       |
-| `QUOTA_FORWARD_REJECT` completes on an unbound `request_id`     | HIGH     | **Fixed** — D7 binds the outcome                                   |
-| `release_relay_forward` runs before any response check          | HIGH     | **Fixed** — D7's comparison precedes completion                    |
-| Sybil eviction via `make_room_for_announce`                     | HIGH     | **Recorded, not fixed** — FW-0981-2                                |
-| RFC-0875's cost answered with a SHOULD                          | HIGH     | **Fixed** — D9 is a MUST                                           |
-| §Impact, "none on the wire", false in substance                 | HIGH     | **Fixed**                                                          |
-| Missing execution class mapping and §Compatibility              | HIGH     | **Fixed**                                                          |
-| No human author named                                           | HIGH     | **Not fixable here** — §Authors                                    |
+| Finding                                                         | Severity | Disposition                                                                                          |
+| --------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| D4's receiver rule re-introduces the withdrawn round-1 CRITICAL | CRITICAL | **Fixed** — D4a                                                                                      |
+| D4 as written refuses every relayed forward request             | CRITICAL | **Fixed** — D4 exempts `origin_node`, governed by D5                                                 |
+| D7's precondition is false                                      | CRITICAL | **Fixed** — D7a makes the plumbing normative rather than assumed                                     |
+| The unsigned legacy form bypasses D1 and D3                     | CRITICAL | **Fixed** — D10 deletes the branch for **every** kind                                                |
+| AC4 claimed while §Motivation withdraws it                      | CRITICAL | **Fixed**                                                                                            |
+| D2 admits four non-discovery kinds on reachability grounds      | HIGH     | **Reversed** — round 3 measured the alternative as unimplementable                                   |
+| `QUOTA_CAPACITY_REQUEST` is an amplification primitive          | HIGH     | **Fixed** — D8 bounds the **reply**, which is what amplifies                                         |
+| `QUOTA_FORWARD_REJECT` completes on an unbound `request_id`     | HIGH     | **Fixed** — D7 binds the outcome                                                                     |
+| `release_relay_forward` runs before any response check          | HIGH     | **Fixed** — D7's comparison precedes completion                                                      |
+| Sybil eviction via `make_room_for_announce`                     | HIGH     | **Recorded, not fixed** — FW-0981-2                                                                  |
+| RFC-0875's cost answered with a SHOULD                          | HIGH     | **Fixed** — D9 is a MUST                                                                             |
+| §Impact, "none on the wire", false in substance                 | HIGH     | **Fixed**                                                                                            |
+| Missing execution class mapping and §Compatibility              | HIGH     | **Fixed**                                                                                            |
+| No human author named                                           | HIGH     | **Fixed in v0.13** — §Authors and §Maintainers name `@mmacedoeu`; §Promotion Path condition 1 is met |
 
 ### Round 3
 

@@ -6362,3 +6362,116 @@ fn receive_path_discovery_reaches_the_node_receivers() {
         );
     }
 }
+
+/// Production files whose non-test source calls `lookup_active`.
+fn lookup_active_call_files() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in [
+        workspace_root().join("crates"),
+        workspace_root().join("octo-sync").join("src"),
+        workspace_root().join("octo-transport").join("src"),
+    ] {
+        found.extend(
+            walk_rs(&root)
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+                // `/src/` only, for the same reason the receive-path gate
+                // narrows: an integration test's call is not a caller.
+                .filter(|p| p.to_string_lossy().contains("/src/"))
+                .filter(|p| {
+                    std::fs::read_to_string(p)
+                        .map(|s| production_source(&s).contains(".lookup_active("))
+                        .unwrap_or(false)
+                }),
+        );
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// How far past a `lookup_active(` call the guard looks for the safe read.
+///
+/// The wallet's chain is three lines, so this is generous for the shape that
+/// exists. It is deliberately **not** a whole-file check: a file with one safe
+/// call and one raw `.record` read would pass a whole-file check, and that hole
+/// is exactly the one this guard exists to close. A caller that binds the answer
+/// to a variable and reads it much later falls outside this window and will fail
+/// the guard — correctly, because a guard that cannot see the read cannot
+/// certify it. Such a caller needs a baseline entry saying why, not a wider
+/// window that would also hide the bad shape.
+const LOOKUP_ACTIVE_WINDOW: usize = 300;
+
+/// A caller of `lookup_active` that needs authority MUST read through
+/// `authoritative_record()`.
+///
+/// Mission `0977c-the-staleness-gate` states this as **the invariant, not the
+/// fact**: a caller reaching for `LookupAnswer::record` directly is answering
+/// from a node that may be behind the writer, and the fact that no such caller
+/// exists today stops being true the moment one lands. Nothing in the tree held
+/// that, so the invariant was a convention a future edit could break silently.
+///
+/// `record` and `authoritative_record` are both reachable on `LookupAnswer`, so
+/// the compiler cannot distinguish them; only a guard can.
+#[test]
+fn every_lookup_active_caller_reads_through_the_authoritative_record() {
+    let files = lookup_active_call_files();
+    // Measured: one — the wallet's capability verification. A floor of zero
+    // would let a discovery rule that stopped matching pass in silence, which
+    // is the failure mode the m15 adapter guard's history records.
+    assert!(
+        !files.is_empty(),
+        "no production file calls lookup_active — the discovery rule has \
+         probably stopped matching, and this guard would pass over an empty set"
+    );
+
+    let mut sites = 0usize;
+    for file in &files {
+        let raw = std::fs::read_to_string(file).unwrap();
+        let src = strip_comments(production_source(&raw));
+        let path = file.to_string_lossy().to_string();
+
+        for (i, _) in src.match_indices(".lookup_active(") {
+            sites += 1;
+            let end = (i + LOOKUP_ACTIVE_WINDOW).min(src.len());
+            let window = &src[i..end];
+            assert!(
+                window.contains("authoritative_record("),
+                "{path} calls lookup_active at byte {i} and does not read \
+                 through authoritative_record() within the following \
+                 {LOOKUP_ACTIVE_WINDOW} bytes. A LookupAnswer::record read \
+                 answers from this node whether or not it may speak for the \
+                 writer, so a peer that has fallen behind serves a revoked \
+                 capability as active (RFC-0977's Rule F7). Read the verdict: \
+                 answer.authoritative_record()."
+            );
+        }
+    }
+
+    // Every discovered call site was inspected, so a site count of zero means
+    // the per-site loop never ran — the two halves of this guard disagree.
+    assert!(
+        sites >= 1,
+        "no lookup_active call site was inspected even though {files:?} were \
+         discovered — the per-site scan and the discovery rule disagree"
+    );
+}
+
+/// The discovery rule is asserted on the path it must reach, not only on an
+/// aggregate count — a count floor cannot tell "the rule matches every caller"
+/// from "the rule matches one file for the wrong reason".
+#[test]
+fn lookup_active_discovery_reaches_the_wallet_verify_path() {
+    let names: Vec<String> = lookup_active_call_files()
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with("octo-wallet/src/capability/verify.rs")),
+        "the lookup_active discovery rule no longer matches the wallet's \
+         capability verification, which is the only caller outside tests. \
+         Discovered: {names:?}"
+    );
+}

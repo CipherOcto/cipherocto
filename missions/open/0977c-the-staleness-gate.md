@@ -548,10 +548,45 @@ are no fail-open callers of `lookup_active` today. Every call site in the tree:
 - quota-router's two `HolderRegistry` implementors — `TestRegistry` and
   `NoopHolderRegistry` — are both inside `#[cfg(test)] mod tests`.
 
-**The invariant, not the fact.** A caller of `lookup_active` that needs authority
-MUST read through `authoritative_record()`. A caller that reaches for
-`LookupAnswer::record` directly is answering from a node that may be behind, and
-the fact that no such caller exists today stops being true the moment one lands.
+**The invariant, not the fact — and it is now held by a gate (2026-12-09).**
+A caller of `lookup_active` that needs authority MUST read through
+`authoritative_record()`. A caller that reaches for `LookupAnswer::record`
+directly is answering from a node that may be behind, and the fact that no such
+caller exists today stops being true the moment one lands.
+
+That sentence was a convention with nothing behind it: `record` and
+`authoritative_record` are both reachable on `LookupAnswer`, so the compiler
+cannot tell them apart, and no guard in the tree looked.
+`every_lookup_active_caller_reads_through_the_authoritative_record` in
+`crates/octo-cli/tests/security_regressions.rs` now holds it, with
+`lookup_active_discovery_reaches_the_wallet_verify_path` asserting the rule
+still reaches the wallet's capability verification.
+
+**Measured.** Exactly one production file calls `.lookup_active(`:
+`crates/octo-wallet/src/capability/verify.rs`, which chains
+`.authoritative_record()`. The issuer-node's two call sites in
+`crates/octo-capability-issuer-node/src/handlers/revoke.rs` sit after
+`#[cfg(test)] mod tests` at line 209 and are excluded, as the mission already
+recorded.
+
+**The check is per call site, not per file, and the difference is measured.** A
+whole-file check would pass a file holding one safe call and one raw `.record`
+read — the exact defect the guard exists to catch. The guard therefore inspects
+the 300 bytes following each call. That window is load-bearing, and the
+mutation proves it: a raw `.record` call injected **before** the wallet's safe
+call fails the guard at 300 bytes and **passes** when the window is widened to
+100_000, because the later safe call satisfies a whole-file check.
+
+**Mutation-checked.** The wallet reading `.record`; a second raw call site in
+the same file; discovery narrowed to `lib.rs`; and the window widened to
+whole-file each fail the guard, the third failing both tests. The unmutated
+tree passes 76 of 76.
+
+**The limit, stated rather than hidden.** A caller that binds the answer to a
+variable and reads it more than 300 bytes later falls outside the window and
+will fail this guard. That is deliberate: a guard that cannot see the read
+cannot certify it. Such a caller needs a baseline entry saying why, not a wider
+window that would also hide the bad shape.
 
 **Still owed, and it is not this mission's to close.** Receive-path verification
 of a summary does not exist, and the summary MAC binds the mission rather than

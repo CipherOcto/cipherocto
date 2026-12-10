@@ -158,7 +158,7 @@ reader does not re-derive it.
 the integration suite fails on two distinct causes, not one:
 
 - 324 occurrences of `invalid recipient: envelope addressed to the whole
-  mesh, not to this node` — RFC-0875's recipient check refusing
+mesh, not to this node` — RFC-0875's recipient check refusing
   `RecipientRef::Broadcast` (`octo-protocol/src/dispatch.rs:778-780`).
 - 7 occurrences of the legacy discriminator form being refused, which is
   AC6's own chosen outcome. Those tests build frames with the legacy
@@ -207,3 +207,52 @@ clean. AC2 through AC7 all depend on AC1's admitted envelope, so none of them
 lands separately.
 
 The mission's status is unchanged.
+
+### AC3 names a wire field that does not exist (2026-12-10)
+
+This mission records AC2 through AC7 as unable to land separately because they
+depend on AC1's admitted envelope. That is true, and it is not the whole story
+for **AC3**, which has a defect of its own that no amount of AC1 landing would
+fix. AC3 asks that `forward::PendingRequests::complete` refuse a response whose
+**origin** does not match the recorded `origin_node`. Measured at HEAD:
+
+- **`ForwardResponsePayload` carries no origin.** Its fields are `request_id`,
+  `response`, `executed_by: ProviderId` and `latency_ms`. There is no node id
+  on the wire for AC3 to compare against.
+- **`complete` takes no origin either.** Its signature is
+  `complete(&self, request_id: [u8; 32], response: Vec<u8>)`, and the single
+  production caller is `handle_forward_response`, which passes exactly those two.
+- **The recorded `origin_node` is read nowhere outside tests.** The registry
+  stores it per entry, and `PendingRequests::origin` and
+  `QuotaRouterNode::pending_origin` both expose it — with no production caller.
+  Every call site is a test.
+
+**The two substitutes are both sender-chosen, and one is not even the same
+type.** `executed_by` is a `ProviderId`, while `origin_node` is a `RouterNodeId`
+(a re-export of `octo_protocol::node::NodeId`) — comparing them does not
+compile, and `executed_by` is filled by the responding node from its own
+primary provider id, so it is chosen by whoever sends the response. The other
+candidate, `ctx.sender_id`, is self-asserted from `envelope.source_peer`, as
+the sibling mission `the-trust-default-means-no-sender-is-ever-authenticated`
+proved for its own AC4.
+
+**So AC3 cannot be implemented as written.** A check over either substitute
+would bind to a value the sender writes, which is the shape the criteria in
+force reject: a refusal may land only when the identity it binds to exists at
+the site, and a gate that cannot fail is not a gate.
+
+**What is not settled here, and must not be overstated.** This is **not** a
+proof that no origin check could ever have value, and it is weaker than AC1's
+proof. Forward requests are addressed to the one peer the name resolved to
+(`handle_forward_request`, RFC-0876 Rule G5.19), while outcomes are broadcast —
+so an attacker who is not the addressed peer may never observe the request, and
+might not learn `origin_node` or `request_id`. Whether a self-asserted
+substitute would therefore still raise the bar depends on what the transport
+lets a non-addressed peer observe, which cannot be settled from the registry
+alone. It is recorded as **unverified**, not as zero.
+
+**What would have to change.** AC3 needs either an origin field on the response
+payload — a wire change, and therefore an RFC matter — or an authenticated
+sender identity at the receive site, which is AC1's subject and is proven
+unsatisfiable above. Until one of those exists, AC3's text names something the
+wire does not carry.

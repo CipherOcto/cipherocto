@@ -24,9 +24,12 @@
 //! # What is a type property here
 //!
 //! - **R1 — the input is the root private key.** The parameter is `&[u8; 32]`,
-//!   so an implementation cannot pass a public key, a truncated key, or a key
-//!   of another width. RFC-0976's discipline is that a rule the type can carry
-//!   should not be a runtime check a caller can forget.
+//!   so a caller cannot pass a truncated key or a key of another width. It
+//!   **cannot** carry the private-versus-public distinction: a root public key
+//!   is also 32 bytes, so R1 is a caller obligation with no enforcement point
+//!   at this boundary. RFC-0976's discipline — a rule the type can carry should
+//!   not be a runtime check a caller can forget — applies to the width, not to
+//!   this.
 //! - **R4 — the purpose is allocated, not free-form.** [`OperationalPurpose`]
 //!   is a closed set extended by an RFC amendment, so two callers cannot spell
 //!   one purpose two ways and derive two keys for one intent.
@@ -136,10 +139,13 @@ impl OperationalPurpose {
 /// cannot be performed must not abort the process.
 ///
 /// # Panics
-/// Never. A 32-byte request is two orders of magnitude inside the primitive's
-/// 255-block limit, so the primitive's own refusal is unreachable here; it is
-/// mapped to a panic rather than to a partially-derived key, because a key
-/// that is not the derivation's output would sign with material no peer holds.
+/// The body calls `.expect` on the primitive's refusal, so this function **can**
+/// panic in principle. A 32-byte request is two orders of magnitude inside the
+/// primitive's 255-block limit, so the refusal is unreachable for every caller
+/// of this function today. The panic is deliberate rather than a returned
+/// error: a partially-derived key would sign with material no peer holds, and
+/// that is worse than aborting. The contract is therefore "unreachable in
+/// practice", not "never".
 #[must_use = "an operational key that is dropped signs nothing"]
 pub fn derive_operational_key(
     root_private_key: &[u8; OPERATIONAL_KEY_LEN],

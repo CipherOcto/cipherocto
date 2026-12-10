@@ -94,44 +94,23 @@ pub const MAX_DERIVED_LEN: usize = 255 * 32;
 
 /// BLAKE3's extract-and-expand construction, as RFC-0858 §4.1 specifies it.
 ///
-/// ```text
-/// salt_key = salt padded with 0x00 to 32 bytes (truncated to 32 bytes if longer)
-/// prk      = BLAKE3-keyed(salt_key, ikm)
-/// T(1)     = BLAKE3-keyed(prk, info || 0x01)
-/// output   = the first `output.len()` bytes of T(1) || T(2) || ...
-/// ```
+/// # This is a delegation, not an implementation
+///
+/// The construction lives in `cipherocto-hkdf-blake3`, its Layer A home, and
+/// this crate reaches it through [`crate::ocrypt::hkdf_blake3`]. This function
+/// used to carry its own copy — its own salt rule, its own extract step and
+/// its own counter-expand loop — which is exactly the second copy RFC-0979's
+/// R5 forbids. The two were byte-identical, so nothing derived a different
+/// key; the defect is that two copies can drift apart silently, which is the
+/// failure `octo-sync` already paid for once.
+///
+/// The signature is unchanged so every caller in this crate keeps compiling.
+/// Delegating while keeping a signature is not a second implementation.
 ///
 /// This is **not** RFC 5869's HKDF over HMAC-BLAKE3, and an implementation
 /// MUST NOT substitute one for the other.
 pub fn derive(salt: &[u8], ikm: &[u8], info: &[u8], output: &mut [u8]) -> Result<(), CryptoError> {
-    if output.len() > MAX_DERIVED_LEN {
-        return Err(CryptoError::KeyDerivationFailure {
-            stage: "extract_and_expand_length",
-        });
-    }
-    let mut salt_key = [0u8; 32];
-    let len = salt.len().min(32);
-    salt_key[..len].copy_from_slice(&salt[..len]);
-
-    let mut extractor = blake3::Hasher::new_keyed(&salt_key);
-    extractor.update(ikm);
-    let prk = *extractor.finalize().as_bytes();
-
-    let mut offset = 0usize;
-    let mut counter = 1u8;
-    while offset < output.len() {
-        let mut expander = blake3::Hasher::new_keyed(&prk);
-        expander.update(info);
-        expander.update(&[counter]);
-        let mut xof = expander.finalize_xof();
-        let chunk_len = (output.len() - offset).min(32);
-        let mut chunk = [0u8; 32];
-        xof.fill(&mut chunk[..chunk_len]);
-        output[offset..offset + chunk_len].copy_from_slice(&chunk[..chunk_len]);
-        offset += chunk_len;
-        counter = counter.wrapping_add(1);
-    }
-    Ok(())
+    crate::ocrypt::hkdf_blake3(salt, ikm, info, output)
 }
 
 /// A **family** derivation whose info string has **no** hop index.

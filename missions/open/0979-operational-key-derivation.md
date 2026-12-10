@@ -176,7 +176,7 @@ enforced. That is the same shape as the composition-root gap in mission
 that turns it on does not.
 
 **Measured: the composition root already exists, and wiring it is a reorder.**
-`with_key_registry` has no production caller — only
+`with_key_registry` has no caller outside `#[cfg(test)]` — only
 `tv_0979_operational_key_rotation.rs` and the dispatcher's own tests pass one.
 Four node crates build a `ReferenceDispatcher` and none does:
 `octo-identity-resolver-node`, `octo-reputation-anchor-node`,

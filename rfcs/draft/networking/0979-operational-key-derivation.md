@@ -1,9 +1,9 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.3.0
+version: 0.4.0
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-10
 authors:
   - CipherOcto Core Team
 related:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-05), v0.3.0.
+Draft (2026-12-10), v0.4.0.
 
 ## Authors
 
@@ -61,20 +61,25 @@ This was surveyed rather than assumed. RFC-0858 §4.1 carries the tree's
 labelled-derivation family, and four properties put it at the wrong home for
 this derivation.
 
-| Criterion            | Finding                                                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                        |
-| Wire freeze          | RFC-0858's wire format is frozen at `0x0105` and every revision from v1.4.4 onward is a rule change on that version byte, after ninety-eight adversarial review rounds.       |
-| Exhaustiveness scope | RFC-0858's obligation, as corrected in its v1.12.0, is that every derivation **that carries a label** uses a label from **its** table. The obligation is per-RFC, not global. |
-| Primitive reuse      | RFC-0853 §1.1 is the normative definition of the primitive and is already shared. A new RFC cites it rather than restating it, so no parallel construction is introduced.     |
+| Criterion            | Finding                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                                                                                                                                                                |
+| Wire freeze          | RFC-0858's wire format is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`. A new derivation would be a rule change on a frozen wire.                                                                                                                                |
+| Exhaustiveness scope | RFC-0858's obligation is that every derivation **that carries a label** uses a label from **its** table. RFC-0853 §10 states the same obligation in **global** terms — "no derivation may be run through the extract-and-expand primitive unless its label is in that table". The two Accepted texts conflict, and this RFC does not resolve it. See §Open Questions. |
+| Primitive reuse      | RFC-0853 §1.1 is the normative definition of the primitive and is already shared. A new RFC cites it rather than restating it, so no parallel construction is introduced.                                                                                                                                                                                             |
 
-The third row is the one that makes this safe: an identity derivation with its
-own label does **not** violate RFC-0858's exhaustiveness obligation, because
-that obligation governs RFC-0858's own derivations. A derivation smuggled into
-RFC-0858's table under an `ocrypt:onion:v2:*` label would satisfy the letter of
-the obligation while putting a non-onion purpose inside an onion family — the
-kind of scope drift that a frozen, ninety-eight-round-reviewed document should
-not absorb.
+The third row is the one this RFC turns on, and it is **open**. RFC-0858 scopes
+its obligation to its own labelled derivations; RFC-0853 §10 states the same
+obligation globally, over every derivation run through the primitive. Under the
+first reading, an identity derivation carrying its own label does not violate
+the obligation. Under the second it does, and this RFC's derivation would need
+either a label in RFC-0858's table or an amendment to RFC-0853. This RFC does
+not choose between them; §Open Questions records the decision and who owns it.
+
+The rest of the argument does not turn on that choice. A derivation smuggled
+into RFC-0858's table under an `ocrypt:onion:v2:*` label would satisfy the
+letter of RFC-0858's obligation while putting a non-onion purpose inside an
+onion family — the kind of scope drift a frozen wire should not absorb.
 
 ## Specification
 
@@ -83,8 +88,29 @@ not absorb.
 This RFC uses the `HKDF-BLAKE3(salt, ikm, info, length)` construction defined
 in RFC-0853 §1.1, byte for byte. It is **not** RFC 5869's HKDF, and an
 implementation MUST NOT substitute an HMAC-based construction for it: the
-substitution changes every derived value. The salt is truncated to 32 bytes and
-zero-padded when shorter; the info string is used exactly as given.
+substitution changes every derived value.
+
+RFC-0853 §1.1 states the construction's parameters, and RFC-0858 §4.1 states
+its byte-level recipe. An implementation of this RFC MUST follow both, because
+the parameters alone do not determine the derived key. The recipe is:
+
+```text
+salt_key = salt padded with 0x00 to 32 bytes, truncated to 32 if longer
+prk      = BLAKE3-keyed(salt_key, ikm)                    -- 32 bytes
+T(c)     = BLAKE3-keyed(prk, info ‖ c)                    -- c is one byte
+output   = the first `length` bytes of T(1) ‖ T(2) ‖ ...
+```
+
+The counter `c` is a single byte, starting at `0x01`. A derivation that numbers
+its blocks differently, or that omits the counter, derives a different key from
+the same inputs and cannot verify another implementation's signatures. This RFC
+states the recipe rather than citing it alone because its own test vectors
+cannot be reproduced from the parameters alone.
+
+The salt is truncated to 32 bytes and zero-padded when shorter; the info string
+is used exactly as given. The zero-padding rule is RFC-0858 §4.1's, and it is
+load-bearing here: this RFC's label is 30 bytes, so it is padded, never
+truncated.
 
 ### The family
 
@@ -101,7 +127,11 @@ truncation explicitly.
 
 - `key_epoch` is 8 bytes big-endian.
 - `purpose_tag` is the length-prefixed ASCII purpose, defined below.
-- The output is 32 bytes: an Ed25519 seed. Exactly one expand block is consumed.
+- The output is 32 bytes, and exactly one expand block is consumed. It is a
+  **seed**, and each allocated purpose names the algorithm that consumes it:
+  `envelope-sign` seeds an Ed25519 signing key, and `key-agreement` seeds an
+  X25519 static secret, clamped as RFC 7748 requires. A caller MUST NOT feed
+  one purpose's seed to the other purpose's algorithm.
 
 #### The purpose tag
 
@@ -133,7 +163,15 @@ signatures.
 **R1 — the input is the root private key.** `ikm` MUST be the identity's root
 **private** key. An implementation MUST NOT derive an operational key from the
 root **public** key: a public input makes the derivation public, and every peer
-could then derive the operational key.
+could then derive the operational key. The root private key MUST be
+high-entropy — a uniformly random 32-byte value. A low-entropy root, such as a
+short seed or a password-derived value, makes every derived operational key
+offline-searchable from any one leaked key, and nothing in this construction
+prevents that.
+
+The width of the input is carried by the type; the private-versus-public
+distinction is **not**. A root public key is also 32 bytes, so R1 is a caller
+obligation with no enforcement point at the derivation's boundary.
 
 **R2 — the root key does not sign envelopes.** A root private key MUST NOT be
 used to sign an envelope, a response, or any per-message or per-session
@@ -144,8 +182,15 @@ cold, and it is a prohibition rather than a recommendation.
 **R3 — epochs are monotonic and never repeat.** For a given identity and
 purpose, `key_epoch` MUST be strictly increasing across rotations, and an
 implementation MUST NOT reuse a retired epoch. A retired epoch is retained as a
-record rather than discarded, so a verifier can decide whether a signature was
-valid when it was made.
+record rather than discarded.
+
+The record's home is the identity's DID document: a retired epoch is retained
+as a verification method carrying `revoked_at`. **The unit of `revoked_at` is
+not defined by this RFC, and is undefined in the tree.** Until an RFC defines
+it, that field's only supported use is whether a key is revoked, not when. This
+RFC therefore does **not** claim that a verifier can decide whether a signature
+was valid when it was made; that capability requires the unit, and §Open
+Questions records it as open.
 
 **R4 — the purpose tag is allocated, not free-form.** `purpose_tag` MUST be a
 purpose from the allocated set below. A derivation MUST NOT be run with an
@@ -157,10 +202,13 @@ purpose would derive two different keys for one intent.
 | `envelope-sign` | signing node envelopes and responses                  |
 | `key-agreement` | static key agreement where a long-lived key is needed |
 
-The set is extended by an RFC amendment, not by a caller. This mirrors the
-extension-over-enumeration discipline the tree applies elsewhere: the set is
-small and allocated, and a new purpose is a specification change rather than a
-local decision.
+The set is extended by an RFC amendment, not by a caller. This is a deliberate
+departure from the tree's usual extension-over-enumeration pattern, which
+prefers a typed discriminator with a raw escape hatch over a central enum. A
+free-form purpose would defeat R4 outright — two callers choosing different
+spellings for one purpose would derive two different keys for one intent — so
+the purpose set is closed and allocated. It is small, and a new purpose is a
+specification change rather than a local decision.
 
 **R5 — one derivation, one implementation, and the primitive has its own
 home.** The RFC-0853 §1.1 primitive MUST have exactly one implementation in the
@@ -185,10 +233,31 @@ in the same crate as the derivation.
 
 **R6 — non-recoverability is stated, not assumed.** The root private key MUST
 NOT be recoverable from an operational key, from a set of operational keys, or
-from any artifact an operational key produces. The construction's extract step
-is BLAKE3's keyed mode, which is a pseudorandom function; this RFC does **not**
-claim the RFC 5869 security argument, because RFC-0853 §1.1 states that
-argument does not apply to this construction.
+from any artifact an operational key produces.
+
+The property this rests on is **not** the pseudorandom-function security of
+keyed BLAKE3. In the extract step the key is the fixed, public label and the
+secret is the message — the root key — so PRF security _in the key_ says
+nothing here. Non-recoverability rests on the one-wayness of the compression
+function under a fixed public key, together with R1's requirement that the root
+key be high-entropy. A low-entropy root makes the whole derivation
+offline-searchable from any leaked operational key, and no property of this
+construction prevents that.
+
+This RFC does **not** claim the RFC 5869 security argument. RFC-0853 §1.1
+states that the HMAC-BLAKE3 construction does not provide it, and this RFC
+forbids that construction outright; the argument is not available for the
+construction this RFC does use either, and nothing here may be read as claiming
+it.
+
+**R7 — an operational key is published before it signs.** An identity MUST
+publish an operational key as a verification method in its DID document before
+that key is used to sign, and the root key MUST authorize the publication. This
+is the only way a verifier learns that an operational key speaks for an
+identity: the operational key's public bytes are what a peer sees on the wire,
+while the root key's public bytes are what the DID derives from, so the two are
+bound by the document and not by the derivation. A key that is not published
+MUST NOT be used to sign.
 
 ## Security Considerations
 
@@ -237,10 +306,93 @@ derivation whose only evidence is a determinism test passes while disagreeing
 with the spec, which is what RFC-0858's own history records for its first
 revision and what the tree's `octo-sync` key ring did for its mission keys.
 
+## Where the derivation is called
+
+**The substitution is caller-side and costs no wire change.** Envelope
+construction takes an injected signer rather than a key — `build_announce_envelope`
+takes a `sign` closure — and the transport's `EnvelopeSigner` trait owns no key
+and takes one from its caller. An implementation of this RFC therefore replaces
+the key a node passes in. It does not change the envelope builder, and it does
+not change the wire.
+
+**The two public values.** `EnvelopeSigner::public_key` is written into
+`source_peer`, overriding whatever the caller's send context named, and is bound
+into the envelope id. So the operational key's public bytes are what a peer
+sees, while the root key's public bytes are what the DID derives from. R7 binds
+the two through the DID document; the derivation does not.
+
+**R2's enforcement point.** `check_key_binding` refuses a root signer, a revoked
+method, an unbound signer and an unknown identity. It runs only when a DID
+registry is attached to the dispatcher. Attaching one is the caller's
+obligation, and nothing in the tree attaches one today: four node crates build a
+dispatcher at two sites each, and none passes a registry. That is work to do,
+and this RFC states the obligation rather than assuming it is met.
+
+**Call sites.** The eight dispatcher construction sites, in
+`octo-identity-resolver-node`, `octo-reputation-anchor-node`,
+`octo-capability-issuer-node` and `octo-wallet-node`; and `octo-cli`'s
+`resolve_active_identity_key`, where a root key enters a running flow. The
+resolver node is the worked example: its registry is already in scope and only
+the construction order is in the way.
+
+**What carries the wiring.** Mission `0979-operational-key-derivation` carries
+the derivation and the vectors. The DID-document publication R7 requires lands
+on `0010-verification-relationships-and-key-rotation`, and the retired-epoch
+record on the same surface. The two revocation missions —
+`0009-cg-key-revocation-is-never-checked-at-verify-time` and
+`nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever` —
+are the consumers that would need an allocated revocation purpose.
+
+## Dependencies and Related RFCs
+
+| RFC                | Relationship                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                           |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                        |
+| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                    |
+| RFC-0872           | Envelope construction and the `signer_did` rules.                                                                        |
+| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                  |
+| RFC-0010           | The DID codec and the `VerificationMethod` shape R7 publishes into.                                                      |
+| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                            |
+| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules. |
+| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                            |
+| RFC-0957-a2        | Accepted, and already reasons from this RFC's R3 as settled. See §Open Questions.                                        |
+
+## Open Questions
+
+**Q1 — the exhaustiveness conflict. This blocks the RFC.** RFC-0858 scopes its
+obligation to its own labelled derivations; RFC-0853 §10 states the same
+obligation globally, over every derivation run through the primitive. This
+RFC's derivation carries a label absent from RFC-0858's table. The choice is a
+maintainer decision, because each option amends an Accepted RFC's normative
+surface:
+
+- amend RFC-0853 §10 to scope the clause to RFC-0858's own derivations, and
+  this RFC stands as written;
+- add the identity label to RFC-0858's family table, and this RFC becomes an
+  amendment rather than a new RFC;
+- withdraw the derivation's use of the shared primitive, which defeats this
+  RFC's purpose.
+
+**Q2 — the unit of `revoked_at`.** R3's record home is defined; its unit is
+not. Until an RFC defines it, a verifier cannot decide whether a signature was
+valid when it was made, and this RFC does not claim that it can.
+
+**Q3 — sections this Draft does not yet carry.** Adversary Analysis, Roles and
+Authorities, Implicit Assumptions Audit, Lifecycle Requirements, Performance
+Targets and the Execution Class Mapping are required before promotion and are
+not yet written. They are recorded here rather than fabricated in one revision.
+
+**Q4 — an Accepted RFC cites this Draft.** RFC-0957-a2 reasons from this RFC's
+R3 as settled, and attributes to it a DID-document retention mechanism that this
+revision has only now stated. The asymmetry is a process decision for the
+maintainer.
+
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.3.0   | 2026-12-05 | **R5 names both homes.** v0.2.0 required "exactly one implementation in the tree, in the identity substrate", which read as one home for both the primitive and the derivation. The RFC-0853 §1.1 primitive is shared by every labelled derivation and therefore cannot live in the identity substrate, which sits above it; it is in the Layer A crate that hosts it, and `octo-ident` reaches it. R5 now names the two homes separately, states that a delegating function keeping its signature is not a second implementation, and forbids a second copy of the construction. |
-| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's.                                                                             |
-| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.0   | 2026-12-10 | **Round-1 review response.** The primitive is now specified byte for byte, including the one-byte counter, so this RFC's own vectors are reproducible from it; RFC-0858 §4.1 is cited for the zero-padding rule it actually owns. R6's rationale is corrected: non-recoverability rests on one-wayness under a fixed public key plus R1's high-entropy requirement, not on PRF security in the key, and the RFC 5869 mis-citation is removed. The purpose set's output is stated as a seed per purpose, with `key-agreement` seeding an X25519 secret clamped as RFC 7748 requires. R3 names the DID document as the record's home and withdraws the claim that a verifier can decide whether a signature was valid when it was made, because the unit of `revoked_at` is undefined. **R7 is added**: an operational key MUST be published as a verification method before it signs. §Where the derivation is called states that substitution is caller-side with no wire change, names the enforcement point and the eight call sites, and records that nothing attaches a registry today. §Dependencies and Related RFCs and §Open Questions are added; Q1 records the RFC-0853 §10 versus RFC-0858 §4.1 conflict as blocking and a maintainer decision. The stale wire-freeze row is corrected to `0x0106`. |
+| 0.3.0   | 2026-12-05 | **R5 names both homes.** v0.2.0 required "exactly one implementation in the tree, in the identity substrate", which read as one home for both the primitive and the derivation. The RFC-0853 §1.1 primitive is shared by every labelled derivation and therefore cannot live in the identity substrate, which sits above it; it is in the Layer A crate that hosts it, and `octo-ident` reaches it. R5 now names the two homes separately, states that a delegating function keeping its signature is not a second implementation, and forbids a second copy of the construction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 0.2.0   | 2026-12-05 | **The purpose tag's encoding is pinned, and the vectors land.** v0.1.0 said `purpose_tag` is "the length-prefixed ASCII purpose, defined below" and then listed only the purposes, not the length encoding — so two implementations could each be correct and derive different keys. It is now `u8_be(len(purpose)) ‖ purpose`, with the info string's total length stated and a wider prefix forbidden. TV-0979-1 to TV-0979-3 are added, computed with an implementation independent of the tree's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 0.1.0   | 2026-12-05 | Initial draft. Specifies the `ocrypt:identity:v1:operational` derivation, the epoch and purpose binding, the root-key prohibition, and the reason this is not an RFC-0858 amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

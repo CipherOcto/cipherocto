@@ -25,18 +25,30 @@ SEVERITY FLOOR
     field, formatting, a typo, wording, a version-history row, a citation
     style. None of it changes what a reader must build.
 
-    Two rules enforce that, and both are mechanical:
+    Meta is the same rule for a different class: process and
+    document-structure conformance. A finding about whether a document
+    carries the sections a process mandates is not a finding about the
+    derivation the document specifies. Meta rows are real, they are
+    recorded, and they block promotion — they simply cannot be CRITICAL or
+    HIGH. This class exists because anchoring alone did not stop it: round
+    1's process lens returned two HIGH findings about missing BLUEPRINT
+    sections, and both named paths and sections, so the anchor rule passed
+    them.
+
+    Three rules enforce it, and all three are mechanical:
 
       1. A row graded CRITICAL or HIGH that matches a sweep signature
          fails the gate.
-      2. A row graded CRITICAL or HIGH that names no source symbol and no
+      2. A row graded CRITICAL or HIGH that matches a meta signature
+         fails the gate.
+      3. A row graded CRITICAL or HIGH that names no source symbol and no
          RFC section fails the gate. An unanchored finding is not evidence,
          and a finding that cannot name what it is about cannot be the
          most severe thing in a review.
 
-    Sweep rows are excluded from the CRITICAL and HIGH counts the gate
-    prints, so a review summary cannot inflate its own severity by
-    reclassifying housekeeping.
+    Sweep and meta rows are excluded from the CRITICAL and HIGH counts the
+    gate prints, so a review summary cannot inflate its own severity by
+    reclassifying housekeeping or process conformance.
 
     A review round on this RFC produced zero findings rows today. That is
     reported as "the floor verified nothing", never as a pass.
@@ -109,6 +121,40 @@ SWEEP_SIGNATURES = [
     (r"\bline[- ]number\b", "line-number citation"),
     (r"\bfile:line\b", "line-number citation"),
     (r"\bhousekeeping\b", "self-described housekeeping"),
+]
+
+# What counts as META: process and document-structure conformance. This is a
+# separate class from sweep, and it is here because anchoring alone did not
+# stop it. Round 1's process lens returned two HIGH findings about missing
+# BLUEPRINT sections; both named paths and sections, so the anchor rule passed
+# them. A finding about whether a document carries the sections a process
+# mandates is not a finding about the derivation the document specifies, and
+# grading it HIGH spends the review's severity budget on the frame rather than
+# the picture.
+#
+# Meta rows are not swept away. They are real, they are recorded, and they
+# block promotion. They simply cannot be CRITICAL or HIGH.
+META_SIGNATURES = [
+    (r"\bmissing (?:required |mandated )?section", "missing section"),
+    (r"\bsections? (?:is|are) absent\b", "absent section"),
+    (r"\babsent\b", "absent section"),
+    (r"\bblueprint\b", "BLUEPRINT conformance"),
+    (r"\btemplate\b", "template conformance"),
+    (r"\bchecklist\b", "checklist conformance"),
+    (r"\bconformance\b", "conformance"),
+    (r"\bcompliance\b", "compliance"),
+    (r"\breview[- ]round", "review-round record"),
+    (r"\bmulti-round review\b", "review-round record"),
+    (r"\bseverity classification\b", "review-round record"),
+    (r"\breadme\b", "index"),
+    (r"\bcanonical list\b", "index"),
+    (r"\bnot indexed\b", "index"),
+    (r"\bversion pin", "version pin"),
+    (r"\bstatus pin", "status pin"),
+    (r"\bfrontmatter\b", "frontmatter"),
+    (r"\bprocess defect\b", "process"),
+    (r"\bnumbering authority\b", "process"),
+    (r"\bpromotion\b", "process"),
 ]
 
 # What anchors a finding. A CRITICAL or HIGH row must name at least one.
@@ -322,29 +368,59 @@ def claim_vectors(report: Report) -> None:
     report.ok("test-vectors", "three vectors recompute independently and match RFC and source")
 
 
-def claim_primitive_count(report: Report) -> None:
-    """R5: the RFC-0853 §1.1 primitive has exactly one implementation."""
+def _construction_sites(pattern: str) -> list[tuple[str, int]]:
     hits: list[tuple[str, int]] = []
     for path in rust_files():
         text = strip_cfg_test(read(path))
-        count = len(re.findall(r"new_keyed\(&salt_key\)", text))
+        count = len(re.findall(pattern, text))
         if count:
             hits.append((rel(path), count))
-    total = sum(count for _, count in hits)
-    if total < 1:
+    return hits
+
+
+def claim_primitive_count(report: Report) -> None:
+    """R5: the RFC-0853 §1.1 primitive has exactly one implementation.
+
+    Two independent extractors are used and REQUIRED TO AGREE. The extract
+    step is found by its salt-padded keyed hasher; the expand step by its
+    counter byte. A copy that named its salt variable differently would
+    evade the first, and a copy that numbered its blocks differently would
+    evade the second. Agreement is what makes the count assertable: a
+    discovery rule that under-matches is the recorded failure mode of the
+    m15 guard, so disagreement is reported rather than resolved in the
+    gate's favour.
+    """
+    extract = _construction_sites(r"new_keyed\(&salt_key\)")
+    expand = _construction_sites(r"update\(&\[counter\]\)")
+
+    extract_total = sum(count for _, count in extract)
+    expand_total = sum(count for _, count in expand)
+
+    if extract_total < 1 or expand_total < 1:
         report.cannot(
             "primitive-has-one-implementation",
-            "no extract step found anywhere; the extractor is broken, not the tree clean",
+            "no construction found by one of the extractors; the extractor is "
+            "broken, not the tree clean",
         )
         return
-    if total > 1:
-        where = ", ".join(f"{path} x{count}" for path, count in hits)
+
+    # Either extractor exceeding one is a failure. Counting only the extract
+    # step was measured to be evadable: a planted copy that named its salt
+    # variable `k` instead of `salt_key` went unseen while its counter byte
+    # was still there. Taking the maximum of the two is what closes that.
+    if extract_total > 1 or expand_total > 1:
+        where = ", ".join(f"{path} x{count}" for path, count in extract)
         report.fail(
             "primitive-has-one-implementation",
-            f"R5 is unmet: {total} copies of the extract step ({where})",
+            f"R5 is unmet: {extract_total} extract steps ({where}), "
+            f"{expand_total} counter-expand steps",
         )
         return
-    report.ok("primitive-has-one-implementation", f"one extract step, in {hits[0][0]}")
+    report.ok(
+        "primitive-has-one-implementation",
+        f"one implementation, in {extract[0][0]} "
+        f"({extract_total} extract step, {expand_total} counter-expand step)",
+    )
 
 
 def claim_derivation_count(report: Report) -> None:
@@ -430,20 +506,22 @@ def finding_sources() -> list[Path]:
     return sources
 
 
-def classify(row: str) -> tuple[str | None, list[str], bool]:
-    """Return (severity, sweep reasons, anchored) for one findings row."""
+def classify(row: str) -> tuple[str | None, list[str], list[str], bool]:
+    """Return (severity, sweep reasons, meta reasons, anchored) for one row."""
     match = SEVERITY.search(row)
     if match is None:
-        return None, [], False
+        return None, [], [], False
     severity = match.group(1)
-    reasons = [label for pattern, label in SWEEP_SIGNATURES if re.search(pattern, row, re.I)]
-    return severity, reasons, bool(ANCHOR.search(row))
+    sweep = [label for pattern, label in SWEEP_SIGNATURES if re.search(pattern, row, re.I)]
+    meta = [label for pattern, label in META_SIGNATURES if re.search(pattern, row, re.I)]
+    return severity, sweep, meta, bool(ANCHOR.search(row))
 
 
 def severity_floor(report: Report) -> None:
     rows = 0
     counted = {"CRITICAL": 0, "HIGH": 0}
     sweep_excluded = 0
+    meta_excluded = 0
     for path in finding_sources():
         try:
             text = read(path)
@@ -454,18 +532,26 @@ def severity_floor(report: Report) -> None:
             stripped = line.strip()
             if not stripped.startswith("|"):
                 continue
-            severity, reasons, anchored = classify(stripped)
+            severity, sweep, meta, anchored = classify(stripped)
             if severity is None:
                 continue
             rows += 1
             if severity not in ("CRITICAL", "HIGH"):
                 continue
-            if reasons:
+            if sweep:
                 sweep_excluded += 1
                 report.fail(
                     "severity-floor",
                     f"{rel(path)}: a {severity} row is sweep "
-                    f"({', '.join(sorted(set(reasons)))}): {stripped[:90]}",
+                    f"({', '.join(sorted(set(sweep)))}): {stripped[:90]}",
+                )
+                continue
+            if meta:
+                meta_excluded += 1
+                report.fail(
+                    "severity-floor",
+                    f"{rel(path)}: a {severity} row is meta "
+                    f"({', '.join(sorted(set(meta)))}): {stripped[:90]}",
                 )
                 continue
             if not anchored:
@@ -484,7 +570,7 @@ def severity_floor(report: Report) -> None:
     print(
         f"  ok    severity-floor: {rows} graded rows, "
         f"{counted['CRITICAL']} CRITICAL and {counted['HIGH']} HIGH counted, "
-        f"{sweep_excluded} sweep rows excluded from the counts"
+        f"{sweep_excluded} sweep and {meta_excluded} meta rows excluded from the counts"
     )
 
 

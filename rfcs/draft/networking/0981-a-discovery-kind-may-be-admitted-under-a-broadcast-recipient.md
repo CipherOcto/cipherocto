@@ -144,6 +144,40 @@ authenticated signer key does not by itself name a `RouterNodeId`, and the
 binding has to be recorded rather than derived. The admitted announce is what
 carries it, which is why D1 and D4 are one change and not two.
 
+### Rule D5 — a forward response carries its origin
+
+> **Rule D5.** `ForwardResponsePayload` MUST carry the `origin_node` of the
+> request it answers, as a `RouterNodeId`. A receiver that holds a pending
+> entry for `request_id` MUST refuse a response whose `origin_node` does not
+> equal the recorded entry's, and MUST NOT complete the entry.
+
+**This rule amends RFC-0870's `ForwardResponsePayload`, and it is the only
+change to it.** RFC-0981 therefore amends two accepted documents: RFC-0875's
+recipient rule (D1–D3) and RFC-0870's response payload (D5).
+
+**Why this is a section here and not its own RFC.** The criterion applied is
+whether the change has an independent normative surface — whether it can be
+specified without reference to the rest of this document. D5's field cannot. An
+origin is only worth comparing if it is **authenticated**, and what
+authenticates a sender at this receive site is D3 and D4. A standalone document
+would either restate D3/D4 or depend on this one, and in both cases the origin
+check's meaning would be defined elsewhere. Measured, the alternative is not
+hypothetical: `ForwardRejectPayload` already carries `peer_id`, and
+`handle_forward_reject` already reads it — into `request_capacity_from`, whose
+body is `let _ = peer_id;`. The field is on the wire, is read, and changes
+nothing, because nothing binds it to an identity. D5 without D3/D4 would be
+that same shape a second time.
+
+**What D5 does not claim.** The comparison is against an origin the responder
+asserts, authenticated only insofar as D3 and D4 bind the responder's key to a
+node id. This document does not claim that D5 alone stops a peer that is not the
+addressed hop from completing an entry it observed: forward requests are
+addressed to the one peer the name resolved to, while outcomes are broadcast, so
+whether a non-addressed peer can learn `origin_node` and `request_id` depends on
+what the transport exposes — which this document does not measure. D5 raises the
+bar and is worth specifying; it is not proven to be a boundary, and a claimant
+must not record it as one.
+
 ## Rationale
 
 ### Why a kind-scoped rule rather than a node-scoped policy
@@ -178,15 +212,8 @@ discovery frame must still carry a valid signature from a key that names its own
 
 ### What this document does not solve
 
-**AC3 of the receive-path mission stays unsatisfiable.** It asks that
-`PendingRequests::complete` refuse a response whose origin does not match the
-recorded `origin_node`, and `ForwardResponsePayload` carries `request_id`,
-`response`, `executed_by: ProviderId` and `latency_ms` — **no origin**.
-`executed_by` is not a substitute: it is a `ProviderId` while `origin_node` is a
-`RouterNodeId` (a re-export of `octo_protocol::node::NodeId`), so comparing them
-does not compile, and it is filled by the responding node from its own primary
-provider id. Admitting the router's inbound path does not put a field on the
-wire. AC3 needs its own amendment.
+**AC3 of the receive-path mission is answered by Rule D5**, and only in part —
+see §Rule D5's "What D5 does not claim".
 
 **The rate-limit criteria need D4 to hold, not just D1.** Keying a limiter on an
 authenticated identity requires the binding D4 records. D1 alone admits the
@@ -208,11 +235,14 @@ Path from RFC to missions, once this document is Accepted:
 - **Mission 3 — the key binding.** Rule D4's `(from_did → signer key, node_id)`
   record, and the refusal of a later envelope from that `node_id` under a
   different key.
-- **Mission 4 — the router's inbound path behind `admit`.** With Missions 1–3
+- **Mission 4 — the response origin.** Rule D5's `origin_node` field on
+  `ForwardResponsePayload`, the comparison in `PendingRequests::complete`, and a
+  test per direction. This amends RFC-0870's payload and is a wire change.
+- **Mission 5 — the router's inbound path behind `admit`.** With Missions 1–3
   landed, `the-quota-router-receive-path-authenticates-nothing` AC1 becomes
   satisfiable, and AC2, AC4, AC5, AC6 and AC7 land with it. That mission's
   implementation is preserved at `stash@{0}` and was written against a
-  check set that did not yet admit discovery kinds.
+  check set that did not yet admit discovery kinds. Mission 4 lands AC3.
 
 ## Impact
 
@@ -255,6 +285,7 @@ with them.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                               |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.1    | 2026-12-10 | Initial draft. Specifies the discovery recipient form (D1), the closed kind set (D2), the discovery authorization rule (D3) and the key binding (D4). |
+| Version | Date       | Changes                                                                                                                                                                                     |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.1    | 2026-12-10 | Initial draft. Specifies the discovery recipient form (D1), the closed kind set (D2), the discovery authorization rule (D3) and the key binding (D4).                                       |
+| v0.2    | 2026-12-10 | Adds Rule D5, the `origin_node` field on `ForwardResponsePayload` and the comparison in `PendingRequests::complete`, with the measured reason it is a section here rather than its own RFC. |

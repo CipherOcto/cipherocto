@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.10.0
+version: 0.11.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.10.0.
+Draft (2026-12-10), v0.11.0.
 
 ## Authors
 
@@ -115,7 +115,7 @@ truncated.
 
 ### The family
 
-One label, one purpose, one output length. The label is
+One label, one purpose tag, one output length — per derivation, not per family. The label is
 `ocrypt:identity:v1:operational`, which is 30 bytes and therefore **not**
 truncated by the salt rule — the truncation footgun that RFC-0858 documents for
 its two longer labels does not apply here, and an implementation MUST NOT
@@ -212,22 +212,27 @@ Retention beyond that bound is out of this RFC's scope.
 
 **What the bound costs, stated rather than left for a reader to derive.** The
 identity's root key is a separate field, so the whole bound is available to
-operational methods, and admission requires each signing key to be an unrevoked
-verification method of the identity's document. The accounting is therefore
-**per purpose in use**, not per identity: with `P` of R4's two allocated purposes
-active, `P` slots hold current keys and `2 - P` remain for retired epochs.
+operational methods. Admission requires each **signing** key to be an unrevoked
+verification method of the identity's document: `check_key_binding` is reached
+only from the `Authorization::Signature` arm, so a `key-agreement` key is never
+checked against the document, and this RFC obliges nothing to publish one. The
+accounting is therefore over **signing purposes in use**, not over R4's allocated
+set — with `P` signing purposes active, `P` slots hold current keys and `2 - P`
+remain for retired epochs.
 
-A single-purpose identity gets one current plus one retired, so a **third** epoch
-has nowhere to go. An identity using **both** purposes gets two current methods
-and **no retired slot at all** — it cannot rotate even once while retaining the
-record. Both ways out are bad: exceeding the bound makes the identity
-unverifiable (Q6), and dropping the retired record leaves "MUST NOT reuse a
-retired epoch" with nothing to check against.
+`P` is at most 1 today, because `envelope-sign` is the only allocated signing
+purpose. Such an identity gets one current plus one retired, so it can rotate
+**once** and a **third** epoch has nowhere to go. A second signing purpose would
+be an RFC amendment to R4's allocated set, and it would leave **no retired slot
+at all** — the identity could not rotate even once while retaining the record.
+Both ways out are bad: exceeding the bound makes the identity unverifiable
+(Q6), and dropping the retired record leaves "MUST NOT reuse a retired epoch"
+with nothing to check against.
 
 §Summary's promise that a DID outlives the keys that sign on its behalf
-therefore holds only while the bound is raised, which is mission
-`0010-verification-relationships-and-key-rotation`'s third scope item. Raising it
-is a prerequisite for rotation at all under two purposes, not an optimisation.
+therefore holds for one rotation at the current bound, and past that only while
+the bound is raised, which is mission
+`0010-verification-relationships-and-key-rotation`'s third scope item.
 
 **R3 is stated, and is not satisfiable in the tree today.** Both halves fail for
 the same reason, and this RFC says so rather than presenting the bounding as a
@@ -439,10 +444,11 @@ method, an unbound signer and an unknown identity. It runs only when a DID
 registry is attached to the dispatcher. Attaching one is the caller's
 obligation, and no node crate attaches one today: four node crates build a
 dispatcher at two sites each, and none passes a registry. The only callers that
-attach one are this RFC's own end-to-end test — an integration-test target, which
-is test code but carries no `#[cfg(test)]` — and the dispatcher's own test module,
-which is under `#[cfg(test)]`. Both are test code; neither is a node. That is
-work to do, and this RFC states the obligation rather than assuming it is met.
+attach one are this RFC's own end-to-end test — an integration-test target,
+compiled with `cfg(test)` enabled but whose source carries no `#[cfg(test)]`
+attribute — and the dispatcher's own test module, which is under `#[cfg(test)]`.
+Both are test code; neither is a node. That is work to do, and this RFC states
+the obligation rather than assuming it is met.
 
 **Call sites.** The eight dispatcher construction sites, in
 `octo-identity-resolver-node`, `octo-reputation-anchor-node`,
@@ -462,20 +468,20 @@ are the consumers that would need an allocated revocation purpose.
 
 ## Dependencies and Related RFCs
 
-| RFC                | Relationship                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                                                                  |
-| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                                                               |
-| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                           |
-| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                           |
-| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                         |
-| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                                                                    |
-| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                   |
-| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                        |
-| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                                                                   |
-| RFC-0957-a2        | Accepted. A2.43 retracts the retention premise it reasoned from; the D8 decision row is still flagged for correction. See §Open Questions.                                      |
-| RFC-0981           | Draft, and depends on this RFC: its dependency row for this RFC is marked required because D4b gates D4, and its promotion condition requires this RFC to be accepted. See Q10. |
-| RFC-0982           | Draft, and carries the same promotion condition on this RFC. See Q10.                                                                                                           |
+| RFC                | Relationship                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853           | The primitive, and the global exhaustiveness clause this RFC does not resolve.                                                           |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on.                                        |
+| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                    |
+| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.    |
+| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                  |
+| RFC-0010           | The DID codec and the `VerificationMethod` shape a future publication requirement would use.                                             |
+| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                            |
+| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                 |
+| RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                            |
+| RFC-0957-a2        | Reasons from this RFC's R3; A2.43 retracts the premise, and the D8 decision row is still flagged for correction. See §Open Questions.    |
+| RFC-0981           | Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition requires this RFC. See Q10. |
+| RFC-0982           | Carries the same promotion condition on this RFC. See Q10.                                                                               |
 
 ## Open Questions
 
@@ -622,6 +628,7 @@ recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.11.0  | 2026-12-10 | **Round-7's second lens, and v0.10.0's per-purpose arithmetic was itself wrong.** The second lens independently confirmed the three findings the first one returned against v0.9.0, and found a fourth against v0.10.0. R3 counted a key-agreement current key against the verification-method bound, but check_key_binding is reached only from the Authorization::Signature arm, so a key-agreement key is never checked against the document and this RFC obliges nothing to publish one. The accounting is over signing purposes in use, not over R4's allocated set: P is at most 1 today, such an identity can rotate once, and a second signing purpose would leave no retired slot at all. The paragraph no longer says the Summary promise holds only while the bound is raised, which overstated the single-purpose case. The integration-test target is now described precisely: compiled with cfg(test) enabled, source carrying no attribute. The dependency rows drop status words, per the house rule that a reference carries only the number.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.10.0  | 2026-12-10 | **Round-7 review response, and two of v0.9.0's own corrections were wrong.** Round 7 returned FAIL on three Substantive findings, and two of them are errors this revision introduced while fixing round 6. R5's justification for pinning the seed was inverted: a hash-then-use implementation derives the same seed and publishes different verification-method bytes, so a vector over the **key** would catch that divergence and the seed vector will not. R5 now pins the seed because the seed is what R5 governs, and states plainly what the seed vector does not catch, which is what §The family already said. R3's bound arithmetic ignored the purpose dimension: R4 allocates two purposes and admission requires each signing key to be an unrevoked verification method, so the accounting is per purpose in use — a single-purpose identity gets one current plus one retired, and an identity using both gets two current and no retired slot at all, so it cannot rotate even once while retaining the record. §Where the derivation is called said both registry-attaching callers are under cfg(test); one is an integration-test target that carries no cfg(test). The 0.9.0 row's claim that all four of its corrections were verified is withdrawn.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 0.9.0   | 2026-12-10 | **Round-6 review response.** Round 6 returned FAIL: one lens passed with zero Substantive findings, the other returned four, and each of the four would have decided it alone. All four are verified against source and all four are real. Q4 and the RFC-0957-a2 dependency row claimed this RFC had not amended RFC-0957-a2, when v0.8.0 added A2.43 in the same commit — the stale sentence is withdrawn and Q4 now records the amendment and what it left uncorrected. R5 required a vector pinning the derived key while §Test Vectors publishes seeds; R5 now pins the seed, with the reason the distinction is load-bearing rather than a wording preference. R3 now states what its bound costs: the root key is a separate field, so the whole bound holds one current plus one retired epoch, a third epoch has nowhere to go, and §Summary's promise is bounded at two epochs until mission 0010 raises the method bound. §Where the derivation is called said one caller attaches a registry when there are two, both under cfg(test). The three Drift findings this round produced are flagged as a mission rather than edited.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 0.8.0   | 2026-12-10 | **Round-5 review response.** Two lenses returned FAIL. The first verified every substantive v0.7.0 claim against source and all seven hold; the defects were one misattributed quotation, unswept derived text, and a version pin this revision had not advanced. Q10's quotation is corrected: in RFC-0981 the phrase "Required, not Optional" is attached to this RFC's dependency row, not to D4b, and the reason it gives is that D4b gates D4. Q10 also states the scope of its own refusal — without a registry the dispatcher admits a key whose own canonical DID equals from_did, which is the operational key signing as itself rather than for an identity. The unswept sites are corrected in the same change: the revocation-growth mission no longer says R3's retention has a home; mission 0010's frontmatter no longer calls the method bound saturated; RFC-0957-a2 gains A2.43 retracting A2.42's retention premise, because an Accepted RFC stating a false tree fact is worse than a Draft citing one; and the saturation wording in rich_document.rs and did_registry.rs now separates the design's intent from the tree's state, which is the distinction Q6 was corrected to make. The implementation module's doc carries R1's seed pin, and the key-ring mission's Status points at the section that supersedes it.                                                                                                                                                                                                                                                                                                                                                                                                                                     |

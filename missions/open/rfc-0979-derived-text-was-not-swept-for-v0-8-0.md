@@ -40,7 +40,7 @@ Missions that must be completed before this one:
 ### 2. The saturation framing is not restated as tree state
 
 - [ ] `missions/open/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has no writer.
-- [ ] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 says: the bound is 2, the root key is a separate field so the whole bound is available to operational methods, and no non-test code writes any method today.
+- [ ] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy v0.9.0's wording** — it counted every allocated purpose against the bound and was corrected twice. The current account is: the bound is 2; the root key is a separate field so the whole bound is available to operational methods; the accounting runs over **signing purposes in use**, because `check_key_binding` is reached only from the `Authorization::Signature` arm and nothing obliges a `key-agreement` key to be published; `P` is at most 1 today, so such an identity can rotate once; and no non-test code writes any method today.
 
 ### 3. R2's second permitted use is stated completely
 

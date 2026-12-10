@@ -39,18 +39,23 @@ that the original gap caused and the fix that closed it.
 The first version of this mission proposed adding a row to RFC-0858 §4.1's
 family table. Four measured properties argued against it.
 
-| Criterion            | Finding                                                                                                                                                           |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                            |
-| Wire freeze          | RFC-0858's wire is frozen at `0x0105`, and every revision from v1.4.4 onward is a rule change on that version byte, after ninety-eight adversarial review rounds. |
-| Exhaustiveness scope | RFC-0858's obligation, as corrected in its v1.12.0, covers every derivation **that carries a label** using a label from **its** table. It is per-RFC, not global. |
-| Primitive reuse      | RFC-0853 §1.1 is the normative primitive and is already shared, so a new RFC cites it rather than restating it — no parallel construction.                        |
+| Criterion            | Finding                                                                                                                                                                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                                                   |
+| Wire freeze          | RFC-0858's wire is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`.                                                                                    |
+| Exhaustiveness scope | RFC-0858's obligation covers every derivation **that carries a label** using a label from **its** table, while RFC-0853 section 10 states the same obligation globally. The two Accepted texts conflict and RFC-0979 Q1 records it as open and blocking. |
+| Primitive reuse      | RFC-0853 §1.1 is the normative primitive and is already shared, so a new RFC cites it rather than restating it — no parallel construction.                                                                                                               |
 
-The third row is what makes the new home safe rather than a loophole: an
-identity derivation with its own label does not violate RFC-0858's obligation,
-because that obligation governs RFC-0858's own derivations. A row smuggled into
-the onion table under an `ocrypt:onion:v2:*` label would satisfy the letter of
-the obligation while putting a non-onion purpose inside an onion family.
+The third row is **open, not settled**. RFC-0858 scopes its obligation to its
+own labelled derivations; RFC-0853 section 10 states it globally, over every
+derivation run through the primitive. Under the first reading an identity
+derivation with its own label does not violate the obligation; under the second
+it does. RFC-0979 does not choose between them, and Q1 records the decision as
+a maintainer one because each option amends an Accepted RFC.
+
+The rest of the argument does not turn on that choice. A row smuggled into the
+onion table under an `ocrypt:onion:v2:*` label would satisfy the letter of
+RFC-0858's obligation while putting a non-onion purpose inside an onion family.
 
 ## The sender-binding gap this exposed
 

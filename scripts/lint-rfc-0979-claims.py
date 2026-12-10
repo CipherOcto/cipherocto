@@ -167,6 +167,14 @@ ANCHOR = re.compile(
 
 SEVERITY = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b")
 
+# A findings row carries its severity in its OWN cell. Matching the bare word
+# anywhere in the row was measured to be a false-positive source: this RFC's
+# own version-history rows describe review rounds and legitimately say "two
+# HIGH findings", and the gate graded those rows as findings. Requiring the
+# severity to stand alone in a cell is what separates a findings table from a
+# changelog that mentions one.
+SEVERITY_CELL = re.compile(r"\|\s*(CRITICAL|HIGH|MEDIUM|LOW|INFO)\s*\|")
+
 
 class Unverifiable(Exception):
     """A source could not be read, so nothing about it was verified."""
@@ -508,7 +516,7 @@ def finding_sources() -> list[Path]:
 
 def classify(row: str) -> tuple[str | None, list[str], list[str], bool]:
     """Return (severity, sweep reasons, meta reasons, anchored) for one row."""
-    match = SEVERITY.search(row)
+    match = SEVERITY_CELL.search(row)
     if match is None:
         return None, [], [], False
     severity = match.group(1)

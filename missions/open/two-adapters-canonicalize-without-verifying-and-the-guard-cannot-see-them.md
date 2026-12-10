@@ -50,8 +50,17 @@ Verified by reading both adapters' `canonicalize` and the m15 discovery rule at
 
 **What remains open.** Nothing in "What must be true when this closes".
 
-**Not verified.** I did not run the m15 gate, so "mutation-checked" is read from
-the file, not observed.
+**Verified by observation (2026-12-09).** The "not verified" note this
+section previously carried is discharged. The m15 gate and the whole
+`security_regressions` suite were run: 74 of 74 pass unmutated, including
+`m15_every_adapter_canonicalize_verifies_the_envelope` and
+`adapter_canonicalize_files_reaches_beyond_lib_rs`. AC4's mutation was then
+re-run rather than read from the file — see AC4 below, whose count this run
+corrected.
+
+**AC6's counts re-measured independently of the guards that assert them:** 25
+files under `crates/octo-adapter-*/src` define `fn canonicalize(`, and all 25
+contain a `verify(` call. None is missing one.
 
 ## The finding
 
@@ -134,6 +143,18 @@ re-introducing either half fails it.
       (`adapter_canonicalize_files_reaches_beyond_lib_rs`,
       `m15_every_adapter_canonicalize_verifies_the_envelope`,
       `every_adapter_naming_a_concrete_algorithm_declares_the_assumption`).
+      **Met, and the count was wrong — observed to be five, not three.** The
+      mutation was re-run on 2026-12-09 by adding
+      `p.file_name().is_some_and(|n| n == "lib.rs")` back into
+      `adapter_canonicalize_files`; the suite went to 69 passed, 5 failed, and
+      the two this AC did not name are
+      `every_adapter_declares_the_ceiling_unit_explicitly` and
+      `every_adapter_declares_native_fragmentation_and_earns_a_true`. Both also
+      discover their files through `adapter_canonicalize_files`, so the rule has
+      five dependents rather than three. The under-count did not weaken the
+      guard — the mutation fails either way — but a record that names three
+      dependents when there are five invites a future edit to believe the other
+      two are independent of this rule.
 - [x] AC5 — `dispatch_one` no longer derives `sender_id` from an unverified
       field: every `canonicalize` in the tree verifies, and `dispatch_one` now
       names the guard that holds that rather than asserting the property. A

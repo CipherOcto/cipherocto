@@ -62,6 +62,12 @@ Missions that must be completed before this one:
 - [ ] `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` no longer says "a third epoch would have nowhere to go", which conflates retention depth with rotation count the way RFC-0979's R3 did before v0.14.0.
 - [ ] It states what is true: the rotated document holds two methods, which is the whole bound, so the identity retains the most recent retired epoch and loses the record of any older one — while rotation itself remains unbounded, because `register` rewrites the method list wholesale.
 
+### 7. The withdrawn "nowhere to retain" formulation
+
+- [ ] `crates/octo-ident/src/operational_key.rs` no longer says "there is nowhere to retain a retired epoch".
+- [ ] It states what RFC-0979's R3 states: the DID document is the retention home and `register` persists methods into it; what the tree lacks is a **producer** that publishes a method and an **authorization artifact** saying who may add one.
+- [ ] No other source comment asserts the withdrawn formulation.
+
 ### Type Coverage
 
 This mission corrects derived prose. It defines no RFC type and defers none.

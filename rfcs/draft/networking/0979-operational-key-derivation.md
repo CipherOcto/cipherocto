@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.8.0
+version: 0.9.0
 created: 2026-12-05
 updated: 2026-12-10
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.8.0.
+Draft (2026-12-10), v0.9.0.
 
 ## Authors
 
@@ -210,6 +210,17 @@ identity's verification-method bound**. The record's home is the identity's DID
 document, where a retired epoch is a verification method carrying `revoked_at`.
 Retention beyond that bound is out of this RFC's scope.
 
+**What the bound costs, stated rather than left for a reader to derive.** The
+identity's root key is a separate field, so the whole bound is available to
+operational methods: one current epoch plus one retired epoch. A **third** epoch
+has nowhere to go, and the two ways out are both bad — exceeding the bound makes
+the identity unverifiable (Q6), and dropping the retired record leaves "MUST NOT
+reuse a retired epoch" with nothing to check against. §Summary's promise that a
+DID outlives the keys that sign on its behalf is therefore bounded at **two
+epochs** until the method bound is raised, which is mission
+`0010-verification-relationships-and-key-rotation`'s third scope item. Raising it
+is a prerequisite for rotation past the second epoch, not an optimisation.
+
 **R3 is stated, and is not satisfiable in the tree today.** Both halves fail for
 the same reason, and this RFC says so rather than presenting the bounding as a
 resolution. No path in the tree publishes a verification method (Q5), so there
@@ -250,8 +261,12 @@ exactly one implementation, in the identity substrate. The two are separate
 homes and neither is the other: the primitive is shared by every labelled
 derivation in the tree, and a derivation that reaches it through a crate above
 itself cannot exist, because the dependency arrow points the other way. A
-byte-exact test vector MUST pin the derived key so that a second implementation
-cannot silently disagree.
+byte-exact test vector MUST pin the derived **seed** — the derivation's actual
+output — so that a second implementation cannot silently disagree. The
+distinction is load-bearing rather than a wording preference: an implementation
+that hashed the output before use would produce the same seed and publish
+different verification-method bytes, so a vector that pinned a key rather than
+the seed would not catch it. §Test Vectors publishes seeds for that reason.
 
 A function that **delegates** to the primitive's implementation, keeping its own
 signature for its existing callers, is not a second implementation. What R5
@@ -409,9 +424,10 @@ on the strength of this RFC alone.
 method, an unbound signer and an unknown identity. It runs only when a DID
 registry is attached to the dispatcher. Attaching one is the caller's
 obligation, and no node crate attaches one today: four node crates build a
-dispatcher at two sites each, and none passes a registry. The only caller that
-attaches one is this RFC's own end-to-end test. That is work to do, and this RFC
-states the obligation rather than assuming it is met.
+dispatcher at two sites each, and none passes a registry. The only callers that
+attach one are this RFC's own end-to-end test and the dispatcher's own tests —
+both under `#[cfg(test)]`. That is work to do, and this RFC states the obligation
+rather than assuming it is met.
 
 **Call sites.** The eight dispatcher construction sites, in
 `octo-identity-resolver-node`, `octo-reputation-anchor-node`,
@@ -442,7 +458,7 @@ are the consumers that would need an allocated revocation purpose.
 | RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                   |
 | RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                        |
 | RFC-0977           | Determinism classes; consulting an identity's key history reclassifies a path out of class A.                                                                                   |
-| RFC-0957-a2        | Accepted, and already reasons from this RFC's R3 as settled. See §Open Questions.                                                                                               |
+| RFC-0957-a2        | Accepted. A2.43 retracts the retention premise it reasoned from; the D8 decision row is still flagged for correction. See §Open Questions.                                      |
 | RFC-0981           | Draft, and depends on this RFC: its dependency row for this RFC is marked required because D4b gates D4, and its promotion condition requires this RFC to be accepted. See Q10. |
 | RFC-0982           | Draft, and carries the same promotion condition on this RFC. See Q10.                                                                                                           |
 
@@ -479,8 +495,17 @@ a `revoked_at`. Under this revision that retention has no carrier (Q5) and R3
 is not satisfiable, so the Accepted RFC's factual premise does not hold. An
 earlier revision described this as a process asymmetry — an Accepted RFC citing
 a Draft — and understated it: the defect is that the Accepted RFC's claim is
-untrue, and it stays untrue until R3's satisfiability is decided. Amending
-RFC-0957-a2 is a maintainer decision, and this RFC does not make it.
+untrue, and it stays untrue until R3's satisfiability is decided.
+
+**This RFC amended it.** v0.8.0 added A2.43 to RFC-0957-a2, retracting A2.42's
+retention premise and recording that D8's exposure is worse than A2.42 described
+it. What A2.43 does **not** correct is the D8 decision row itself, which still
+asserts the retracted premise as fact and reasons from it; that is flagged as
+mission `0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts` rather than
+edited here, because a dependent document's correction is that document's work.
+An earlier revision of this question said amending RFC-0957-a2 "is a maintainer
+decision, and this RFC does not make it". That sentence is no longer true and is
+withdrawn.
 
 **Q5 — the publication surface cannot carry a verification method.**
 `RegisterRequest::document()` builds its document with `..Default::default()`,
@@ -582,6 +607,7 @@ recorded here so the maintainer deciding Q1 sees what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.9.0   | 2026-12-10 | **Round-6 review response.** Round 6 returned FAIL: one lens passed with zero Substantive findings, the other returned four, and each of the four would have decided it alone. All four are verified against source and all four are real. Q4 and the RFC-0957-a2 dependency row claimed this RFC had not amended RFC-0957-a2, when v0.8.0 added A2.43 in the same commit — the stale sentence is withdrawn and Q4 now records the amendment and what it left uncorrected. R5 required a vector pinning the derived key while §Test Vectors publishes seeds; R5 now pins the seed, with the reason the distinction is load-bearing rather than a wording preference. R3 now states what its bound costs: the root key is a separate field, so the whole bound holds one current plus one retired epoch, a third epoch has nowhere to go, and §Summary's promise is bounded at two epochs until mission 0010 raises the method bound. §Where the derivation is called said one caller attaches a registry when there are two, both under cfg(test). The three Drift findings this round produced are flagged as a mission rather than edited.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 0.8.0   | 2026-12-10 | **Round-5 review response.** Two lenses returned FAIL. The first verified every substantive v0.7.0 claim against source and all seven hold; the defects were one misattributed quotation, unswept derived text, and a version pin this revision had not advanced. Q10's quotation is corrected: in RFC-0981 the phrase "Required, not Optional" is attached to this RFC's dependency row, not to D4b, and the reason it gives is that D4b gates D4. Q10 also states the scope of its own refusal — without a registry the dispatcher admits a key whose own canonical DID equals from_did, which is the operational key signing as itself rather than for an identity. The unswept sites are corrected in the same change: the revocation-growth mission no longer says R3's retention has a home; mission 0010's frontmatter no longer calls the method bound saturated; RFC-0957-a2 gains A2.43 retracting A2.42's retention premise, because an Accepted RFC stating a false tree fact is worse than a Draft citing one; and the saturation wording in rich_document.rs and did_registry.rs now separates the design's intent from the tree's state, which is the distinction Q6 was corrected to make. The implementation module's doc carries R1's seed pin, and the key-ring mission's Status points at the section that supersedes it.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.7.0   | 2026-12-10 | **Round-4 review response.** Round 4 returned one HIGH and nine MEDIUM across two lenses, and every one was a consequence of v0.6.0's own text or of derived text v0.6.0 did not sweep. R1 now pins the input's byte form to the Ed25519 seed, as the output's form was already pinned. R3 states that it is not satisfiable in the tree: no path publishes a verification method, so retention has nowhere to live and epoch monotonicity has no record to consult — stated rather than presented as resolved by the bounding. Q4 is corrected from a process asymmetry to a false premise: RFC-0957-a2's A2.42 argument that a retired key ceasing to be honoured is not a mechanism this tree lacks rests on a retention that has no carrier. Q5 records the second DidDocument producer outside the workspace. Q6 is corrected again: the saturation an earlier revision recorded is the constant's doc-comment rationale, not a measured state, and it contradicts Q5 — no non-test code writes any verification method, so an identity today uses none of the bound. Q7's exposure is narrowed: the network path refuses at the coordinator step with CoordinatorUnavailable and every construction site passes None, so the exposure is a direct local storage write, not a remote filing. R7 stays withdrawn, and the ground is restated — the authorization artifact does not exist anywhere, which is not the same claim. Q10 is new: a key this RFC derives is refused as Unbound by every dispatcher in the tree, and RFC-0981's D4b and RFC-0982's promotion condition both wait on that. The mission, the dispatcher's doc comments and the end-to-end vector were swept in the same change. The v0.6.0 sweep was incomplete and this row does not claim otherwise. |
 | 0.6.0   | 2026-12-10 | **Round-3 review response, and R7 is withdrawn.** Round 3 returned two HIGH findings, both consequences of R7, which v0.4.0 added. R7 is withdrawn rather than reworded: `RegisterRequest` carries no key-holder proof while `RevokeRequest` in the same module carries `revoker_public_key` and `revoker_proof`, `DidDocument` has no authorization field, and `register` overwrites `verification_methods` wholesale, so a caller who learns an identity's public root key can file a document under its DID. A requirement whose enforcement point does not exist, and whose absence is exploitable, is not a requirement this RFC may state. R2 returns to two permitted uses, and the third is recorded as withdrawn. R3's retention is bounded by the verification-method limit instead of left as an unbounded MUST. Q6 is corrected twice: the bound is already saturated by the dual-format identity, so an operational key has no slot at all, and the failure mode is not a refused write — `validate_methods` is never called from `register`, so an over-bound document is written and every subsequent resolve fails, making the identity unverifiable. Q7 records the missing authorization, Q8 the unamended `from_did` conflict with RFC-0872 Rule G1.2, and Q9 that `ocrypt:identity:v1` is already RFC-0853's overlay-identity domain. The seed-to-key step is now specified: the 32 bytes are the algorithm's key material directly, with no further hash or wrap. The v0.5.0 sweep was incomplete and this row does not repeat its claim.                                                                                                                                                                                                                    |

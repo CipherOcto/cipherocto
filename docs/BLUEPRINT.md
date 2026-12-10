@@ -57,9 +57,20 @@ The contracting rule therefore has an object, and the object is narrow:
 ### When a requirement has no carrier
 
 A requirement whose enforcement point does not exist is not a reason to record it
-as an open question inside a Draft. **A Draft cannot spawn the work that closes
-its own gap.** The action is to write the RFC that specifies the missing surface,
-or the mission that builds it.
+as an open question and stop. **Record the gap, then close it: write the RFC that
+specifies the missing surface.** Drafting an RFC requires no approval —
+`Planned → Draft → Accepted` is the ordinary path, and the mission rules say it
+directly: `No RFC = Create one first`. A mission is not the only way to spawn
+work, and it is not the first one.
+
+> **A claim this section once made, and why it was wrong.** An earlier version
+> asserted that a Draft cannot spawn the work that closes its own gap. That was
+> inferred from the mission rule `Missions REQUIRE an approved RFC`, and the tree
+> contradicts it: `missions/open/0979-operational-key-derivation.md` is an open
+> mission whose RFC is a Draft. The inference was also beside the point — the
+> action available was to draft the missing RFC, which needs no approval. A
+> constraint that sounds structural is worth checking against the tree before it
+> is written down as a rule.
 
 **A named carrier is a claim about the tree.** Before deferring work to a mission
 or to another RFC, read that artifact's actual scope and confirm it carries the

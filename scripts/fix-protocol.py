@@ -218,19 +218,37 @@ def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
             # it will be found unsatisfiable by the next reader. F1 placed a
             # MUST on a boundary that held no mapping; the second lens's finding
             # 1 placed the same MUST on a boundary that held two equal ids.
+            #
+            # The check is STRUCTURAL, not a list of forbidden words. An earlier
+            # version rejected the literals "nothing", "none", "n/a" and "-",
+            # and the lens measured that "nothing at all", "no mapping to
+            # resolve against" and "two ids the text says are equal" all passed
+            # - which are the two historical defects in the RFC's own words. So
+            # the party must name the object it holds, and that object must be
+            # one the record declares it touches.
             _text(s, "party", sw, p)
             _text(s, "party_holds", sw, p)
-            if str(s.get("party_holds", "")).strip().lower() in {
-                "nothing",
-                "none",
-                "n/a",
-                "na",
-                "-",
-            }:
+            held = s.get("party_holds_object")
+            if not str(held or "").strip():
                 p.append(
-                    f"{sw}: 'party_holds' says the party holds nothing, so this MUST is "
-                    "unsatisfiable. Withdraw the MUST and declare the gap with its specified "
-                    "solution, or name the mechanism that makes the party able to discharge it."
+                    f"{sw}: 'party_holds_object' is required. A MUST must name the object its party "
+                    "holds, and that object must be one the record declares in 'objects_touched'. "
+                    "A party that holds nothing makes the MUST unsatisfiable."
+                )
+            else:
+                objects = rec.get("objects_touched")
+                known = {str(o).strip() for o in objects if isinstance(objects, list)} if isinstance(objects, list) else set()
+                if str(held).strip() not in known:
+                    p.append(
+                        f"{sw}: 'party_holds_object' is {held!r}, which is not in 'objects_touched' "
+                        f"({sorted(known)}). A party cannot hold an object the record does not touch."
+                    )
+            if str(s.get("party_holds", "")).strip().lower().startswith(
+                ("no ", "nothing", "none", "neither")
+            ):
+                p.append(
+                    f"{sw}: 'party_holds' opens with a negation. Say what the party holds, not what "
+                    "it does not."
                 )
 
 
@@ -363,6 +381,12 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
             "Each one must be covered by at least one sweep site's 'object'."
         )
         objects = []
+    for j, obj in enumerate(objects):
+        if not str(obj or "").strip():
+            p.append(
+                f"{where}: objects_touched[{j}] is blank. A blank object names nothing, and the "
+                "coverage rule would pass on it."
+            )
 
     swept_objects: set[str] = set()
     for i, site in enumerate(sweep):
@@ -649,6 +673,7 @@ def _good_record() -> dict:
                 "kind": "must",
                 "party": "every conforming verifier",
                 "party_holds": "the presented record and the domain constant",
+                "party_holds_object": "X.y",
                 "bypass_attempted": "tried presenting a record whose y was computed under a different domain; the prefix differs so the recomputation fails",
             },
             {
@@ -712,6 +737,16 @@ def cmd_self_test() -> int:
         "must surface whose party holds nothing": lambda r: r["surface_added"][0].__setitem__(
             "party_holds", "nothing"
         ),
+        "must surface with no party_holds_object": lambda r: r["surface_added"][0].pop(
+            "party_holds_object"
+        ),
+        "must surface holding an object it does not touch": lambda r: r["surface_added"][0].__setitem__(
+            "party_holds_object", "X.unrelated"
+        ),
+        "must surface whose party holds starts with a negation": lambda r: r["surface_added"][0].__setitem__(
+            "party_holds", "no mapping to resolve against"
+        ),
+        "objects_touched with a blank entry": lambda r: r["objects_touched"].append("  "),
         "missing defect_class": lambda r: r.pop("defect_class"),
         "empty class_sweep, no note": lambda r: r.__setitem__("class_sweep", []),
         "class_sweep site with no method": lambda r: r["class_sweep"][0].pop("method"),

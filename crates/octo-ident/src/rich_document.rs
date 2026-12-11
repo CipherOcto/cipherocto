@@ -254,13 +254,21 @@ pub struct VerificationMethod {
     /// cascade has nothing to act on, because the registry revokes
     /// identities and nothing else.
     ///
-    /// **The unit is not defined.** Nothing in the tree writes this field
-    /// outside tests, and the tests use values that read as unix seconds,
-    /// while the RFC-0977 revocation record in `octo-protocol` names its own
-    /// field `revoked_at_millis_unix`. A caller that compares this value
-    /// against a time must not assume either unit: the comparison is
-    /// unspecified until an RFC defines one, and the field's only supported
-    /// use today is `is_revoked()` — whether a key is revoked, not when.
+    /// **The unit is an epoch index** (RFC-0985 §C8). An earlier revision said
+    /// the unit was undefined and that the field's only supported use was
+    /// `is_revoked()` — whether a key is revoked, not when. RFC-0985 §C8
+    /// supplies the unit, so the field answers both.
+    ///
+    /// `RESERVED_EPOCH` MUST NOT appear here. It is the tree's reserved zero,
+    /// not "never revoked": an absent revocation is `None`. Construct the value
+    /// through [`VerificationMethod::revoke_at_epoch`], which refuses it, or
+    /// check a decoded value with
+    /// [`VerificationMethod::validate_revocation`] — a persisted row is
+    /// untrusted and the field is public, so the setter is a convenience and
+    /// not the enforcement point.
+    ///
+    /// The tests that once wrote unix-second-shaped values here were reading a
+    /// unit the field never had.
     pub revoked_at: Option<u64>,
     /// Custody posture for this key.
     pub custody: CustodyPosture,
@@ -322,6 +330,77 @@ impl VerificationMethod {
     pub fn is_revoked(&self) -> bool {
         self.revoked_at.is_some()
     }
+
+    /// Revoke this key from `epoch` onward.
+    ///
+    /// The validated path into [`VerificationMethod::revoked_at`]. Refuses
+    /// [`octo_time::epoch::RESERVED_EPOCH`], which is the tree's reserved zero rather
+    /// than a real epoch; an absent revocation is `None`, never `Some(0)`.
+    ///
+    /// # Errors
+    ///
+    /// [`RevocationError::ReservedEpoch`] when `epoch` is the reserved zero.
+    pub fn revoke_at_epoch(&mut self, epoch: u64) -> Result<(), RevocationError> {
+        if epoch == octo_time::epoch::RESERVED_EPOCH {
+            return Err(RevocationError::ReservedEpoch { epoch });
+        }
+        self.revoked_at = Some(epoch);
+        Ok(())
+    }
+
+    /// Check a `revoked_at` value read from an untrusted source.
+    ///
+    /// The field is public and documents are decoded from persisted columns, so
+    /// the setter alone does not keep the reserved zero out. Callers that decode
+    /// a method list call this per method; `octo-ident-storage`'s
+    /// `validate_methods` does.
+    ///
+    /// # Errors
+    ///
+    /// [`RevocationError::ReservedEpoch`] when the field holds the reserved
+    /// zero.
+    pub fn validate_revocation(&self) -> Result<(), RevocationError> {
+        match self.revoked_at {
+            Some(epoch) if epoch == octo_time::epoch::RESERVED_EPOCH => {
+                Err(RevocationError::ReservedEpoch { epoch })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether a signature made at `signature_epoch` by this key was valid.
+    ///
+    /// RFC-0985 §C8.3: valid **iff** `signature_epoch` is strictly less than
+    /// `revoked_at`. Revocation is not retroactive (§C8.4) — it nullifies
+    /// future use, not past use.
+    ///
+    /// The comparison is decidable from the caller's epoch alone, because
+    /// RFC-0979's derivation binds `key_epoch` into the operational key: a
+    /// signature by the key of epoch *e* is identifiable as epoch *e*. This
+    /// method therefore needs no document version and reads no clock, which is
+    /// what RFC-0984's determinism rule requires of a retention decision.
+    #[must_use]
+    pub fn was_valid_at_epoch(&self, signature_epoch: u64) -> bool {
+        match self.revoked_at {
+            None => true,
+            Some(revoked_at) => signature_epoch < revoked_at,
+        }
+    }
+}
+
+/// Why a revocation value was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum RevocationError {
+    /// The epoch is `octo_time::epoch::RESERVED_EPOCH`, the tree's reserved zero.
+    ///
+    /// It is not "never revoked" — an absent revocation is `None`. A document
+    /// carrying it is malformed rather than unrevoked, so it is refused rather
+    /// than interpreted.
+    #[error("revocation epoch {epoch} is RESERVED_EPOCH and is not a real epoch")]
+    ReservedEpoch {
+        /// The refused value.
+        epoch: u64,
+    },
 }
 
 /// Controller reference (RFC-0010 §ControllerReference).
@@ -537,7 +616,8 @@ mod tests {
             CustodyPosture::Software,
         );
         assert!(!vm.is_revoked());
-        vm.revoked_at = Some(1_700_000_000);
+        vm.revoke_at_epoch(1_700_000_000)
+            .expect("a non-reserved epoch is accepted");
         assert!(vm.is_revoked());
         // Revoking one key does not revoke the other.
         let other = VerificationMethod::ed25519(
@@ -546,6 +626,64 @@ mod tests {
             CustodyPosture::Hardware,
         );
         assert!(!other.is_revoked());
+    }
+
+    #[test]
+    fn revocation_refuses_the_reserved_epoch() {
+        // RESERVED_EPOCH is the tree's zero, not "never revoked". A document
+        // carrying it is malformed, so both the setter and the decode-time
+        // check refuse it rather than reading it as unrevoked.
+        let mut vm = VerificationMethod::ed25519(
+            VerificationMethodId::derive("key-reserved"),
+            [3u8; 32],
+            CustodyPosture::Software,
+        );
+        assert_eq!(
+            vm.revoke_at_epoch(octo_time::epoch::RESERVED_EPOCH),
+            Err(RevocationError::ReservedEpoch {
+                epoch: octo_time::epoch::RESERVED_EPOCH
+            })
+        );
+        // The refused call left the key unrevoked rather than half-revoked.
+        assert!(!vm.is_revoked());
+
+        // A caller that wrote the field directly bypasses the setter, which is
+        // why the decode-time check exists.
+        vm.revoked_at = Some(octo_time::epoch::RESERVED_EPOCH);
+        assert_eq!(
+            vm.validate_revocation(),
+            Err(RevocationError::ReservedEpoch {
+                epoch: octo_time::epoch::RESERVED_EPOCH
+            })
+        );
+
+        // The first real epoch is accepted.
+        vm.revoke_at_epoch(octo_time::epoch::FIRST_EPOCH)
+            .expect("the first real epoch is accepted");
+        assert_eq!(vm.validate_revocation(), Ok(()));
+    }
+
+    #[test]
+    fn revocation_is_not_retroactive() {
+        // RFC-0985 §C8.3 and §C8.4: a signature made at an epoch strictly
+        // before the revocation epoch stays valid, and one made at or after it
+        // does not. The boundary is strict on both sides — a signature at the
+        // revocation epoch itself is the first one the revocation nullifies.
+        let mut vm = VerificationMethod::ed25519(
+            VerificationMethodId::derive("key-epoch"),
+            [4u8; 32],
+            CustodyPosture::Hardware,
+        );
+        // An unrevoked key is valid at every epoch.
+        assert!(vm.was_valid_at_epoch(0));
+        assert!(vm.was_valid_at_epoch(u64::MAX));
+
+        vm.revoke_at_epoch(100).expect("100 is a real epoch");
+        assert!(vm.was_valid_at_epoch(1));
+        assert!(vm.was_valid_at_epoch(99));
+        // Strictly less: the revocation epoch itself is already too late.
+        assert!(!vm.was_valid_at_epoch(100));
+        assert!(!vm.was_valid_at_epoch(101));
     }
 
     #[test]

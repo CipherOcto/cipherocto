@@ -56,7 +56,7 @@ pub use resolver_backend::{
 };
 pub use rich_document::{
     check_controller_cycles, CapabilityDelegation, ControllerCycleError, ControllerReference,
-    CustodyPosture, ServiceEndpoint, ServiceEndpointError, VerificationMethod,
+    CustodyPosture, RevocationError, ServiceEndpoint, ServiceEndpointError, VerificationMethod,
     MAX_CAPABILITY_DELEGATIONS, MAX_CONTROLLERS, MAX_PUBLIC_KEY_LEN, MAX_SERVICE_ENDPOINTS,
     MAX_VERIFICATION_METHODS,
 };

@@ -82,6 +82,17 @@ serde = { version = "1", optional = true, default-features = false, features = [
 # Layer B depends on Layer A, so this arrow is the correct direction.
 octo-determin = { path = "../../determin", version = "0.1.0" }
 
+# The epoch-numbering rules, in their canonical home. `octo-time` owns
+# `RESERVED_EPOCH`, and RFC-0985 §C8 makes `VerificationMethod::revoked_at` an
+# epoch index — so the refusal of the reserved zero has to read that constant
+# rather than restate it. Restating it here would be a second epoch numbering
+# rule that could drift from the first.
+#
+# Layer B peer, and `octo-time` does not depend on `octo-ident`, so there is
+# no cycle. `octo-time` pulls `octo-scope`, which this crate does not otherwise
+# use; the alternative is a duplicated constant.
+octo-time = { path = "../octo-time", version = "0.1.0" }
+
 [features]
 default = []
 # Enables long-running legacy-form parsing for environments still mid-migration.

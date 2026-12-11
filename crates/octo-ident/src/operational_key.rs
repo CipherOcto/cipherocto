@@ -47,15 +47,19 @@
 //! R3's epoch discipline — monotonic, never reused, retired epochs retained as
 //! a record in the identity's DID document — is state, and this module is a pure
 //! function. It belongs with whatever holds an identity's key history, not here.
-//! RFC-0979 does **not** claim that a retained record lets a verifier decide
-//! whether a signature was valid when it was made: the unit of
-//! `VerificationMethod::revoked_at` is undefined, so the record's only supported
-//! use is whether a key is revoked, not when.
+//! An earlier revision said RFC-0979 does not claim that a retained record lets
+//! a verifier decide whether a signature was valid when it was made, because the
+//! unit of `VerificationMethod::revoked_at` was undefined. **The unit is now an
+//! epoch index** (RFC-0985 §C8), and `VerificationMethod::was_valid_at_epoch`
+//! implements the rule: a signature is valid iff its epoch is strictly less than
+//! `revoked_at`. The comparison needs no document version and reads no clock,
+//! because the derivation below binds `key_epoch` into the key itself.
 //!
 //! **R3 is also not satisfiable in the tree today.** No non-test code publishes a
 //! verification method, so there is nowhere to retain a retired epoch and no
 //! record for the monotonicity rule to consult. The requirement is stated; its
-//! carrier is not built. See RFC-0979 Q5, Q6 and Q10.
+//! carrier is specified by RFC-0983 and RFC-0985 and not built. See RFC-0979
+//! Q5, Q6 and Q10.
 //!
 //! R2's prohibition — a root key MUST NOT sign an envelope — is enforced where
 //! envelopes are signed, not where keys are derived.

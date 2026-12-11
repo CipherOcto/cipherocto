@@ -144,6 +144,13 @@ fn validate_methods(methods: &[VerificationMethod]) -> Result<(), String> {
                 octo_ident::MAX_PUBLIC_KEY_LEN
             ));
         }
+        // `revoked_at` is an epoch index (RFC-0985 §C8), and `RESERVED_EPOCH`
+        // is the tree's zero rather than "never revoked". A persisted column is
+        // untrusted and the field is public, so the reserved zero is refused
+        // here — the setter alone would not keep it out of a decoded row.
+        if let Err(e) = m.validate_revocation() {
+            return Err(format!("verification_methods[{i}] {e}"));
+        }
     }
     Ok(())
 }

@@ -158,6 +158,33 @@ cases:
         authority_quote: >
           An implementation MUST NOT apply §C9.2's refusal under `ChainFixed`
 
+  - id: ChainExtensionPolicy
+    trigger: the chain amends its retention_policy to an extension id
+    rule: >
+      refused before storage with ChainPolicyNotCanonical, because the chain's
+      floor is compared against its own policy and an extension id has no
+      canonical strength
+    scope: >
+      the rule is about the chain's own configuration and holds whatever the
+      regime, so it is not a per-write rule and no party refuses a write
+    symbols:
+      - symbol: the refusal
+        kind: construction
+        resolves_to: decision
+        resolution: a declared ParamsViolation variant naming the chain's policy
+        authority: RFC-0985 §C1.2
+        authority_quote: >
+          the chain's `retention_policy` an extension id, so the chain's floor
+          has no comparable strength
+      - symbol: the extension id has no canonical strength
+        kind: predicate
+        resolves_to: value
+        resolution: the policy declares a strength no RFC reviewed, so the floor cannot compare it
+        authority: RFC-0985 §C9.1
+        authority_quote: >
+          An extension policy declares a strength through RFC-0984's required
+          `strength()` method
+
 defect_class: >
   Three classes, because the fix addresses three. First: a withdrawal that leaves
   its dependents standing. v0.3.8 weakened a claim and seven sites kept
@@ -299,6 +326,22 @@ surface_added:
       resolves both sides over the active mapping, and an extension id declares
       no canonical strength, so refusing is the only outcome that does not
       rest on an unreviewed declaration
+  - surface: the MUST refusing a chain whose retention_policy is not a canonical id
+    purpose: >
+      the chain's floor is compared against the chain's own policy, so a
+      policy with no canonical strength leaves the floor unevaluable and two
+      readers could land different outcomes
+    kind: must
+    party: the chain's amendment path
+    party_holds: the replacement ChainParams, and the canonical strengths the chain's floor compares
+    party_holds_object: ParamsViolation::ChainPolicyNotCanonical
+    bypass_attempted: >
+      tried a chain that amends its retention_policy to an extension id whose
+      declared strength is high. The declaration is not a canonical strength,
+      so the floor's comparison has no comparable value and two readers could
+      land different outcomes. The rule refuses the amendment before storage,
+      which is the place RFC-0984 §R5 names for a rule refusing a chain-level
+      weakening
   - surface: the MUST declining to apply §C9.2's refusal under ChainFixed
     purpose: "the chain's transition is not a document's downgrade, so no party refuses it"
     kind: must
@@ -331,6 +374,7 @@ objects_touched:
   - RetentionSelectionError::RetentionDowngrade
   - RetentionSelectionError::PolicyIdMismatch
   - ParamsViolation::UnallocatedScopeKind
+  - ParamsViolation::ChainPolicyNotCanonical
   - the scope-to-policy mapping
   - the refusal of a move to an extension id
 
@@ -560,6 +604,27 @@ sweep:
       still correct - the allocation has landed and the wiring is still
       unexercised. §C10.4's carrier is a specification, not code, so §C10.3's
       "wiring gap" stands
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.2, the validation table, the ChainPolicyNotCanonical row
+    object: ParamsViolation::ChainPolicyNotCanonical
+    asserts: what validate refuses about the chain's own policy
+    rule_subject: the rule that the chain's own policy must be a canonical id
+    qualifiers_present: "n/a"
+    status: changed
+    method: read the validation table in full against §C9.1 and §C7.6
+    note: >
+      the row was missing, so a chain could amend its retention_policy to an
+      extension id and the chain's floor had no comparable strength
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C6.1, the validate_against table
+    object: §R5's enforcement point
+    asserts: which regimes the unknown-strength refusal applies to
+    rule_subject: the rule that a mission naming an extension id is refused
+    qualifiers_present: "yes"
+    status: changed
+    method: read the table in full against §C6.4's per-regime table
+    note: >
+      the row was regime-unconditional while §C6.4 splits the refusal per
+      regime. The row is now scoped to the regimes in which a mission chooses,
+      and §C6.4's mismatch refusal covers the ChainFixed restatement
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
     object: §R5's enforcement point
     asserts: the refusal of a move to an extension id
@@ -674,10 +739,12 @@ divergence:
 out_of_scope:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.1
     reason: >
-      a rule refusing a chain-level weakening of retention_policy belongs at
-      amend_params or at ChainParams validation, which is RFC-0985's
-      amendment path. RFC-0984 §R5's floor is a per-write comparison and
-      cannot refuse a chain's own amendment
+      a rule refusing a chain-level weakening between two canonical ids, such
+      as a transition from APPEND_ONLY_LEDGER to MARK_AND_REPORT, is still
+      out of scope. RFC-0984 §R5's floor is a per-write comparison and cannot
+      refuse a chain's own amendment, and §C7.6 sanctions that transition. The
+      extension-id case is not out of scope: §C1.2 now refuses it, because the
+      chain's floor would have no comparable strength
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling, the paragraph on the regimes that reach selection
     reason: >
       the paragraph omits ChainFixed from the regimes that reach selection.

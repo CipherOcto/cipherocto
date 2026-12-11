@@ -585,7 +585,14 @@ def _check_out_of_scope(rec: dict, where: str, p: list[str]) -> None:
         _text(entry, "reason", ow, p)
         site = str(entry.get("site", "")).strip()
         for other in changed:
-            if other == site or (site and other.startswith(site + " ")):
+            # Either way round: a note that names the changed place more
+            # fully is the same place, and the rule is about the place, not
+            # about which string is longer.
+            if (
+                other == site
+                or (site and other.startswith(site + " "))
+                or (other and site.startswith(other + " "))
+            ):
                 p.append(
                     f"{ow}: this note names {site!r} as out of scope, but a swept site in the same "
                     "place is marked changed. The record cannot both decline to edit a place and "
@@ -1210,7 +1217,10 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "'kind' must be one of"),
         ("a symbol kind outside the enum", lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "vibes"), "'kind' must be one of"),
     ],
-    "id": [("a case with no id", lambda r: r["cases"][0].__setitem__("id", ""), "'id' is empty")],
+    "id": [
+        ("a case with no id", lambda r: r["cases"][0].__setitem__("id", ""), "'id' is empty"),
+        ("two cases share an id", lambda r: r["cases"][1].__setitem__("id", r["cases"][0]["id"]), "duplicate case id"),
+    ],
     "resolves_to": [
         ("a symbol resolving to a category the schema does not name", lambda r: r["cases"][0]["symbols"][0].__setitem__("resolves_to", "vibes"), "'resolves_to' must be one of"),
     ],
@@ -1227,11 +1237,16 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("no object named", lambda r: r.pop("object"), "missing required key 'object'"),
         ("a sweep site with no object", lambda r: r["sweep"][0].pop("object"), "missing required key 'object'"),
     ],
-    "acceptance": [("acceptance property dropped", lambda r: r.pop("acceptance"), "missing required key 'acceptance'")],
+    "acceptance": [
+        ("acceptance property dropped", lambda r: r.pop("acceptance"), "missing required key 'acceptance'"),
+    ],
     "acceptance_test": [
         ("a property stated and never tested", lambda r: r.pop("acceptance_test"), "missing required key 'acceptance_test'"),
     ],
-    "documents": [("no documents named", lambda r: r.__setitem__("documents", []), "'documents' is empty")],
+    "documents": [
+        ("no documents named", lambda r: r.__setitem__("documents", []), "'documents' is empty"),
+        ("the documents are not a list", lambda r: r.__setitem__("documents", "rfcs/draft/x.md"), "'documents' must be a list"),
+    ],
     "purpose": [
         ("an added surface with no proposition stated", lambda r: r["surface_added"][0].pop("purpose"), "missing required key 'purpose'"),
     ],
@@ -1247,99 +1262,90 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "cases": [
         ("the value space is empty", lambda r: r.__setitem__("cases", []), "'cases' must be a non-empty list"),
+        ("the value space collapsed to one case", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally"),
+        ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
+        ("a case is not a mapping", lambda r: r["cases"].__setitem__(0, "first"), "must be a mapping"),
+        ("a symbol is not a mapping", lambda r: r["cases"][0]["symbols"].__setitem__(0, "x"), "must be a mapping"),
     ],
     "symbols": [
         ("a case carries no symbol and does not say why", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
     ],
     "surface_added": [
         ("no surface named at all", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list"),
+        ("a surface is not a mapping", lambda r: r["surface_added"].__setitem__(0, "a MUST"), "must be a mapping"),
+        ("no surface named", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list"),
     ],
     "sweep": [
         ("no swept site at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list"),
+        ("a swept site is not a mapping", lambda r: r["sweep"].__setitem__(0, "a site"), "must be a mapping"),
+        ("no sweep at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list"),
     ],
     "conflicts_checked": [
         ("no conflict examined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
+        ("a conflict is not a mapping", lambda r: r["conflicts_checked"].__setitem__(0, "a rule"), "must be a mapping"),
+        ("a conflict left unexamined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
     ],
     "class_sweep": [
         ("no class swept and no reason given", lambda r: r.__setitem__("class_sweep", []), "'class_sweep' must be a non-empty list"),
+        ("a class sweep entry is not a mapping", lambda r: r["class_sweep"].__setitem__(0, "a site"), "must be a mapping"),
+        ("class sweep never done", lambda r: r.__setitem__("class_sweep", []), "class_sweep"),
     ],
     "objects_touched": [
         ("no object named at all", lambda r: r.__setitem__("objects_touched", []), "'objects_touched' must be a non-empty list"),
+        ("an object touched and never swept", lambda r: r["objects_touched"].append("X.z"), "no sweep site names it"),
+        ("a blank object entry", lambda r: r["objects_touched"].append(" "), "is blank"),
     ],
     "divergence": [
-        ("the divergence question is not answered", lambda r: r.__setitem__("divergence", {}), "'divergence' must be a mapping"),
+        ("the divergence question is not answered", lambda r: r.__setitem__("divergence", {}), "divergence 'answer' must be one of"),
+        ("the divergence answer is not a mapping", lambda r: r.__setitem__("divergence", "no"), "'divergence' must be a mapping"),
+        ("two implementations could diverge", lambda r: r["divergence"].__setitem__("answer", "unknown"), "divergence answer is"),
     ],
     "out_of_scope": [
         ("what the fix did not do is not stated", lambda r: r.pop("out_of_scope"), "'out_of_scope' must be a non-empty list"),
-        (
-            "the record declines to edit a place it edited",
-            lambda r: r["out_of_scope"].append({"site": "rfcs/draft/x.md §A", "reason": "not this round"}),
-            "cannot both decline to edit a place and edit it",
-        ),
+        ("an out-of-scope note is not a mapping", lambda r: r["out_of_scope"].__setitem__(0, "a place"), "must be a mapping"),
+        ( "the record declines to edit a place it edited", lambda r: r["out_of_scope"].append({"site": "rfcs/draft/x.md §A", "reason": "not this round"}), "cannot both decline to edit a place and edit it", ),
     ],
     "reason": [
         ("an out-of-scope note says no reason", lambda r: r["out_of_scope"][0].pop("reason"), "missing required key 'reason'"),
     ],
     "predicates_note": [
-        (
-            "a case with no predicate symbol says nothing about it",
-            lambda r: (
-                r["cases"][1].__setitem__("symbols", [s for s in r["cases"][1]["symbols"] if s["kind"] != "predicate"]),
-                r["cases"][1].pop("predicates_note", None),
-            ),
-            "no symbol of kind 'predicate'",
-        ),
+        ( "a case with no predicate symbol says nothing about it", lambda r: ( r["cases"][1].__setitem__("symbols", [s for s in r["cases"][1]["symbols"] if s["kind"] != "predicate"]), r["cases"][1].pop("predicates_note", None), ), "no symbol of kind 'predicate'", ),
     ],
     "symbols_note": [
-        (
-            "a case with no symbol says nothing about it",
-            lambda r: (
-                r["cases"][0].__setitem__("symbols", []),
-                r["cases"][0].pop("symbols_note", None),
-            ),
-            "'symbols' must be a non-empty list",
-        ),
+        ( "a case with no symbol says nothing about it", lambda r: ( r["cases"][0].__setitem__("symbols", []), r["cases"][0].pop("symbols_note", None), ), "'symbols' must be a non-empty list", ),
     ],
     "single_case_justification": [
-        (
-            "the value space collapsed to one case with no reason",
-            lambda r: r.__setitem__("cases", r["cases"][:1]),
-            "the value space is normally",
-        ),
+        ( "the value space collapsed to one case with no reason", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally", ),
     ],
     "class_sweep_note": [
-        (
-            "no class swept and no reason given",
-            lambda r: r.__setitem__("class_sweep", []),
-            "or state 'class_sweep_note'",
-        ),
+        ( "no class swept and no reason given", lambda r: r.__setitem__("class_sweep", []), "or state 'class_sweep_note'", ),
     ],
-    "cases": [
-        ("the value space collapsed to one case", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally"),
-        ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
+    "trigger": [
+        ("a case with no trigger", lambda r: r["cases"][0].pop("trigger"), "missing required key 'trigger'"),
     ],
-    "trigger": [("a case with no trigger", lambda r: r["cases"][0].pop("trigger"), "missing required key 'trigger'")],
     "rule": [
         ("a case with no rule", lambda r: r["cases"][0].pop("rule"), "missing required key 'rule'"),
         ("a conflict with no rule named", lambda r: r["conflicts_checked"][0].pop("rule"), "missing required key 'rule'"),
     ],
-    "symbol": [("a symbol with no name", lambda r: r["cases"][0]["symbols"][0].pop("symbol"), "missing required key 'symbol'")],
+    "symbol": [
+        ("a symbol with no name", lambda r: r["cases"][0]["symbols"][0].pop("symbol"), "missing required key 'symbol'"),
+    ],
     "resolution": [
         ("a symbol naming a category rather than a value", lambda r: r["cases"][0]["symbols"][0].__setitem__("resolution", ""), "'resolution' is empty"),
+        ("a symbol whose resolution is whitespace", lambda r: r["cases"][0]["symbols"][0].__setitem__("resolution", " "), "'resolution' is whitespace only"),
     ],
-    "authority": [("a symbol with no authority", lambda r: r["cases"][0]["symbols"][0].pop("authority"), "missing required key 'authority'")],
+    "authority": [
+        ("a symbol with no authority", lambda r: r["cases"][0]["symbols"][0].pop("authority"), "missing required key 'authority'"),
+    ],
     "authority_quote": [
         ("a symbol citing a line range instead of a sentence", lambda r: r["cases"][0]["symbols"][0].pop("authority_quote"), "missing required key 'authority_quote'"),
     ],
-    "defect_class": [("the defect class not named", lambda r: r.pop("defect_class"), "missing required key 'defect_class'")],
-    "class_sweep": [("class sweep never done", lambda r: r.__setitem__("class_sweep", []), "class_sweep")],
+    "defect_class": [
+        ("the defect class not named", lambda r: r.pop("defect_class"), "missing required key 'defect_class'"),
+    ],
     "class": [
         ("a class sweep entry states no class", lambda r: r["class_sweep"][0].pop("class"), "missing required key 'class'"),
-        (
-            "a finding parked as Drift in a document this record edits",
-            lambda r: r["class_sweep"][0].__setitem__("class", "Drift"),
-            "cannot be parked",
-        ),
+        ( "a finding parked as Drift in a document this record edits", lambda r: r["class_sweep"][0].__setitem__("class", "Drift"), "cannot be parked", ),
     ],
     "note": [
         ("an unchanged site with no reason", lambda r: r["sweep"][0].update({"status": "unchanged", "note": ""}), "requires a 'note'"),
@@ -1352,17 +1358,19 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a class sweep site with no method", lambda r: r["class_sweep"][0].pop("method"), "missing required key 'method'"),
         ("a sweep site with no method", lambda r: r["sweep"][0].pop("method"), "missing required key 'method'"),
     ],
-    "finding": [("a class sweep site with no finding", lambda r: r["class_sweep"][0].pop("finding"), "missing required key 'finding'")],
-    "surface_added": [("no surface named", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list")],
-    "surface": [("a surface with no description", lambda r: r["surface_added"][0].pop("surface"), "missing required key 'surface'")],
+    "finding": [
+        ("a class sweep site with no finding", lambda r: r["class_sweep"][0].pop("finding"), "missing required key 'finding'"),
+    ],
+    "surface": [
+        ("a surface with no description", lambda r: r["surface_added"][0].pop("surface"), "missing required key 'surface'"),
+    ],
     "bypass_attempted": [
         ("a new surface never attacked after the edit", lambda r: r["surface_added"][0].pop("bypass_attempted"), "missing required key 'bypass_attempted'"),
     ],
-    "party": [("a MUST with no party", lambda r: r["surface_added"][0].pop("party"), "missing required key 'party'")],
+    "party": [
+        ("a MUST with no party", lambda r: r["surface_added"][0].pop("party"), "missing required key 'party'"),
+    ],
     "party_holds": [
-        # These are the phrasings the lens measured as passing the first
-        # version of this rule, in the RFC's own words. They are the reason
-        # the negation check exists.
         ("party holds no mapping - lens 2 finding 1", lambda r: r["surface_added"][0].__setitem__("party_holds", "no mapping to resolve against"), "'party_holds' opens with a negation"),
         ("party holds nothing at all", lambda r: r["surface_added"][0].__setitem__("party_holds", "nothing at all"), "'party_holds' opens with a negation"),
     ],
@@ -1370,21 +1378,18 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a MUST whose party names no object", lambda r: r["surface_added"][0].pop("party_holds_object"), "missing required key 'party_holds_object'"),
         ("a MUST whose party holds an object the record does not touch", lambda r: r["surface_added"][0].__setitem__("party_holds_object", "X.unrelated"), "which is not in 'objects_touched'"),
     ],
-    "sweep_method": [("a sweep derived by searching for the phrasing just written", lambda r: r.pop("sweep_method"), "missing required key 'sweep_method'")],
-    "objects_touched": [
-        ("an object touched and never swept", lambda r: r["objects_touched"].append("X.z"), "no sweep site names it"),
-        ("a blank object entry", lambda r: r["objects_touched"].append("  "), "is blank"),
+    "sweep_method": [
+        ("a sweep derived by searching for the phrasing just written", lambda r: r.pop("sweep_method"), "missing required key 'sweep_method'"),
     ],
-    "sweep": [("no sweep at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list")],
-    "asserts": [("a sweep site that states no claim", lambda r: r["sweep"][0].pop("asserts"), "missing required key 'asserts'")],
-    "conflicts_checked": [
-        ("a conflict left unexamined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
+    "asserts": [
+        ("a sweep site that states no claim", lambda r: r["sweep"][0].pop("asserts"), "missing required key 'asserts'"),
     ],
     "counterexample": [
         ("a compatible verdict recorded without attempting the bypass", lambda r: r["conflicts_checked"][0].pop("counterexample"), "missing required key 'counterexample'"),
     ],
-    "divergence": [("two implementations could diverge", lambda r: r["divergence"].__setitem__("answer", "unknown"), "divergence answer is")],
-    "evidence": [("divergence asserted with no evidence", lambda r: r["divergence"].__setitem__("evidence", ""), "'evidence' is empty")],
+    "evidence": [
+        ("divergence asserted with no evidence", lambda r: r["divergence"].__setitem__("evidence", ""), "'evidence' is empty"),
+    ],
 }
 
 # Passing cases. A rule that can fail is half a gate: the other half is that
@@ -1490,6 +1495,61 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
         lambda r: r["surface_added"][0].__setitem__("party", "a party that holds the object and cannot act on it"),
     ),
 ]
+
+
+def _static_chunks(expr) -> tuple[str, ...]:
+    """The literal text of a message expression, in order.
+
+    Only the static parts matter: the dynamic ones carry the record's own
+    values, which differ from fixture to fixture.
+    """
+    import ast as _ast
+
+    if isinstance(expr, _ast.JoinedStr):
+        chunks = []
+        for value in expr.values:
+            if isinstance(value, _ast.Constant) and isinstance(value.value, str):
+                text = value.value.strip()
+                if len(text) >= 5:
+                    chunks.append(text)
+        return tuple(chunks)
+    if isinstance(expr, _ast.Constant) and isinstance(expr.value, str):
+        text = expr.value.strip()
+        return (text,) if len(text) >= 5 else ()
+    if isinstance(expr, _ast.BinOp) and isinstance(expr.op, _ast.Add):
+        return _static_chunks(expr.left) + _static_chunks(expr.right)
+    return ()
+
+
+def _rule_messages() -> list[tuple[str, tuple[str, ...]]]:
+    """Every problem the validator can report, identified by its own text.
+
+    The coverage gate was over keys, so two rules under one key shared one
+    fixture and a second rule under an existing key shipped with no test at
+    all. The unit has to be the rule, and a rule's identity is the message it
+    produces. The messages are read out of the validator's own source, so a
+    rule added anywhere in it appears here without being registered.
+    """
+    import ast as _ast
+
+    tree = _ast.parse(Path(__file__).read_text())
+    found: list[tuple[str, tuple[str, ...]]] = []
+    for node in _ast.walk(tree):
+        if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+            continue
+        if not (node.name.startswith("_check") or node.name in {"_req", "_text", "check_record"}):
+            continue
+        for sub in _ast.walk(node):
+            if not isinstance(sub, _ast.Call):
+                continue
+            if not isinstance(sub.func, _ast.Attribute) or sub.func.attr != "append":
+                continue
+            if not sub.args:
+                continue
+            chunks = _static_chunks(sub.args[0])
+            if chunks:
+                found.append((node.name, chunks))
+    return found
 
 
 def _enforced_keys() -> set[str]:
@@ -1835,6 +1895,31 @@ def cmd_self_test() -> int:
             print(f"FAIL: a sound citation did not verify - {authority}: {detail!r}")
             return 2
 
+    # Coverage over rules, not keys. Every message the validator can produce
+    # must be produced by some fixture, so a rule added under a key that
+    # already has a fixture cannot ship untested.
+    produced: list[str] = []
+    for rec in [base]:
+        pass
+    for label, mutate in list(mutations.items()) + [
+        (label, mutate) for field, fixtures in REGRESSION_FIXTURES.items() for label, mutate, _ in fixtures
+    ]:
+        rec = copy.deepcopy(base)
+        try:
+            mutate(rec)
+        except (KeyError, IndexError, TypeError):
+            continue
+        produced.extend(check_record(rec, "self-test"))
+    uncovered_rules = []
+    for where_rule, chunks in _rule_messages():
+        if not any(all(chunk in message for chunk in chunks) for message in produced):
+            uncovered_rules.append(f"{where_rule}: {chunks[0][:60]}")
+    if uncovered_rules:
+        print("FAIL: these rules produce a problem no fixture exercises:")
+        for rule in uncovered_rules:
+            print(f"  {rule}")
+        return 2
+
     citation_failures = [label for label, ok in CITATION_FIXTURES if not ok]
     undetected.extend(f"citation: {label}" for label in citation_failures)
 
@@ -1856,6 +1941,10 @@ def cmd_self_test() -> int:
         f"and all {len(KNOWN_GOOD_CITATIONS)} sound citations still verify"
     )
     print(f"self-test ok: all {len(KNOWN_LIMITS)} documented limits still hold")
+    print(
+        f"self-test ok: all {len(_rule_messages())} rules the validator can report are exercised "
+        "by a fixture"
+    )
     print(f"self-test ok: all {len(CITATION_FIXTURES)} citation fixtures held")
     print(f"self-test ok: the landed/pending classifier returned all {len(expected)} expected states")
     return 0

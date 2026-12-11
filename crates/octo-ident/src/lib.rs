@@ -56,9 +56,9 @@ pub use resolver_backend::{
 };
 pub use rich_document::{
     check_controller_cycles, CapabilityDelegation, ControllerCycleError, ControllerReference,
-    CustodyPosture, RevocationError, ServiceEndpoint, ServiceEndpointError, VerificationMethod,
-    MAX_CAPABILITY_DELEGATIONS, MAX_CONTROLLERS, MAX_PUBLIC_KEY_LEN, MAX_SERVICE_ENDPOINTS,
-    MAX_VERIFICATION_METHODS,
+    CustodyPosture, EpochField, OperationalKeyProvenance, RevocationError, ServiceEndpoint,
+    ServiceEndpointError, SignatureValidity, VerificationMethod, MAX_CAPABILITY_DELEGATIONS,
+    MAX_CONTROLLERS, MAX_PUBLIC_KEY_LEN, MAX_SERVICE_ENDPOINTS, MAX_VERIFICATION_METHODS,
 };
 pub use signable_prefix::{
     signable_bytes, CanonicalPayload, SignableError, SignableForm, SignablePrefix, SignedMessage,

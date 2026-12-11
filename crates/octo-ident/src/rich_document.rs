@@ -30,6 +30,7 @@
 
 use thiserror::Error;
 
+use crate::operational_key::OperationalPurpose;
 use crate::signature_algorithm::{AlgorithmId, VerificationMethodId};
 use crate::DidCodec;
 
@@ -270,8 +271,61 @@ pub struct VerificationMethod {
     /// The tests that once wrote unix-second-shaped values here were reading a
     /// unit the field never had.
     pub revoked_at: Option<u64>,
+    /// Why this key exists, when RFC-0979's derivation produced it.
+    ///
+    /// This is RFC-0983 §W6's field, and it is what makes a revocation
+    /// decidable. An operational key's `key_epoch` is an HKDF **input** beside
+    /// the root private key, and the expand destroys it: neither the seed nor
+    /// the public key carries an epoch, so a verifier cannot recover one by
+    /// testing candidates. The epoch therefore has to be **published** with the
+    /// key, and this is where it is published.
+    ///
+    /// `None` means the key was not produced by that derivation, in which case
+    /// no epoch exists to compare and [`VerificationMethod::signature_validity`]
+    /// reports [`SignatureValidity::Undecidable`] rather than guessing.
+    ///
+    /// An implementation MUST NOT encode the epoch anywhere else — in
+    /// particular not in `VerificationMethodId`, which is a UUIDv5 of a
+    /// caller-supplied name and is not reversible.
+    pub derivation: Option<OperationalKeyProvenance>,
     /// Custody posture for this key.
     pub custody: CustodyPosture,
+}
+
+/// Why a published key exists, for a key RFC-0979's derivation produced.
+///
+/// RFC-0983 §W6. `purpose` is RFC-0979's own allocated set, reused rather than
+/// restated: a second purpose vocabulary would be a parallel abstraction, and
+/// RFC-0979's R4 exists because two spellings of one purpose derive two keys
+/// for one intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "borsh",
+    derive(borsh::BorshSerialize, borsh::BorshDeserialize)
+)]
+pub struct OperationalKeyProvenance {
+    /// The allocated purpose the seed was derived for.
+    pub purpose: OperationalPurpose,
+    /// The epoch the seed was derived at. Never `octo_time::epoch::RESERVED_EPOCH`.
+    pub key_epoch: u64,
+}
+
+/// What a verifier can conclude about a signature made by a published key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignatureValidity {
+    /// The key's published epoch strictly precedes its revocation epoch, so a
+    /// signature by this key was valid when it was made. Revocation is not
+    /// retroactive.
+    ValidWhenMade,
+    /// The key's published epoch is at or after its revocation epoch, so the
+    /// key was already revoked when it signed.
+    Revoked,
+    /// The method publishes no derivation provenance, so the epoch it signed
+    /// in is unknown and no conclusion is available.
+    ///
+    /// This is a real outcome, not an error to be defaulted away. A verifier
+    /// that guessed here would accept a revoked key's signature.
+    Undecidable,
 }
 
 impl VerificationMethod {
@@ -321,6 +375,7 @@ impl VerificationMethod {
             algorithm_id,
             public_key,
             revoked_at: None,
+            derivation: None,
             custody,
         }
     }
@@ -342,7 +397,10 @@ impl VerificationMethod {
     /// [`RevocationError::ReservedEpoch`] when `epoch` is the reserved zero.
     pub fn revoke_at_epoch(&mut self, epoch: u64) -> Result<(), RevocationError> {
         if epoch == octo_time::epoch::RESERVED_EPOCH {
-            return Err(RevocationError::ReservedEpoch { epoch });
+            return Err(RevocationError::ReservedEpoch {
+                field: EpochField::RevokedAt,
+                epoch,
+            });
         }
         self.revoked_at = Some(epoch);
         Ok(())
@@ -362,28 +420,93 @@ impl VerificationMethod {
     pub fn validate_revocation(&self) -> Result<(), RevocationError> {
         match self.revoked_at {
             Some(epoch) if epoch == octo_time::epoch::RESERVED_EPOCH => {
-                Err(RevocationError::ReservedEpoch { epoch })
+                Err(RevocationError::ReservedEpoch {
+                    field: EpochField::RevokedAt,
+                    epoch,
+                })
             }
             _ => Ok(()),
         }
     }
 
-    /// Whether a signature made at `signature_epoch` by this key was valid.
+    /// What a verifier can conclude about a signature made by this key.
     ///
-    /// RFC-0985 §C8.3: valid **iff** `signature_epoch` is strictly less than
-    /// `revoked_at`. Revocation is not retroactive (§C8.4) — it nullifies
-    /// future use, not past use.
+    /// RFC-0985 §C8.3's rule, with the input taken from **published** state
+    /// rather than from the caller. An earlier revision took the signing epoch
+    /// as an argument and claimed the derivation made it recoverable from the
+    /// key; that was false, and the argument was an unauthenticated claim a
+    /// holder of a revoked key could choose freely. The epoch is read from
+    /// `derivation.key_epoch`, which RFC-0983 §W6 requires a derived method to
+    /// publish.
     ///
-    /// The comparison is decidable from the caller's epoch alone, because
-    /// RFC-0979's derivation binds `key_epoch` into the operational key: a
-    /// signature by the key of epoch *e* is identifiable as epoch *e*. This
-    /// method therefore needs no document version and reads no clock, which is
-    /// what RFC-0984's determinism rule requires of a retention decision.
+    /// The rule: valid **iff** the published epoch is strictly less than
+    /// `revoked_at`. Revocation is not retroactive — it nullifies future use,
+    /// not past use.
+    ///
+    /// Reads no clock and needs no document version, which is what RFC-0984's
+    /// determinism rule requires of a retention decision.
     #[must_use]
-    pub fn was_valid_at_epoch(&self, signature_epoch: u64) -> bool {
+    pub fn signature_validity(&self) -> SignatureValidity {
+        let Some(provenance) = self.derivation else {
+            return SignatureValidity::Undecidable;
+        };
         match self.revoked_at {
-            None => true,
-            Some(revoked_at) => signature_epoch < revoked_at,
+            None => SignatureValidity::ValidWhenMade,
+            Some(revoked_at) if provenance.key_epoch < revoked_at => {
+                SignatureValidity::ValidWhenMade
+            }
+            Some(_) => SignatureValidity::Revoked,
+        }
+    }
+
+    /// Check the epoch-bearing fields of a method read from an untrusted source.
+    ///
+    /// Both `revoked_at` and `derivation.key_epoch` are epoch indices
+    /// (RFC-0985 §C8), and `RESERVED_EPOCH` is the tree's zero rather than a
+    /// real epoch in either. The fields are public and documents decode from
+    /// persisted columns, so the setters alone do not keep the reserved zero
+    /// out; `octo-ident-storage`'s `validate_methods` calls this per method.
+    ///
+    /// # Errors
+    ///
+    /// [`RevocationError::ReservedEpoch`] when either field holds the reserved
+    /// zero, naming which one.
+    pub fn validate_epochs(&self) -> Result<(), RevocationError> {
+        if let Some(epoch) = self.revoked_at {
+            if epoch == octo_time::epoch::RESERVED_EPOCH {
+                return Err(RevocationError::ReservedEpoch {
+                    field: EpochField::RevokedAt,
+                    epoch,
+                });
+            }
+        }
+        if let Some(provenance) = self.derivation {
+            if provenance.key_epoch == octo_time::epoch::RESERVED_EPOCH {
+                return Err(RevocationError::ReservedEpoch {
+                    field: EpochField::DerivationKeyEpoch,
+                    epoch: provenance.key_epoch,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+/// Which epoch-bearing field carried a refused value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpochField {
+    /// `VerificationMethod::revoked_at`.
+    RevokedAt,
+    /// `OperationalKeyProvenance::key_epoch`.
+    DerivationKeyEpoch,
+}
+
+impl EpochField {
+    /// The field's name, for an error message that says which one was refused.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::RevokedAt => "revoked_at",
+            Self::DerivationKeyEpoch => "derivation.key_epoch",
         }
     }
 }
@@ -396,8 +519,10 @@ pub enum RevocationError {
     /// It is not "never revoked" — an absent revocation is `None`. A document
     /// carrying it is malformed rather than unrevoked, so it is refused rather
     /// than interpreted.
-    #[error("revocation epoch {epoch} is RESERVED_EPOCH and is not a real epoch")]
+    #[error("{} epoch {epoch} is RESERVED_EPOCH and is not a real epoch", field.label())]
     ReservedEpoch {
+        /// Which field carried the refused value.
+        field: EpochField,
         /// The refused value.
         epoch: u64,
     },
@@ -641,6 +766,7 @@ mod tests {
         assert_eq!(
             vm.revoke_at_epoch(octo_time::epoch::RESERVED_EPOCH),
             Err(RevocationError::ReservedEpoch {
+                field: EpochField::RevokedAt,
                 epoch: octo_time::epoch::RESERVED_EPOCH
             })
         );
@@ -653,6 +779,7 @@ mod tests {
         assert_eq!(
             vm.validate_revocation(),
             Err(RevocationError::ReservedEpoch {
+                field: EpochField::RevokedAt,
                 epoch: octo_time::epoch::RESERVED_EPOCH
             })
         );
@@ -663,27 +790,67 @@ mod tests {
         assert_eq!(vm.validate_revocation(), Ok(()));
     }
 
+    /// The epoch a verifier compares is the **published** one, never a caller's
+    /// claim. A method with no provenance cannot be decided at all, and the
+    /// refusal to guess is the property that keeps a revoked key's signature
+    /// from validating.
     #[test]
-    fn revocation_is_not_retroactive() {
-        // RFC-0985 §C8.3 and §C8.4: a signature made at an epoch strictly
-        // before the revocation epoch stays valid, and one made at or after it
-        // does not. The boundary is strict on both sides — a signature at the
-        // revocation epoch itself is the first one the revocation nullifies.
+    fn validity_is_decided_from_published_state_only() {
         let mut vm = VerificationMethod::ed25519(
             VerificationMethodId::derive("key-epoch"),
             [4u8; 32],
             CustodyPosture::Hardware,
         );
-        // An unrevoked key is valid at every epoch.
-        assert!(vm.was_valid_at_epoch(0));
-        assert!(vm.was_valid_at_epoch(u64::MAX));
+
+        // No provenance: the signing epoch is unknown, so nothing is concluded.
+        // An unrevoked key is not "valid when made" — it is undecidable,
+        // because a verifier that assumed an epoch here would be assuming the
+        // very fact it cannot establish.
+        assert_eq!(vm.signature_validity(), SignatureValidity::Undecidable);
+
+        vm.derivation = Some(OperationalKeyProvenance {
+            purpose: OperationalPurpose::EnvelopeSign,
+            key_epoch: 99,
+        });
+        // Unrevoked, with a published epoch.
+        assert_eq!(vm.signature_validity(), SignatureValidity::ValidWhenMade);
 
         vm.revoke_at_epoch(100).expect("100 is a real epoch");
-        assert!(vm.was_valid_at_epoch(1));
-        assert!(vm.was_valid_at_epoch(99));
-        // Strictly less: the revocation epoch itself is already too late.
-        assert!(!vm.was_valid_at_epoch(100));
-        assert!(!vm.was_valid_at_epoch(101));
+        // Strictly less: the key's own epoch precedes the revocation.
+        assert_eq!(vm.signature_validity(), SignatureValidity::ValidWhenMade);
+
+        // The boundary is strict — a key whose epoch IS the revocation epoch
+        // signed at or after it.
+        vm.derivation = Some(OperationalKeyProvenance {
+            purpose: OperationalPurpose::EnvelopeSign,
+            key_epoch: 100,
+        });
+        assert_eq!(vm.signature_validity(), SignatureValidity::Revoked);
+    }
+
+    /// The defect this replaces: an API that took the signing epoch as an
+    /// argument let the holder of a revoked key choose it.
+    #[test]
+    fn a_revoked_key_cannot_choose_its_own_epoch() {
+        let mut vm = VerificationMethod::ed25519(
+            VerificationMethodId::derive("key-revoked"),
+            [5u8; 32],
+            CustodyPosture::Software,
+        );
+        vm.derivation = Some(OperationalKeyProvenance {
+            purpose: OperationalPurpose::EnvelopeSign,
+            key_epoch: 500,
+        });
+        vm.revoke_at_epoch(400).expect("400 is a real epoch");
+
+        // There is no argument to pass. The published epoch decides, and it is
+        // after the revocation.
+        assert_eq!(vm.signature_validity(), SignatureValidity::Revoked);
+
+        // Dropping the provenance does not buy a pass — it makes the method
+        // undecidable, which is the honest answer and not an admission.
+        vm.derivation = None;
+        assert_eq!(vm.signature_validity(), SignatureValidity::Undecidable);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
 status: Draft
-version: 0.2.0
+version: 0.3.0
 created: 2026-12-10
 updated: 2026-12-11
 authors:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.2.0.
+Draft (2026-12-11), v0.3.0.
 
 ## Authors
 
@@ -66,13 +66,13 @@ RFC-0978 classes an unrecoverable divergence as HIGH.
 
 ## Design Goals
 
-| Goal | Target                                                                              | Metric                                                    |
-| ---- | ----------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| G1   | No retention mechanism is a central decision                                        | A third party ships a policy without editing a core crate |
-| G2   | A policy that can refuse an agreed write is evaluable from agreed state alone       | The registry refuses to register one that is not          |
-| G3   | The selection of a policy cannot make two readers of one chain hold different state | Every regime binds through the chain                      |
-| G4   | A policy cannot claim more than it delivers                                         | `does_not_protect_against` is a required declaration      |
-| G5   | A deployment starts with working behaviour and no configuration                     | A default regime is bound for an unconfigured chain       |
+| Goal | Target                                                                              | Metric                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| G1   | No retention mechanism is a central decision                                        | A third party ships a policy without editing a core crate                                                   |
+| G2   | A policy that can refuse an agreed write is evaluable from agreed state alone       | The registry refuses to register one that is not                                                            |
+| G3   | The selection of a policy cannot make two readers of one chain hold different state | Every regime binds through the chain                                                                        |
+| G4   | A policy cannot claim more than it delivers                                         | `does_not_protect_against` is a required declaration                                                        |
+| G5   | An unconfigured chain refuses rather than guessing                                  | No regime is bound by this RFC; a chain whose genesis omits one refuses with RFC-0985's `UnconfiguredChain` |
 
 ## Motivation
 
@@ -111,12 +111,12 @@ forbids.
 
 ### The tree already has the seam, in three places
 
-| Where                                    | Shape                                                                                                                                                                                               |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `octo-scope::ScopeKind`                  | `u16` newtype; canonical `0x0001..=0x0003`, reserved `0x0004..=0x00FF`, extension `0x0100..=0xFFFF`; `is_canonical` / `is_extension` / `is_reserved`                                                |
-| `octo-ident::AlgorithmRegistry`          | UUIDv5 typed discriminator + `trait SignatureAlgorithm` + `RwLock<BTreeMap>`; a duplicate id is refused **even when byte-identical**                                                                |
-| `octo-coordinator-types::ElectionPolicy` | `GovernanceModelId(u16)` + `GovernanceRegistry`; _"The extension point. A third party implements this and registers it under an id in the extension namespace; no edit to this crate is required."_ |
-| `octo-policy` kind traits                | six traits, each carrying `kind_uuid`, `policy_hash`, `body`, `execution_class`                                                                                                                     |
+| Where                                    | Shape                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `octo-scope::ScopeKind`                  | `u16` newtype; canonical `0x0001..=0x0004`, reserved `0x0005..=0x00FF`, extension `0x0100..=0xFFFF`; `is_canonical` / `is_extension` / `is_reserved`. The canonical band's upper bound is `0x0004` because RFC-0985 §C10 allocated `IDENTITY` there; an earlier revision of this table still read `0x0001..=0x0003` with `0x0004..=0x00FF` reserved, which stopped being true when that allocation landed |
+| `octo-ident::AlgorithmRegistry`          | UUIDv5 typed discriminator + `trait SignatureAlgorithm` + `RwLock<BTreeMap>`; a duplicate id is refused **even when byte-identical**                                                                                                                                                                                                                                                                      |
+| `octo-coordinator-types::ElectionPolicy` | `GovernanceModelId(u16)` + `GovernanceRegistry`; _"The extension point. A third party implements this and registers it under an id in the extension namespace; no edit to this crate is required."_                                                                                                                                                                                                       |
+| `octo-policy` kind traits                | six traits, each carrying `kind_uuid`, `policy_hash`, `body`, `execution_class`                                                                                                                                                                                                                                                                                                                           |
 
 ### And a counter-pattern, in two places
 
@@ -237,6 +237,16 @@ pub trait EpochRetentionPolicy: Send + Sync {
     /// The id this policy answers to.
     fn id(&self) -> EpochRetentionPolicyId;
 
+    /// How much reuse this policy can detect, as an explicit declaration.
+    ///
+    /// Required, and **not** derivable from `id()`. The ids are allocated in
+    /// the order the policies were designed, which is not strength order:
+    /// `MARK_AND_REPORT` (`0x0004`, `ReportsOnly`, never refuses) carries a
+    /// higher id than `APPEND_ONLY_LEDGER` (`0x0003`, `Refuses`). An
+    /// implementation that compared the derived `Ord` over the id would get
+    /// RFC-0985's downgrade floor backwards for a shipped canonical policy.
+    fn strength(&self) -> RetentionStrength;
+
     /// Decide whether this write may land, or refuse with a reason.
     ///
     /// A policy MUST refuse rather than silently admit a reused epoch, treat an
@@ -254,6 +264,31 @@ pub trait EpochRetentionPolicy: Send + Sync {
     /// A required declaration, not an optional note. A policy that cannot
     /// enumerate its own gaps is a policy whose guarantees are unknown.
     fn does_not_protect_against(&self) -> &'static [RetentionGap];
+}
+
+/// How much reuse a policy can detect.
+///
+/// The discriminants are in **increasing strength**, so the derived `Ord` is
+/// the strength order and nothing else. This is the comparator RFC-0985's
+/// §C1.2, §C6.1 and §C9 refusals use; before it was declared those three MUSTs
+/// compared against an ordering no RFC stated.
+///
+/// An extension policy declares its own strength through this method, and
+/// RFC-0985 §C9 holds that the declaration is **recorded and not honoured**:
+/// the floor compares canonical strengths only, and moving to an extension id
+/// is a downgrade whatever it claims.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum RetentionStrength {
+    /// Nothing outlives an eviction. A reused epoch is indistinguishable from a
+    /// fresh one.
+    Unretained = 0,
+    /// A bound carried on the document that refuses a reuse it can see, and
+    /// detects nothing once the bound itself is evicted.
+    Marked = 1,
+    /// A record outside the document, so a reuse is detectable for as long as
+    /// the record survives.
+    Ledgered = 2,
 }
 ```
 
@@ -331,27 +366,83 @@ pub enum RetentionGap {
 
 ### R3 — built-in policies, registered at construction
 
-Four canonical policies ship in the tree, so a deployment starts with working
-behaviour:
+Four canonical policies ship in the tree as a **toolbox**. Shipping them is not
+binding one: §Selection withdrew the default, and a chain whose genesis omits a
+regime refuses rather than inheriting one of these.
 
-| Id                    | Medium                             | Enforcement   | Declared gaps                                          |
-| --------------------- | ---------------------------------- | ------------- | ------------------------------------------------------ |
-| `METHOD_SET_ONLY`     | the method set                     | `ReportsOnly` | `EvictedEpochReuse`, `RecordLoss`                      |
-| `DOCUMENT_HIGH_WATER` | a per-purpose mark on the document | `Refuses`     | `RecordLoss`                                           |
-| `APPEND_ONLY_LEDGER`  | a ledger outside the document      | `Refuses`     | `HolderMisreporting`, if the ledger is holder-supplied |
-| `MARK_AND_REPORT`     | any of the above                   | `ReportsOnly` | whatever the medium it wraps declares                  |
+| Id                    | Medium                             | Enforcement   | Strength             | Declared gaps                                                                          |
+| --------------------- | ---------------------------------- | ------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `METHOD_SET_ONLY`     | the method set                     | `ReportsOnly` | `Unretained`         | `EvictedEpochReuse`, `RecordLoss`                                                      |
+| `DOCUMENT_HIGH_WATER` | a per-purpose mark on the document | `Refuses`     | `Marked`             | `RecordLoss`                                                                           |
+| `APPEND_ONLY_LEDGER`  | a ledger outside the document      | `Refuses`     | `Ledgered`           | `HolderMisreporting`, if the ledger is holder-supplied                                 |
+| `MARK_AND_REPORT`     | any of the above                   | `ReportsOnly` | the wrapped medium's | whatever the medium it wraps declares, plus `WholeChainRewrite` when it wraps a ledger |
 
 `METHOD_SET_ONLY` is today's behaviour, declared honestly rather than left
 implicit. `DOCUMENT_HIGH_WATER` is the option RFC-0983's author was tempted to
 make the answer; it is one policy among four. `MARK_AND_REPORT` adopts
 RFC-0976 Rule G7's posture and wraps a medium, so it is an outcome modifier
-rather than a medium of its own.
+rather than a medium of its own — which is why its strength is **delegated**,
+not its own value. A modifier cannot raise the strength of what it wraps, or
+wrapping would be a free upgrade.
+
+**`APPEND_ONLY_LEDGER` declares `WholeChainRewrite`.** RFC-0985 §C7.5 added
+that variant, and §R2 makes `does_not_protect_against` a required declaration:
+a canonical policy that omits a gap the substrate knows about is declaring a
+guarantee it does not deliver. Chaining detects a rewrite of any earlier record
+and does not detect a rewrite of every record, so a ledger that omitted this
+gap would be claiming more than the chain provides.
 
 ### R4 — the registry enforces two declarations
 
 ```rust
 pub struct EpochRetentionPolicyRegistry {
     inner: RwLock<BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>>,
+}
+
+impl EpochRetentionPolicyRegistry {
+    /// Register a policy. Refuses the two declarations below.
+    pub fn register(
+        &self,
+        policy: Arc<dyn EpochRetentionPolicy>,
+    ) -> Result<(), RetentionRegistryError>;
+
+    /// Resolve an id to its policy. `Err` for an id this registry does not hold.
+    pub fn get(
+        &self,
+        id: EpochRetentionPolicyId,
+    ) -> Result<Arc<dyn EpochRetentionPolicy>, RetentionRegistryError>;
+
+    /// Resolve the policy a document names, refusing a downgrade below the
+    /// policy it replaces. `stored` is `None` for a first write.
+    pub fn resolve_for_document(
+        &self,
+        stored: Option<&DidDocument>,
+        incoming: &DidDocument,
+    ) -> Result<Arc<dyn EpochRetentionPolicy>, RetentionSelectionError>;
+}
+
+/// Why registration or lookup refused. Each variant names the rule it enforces.
+pub enum RetentionRegistryError {
+    /// §R4 rule 1: two behaviours under one id is an ambiguity, not a redundancy.
+    DuplicatePolicy { id: EpochRetentionPolicyId },
+    /// §R4 rule 2: an extension-range id that can refuse an agreed write.
+    ExtensionCannotRefuse { id: EpochRetentionPolicyId },
+    /// The id is not registered. See the note in §Error Handling.
+    UnknownPolicy { id: EpochRetentionPolicyId },
+}
+
+/// Why a document's policy selection refused.
+pub enum RetentionSelectionError {
+    /// The document names an id this registry does not hold.
+    UnknownPolicy { id: EpochRetentionPolicyId },
+    /// §R5: the incoming document names a policy of lower canonical strength
+    /// than the one it replaces.
+    RetentionDowngrade {
+        from: EpochRetentionPolicyId,
+        to: EpochRetentionPolicyId,
+        from_strength: RetentionStrength,
+        to_strength: RetentionStrength,
+    },
 }
 ```
 
@@ -455,13 +546,37 @@ declared strength than the one it replaces. Without this, a holder could publish
 under `APPEND_ONLY_LEDGER`, then switch to `METHOD_SET_ONLY` and reuse an
 evicted epoch undetectably — the silent failure RFC-0979's R3 names.
 
-Strength is a small ordered enum declared per canonical policy by this RFC. A
-third party's extension policy declares its own, and the registry records the
-claim. RFC-0985 §C9 resolves what that claim is worth: an extension id has **no
-canonical strength**, the floor compares canonical strengths only, and moving to
-an extension id from a canonical refusing policy is refused as a downgrade
-whatever strength the extension declares. An unreviewed claim cannot raise a
-floor.
+Strength is `RetentionStrength`, declared in §R2 and **required** of every
+policy through `strength()`. A third party's extension policy declares its own
+through the same method, so the claim is part of the trait rather than a side
+table. RFC-0985 §C9 resolves what that claim is worth, and it is three rules
+rather than one:
+
+| Rule | What it says                                                                                                                                                                        |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C9.1 | An extension id has **no canonical strength**. The floor compares canonical strengths only.                                                                                         |
+| C9.2 | Moving **to** an extension id from a canonical policy that declares `Refuses` is refused as a downgrade, whatever the extension declares. An unreviewed claim cannot raise a floor. |
+| C9.3 | Moving **from** an extension id **to** a canonical one is always permitted. The floor constrains weakening, not strengthening.                                                      |
+
+C9.3 is the rule an earlier revision of this section omitted, and its absence
+made the floor asymmetric in the wrong direction: read without it, R5 appears to
+refuse any change involving an extension id, which would strand a document that
+once named one and could never recover to a canonical policy.
+
+**The floor is over `RetentionStrength`, and only over it.** The comparison MUST
+NOT use the derived `Ord` over `EpochRetentionPolicyId`, and MUST NOT treat
+`EnforcementClass` as a strength: a `ReportsOnly` policy can sit on a `Ledgered`
+medium (`MARK_AND_REPORT` wrapping a ledger), and `MARK_AND_REPORT`'s id
+(`0x0004`) is higher than `APPEND_ONLY_LEDGER`'s (`0x0003`) while its delegated
+strength is equal, never greater. Comparing ids would call that a downgrade in
+one direction and an upgrade in the other, depending on which policy the document
+started from.
+
+**A modifier cannot raise a floor.** `MARK_AND_REPORT` delegates `strength()` to
+the medium it wraps (§R3), so wrapping a `Marked` medium yields `Marked`, not
+`Ledgered`. An implementation MUST NOT give a wrapper policy its own higher
+strength, or wrapping becomes a free upgrade past a refusal the holder already
+accepted.
 
 ### R6 — the interaction with RFC-0983's signed body
 
@@ -487,13 +602,24 @@ clock would make two readers disagree for reasons no entry explains.
 
 ### Error Handling
 
-| Condition                              | Refusal                                | Fail-closed? |
-| -------------------------------------- | -------------------------------------- | ------------ |
-| duplicate id                           | `DuplicatePolicy`                      | yes          |
-| extension-range id declaring `Refuses` | `ExtensionCannotRefuse`                | yes          |
-| id not registered                      | `UnknownPolicy`                        | yes          |
-| a rule violated by the admission input | the policy's own `EpochRetentionError` | yes          |
-| a downgrade under `DOCUMENT_NAMED`     | `RetentionDowngrade`                   | yes          |
+| Condition                              | Refusal                                                                                           | Fail-closed? |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------ |
+| duplicate id                           | `RetentionRegistryError::DuplicatePolicy`                                                         | yes          |
+| extension-range id declaring `Refuses` | `RetentionRegistryError::ExtensionCannotRefuse`                                                   | yes          |
+| id not registered                      | `RetentionRegistryError::UnknownPolicy`, or `RetentionSelectionError::UnknownPolicy` at selection | yes          |
+| a rule violated by the admission input | the policy's own `EpochRetentionError`                                                            | yes          |
+| a downgrade under `DOCUMENT_NAMED`     | `RetentionSelectionError::RetentionDowngrade`                                                     | yes          |
+
+**Two error surfaces, because there are two decisions.** Registration fails with
+`RetentionRegistryError` and cannot be reached from a write. Selection fails with
+`RetentionSelectionError` and is reached on every write under `DOCUMENT_NAMED`
+and `SCOPE_MAPPED`. An implementation MUST NOT collapse them into one type: a
+caller that cannot tell a registration refusal from a selection refusal cannot
+tell a misconfiguration from a rejected write.
+
+`RetentionDowngrade` carries both ids **and both strengths**, so an operator
+reading the refusal sees which policy was replaced and by what, rather than
+having to resolve two ids to learn why.
 
 `UnknownPolicy` deserves a note. It is the correct refusal and it is **still a
 divergence** if another reader knows the id — which is why §R4 forbids an
@@ -502,14 +628,14 @@ construction rather than handled.
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                          | Where Relied Upon | Blast Radius if False                                                                    | Mitigation / Status                                                                                                                                                                                                                                                |
-| ------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Every node in a chain resolves the same regime                      | §Selection        | two readers hold different state; RFC-0978 classes it HIGH                               | **Enforced by construction**: the regime is keyed by `ChainId`, which already keys the registry's rows. A node that cannot resolve the regime refuses                                                                                                              |
-| Every node knows every canonical policy                             | §R4               | a canonical id unknown to one reader refuses a write another admits                      | **Structural**: canonical ids are RFC-allocated, so a reader that does not implement one is not conformant. Not detectable at runtime, and stated rather than hidden                                                                                               |
-| A third party's extension policy declares its gaps honestly         | §R2, §R5          | a policy claims strength it does not deliver                                             | **Partly mitigated**: `does_not_protect_against` is required, and a `Refuses` claim in the extension range is refused at registration. An honest-looking declaration is still a declaration. ACCEPTED RISK: the registry checks the declaration, not the behaviour |
-| The stored document a policy reads is the document that was written | §R2               | a backend that rewrites history defeats every policy at once                             | **Not mitigated, and stated.** This is RFC-0983 §W8's storage-integrity assumption, inherited                                                                                                                                                                      |
-| `ChainId` is a stable, agreed namespace                             | §Selection        | the fixed root moves, and every regime binding with it                                   | **Existing substrate**: `octo-ident`'s chain namespacing is already the row key. This RFC adds no new namespace concept                                                                                                                                            |
-| A chain's regime does not change silently                           | §Selection        | a history-bearing regime is replaced by one that forgets, and reuse becomes undetectable | **Open.** §Open Questions, Q2. A regime transition is a governance act with a history consequence this RFC does not specify                                                                                                                                        |
+| Assumption                                                          | Where Relied Upon | Blast Radius if False                                                                    | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Every node in a chain resolves the same regime                      | §Selection        | two readers hold different state; RFC-0978 classes it HIGH                               | **Not enforced by this RFC, and not enforced by the substrate today.** `ChainId` keys the registry's _rows_; nothing binds a _regime_ to a chain. The binding is RFC-0985's `ChainGenesis`, which this RFC depends on and does not specify, so until it lands §Selection is a rule with no input. When it lands, the property is a consequence of genesis being agreed, not of `ChainId` existing. A node that cannot resolve the regime refuses |
+| Every node knows every canonical policy                             | §R4               | a canonical id unknown to one reader refuses a write another admits                      | **Structural**: canonical ids are RFC-allocated, so a reader that does not implement one is not conformant. Not detectable at runtime, and stated rather than hidden                                                                                                                                                                                                                                                                             |
+| A third party's extension policy declares its gaps honestly         | §R2, §R5          | a policy claims strength it does not deliver                                             | **Partly mitigated**: `does_not_protect_against` is required, and a `Refuses` claim in the extension range is refused at registration. An honest-looking declaration is still a declaration. ACCEPTED RISK: the registry checks the declaration, not the behaviour                                                                                                                                                                               |
+| The stored document a policy reads is the document that was written | §R2               | a backend that rewrites history defeats every policy at once                             | **Not mitigated, and stated.** This is RFC-0983 §W8's storage-integrity assumption, inherited                                                                                                                                                                                                                                                                                                                                                    |
+| `ChainId` is a stable, agreed namespace                             | §Selection        | the fixed root moves, and every regime binding with it                                   | **Existing substrate for rows, not for regimes.** `octo-ident`'s chain namespacing is already the row key, which is what makes a chain a usable root. That a regime is _bound_ to a chain is RFC-0985's `ChainGenesis`, and this RFC adds no namespace concept of its own                                                                                                                                                                        |
+| A chain's regime does not change silently                           | §Selection        | a history-bearing regime is replaced by one that forgets, and reuse becomes undetectable | **Answered by RFC-0985 §C7.6, and this RFC relies on it rather than specifying it.** A transition is a governance act recorded as an entry in the same chain; every record written before it is kept; what changes is what new writes must do. A chained record stays verifiable regardless of the policy in force when it was written                                                                                                           |
 
 **Categories considered.** Operator trust — the policy author's declarations,
 above. Platform trust — the storage backend, above. Time source — **none**; a
@@ -536,7 +662,12 @@ registry checks the declaration, not the behaviour; an honest-looking false
 declaration passes.
 
 **A regime transition can lose history.** Switching a chain from a
-history-bearing regime to one that forgets makes prior reuse undetectable. Q2.
+history-bearing regime to one that forgets would make prior reuse undetectable.
+RFC-0985 §C7.6 answers it: the transition is a governance act recorded as an
+entry in the same chain, records written before it are kept, and a chained record
+stays verifiable under the policy in force when it was written. The residual is
+that a chain whose **whole** history is rewritten defeats the ledger, which is
+`RetentionGap::WholeChainRewrite` and not a transition question.
 
 **A ledger is a second authority.** `APPEND_ONLY_LEDGER` needs a persistence
 surface outside the document, and whoever writes it decides what it contains.
@@ -566,7 +697,10 @@ This RFC specifies the policy's contract, not who owns the ledger.
 3. _What do they gain?_ Two readers of one chain holding different state.
 4. _What is the defense?_ The root is `ChainId`, already the registry's row key.
    The cost is that a new regime is an RFC amendment.
-5. _What is the residual?_ A chain that changes regime loses history; Q2.
+5. _What is the residual?_ A chain that changes regime does not lose history —
+   RFC-0985 §C7.6 records the transition as an entry and keeps every earlier
+   record. What remains is the case that regime cannot reach: a whole-chain
+   rewrite from genesis, which is `RetentionGap::WholeChainRewrite`.
 
 ## Economic Analysis
 
@@ -704,7 +838,11 @@ written, so a downgrade does not erase what precedes it.
 the floor does not honour it.** RFC-0985 §C9 specifies that an extension id has
 no canonical strength, that the floor compares canonical strengths only, and
 that moving from a canonical refusing policy to an extension id is refused as a
-downgrade whatever the extension claims.
+downgrade whatever the extension claims. It also specifies the direction this
+question did not ask about: moving **from** an extension id **to** a canonical
+one is always permitted, because the floor constrains weakening and not
+strengthening. A document that once named an extension policy is therefore never
+stranded.
 
 **Q4 — who owns a ledger. Answered: the identity's root key writes it, so the
 holder is not an authority.** RFC-0985 §C7.4 routes ledger writes through
@@ -721,10 +859,34 @@ already applies to policy ids.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2.0   | 2026-12-11 | **RFC-0985 answers all five open questions, and the default binding is withdrawn.** §Selection no longer binds an unconfigured chain to `CHAIN_FIXED` + `DOCUMENT_HIGH_WATER`: RFC-0985 §C11 specifies that an unconfigured chain refuses. The readiness claim in §Selection is corrected — `ChainId` keys the registry's rows and nothing binds a regime to a chain until RFC-0985's `ChainGenesis` exists, so the selection was a rule with no input. `RetentionGap` gains `WholeChainRewrite`, because chaining detects a rewrite of any earlier record and not a rewrite of every record. §R5's extension-strength paragraph now carries RFC-0985 §C9's answer. The four types the trait's signatures name and no code block declared — the admission input, the admission outcome, the retention error and the retention mark — are declared, and the outcome enum no longer carries a `Refused` variant that contradicted the trait's `Result` signature. |
-| 0.1.0   | 2026-12-10 | Initial draft. Specifies the retention policy seam: the id namespace, the trait with required capability declarations, the registry with both registration refusals, four canonical policies, the chain-rooted regime set, the document-named regime's strength floor, and the RFC-0983 body interaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.0   | 2026-12-11 | **Round-1 fix pass: the withdrawn default and the readiness claim are swept, and four MEDIUM findings are closed.** G5 no longer promises a default regime for an unconfigured chain — the goal now is that an unconfigured chain refuses with RFC-0985's `UnconfiguredChain`, which is what §Selection already withdrew. The §Implicit Assumptions row that graded regime agreement "Enforced by construction: the regime is keyed by `ChainId`" is corrected: `ChainId` keys the registry's **rows** and nothing binds a **regime** to a chain until RFC-0985's `ChainGenesis` exists, so the row is an unenforced dependency and not an enforcement point. The `ChainId` row is corrected the same way, and §R3 no longer says the four canonical policies make a deployment start with working behaviour — they are a toolbox, and binding one is genesis configuration. §R5 now states the floor's comparator explicitly: it is over `RetentionStrength` and never over the derived `Ord` of `EpochRetentionPolicyId`, never over `EnforcementClass`, and a wrapper policy MUST delegate its strength rather than raise it. §R5 and Q3 now carry all three of RFC-0985 §C9's rules and not two — C9.3, that moving from an extension id to a canonical one is always permitted, was missing, and its absence made the floor refuse a recovery it should allow. The Motivation table's `ScopeKind` band is corrected to canonical `0x0001..=0x0004` and reserved `0x0005..=0x00FF`, which is what RFC-0985 §C10's allocation made true. The four error names §Error Handling used and no code block declared are now declared as two types — `RetentionRegistryError` for registration and lookup, `RetentionSelectionError` for a document's policy selection — with the registry's three methods, because one type cannot distinguish a misconfiguration from a rejected write. Three sections that still cited Q2 as open now carry RFC-0985 §C7.6's answer. |
+| 0.2.0   | 2026-12-11 | **RFC-0985 answers all five open questions, and the default binding is withdrawn.** §Selection no longer binds an unconfigured chain to `CHAIN_FIXED` + `DOCUMENT_HIGH_WATER`: RFC-0985 §C11 specifies that an unconfigured chain refuses. The readiness claim in §Selection is corrected — `ChainId` keys the registry's rows and nothing binds a regime to a chain until RFC-0985's `ChainGenesis` exists, so the selection was a rule with no input. `RetentionGap` gains `WholeChainRewrite`, because chaining detects a rewrite of any earlier record and not a rewrite of every record. §R5's extension-strength paragraph now carries RFC-0985 §C9's answer. The four types the trait's signatures name and no code block declared — the admission input, the admission outcome, the retention error and the retention mark — are declared, and the outcome enum no longer carries a `Refused` variant that contradicted the trait's `Result` signature.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 0.1.0   | 2026-12-10 | Initial draft. Specifies the retention policy seam: the id namespace, the trait with required capability declarations, the registry with both registration refusals, four canonical policies, the chain-rooted regime set, the document-named regime's strength floor, and the RFC-0983 body interaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+## 2-Cycle Atomic Promotion Tag
+
+Per BLUEPRINT.md §Mission Lifecycle §2-Cycle Atomic Promotion gate:
+
+- **Sibling:** RFC-0985
+- **Reviewer board:** the adversarial-review lens set this RFC is reviewed under (the RFC-0984 lens, plus the RFC-0985 substantive and conformance lenses)
+- **Pairing invariant:** this RFC's §Selection needs RFC-0985's `ChainGenesis` to bind a regime to a chain, and RFC-0985 needs this RFC's `BindingRegime` set, the `EpochRetentionPolicyId` namespace and `RetentionStrength`. Neither is implementable or verifiable alone.
+- **Atomic promotion gate:** both RFCs transition Draft → Accepted in the same review cycle, or both remain Draft. Asymmetry is an explicit process defect.
+
+**The exemption is claimed, and its ground.** The cycle is not an accident of
+drafting: the regime this RFC selects and the genesis that binds it are two
+halves of one decision, split across two documents for scope rather than for
+layering. Nothing outside these two sits inside the loop, so promoting them
+together closes the cycle rather than moving it.
+
+**The mission-side gate is not yet satisfied.** BLUEPRINT requires a single
+mission whose `depends_on:` lists both RFC numbers and which carries a
+`pair: 2-Cycle Atomic Promotion` metadata block. **No such mission exists** —
+both RFCs are Draft, and BLUEPRINT's mission lifecycle admits a mission to
+`missions/open/` only against an Accepted RFC. The tag is a declaration with no
+mission owning it, and the mission must be created when the pair reaches the
+board.
 
 ## Related RFCs
 

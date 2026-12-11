@@ -50,10 +50,18 @@
 //! An earlier revision said RFC-0979 does not claim that a retained record lets
 //! a verifier decide whether a signature was valid when it was made, because the
 //! unit of `VerificationMethod::revoked_at` was undefined. **The unit is now an
-//! epoch index** (RFC-0985 §C8), and `VerificationMethod::was_valid_at_epoch`
-//! implements the rule: a signature is valid iff its epoch is strictly less than
-//! `revoked_at`. The comparison needs no document version and reads no clock,
-//! because the derivation below binds `key_epoch` into the key itself.
+//! epoch index** (RFC-0985 §C8), and `VerificationMethod::signature_validity`
+//! implements the rule: valid iff the method's **published** epoch is strictly
+//! less than `revoked_at`.
+//!
+//! **The epoch is not recoverable from a key this module derives.** `key_epoch`
+//! is an HKDF input beside the root private key, and the expand destroys it:
+//! neither the 32-byte seed nor the public key derived from it carries an epoch,
+//! and a verifier cannot test candidate epochs without the root private key. The
+//! epoch travels in `VerificationMethod::derivation.key_epoch`, which RFC-0983
+//! §W6 requires a derived method to publish, so both values the rule compares
+//! come from the signed document. A method with no provenance is undecidable
+//! rather than valid.
 //!
 //! **R3 is also not satisfiable in the tree today.** No non-test code publishes a
 //! verification method, so there is nowhere to retain a retired epoch and no
@@ -108,6 +116,10 @@ pub enum OperationalKeyError {
 /// the separation inside the derivation rather than leaving it to a caller's
 /// discipline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "borsh",
+    derive(borsh::BorshSerialize, borsh::BorshDeserialize)
+)]
 pub enum OperationalPurpose {
     /// Signing node envelopes and responses.
     EnvelopeSign,

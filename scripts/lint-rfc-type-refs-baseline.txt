@@ -465,16 +465,6 @@ RouterAction	rfcs/accepted/process/0011-p-oct-cli-network-phase-8.md
 RoutingTable	rfcs/draft/networking/0843-octo-network-protocol.md
 RoyaltyConfig	rfcs/accepted/economics/0955-model-liquidity-layer.md
 RuleViolation	rfcs/draft/agents/0416-self-verifying-ai-agents.md
-RwLock	rfcs/accepted/economics/0913-stoolap-pubsub-cache-invalidation.md
-RwLock	rfcs/accepted/economics/0917-dual-mode-query-router.md
-RwLock	rfcs/accepted/economics/0936-pre-call-checks.md
-RwLock	rfcs/accepted/economics/0948-prompt-management.md
-RwLock	rfcs/accepted/economics/0954-advanced-routing-features.md
-RwLock	rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
-RwLock	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
-RwLock	rfcs/accepted/process/0010-canonical-did-codec.md
-RwLock	rfcs/draft/storage/0200-production-vector-sql-storage-v2.md
-RwLock	rfcs/final/economics/0903-virtual-api-key-system.md
 STWOProver	rfcs/draft/numeric/0107-deterministic-transformer-circuit.md
 SchemaChangeType	rfcs/accepted/economics/0913-stoolap-pubsub-cache-invalidation.md
 SchemaChangeType	rfcs/accepted/process/0206-v40-pubsub-extension.md

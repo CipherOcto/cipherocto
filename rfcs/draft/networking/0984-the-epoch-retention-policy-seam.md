@@ -255,10 +255,56 @@ pub trait EpochRetentionPolicy: Send + Sync {
 ```
 
 `EpochAdmissionInput` carries the stored document, the incoming document, and
-the registry's own view. `EpochAdmission` is the outcome: admitted, admitted and
-marked, or refused.
+the registry's own view. `EpochAdmission` is the outcome **of an admission** —
+admitted, or admitted and marked. A refusal is not a variant of it: the trait's
+signature returns `Result<EpochAdmission, EpochRetentionError>`, so a refusal
+travels in `Err` and a policy that could refuse must have an error to carry.
+Both types are declared here rather than described, because the signatures above
+name them and a signature whose types are nowhere declared is not a
+specification.
 
 ```rust
+/// Everything a policy may read. A policy MUST NOT read anything else.
+pub struct EpochAdmissionInput<'a> {
+    /// The document currently stored, or `None` for a first write.
+    pub stored: Option<&'a DidDocument>,
+    /// The document the write would store.
+    pub incoming: &'a DidDocument,
+    /// The epochs the registry's own record already holds for this identity.
+    pub retained_epochs: &'a [u64],
+}
+
+/// What a policy decided. A refusal is `Err`, never a variant of this.
+pub enum EpochAdmission {
+    /// The write may land, unchanged.
+    Admitted,
+    /// The write may land, and the record must carry the given mark.
+    AdmittedWithMark {
+        /// The mark to record against the write.
+        mark: RetentionMark,
+    },
+}
+
+/// A fact a `ReportsOnly` policy records without refusing the write.
+pub struct RetentionMark {
+    /// The epoch the mark is about.
+    pub epoch: u64,
+    /// Which gap the mark witnesses.
+    pub gap: RetentionGap,
+}
+
+/// Why a policy refused. Each variant names the rule it enforces.
+pub enum EpochRetentionError {
+    /// The incoming document reuses an epoch the record holds.
+    EpochReused { epoch: u64 },
+    /// The incoming document evicts an epoch the policy must retain.
+    EpochEvicted { epoch: u64 },
+    /// The incoming document is below the policy's declared strength floor.
+    StrengthBelowFloor,
+    /// The policy cannot evaluate its input and refuses rather than guesses.
+    Indeterminate { reason: &'static str },
+}
+
 pub enum EnforcementClass {
     /// This policy can refuse a write.
     Refuses,

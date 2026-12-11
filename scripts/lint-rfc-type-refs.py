@@ -162,6 +162,7 @@ IGNORED = {
     # std / core vocabulary
     "Result", "Option", "Some", "None", "Ok", "Err", "String", "Vec", "Box", "Arc",
     "Rc", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "Hash", "Eq", "PartialEq",
+    "RwLock", "Mutex", "RefCell", "Cell", "Weak", "Cow", "PhantomData", "Pin",
     "Ord", "PartialOrd", "Clone", "Copy", "Debug", "Default", "Drop", "Iterator",
     "Into", "From", "TryFrom", "TryInto", "AsRef", "AsMut", "Deref", "Send", "Sync",
     "Sized", "Fn", "FnMut", "FnOnce", "ToString", "ToOwned", "Display", "Error",

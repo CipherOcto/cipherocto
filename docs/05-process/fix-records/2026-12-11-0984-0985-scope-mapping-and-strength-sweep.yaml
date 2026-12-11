@@ -69,8 +69,10 @@ cases:
         kind: predicate
         resolves_to: value
         resolution: stored_policy_id and incoming_policy_id are the same chain-configured id
-        authority: RFC-0984 §R4
-        authority_quote: Under `ChainFixed` both ids are the chain's
+        authority: RFC-0984 §R5
+        authority_quote: >-
+          **vacuous by construction** — both ids are the chain's, so the
+          comparison is equal and never refuses
       - symbol: the protection that does apply
         kind: construction
         resolves_to: reference

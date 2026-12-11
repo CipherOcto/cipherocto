@@ -93,6 +93,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -228,17 +229,15 @@ def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
             # one the record declares it touches.
             _text(s, "party", sw, p)
             _text(s, "party_holds", sw, p)
-            held = s.get("party_holds_object")
-            if not str(held or "").strip():
-                p.append(
-                    f"{sw}: 'party_holds_object' is required. A MUST must name the object its party "
-                    "holds, and that object must be one the record declares in 'objects_touched'. "
-                    "A party that holds nothing makes the MUST unsatisfiable."
-                )
-            else:
+            # Required through `_text` rather than a bare `.get`, so that the
+            # source scan in `_enforced_keys` can see the rule. A requirement
+            # the coverage gate cannot see ships with no fixture.
+            _text(s, "party_holds_object", sw, p)
+            held = str(s.get("party_holds_object", "")).strip()
+            if held:
                 objects = rec.get("objects_touched")
                 known = {str(o).strip() for o in objects if isinstance(objects, list)} if isinstance(objects, list) else set()
-                if str(held).strip() not in known:
+                if held not in known:
                     p.append(
                         f"{sw}: 'party_holds_object' is {held!r}, which is not in 'objects_touched' "
                         f"({sorted(known)}). A party cannot hold an object the record does not touch."
@@ -477,6 +476,272 @@ def load(path: Path) -> dict:
     return data
 
 
+# ---------------------------------------------------------------------------
+# Citation verification.
+#
+# `authority_quote` exists because a line range can be cited without ever being
+# read, and a cited range has contradicted the very claim it was cited for. That
+# reasoning stopped half-way: requiring a quote is not the same as knowing the
+# quote is in the file. On the first record written to this schema, 3 of 7
+# quotes did not appear in their cited source, and the author believed all
+# seven were verbatim.
+#
+# This is the one part of the tool that reads the corpus, and it is here on
+# purpose: it verifies an assertion ABOUT a citation - that a quoted sentence is
+# present in the file the record names - and it does not judge phrasing. The
+# distinction matters, because a gate that scored prose would fail the way the
+# phrasing guards failed.
+# ---------------------------------------------------------------------------
+
+_RFC_TOKEN = re.compile(r"\bRFC-(\d{4})\b")
+_PATH_TOKEN = re.compile(r"^([\w./-]+\.(?:rs|md|toml|yaml|yml|json|py))(?::[\d,-]+)?$")
+
+# A quote has to be long enough to identify a sentence. Substring semantics on
+# a whole document mean a one-word quote verifies against any file that
+# contains that word, which is not evidence that the author read anything.
+MIN_QUOTE_WORDS = 4
+MIN_QUOTE_CHARS = 20
+
+_SECTION_ANCHOR = re.compile(r"\u00a7\s*([A-Za-z0-9][A-Za-z0-9.\-]*)")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+_LEADING_KEY = re.compile(r"^([A-Za-z0-9][A-Za-z0-9.\-]*)")
+_BOLD_LABEL = re.compile(r"^\*\*([A-Za-z0-9][A-Za-z0-9.\-]*)\s*(?:\u2014|--|-|\*\*|\.)")
+
+
+def _anchor_spans(text: str) -> dict[str, str]:
+    """Map a section anchor to the text of that section, or omit it.
+
+    An authority that names a section makes a claim about WHERE the sentence
+    is. Matching the quote against the whole file answers a weaker question, and
+    the weaker question let a quote lifted from a version-history row verify for
+    an authority claiming a section that does not contain it - the same defect
+    the field was introduced to stop, in a new shape.
+
+    Two shapes are recognised because the two RFC families use both: a markdown
+    heading whose leading token is the anchor, and a numbered bold item. A
+    heading's span ends at the next heading of the same or a higher level, so
+    its numbered items belong to it. A bold item's span ends at the next
+    numbered bold item or the next heading; an unnumbered bold lead-in does not
+    end it, because prose emphasis is not a section boundary.
+    """
+    lines = text.splitlines()
+    marks: list[tuple[int, str, str, int]] = []
+    for i, line in enumerate(lines):
+        m = _HEADING.match(line)
+        if m:
+            key = _LEADING_KEY.match(m.group(2).strip())
+            marks.append((i, "h", key.group(1) if key else m.group(2).strip(), len(m.group(1))))
+            continue
+        b = _BOLD_LABEL.match(line.strip())
+        if b and any(ch.isdigit() for ch in b.group(1)):
+            marks.append((i, "b", b.group(1), 99))
+
+    spans: dict[str, str] = {}
+    for n, (i, kind, key, level) in enumerate(marks):
+        end = len(lines)
+        for j, kind2, _key2, level2 in marks[n + 1:]:
+            if kind == "h":
+                if kind2 == "h" and level2 <= level:
+                    end = j
+                    break
+            elif kind2 in {"b", "h"}:
+                end = j
+                break
+        spans.setdefault(key, "\n".join(lines[i:end]))
+    return spans
+
+
+def _normalise(text: str) -> str:
+    """Collapse whitespace and strip markdown decoration, and nothing else.
+
+    The purpose of `authority_quote` is to prove the author read the cited
+    source and is quoting a real sentence, rather than citing a line range
+    without reading it. Markdown decoration is not part of the sentence, so
+    backticks are removed and balanced bold/italic pairs are unwrapped.
+
+    Unbalanced asterisks are left alone, and underscores are never removed:
+    both occur inside code (`record_count`, `position_bits`, and a double
+    dereference), so stripping them would let a quote match a different symbol
+    than the one it names. Nothing else is normalised - the words must still
+    match exactly, so a paraphrase still fails.
+    """
+    s = re.sub(r"\s+", " ", text).strip()
+    s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
+    s = re.sub(r"\*(.+?)\*", r"\1", s)
+    return s.replace("`", "")
+
+
+def _quote_present(quote: str, haystack: str) -> bool:
+    """Pure matcher. Kept free of I/O so the self-test can exercise it."""
+    needle = _normalise(quote)
+    if not needle:
+        return False
+    return needle in _normalise(haystack)
+
+
+def _extract_authority_target(authority: str) -> tuple[str, str] | None:
+    """Pure parser: authority -> (kind, value), or None if it names no target."""
+    m = _RFC_TOKEN.search(authority)
+    if m:
+        return ("rfc", m.group(1))
+    m = _PATH_TOKEN.match(authority.strip())
+    if m:
+        return ("path", m.group(1))
+    return None
+
+
+def _resolve_authority(root: Path, kind: str, value: str) -> Path | None:
+    """Resolve to a readable file, or None. Never guesses."""
+    if kind == "rfc":
+        matches = sorted(root.glob(f"rfcs/**/{value}-*.md"))
+        if len(matches) != 1:
+            return None
+        return matches[0]
+    if kind == "path":
+        candidate = root / value
+        return candidate if candidate.is_file() else None
+    return None
+
+
+def _quote_verdict(sym: dict, root: Path) -> tuple[str, str]:
+    """Verdict for one symbol's citation: ("ok" | "absent" | "unreadable" | "skip", detail).
+
+    Split out of the command so the self-test can exercise it against the real
+    tree without writing a record to disk.
+    """
+    authority = str(sym.get("authority", "")).strip()
+    quote = sym.get("authority_quote")
+    if not quote:
+        return ("skip", "")
+    needle = _normalise(str(quote))
+    words = len(needle.split())
+    if words < MIN_QUOTE_WORDS or len(needle) < MIN_QUOTE_CHARS:
+        return (
+            "unreadable",
+            f"authority_quote is {words} word(s) / {len(needle)} char(s); too short to be a sentence "
+            "this tool can verify against a document",
+        )
+    target = _extract_authority_target(authority)
+    if target is None:
+        return ("unreadable", f"authority {authority!r} names no file this tool can resolve")
+    resolved = _resolve_authority(root, *target)
+    if resolved is None:
+        return (
+            "unreadable",
+            f"authority {authority!r} resolved to {target[0]} {target[1]!r}, which is not a readable file",
+        )
+    try:
+        haystack = resolved.read_text()
+    except OSError as exc:
+        return ("unreadable", f"cannot read {resolved} ({exc})")
+
+    anchors = _SECTION_ANCHOR.findall(authority)
+    if not anchors:
+        if _quote_present(str(quote), haystack):
+            return ("ok", resolved.name)
+        return ("absent", f"quote not in {resolved.name} | {str(quote)[:150]}")
+
+    spans = _anchor_spans(haystack)
+    named = [a for a in anchors if a in spans]
+    if not named:
+        return (
+            "unreadable",
+            f"authority names {', '.join(chr(167) + a for a in anchors)}, and {resolved.name} has no such section",
+        )
+    for anchor in named:
+        if _quote_present(str(quote), spans[anchor]):
+            return ("ok", f"{resolved.name} {chr(167)}{anchor}")
+    return (
+        "absent",
+        f"quote is in {resolved.name} but not under {', '.join(chr(167) + a for a in named)} | {str(quote)[:150]}",
+    )
+
+
+def _iter_symbols(rec: dict):
+    """Yield (case_index, symbol_index, symbol) for every symbol in a record."""
+    cases = rec.get("cases")
+    if not isinstance(cases, list):
+        return
+    for i, case in enumerate(cases):
+        if not isinstance(case, dict):
+            continue
+        symbols = case.get("symbols")
+        if not isinstance(symbols, list):
+            continue
+        for j, sym in enumerate(symbols):
+            if isinstance(sym, dict):
+                yield i, j, sym
+
+
+def cmd_verify_quotes(paths: list[str]) -> int:
+    """Check every authority_quote appears verbatim in the file its authority names.
+
+    Exit 0 all verified, 1 a quote is absent, 2 an authority names no target this
+    tool can read - which is reported rather than passed, because a guard that
+    cannot read a path reports rather than passes.
+    """
+    if paths:
+        files = [Path(p) for p in paths]
+    else:
+        if not RECORDS.is_dir():
+            print(f"unverifiable: {RECORDS} does not exist", file=sys.stderr)
+            return 2
+        files = sorted(list(RECORDS.glob("*.yaml")) + list(RECORDS.glob("*.yml")) + list(RECORDS.glob("*.json")))
+        if not files:
+            print(f"unverifiable: no records found in {RECORDS}", file=sys.stderr)
+            return 2
+
+    verified = 0
+    absent: list[str] = []
+    unreadable: list[str] = []
+    drifted: list[str] = []
+
+    for path in files:
+        try:
+            rec = load(path)
+            state = _classify(*_git_state(path))
+        except Unverifiable as exc:
+            print(f"unverifiable: {exc}", file=sys.stderr)
+            return 2
+
+        for i, j, sym in _iter_symbols(rec):
+            where = f"{path.name} cases[{i}] symbols[{j}]"
+            verdict, detail = _quote_verdict(sym, REPO)
+            if verdict == "ok":
+                verified += 1
+            elif verdict == "skip":
+                continue
+            elif verdict == "unreadable":
+                (unreadable if state == "pending" else drifted).append(f"{where}: {detail}")
+            else:
+                line = f"{where}: {detail}"
+                (absent if state == "pending" else drifted).append(line)
+
+    for line in absent:
+        print(f"ABSENT   {line}")
+    for line in unreadable:
+        print(f"UNREAD   {line}")
+    for line in drifted:
+        print(f"DRIFT    {line}")
+
+    if drifted:
+        print(
+            f"\nnote: {len(drifted)} quote(s) in landed record(s) no longer match their source. "
+            "A landed record was verified when it was committed; the RFC it cites has since moved. "
+            "That is expected drift, not a defect, and it does not fail the gate - but it does mean "
+            "the record's authority can no longer be re-read from the current tree."
+        )
+
+    if unreadable:
+        print(f"\nunverifiable: {len(unreadable)} pending authority could not be resolved")
+        return 2
+    if absent:
+        print(f"\nFAIL: {len(absent)} of {verified + len(absent)} pending quote(s) absent from their cited source")
+        return 1
+    print(f"ok: {verified} quote(s) present in their cited source")
+    return 0
+
+
 def _classify(tracked: bool, dirty: bool) -> str:
     """Pure classifier, kept free of git so the self-test can exercise it.
 
@@ -694,6 +959,211 @@ def _good_record() -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Regression fixtures.
+#
+# A rule that can fail on a synthetic shape is not the same as a rule that can
+# fail on the defect it was written for. `party_holds` rejected the literals
+# "nothing", "none" and "-" and passed its own self-test, and the reviewing lens
+# then measured that "no mapping to resolve against" and "two ids the text says
+# are equal" - the two historical defects in the RFC's own words - both passed
+# it. The check could fail; it could not fail on the shape the defect took.
+#
+# So every fixture below names the defect it encodes, and the self-test refuses
+# to pass unless every field the schema requires has at least one. Adding a
+# required field to `_good_record` without a fixture fails the self-test, which
+# is the only mechanical way to stop a new rule shipping untested.
+# ---------------------------------------------------------------------------
+
+REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
+    "kind": [("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "'kind' must be one of")],
+    "object": [
+        ("no object named", lambda r: r.pop("object"), "missing required key 'object'"),
+        ("a sweep site with no object", lambda r: r["sweep"][0].pop("object"), "missing required key 'object'"),
+    ],
+    "acceptance": [("acceptance property dropped", lambda r: r.pop("acceptance"), "missing required key 'acceptance'")],
+    "acceptance_test": [
+        ("a property stated and never tested", lambda r: r.pop("acceptance_test"), "missing required key 'acceptance_test'"),
+    ],
+    "documents": [("no documents named", lambda r: r.__setitem__("documents", []), "'documents' is empty")],
+    "cases": [
+        ("the value space collapsed to one case", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally"),
+        ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
+    ],
+    "trigger": [("a case with no trigger", lambda r: r["cases"][0].pop("trigger"), "missing required key 'trigger'")],
+    "rule": [
+        ("a case with no rule", lambda r: r["cases"][0].pop("rule"), "missing required key 'rule'"),
+        ("a conflict with no rule named", lambda r: r["conflicts_checked"][0].pop("rule"), "missing required key 'rule'"),
+    ],
+    "symbol": [("a symbol with no name", lambda r: r["cases"][0]["symbols"][0].pop("symbol"), "missing required key 'symbol'")],
+    "resolution": [
+        ("a symbol naming a category rather than a value", lambda r: r["cases"][0]["symbols"][0].__setitem__("resolution", ""), "'resolution' is empty"),
+    ],
+    "authority": [("a symbol with no authority", lambda r: r["cases"][0]["symbols"][0].pop("authority"), "missing required key 'authority'")],
+    "authority_quote": [
+        ("a symbol citing a line range instead of a sentence", lambda r: r["cases"][0]["symbols"][0].pop("authority_quote"), "missing required key 'authority_quote'"),
+    ],
+    "defect_class": [("the defect class not named", lambda r: r.pop("defect_class"), "missing required key 'defect_class'")],
+    "class_sweep": [("class sweep never done", lambda r: r.__setitem__("class_sweep", []), "class_sweep")],
+    "site": [
+        ("a class sweep site naming nothing", lambda r: r["class_sweep"][0].pop("site"), "missing required key 'site'"),
+        ("a sweep site naming nothing", lambda r: r["sweep"][0].pop("site"), "missing required key 'site'"),
+    ],
+    "method": [
+        ("a class sweep site with no method", lambda r: r["class_sweep"][0].pop("method"), "missing required key 'method'"),
+        ("a sweep site with no method", lambda r: r["sweep"][0].pop("method"), "missing required key 'method'"),
+    ],
+    "finding": [("a class sweep site with no finding", lambda r: r["class_sweep"][0].pop("finding"), "missing required key 'finding'")],
+    "surface_added": [("no surface named", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list")],
+    "surface": [("a surface with no description", lambda r: r["surface_added"][0].pop("surface"), "missing required key 'surface'")],
+    "bypass_attempted": [
+        ("a new surface never attacked after the edit", lambda r: r["surface_added"][0].pop("bypass_attempted"), "missing required key 'bypass_attempted'"),
+    ],
+    "party": [("a MUST with no party", lambda r: r["surface_added"][0].pop("party"), "missing required key 'party'")],
+    "party_holds": [
+        # These are the phrasings the lens measured as passing the first
+        # version of this rule, in the RFC's own words. They are the reason
+        # the negation check exists.
+        ("party holds no mapping - lens 2 finding 1", lambda r: r["surface_added"][0].__setitem__("party_holds", "no mapping to resolve against"), "'party_holds' opens with a negation"),
+        ("party holds nothing at all", lambda r: r["surface_added"][0].__setitem__("party_holds", "nothing at all"), "'party_holds' opens with a negation"),
+    ],
+    "party_holds_object": [
+        ("a MUST whose party names no object", lambda r: r["surface_added"][0].pop("party_holds_object"), "missing required key 'party_holds_object'"),
+        ("a MUST whose party holds an object the record does not touch", lambda r: r["surface_added"][0].__setitem__("party_holds_object", "X.unrelated"), "which is not in 'objects_touched'"),
+    ],
+    "sweep_method": [("a sweep derived by searching for the phrasing just written", lambda r: r.pop("sweep_method"), "missing required key 'sweep_method'")],
+    "objects_touched": [
+        ("an object touched and never swept", lambda r: r["objects_touched"].append("X.z"), "no sweep site names it"),
+        ("a blank object entry", lambda r: r["objects_touched"].append("  "), "is blank"),
+    ],
+    "sweep": [("no sweep at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list")],
+    "asserts": [("a sweep site that states no claim", lambda r: r["sweep"][0].pop("asserts"), "missing required key 'asserts'")],
+    "conflicts_checked": [
+        ("a conflict left unexamined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
+    ],
+    "counterexample": [
+        ("a compatible verdict recorded without attempting the bypass", lambda r: r["conflicts_checked"][0].pop("counterexample"), "missing required key 'counterexample'"),
+    ],
+    "divergence": [("two implementations could diverge", lambda r: r["divergence"].__setitem__("answer", "unknown"), "divergence answer is")],
+    "evidence": [("divergence asserted with no evidence", lambda r: r["divergence"].__setitem__("evidence", ""), "'evidence' is empty")],
+}
+
+# Known limits. Each of these is a shape the validator deliberately does NOT
+# reject, named so that the boundary stays written down. A rule that claims to
+# catch a defect it cannot catch is the failure mode this whole section exists
+# to stop, and the second lens measured it directly: an earlier fixture asserted
+# that "two ids the text says are equal" was gated, when the record was in fact
+# rejected only because the object it named was not in objects_touched.
+#
+# The self-test fails if any of these becomes rejected. That is deliberate: a
+# limit that silently stops being a limit is a claim nobody re-read.
+KNOWN_LIMITS: list[tuple[str, object]] = [
+    (
+        "party_holds wording is not judged - only the object it names is checked, so the F1 phrasing passes when the object is declared",
+        lambda r: (
+            r["surface_added"][0].__setitem__("party_holds", "two ids the text says are equal"),
+            r["surface_added"][0].__setitem__("party_holds_object", "X.y"),
+        ),
+    ),
+    (
+        "satisfiability is not decided - a party can name an object it holds and still be unable to act on it",
+        lambda r: r["surface_added"][0].__setitem__("party", "a party that holds the object and cannot act on it"),
+    ),
+]
+
+
+def _enforced_keys() -> set[str]:
+    """Every key the validator requires, read from the validator's own source.
+
+    The first coverage gate compared the keys of the canonical record with the
+    keys of the fixture table, so it could see a new top-level field and
+    nothing else. A requirement added to a sub-object shipped with no fixture at
+    all, and the rule this change itself adds (`authority_quote`) was in exactly
+    that position. Reading the requirement calls out of the source is what makes
+    the gate see a rule rather than a shape.
+
+    The scan reads this file, docstrings included, so an example written as a
+    requirement call is a requirement as far as the gate is concerned. That is
+    the correct failure direction: a false positive costs one fixture, a false
+    negative costs the gate.
+    """
+    src = Path(__file__).read_text()
+    keys = set(re.findall(r'_text\(\s*\w+\s*,\s*"([a-z0-9_]+)"', src))
+    keys |= set(re.findall(r'_req\(\s*\w+\s*,\s*"([a-z0-9_]+)"', src))
+    return keys
+
+
+# Citation fixtures. Not record mutations - the citation rule reads the corpus,
+# so its fixtures are matcher and resolver cases against the real tree.
+CITATION_FIXTURES: list[tuple[str, bool]] = [
+    ("a verbatim quote is present", _quote_present("a b c", "x\n  a  b   c  y")),
+    ("markdown backticks do not break a match", _quote_present("ChainFixed", "under `ChainFixed` both")),
+    ("balanced bold does not break a match", _quote_present("the highest epoch", "the **highest** epoch")),
+    ("a hard-wrapped quote still matches", _quote_present("one two three", "one\ntwo\nthree")),
+    ("a paraphrase does not match", not _quote_present("the lowest epoch", "the highest epoch")),
+    ("a dropped clause does not match", not _quote_present("a b c d", "a b c")),
+    ("an RFC authority parses", _extract_authority_target("RFC-0984 §R5") == ("rfc", "0984")),
+    ("a source path parses", _extract_authority_target("crates/a/src/lib.rs:34") == ("path", "crates/a/src/lib.rs")),
+    ("an unnameable authority does not parse", _extract_authority_target("vibes") is None),
+    ("a real RFC resolves", _resolve_authority(REPO, "rfc", "0984") is not None),
+    ("an absent RFC does not resolve", _resolve_authority(REPO, "rfc", "9999") is None),
+    (
+        "a pending quote citing text that is not there is absent",
+        _quote_verdict(
+            {"authority": "RFC-0984 §R5", "authority_quote": "a sentence that is not in this document"},
+            REPO,
+        )[0]
+        == "absent",
+    ),
+    (
+        "a pending quote citing real text is ok",
+        _quote_verdict(
+            {"authority": "RFC-0984 §R5", "authority_quote": "The floor is over `RetentionStrength`, and only over it."},
+            REPO,
+        )[0]
+        == "ok",
+    ),
+    (
+        "an authority naming no file is unreadable, not absent",
+        _quote_verdict({"authority": "vibes", "authority_quote": "anything"}, REPO)[0] == "unreadable",
+    ),
+    (
+        "a one-word quote is unreadable, not verified against the whole document",
+        _quote_verdict({"authority": "RFC-0984 \u00a7R5", "authority_quote": "the"}, REPO)[0] == "unreadable",
+    ),
+    (
+        "an authority naming a section the document does not have is unreadable, not ok",
+        _quote_verdict(
+            {
+                "authority": "RFC-0984 \u00a7R99",
+                "authority_quote": "The floor is over `RetentionStrength`, and only over it.",
+            },
+            REPO,
+        )[0]
+        == "unreadable",
+    ),
+    (
+        "a quote that is in the file but not under the section the authority names is absent",
+        _quote_verdict(
+            {
+                "authority": "RFC-0984 \u00a7R4",
+                "authority_quote": "Under `ChainFixed` both ids are the chain's",
+            },
+            REPO,
+        )[0]
+        == "absent",
+    ),
+    (
+        "a heading anchor yields a span",
+        "R4" in _anchor_spans((REPO / "rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md").read_text()),
+    ),
+    (
+        "a numbered bold item yields a span",
+        "C10.4" in _anchor_spans((REPO / "rfcs/draft/networking/0985-the-configuration-carrier.md").read_text()),
+    ),
+]
+
+
 def cmd_self_test() -> int:
     """A gate that cannot fail is not a gate. Prove every rule can reject."""
     import copy
@@ -788,7 +1258,82 @@ def cmd_self_test() -> int:
             print(f"FAIL: _classify(tracked={tracked}, dirty={dirty}) returned {got!r}, expected {want!r}")
             return 2
 
+    # Regression fixtures. The mutations above prove a rule can fail at all;
+    # these prove it fails on the shape the real defect took. A rule that only
+    # fails on a synthetic shape is not a gate against that defect.
+    fixture_count = 0
+    wrong_rule = []
+    for field, fixtures in REGRESSION_FIXTURES.items():
+        for label, mutate, expect in fixtures:
+            fixture_count += 1
+            rec = copy.deepcopy(base)
+            try:
+                mutate(rec)
+            except (KeyError, IndexError, TypeError) as exc:
+                print(f"FAIL: regression fixture {label!r} is malformed ({exc})")
+                return 2
+            problems = check_record(rec, "self-test")
+            if not problems:
+                undetected.append(f"regression [{field}]: {label}")
+            elif not any(expect in problem for problem in problems):
+                # A fixture that asserts "some problem exists" passes whenever
+                # any rule fires, including a rule written for a different
+                # defect. Every fixture names the rule it expects, so a fixture
+                # that stops testing what it claims to test fails here.
+                wrong_rule.append(
+                    f"regression [{field}]: {label} was rejected, but not by the rule it asserts "
+                    f"(expected {expect!r}, got {problems[0]!r})"
+                )
+
+    for label, mutate in KNOWN_LIMITS:
+        rec = copy.deepcopy(base)
+        try:
+            mutate(rec)
+        except (KeyError, IndexError, TypeError) as exc:
+            print(f"FAIL: known limit {label!r} is malformed ({exc})")
+            return 2
+        problems = check_record(rec, "self-test")
+        if problems:
+            print(
+                f"FAIL: the documented limit {label!r} is now rejected: {problems[0]!r}. "
+                "The rule got stronger - update KNOWN_LIMITS deliberately rather than letting the "
+                "documented boundary drift."
+            )
+            return 2
+
+    # Every requirement the validator makes must carry at least one fixture.
+    # The keys come from the validator's own source, so a rule added to a
+    # sub-object is covered and not only a new top-level field.
+    enforced = _enforced_keys()
+    if len(enforced) < 15:
+        print(
+            f"FAIL: the source scan found only {len(enforced)} enforced key(s). The coverage gate "
+            "cannot see the rules, so it would pass anything. Fix the scan before trusting it."
+        )
+        return 2
+    uncovered = sorted((enforced | set(base)) - set(REGRESSION_FIXTURES))
+    if uncovered:
+        print(f"FAIL: these requirements have no regression fixture: {uncovered}")
+        return 2
+
+    citation_failures = [label for label, ok in CITATION_FIXTURES if not ok]
+    undetected.extend(f"citation: {label}" for label in citation_failures)
+
+    if undetected or wrong_rule:
+        print("FAIL: the validator did NOT reject these violations:")
+        for label in undetected:
+            print(f"  {label}")
+        for label in wrong_rule:
+            print(f"  {label}")
+        return 2
+
     print(f"self-test ok: the validator rejected all {len(mutations)} planted violations")
+    print(
+        f"self-test ok: {fixture_count} regression fixtures rejected by the rule each asserts, "
+        f"covering all {len(enforced | set(base))} requirements"
+    )
+    print(f"self-test ok: all {len(KNOWN_LIMITS)} documented limits still hold")
+    print(f"self-test ok: all {len(CITATION_FIXTURES)} citation fixtures held")
     print(f"self-test ok: the landed/pending classifier returned all {len(expected)} expected states")
     return 0
 
@@ -842,6 +1387,8 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="validate records")
     c.add_argument("paths", nargs="*")
+    v = sub.add_parser("verify-quotes", help="check every authority_quote is in its cited source")
+    v.add_argument("paths", nargs="*")
     sub.add_parser("self-test", help="prove every rule can reject")
     n = sub.add_parser("new", help="scaffold an incomplete record")
     n.add_argument("id")
@@ -849,6 +1396,8 @@ def main() -> int:
 
     if args.cmd == "check":
         return cmd_check(args.paths)
+    if args.cmd == "verify-quotes":
+        return cmd_verify_quotes(args.paths)
     if args.cmd == "self-test":
         return cmd_self_test()
     return cmd_new(args.id)

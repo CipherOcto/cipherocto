@@ -15,7 +15,9 @@ acceptance: >
   Every regime's statement about the floor names a party that can discharge it,
   or states plainly that the regime is vacuous; the ScopeMapped floor's carrier,
   authority and epoch binding exist as specified objects; and no site in
-  RFC-0984 or RFC-0985 still asserts a strength the per-regime table withdraws.
+  RFC-0984 or RFC-0985 still asserts a strength the per-regime table withdraws,
+  and no rule in either RFC refuses a write that the per-regime table says no
+  party refuses.
 
 acceptance_test: >
   For each regime, constructed a write that violates §R5's MUST and named the
@@ -31,7 +33,16 @@ acceptance_test: >
   searching for the regime names, the floor's vocabulary, the error names and
   the enforcement vocabulary, and reading each hit in full; seven sites still
   asserted the withdrawn strength. The test failed before the fix on both the
-  unenforced regime and the seven stale sites, and passes after it.
+  unenforced regime and the seven stale sites, and passes after it. The same
+  test was then run over RFC-0985 §C9's rule, whose own text was read against
+  the per-regime table: the rule refused a move to an extension id whatever
+  the regime, and four sites in the two RFCs restated it without a regime. The fifth
+  lens then found a fourth site the sweep had not reached - RFC-0985 §C9.2,
+  which refuses a move to an extension id whatever the regime - and a fifth,
+  in RFC-0984's §Motivation table, whose Scope binding row still said the
+  downgrade risk was none. Both were tested the same way: the write was
+  constructed under each regime and the refusing party named. The test failed
+  before the fix on both, and passes after it.
 
 documents:
   - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
@@ -120,8 +131,31 @@ cases:
           MUST resolve **both** the stored document's scope and the incoming document's
           scope through that one active mapping
 
+  - id: ExtensionIdMove
+    trigger: a document moves from a canonical policy that declares EnforcementClass::Refuses to an extension id
+    rule: >
+      refused with RetentionDowngrade under DocumentNamed and under ScopeMapped,
+      and no party refuses it under ChainFixed, where the move is the chain's
+    symbols:
+      - symbol: the refusal
+        kind: construction
+        resolves_to: decision
+        resolution: a declared RetentionSelectionError variant naming the two ids
+        authority: RFC-0985 §C9.2
+        authority_quote: >
+          A document moving from a canonical policy that declares
+          `EnforcementClass::Refuses` to an extension id MUST be refused with
+          `RetentionDowngrade`
+      - symbol: no party refuses under ChainFixed
+        kind: predicate
+        resolves_to: decision
+        resolution: the chain's move is a governance act, so the floor's comparison is equal and refuses nothing
+        authority: RFC-0985 §C9.2.1
+        authority_quote: >
+          An implementation MUST NOT apply §C9.2's refusal under `ChainFixed`
+
 defect_class: >
-  Two classes, because the fix addresses two. First: a withdrawal that leaves
+  Three classes, because the fix addresses three. First: a withdrawal that leaves
   its dependents standing. v0.3.8 weakened a claim and seven sites kept
   asserting the old strength, so an implementer reading §Error Handling built a
   fail-closed refusal that §R5 said could not exist. Second: a gap declared
@@ -129,7 +163,13 @@ defect_class: >
   that wires ScopeMapped" as the closure, the mission was never filed, and
   docs/BLUEPRINT.md §When a requirement has no carrier requires the gap to be
   closed by specifying the missing surface rather than by pointing at work that
-  does not exist.
+  does not exist. Third: a rule that is regime-unconditional where the
+  per-regime table says one regime is vacuous. RFC-0985 §C9.2 refused a move
+  to an extension id whatever the regime, so it was the enforcement point of
+  the strength the first class withdraws. The fifth lens found it filed as
+  Drift, and a Drift is a falsehood in a document this record does not edit -
+  RFC-0985 is in this record's own documents list, so the label was a way of
+  parking a Substantive defect.
 
 class_sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
@@ -170,8 +210,13 @@ class_sweep:
     method: read §C9 in full against §R5's per-regime table
     finding: >
       §C9.2's refusal is regime-unconditional and, under ChainFixed, no party
-      raises it. This is a Drift on RFC-0985's own claim: it is recorded, not
-      edited, in this round
+      raises it. This was filed as a Drift on RFC-0985's own claim and left
+      unedited. The fifth lens found the label wrong: RFC-0985 is in this
+      record's own documents list, so the rule was this batch's own defect,
+      and §C9.2 was the enforcement point of the withdrawn strength rather
+      than a restatement of it. Fixed in v0.3.1 - §C9.2 is scoped to the two
+      regimes where a document chooses its own policy, §C9.2.1 states the
+      ChainFixed case, and §Error Handling's row is scoped to match
 
 surface_added:
   - surface: ChainParams.retention_scope_policy, a map from an identity's scope to the policy it carries
@@ -222,6 +267,31 @@ surface_added:
       and the cached read is not that, so the two sides could not come from one
       read and the implementation is non-conforming
 
+  - surface: RFC-0985 §C9.2's refusal, now scoped to the regimes where a document chooses its own policy
+    kind: must
+    party: the storage boundary
+    party_holds: the two policy ids the write resolves to, and the canonical strength each resolves to
+    party_holds_object: RetentionSelectionError::RetentionDowngrade
+    bypass_attempted: >
+      tried a chain that amends its retention_policy to an extension id, and a
+      later write under it. Under ChainFixed the comparison is equal by
+      construction, so the refusal is unavailable there, and §C7.6 sanctions
+      the transition. Tried the same move under ScopeMapped: the boundary
+      resolves both sides over the active mapping, and an extension id declares
+      no canonical strength, so refusing is the only outcome that does not
+      rest on an unreviewed declaration
+  - surface: the MUST declining to apply §C9.2's refusal under ChainFixed
+    kind: must
+    party: every conforming implementation
+    party_holds: the regime binding, which says which of the three regimes a write is in
+    party_holds_object: the refusal of a move to an extension id
+    bypass_attempted: >
+      tried a write that reaches an extension id through the document's own
+      naming under ChainFixed, to see whether the new MUST could be dodged by
+      choosing the regime. Under ChainFixed the document carries no policy id,
+      so both ids are the chain's and the regime binding decides, not the
+      document
+
 sweep_method: >
   Derived by object, not only by claim, and by reading, not by searching for
   the phrasing the fix writes. Listed the objects this edit touches - §R5's
@@ -240,7 +310,9 @@ objects_touched:
   - ChainParams.retention_scope_policy
   - RetentionSelectionError::RetentionDowngrade
   - RetentionSelectionError::PolicyIdMismatch
+  - ParamsViolation::UnallocatedScopeKind
   - the scope-to-policy mapping
+  - the refusal of a move to an extension id
 
 sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the per-regime enforcement table and its two paragraphs
@@ -302,13 +374,91 @@ sweep:
     status: changed
     method: read the phase list in full against §R5's table
     note: the floor is now described per regime
-  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the downgrade paragraph
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Security Considerations, the policy-downgrade paragraph
     object: §R5's enforcement point
     asserts: under which regimes the floor applies
     status: changed
     method: read the paragraph in full against §R5's table
     note: >-
-      under every regime" replaced by "every regime in which a document chooses its own policy"
+      under every regime" replaced by "every regime in which a document chooses its own policy".
+      The site is in §Security Considerations, not in §R5 - an earlier version
+      of this record named §R5, and an auditor following the sweep to §R5
+      found no such paragraph
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the paragraph on a successful return
+    object: §R5's enforcement point
+    asserts: what a successful return does not prove
+    status: changed
+    method: read the paragraph in full against §R5's per-regime table
+    note: >-
+      the paragraph naming the regimes a successful return is not evidence for
+      is scoped to the regimes where a document chooses its own policy. It was
+      changed by v0.3.9 and an earlier version of this record did not sweep it
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9.2 and §C9.2.1
+    object: the refusal of a move to an extension id
+    asserts: whether a move to an extension id is refused
+    status: changed
+    method: read §C9 in full against §R5's per-regime table
+    note: >-
+      §C9.2's refusal is scoped to DocumentNamed and ScopeMapped, and §C9.2.1
+      states that under ChainFixed no party refuses it
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling, the downgrade row
+    object: the refusal of a move to an extension id
+    asserts: the conditions that refuse
+    status: changed
+    method: read the refusal table in full against §C9.2 and §R5's per-regime table
+    note: >-
+      the row was regime-unconditional and is now scoped, and the table carries
+      a paragraph saying under ChainFixed no party raises it
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Motivation, the Scope binding row
+    object: the scope-to-policy mapping
+    asserts: the downgrade risk the mechanism carries
+    status: changed
+    method: read the option table in full against §R5 and RFC-0985 §C10.4
+    note: >-
+      the row's downgrade risk was none, while the sibling Governance-mapped
+      scope row said mitigated. The mapping is chain configuration, so
+      governance may publish a weaker binding and the write-time floor is what
+      mitigates it
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R3, the strength() doc comment
+    object: the refusal of a move to an extension id
+    asserts: what happens when a policy moves to an extension id
+    status: changed
+    method: read the doc comment in full against RFC-0985 §C9.2 as it now stands
+    note: >-
+      the comment said moving to an extension id is a downgrade whatever it
+      claims, with no regime named. It now carries the regimes where a
+      document chooses its own policy
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the rules table
+    object: the refusal of a move to an extension id
+    asserts: what each of RFC-0985 §C9's rules says
+    status: changed
+    method: read the table in full against RFC-0985 §C9.2 as it now stands
+    note: >-
+      the C9.2 row stated the refusal without a regime and now names the
+      regimes and points at §C9.2.1 for the ChainFixed case
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Open Questions Q3
+    object: the refusal of a move to an extension id
+    asserts: whether an extension policy may declare strength
+    status: changed
+    method: read the answer in full against RFC-0985 §C9.2 as it now stands
+    note: >-
+      the answer restated the refusal without a regime and now carries it
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Implicit Assumptions Audit, the extension-policy row
+    object: the refusal of a move to an extension id
+    asserts: what is assumed about an unreviewed strength claim
+    status: changed
+    method: read the row in full against RFC-0985 §C9.2 as it now stands
+    note: >-
+      the row said moving to an extension id is a downgrade whatever it
+      declares, with no regime named, and now carries the regimes
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.2, the validation table, the UnallocatedScopeKind row
+    object: ParamsViolation::UnallocatedScopeKind
+    asserts: what validate refuses about the scope map's keys
+    status: changed
+    method: read the validation table in full against the new field
+    note: >-
+      the row refusing a scope key that is not an IDENTITY scope. The variant
+      was named in surface_added and in neither objects_touched nor sweep
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1, ChainParams
     object: ChainParams.retention_scope_policy
     asserts: the chain's configuration fields
@@ -371,6 +521,18 @@ conflicts_checked:
       forbids it.
   - rule: RFC-0985 §C7.6 a regime transition keeps every earlier record
     verdict: compatible
+    note: >-
+      ChainFixed's vacuity is stated with C7.6 as the protection rather than
+      against it, and §C9.2.1 declines to refuse the chain's transition to an
+      extension id, which C7.6 sanctions
+    counterexample: >
+      tried to refuse a write that follows a chain-level move to an extension
+      id under ChainFixed, on the reading that §C9.2's refusal is
+      unconditional. §C7.6 states the transition is a governance act and every
+      record written before it is kept, and RFC-0984 §R5's table states that
+      under ChainFixed no party refuses. A refusal there would contradict both
+  - rule: RFC-0985 §C7.6 a regime transition keeps every earlier record
+    verdict: compatible
     note: ChainFixed's vacuity is stated with C7.6 as the protection rather than against it
     counterexample: >
       tried to make ChainFixed's floor non-vacuous by refusing a chain-level
@@ -418,7 +580,7 @@ conflicts_checked:
       in the round that finds it.
 
 divergence:
-  answer: 'no'
+  answer: "no"
   evidence: >
     Under DocumentNamed the registry refuses a downgrade and two implementations
     holding the same documents refuse identically. Under ScopeMapped the

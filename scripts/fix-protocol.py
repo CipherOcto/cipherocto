@@ -508,38 +508,47 @@ _LEADING_KEY = re.compile(r"^([A-Za-z0-9][A-Za-z0-9.\-]*)")
 _BOLD_LABEL = re.compile(r"^\*\*([A-Za-z0-9][A-Za-z0-9.\-]*)\s*(?:\u2014|--|-|\*\*|\.)")
 
 
-def _anchor_spans(text: str) -> dict[str, str]:
-    """Map a section anchor to the text of that section, or omit it.
+def _heading_identifier(title: str) -> str:
+    """The label a section is cited by: the heading's text before its dash."""
+    t = title.strip()
+    for sep in (" \u2014 ", " \u2013 ", ": "):
+        if sep in t:
+            head = t.split(sep, 1)[0].strip()
+            if head:
+                return head
+    return t
 
-    An authority that names a section makes a claim about WHERE the sentence
-    is. Matching the quote against the whole file answers a weaker question, and
-    the weaker question let a quote lifted from a version-history row verify for
-    an authority claiming a section that does not contain it - the same defect
-    the field was introduced to stop, in a new shape.
 
-    Two shapes are recognised because the two RFC families use both: a markdown
-    heading whose leading token is the anchor, and a numbered bold item. A
-    heading's span ends at the next heading of the same or a higher level, so
-    its numbered items belong to it. A bold item's span ends at the next
-    numbered bold item or the next heading; an unnumbered bold lead-in does not
-    end it, because prose emphasis is not a section boundary.
+def _section_index(text: str) -> dict[str, str]:
+    """Map a section identifier to that section's text.
+
+    An identifier is the heading's label ("R4" from "R4 \u2014 the registry
+    enforces two declarations", "Phase 2" from "Phase 2: Regimes") or a
+    numbered bold item's label ("C10.4"). A heading's leading WORD is indexed
+    too, but only when it is unambiguous: "Phase" names two sections in
+    RFC-0984, and resolving it to the first one is how a quote from one section
+    verified against another.
+
+    The previous resolver keyed a heading by its first word and kept the first
+    match, so "\u00a7Phase 2" resolved to Phase 1. A citation to a section that
+    does not exist must not verify, and a citation to a section that does must
+    verify against that section and not another.
     """
     lines = text.splitlines()
     marks: list[tuple[int, str, str, int]] = []
     for i, line in enumerate(lines):
         m = _HEADING.match(line)
         if m:
-            key = _LEADING_KEY.match(m.group(2).strip())
-            marks.append((i, "h", key.group(1) if key else m.group(2).strip(), len(m.group(1))))
+            marks.append((i, "h", _heading_identifier(m.group(2)), len(m.group(1))))
             continue
         b = _BOLD_LABEL.match(line.strip())
         if b and any(ch.isdigit() for ch in b.group(1)):
             marks.append((i, "b", b.group(1), 99))
 
-    spans: dict[str, str] = {}
-    for n, (i, kind, key, level) in enumerate(marks):
+    sections: list[tuple[str, str]] = []
+    for n, (i, kind, ident, level) in enumerate(marks):
         end = len(lines)
-        for j, kind2, _key2, level2 in marks[n + 1:]:
+        for j, kind2, _ident2, level2 in marks[n + 1:]:
             if kind == "h":
                 if kind2 == "h" and level2 <= level:
                     end = j
@@ -547,8 +556,57 @@ def _anchor_spans(text: str) -> dict[str, str]:
             elif kind2 in {"b", "h"}:
                 end = j
                 break
-        spans.setdefault(key, "\n".join(lines[i:end]))
-    return spans
+        sections.append((ident, "\n".join(lines[i:end])))
+
+    index: dict[str, str] = {}
+    for ident, body in sections:
+        index.setdefault(ident, body)
+
+    leading: dict[str, list[str]] = {}
+    for ident, _body in sections:
+        head = ident.split()[0] if ident.split() else ""
+        if head:
+            leading.setdefault(head, []).append(ident)
+    for head, idents in leading.items():
+        if len(idents) == 1 and head not in index:
+            index[head] = next(body for ident, body in sections if ident == idents[0])
+    return index
+
+
+_ANCHOR_STOP = {"and", "or", "vs", "the", "now", "stated", "identically"}
+
+
+def _authority_anchors(authority: str) -> list[str]:
+    """The section text each anchor in an authority names, with prose stripped.
+
+    An anchor is what follows a section sign. It carries the section's label
+    and often prose as well ("\u00a7C7.1 link construction", "\u00a7Phase 2 item
+    6"), so the words are kept in order and the label is resolved against the
+    section index by longest match.
+    """
+    out: list[str] = []
+    for m in re.finditer("\u00a7\\s*([^\u00a7;]*)", authority):
+        raw = m.group(1).split(",")[0].strip()
+        words = raw.split()
+        while words and words[-1].lower() in _ANCHOR_STOP:
+            words.pop()
+        if words:
+            out.append(" ".join(words))
+    return out
+
+
+def _resolve_anchor(raw: str, index: dict[str, str]) -> str | None:
+    """The text of the section an anchor names, or None.
+
+    The longest identifier that the anchor starts with wins, so "\u00a7Phase 2
+    item 6" resolves to "Phase 2" and not to a prefix of it.
+    """
+    best: str | None = None
+    for key in index:
+        if raw == key or raw.startswith(key + " "):
+            if best is None or len(key) > len(best):
+                best = key
+    return index[best] if best is not None else None
 
 
 def _normalise(text: str) -> str:
@@ -635,25 +693,29 @@ def _quote_verdict(sym: dict, root: Path) -> tuple[str, str]:
     except OSError as exc:
         return ("unreadable", f"cannot read {resolved} ({exc})")
 
-    anchors = _SECTION_ANCHOR.findall(authority)
+    anchors = _authority_anchors(authority)
     if not anchors:
         if _quote_present(str(quote), haystack):
             return ("ok", resolved.name)
         return ("absent", f"quote not in {resolved.name} | {str(quote)[:150]}")
 
-    spans = _anchor_spans(haystack)
-    named = [a for a in anchors if a in spans]
+    index = _section_index(haystack)
+    named: list[tuple[str, str]] = []
+    for anchor in anchors:
+        span = _resolve_anchor(anchor, index)
+        if span is not None:
+            named.append((anchor, span))
     if not named:
         return (
             "unreadable",
             f"authority names {', '.join(chr(167) + a for a in anchors)}, and {resolved.name} has no such section",
         )
-    for anchor in named:
-        if _quote_present(str(quote), spans[anchor]):
+    for anchor, span in named:
+        if _quote_present(str(quote), span):
             return ("ok", f"{resolved.name} {chr(167)}{anchor}")
     return (
         "absent",
-        f"quote is in {resolved.name} but not under {', '.join(chr(167) + a for a in named)} | {str(quote)[:150]}",
+        f"quote is in {resolved.name} but not under {', '.join(chr(167) + a for a, _ in named)} | {str(quote)[:150]}",
     )
 
 
@@ -976,7 +1038,23 @@ def _good_record() -> dict:
 # ---------------------------------------------------------------------------
 
 REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
-    "kind": [("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "'kind' must be one of")],
+    "kind": [
+        ("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "'kind' must be one of"),
+        ("a symbol kind outside the enum", lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "vibes"), "'kind' must be one of"),
+    ],
+    "id": [("a case with no id", lambda r: r["cases"][0].__setitem__("id", ""), "'id' is empty")],
+    "resolves_to": [
+        ("a symbol resolving to a category the schema does not name", lambda r: r["cases"][0]["symbols"][0].__setitem__("resolves_to", "vibes"), "'resolves_to' must be one of"),
+    ],
+    "verdict": [
+        ("a conflict verdict outside the enum", lambda r: r["conflicts_checked"][0].__setitem__("verdict", "vibes"), "'verdict' must be one of"),
+    ],
+    "status": [
+        ("a sweep status outside the enum", lambda r: r["sweep"][0].__setitem__("status", "vibes"), "'status' must be one of"),
+    ],
+    "answer": [
+        ("a divergence answer outside the enum", lambda r: r["divergence"].__setitem__("answer", "vibes"), "divergence 'answer' must be one of"),
+    ],
     "object": [
         ("no object named", lambda r: r.pop("object"), "missing required key 'object'"),
         ("a sweep site with no object", lambda r: r["sweep"][0].pop("object"), "missing required key 'object'"),
@@ -1090,7 +1168,20 @@ def _enforced_keys() -> set[str]:
     src = Path(__file__).read_text()
     keys = set(re.findall(r'_text\(\s*\w+\s*,\s*"([a-z0-9_]+)"', src))
     keys |= set(re.findall(r'_req\(\s*\w+\s*,\s*"([a-z0-9_]+)"', src))
+    # A rule that checks a value against an enum is a requirement too, and it
+    # does not go through `_text`. The scan reads the pair that assigns the
+    # value and the line that tests it, so a new enum rule cannot ship with no
+    # fixture.
+    keys |= set(re.findall(r'\w+\s*=\s*\w+\.get\(\s*"([a-z0-9_]+)"\s*\)\s*\n\s*if\s+\w+\s+not\s+in\s+[A-Z_]+', src))
+    # Rules the source scan cannot see because they read a value and compare
+    # it without assigning it first.
+    keys |= set(_EXTRA_ENFORCED_KEYS)
     return keys
+
+
+# Requirements the source scan cannot see: the case id's presence and the
+# record kind's relaxation for editorial records.
+_EXTRA_ENFORCED_KEYS = {"id", "kind"}
 
 
 # Citation fixtures. Not record mutations - the citation rule reads the corpus,
@@ -1154,12 +1245,34 @@ CITATION_FIXTURES: list[tuple[str, bool]] = [
         == "absent",
     ),
     (
-        "a heading anchor yields a span",
-        "R4" in _anchor_spans((REPO / "rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md").read_text()),
+        "a heading anchor resolves to its own section",
+        "R4" in _section_index((REPO / "rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md").read_text()),
     ),
     (
-        "a numbered bold item yields a span",
-        "C10.4" in _anchor_spans((REPO / "rfcs/draft/networking/0985-the-configuration-carrier.md").read_text()),
+        "a numbered bold item resolves to its own section",
+        "C10.4" in _section_index((REPO / "rfcs/draft/networking/0985-the-configuration-carrier.md").read_text()),
+    ),
+    (
+        "an anchor naming the second of two same-word sections resolves to the second",
+        _quote_verdict(
+            {
+                "authority": "RFC-0984 \u00a7Phase 2",
+                "authority_quote": "The strength floor is enforced under `DocumentNamed` by the registry",
+            },
+            REPO,
+        )[0]
+        == "ok",
+    ),
+    (
+        "a quote from the first of two same-word sections does not verify against the second",
+        _quote_verdict(
+            {
+                "authority": "RFC-0984 \u00a7Phase 2",
+                "authority_quote": "`EpochRetentionPolicyId` with its band predicates.",
+            },
+            REPO,
+        )[0]
+        == "absent",
     ),
 ]
 

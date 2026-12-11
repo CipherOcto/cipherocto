@@ -101,6 +101,68 @@ REPO = Path(__file__).resolve().parent.parent
 RECORDS = REPO / "docs" / "05-process" / "fix-records"
 
 RESOLVES_TO = {"bytes", "value", "source", "decision", "reference"}
+
+# What each rule establishes, in one proposition each.
+#
+# The coverage gate used to compare the keys of the canonical record with the
+# keys of the fixture table, so it saw a top-level field and nothing else, and
+# then a key and nothing else. It is now over RULES: a key that no rule names
+# is a shape, not a requirement, and a rule no key names is a claim the
+# validator does not make. The proposition is what a reader - the lens - is
+# asked to check the rule against, because the author cannot check it: the
+# author is the party with the defect, and answering a weaker question than
+# the one stated is invisible from inside.
+RULES: dict[str, str] = {
+    "acceptance": "the record states the property the change must establish",
+    "acceptance_test": "the record states how that property was tested",
+    "answer": "the divergence answer is one of yes, no or unknown",
+    "asserts": "each swept site states what it asserts",
+    "authority": "each symbol names where its claim is supported",
+    "authority_quote": "each symbol quotes the sentence that supports its claim",
+    "bypass_attempted": "each added surface was attacked against the post-edit text",
+    "class": "each class sweep entry states the class of what it found",
+    "counterexample": "each compatible verdict states the bypass that was attempted",
+    "defect_class": "the record names the class of defect it fixes",
+    "documents": "the record names every document the change touches",
+    "evidence": "the divergence answer is supported by evidence",
+    "finding": "each swept site states what was found",
+    "id": "each case has an id",
+    "kind": "each symbol and the record name which kind they are",
+    "method": "each swept site was read, not searched",
+    "note": "an unchanged site says why it is unchanged",
+    "object": "the record names the object the change is about",
+    "party": "each MUST names the party that holds the duty",
+    "party_holds": "each MUST names what its party holds",
+    "party_holds_object": "each MUST names the object its party holds",
+    "purpose": "each added surface states the proposition it establishes",
+    "qualifiers_present": "each swept site answers whether it carries the qualifiers of the rule it states",
+    "cases": "the record enumerates the value space of the mechanism",
+    "symbols": "each case carries at least one symbol to resolve",
+    "surface_added": "the record enumerates every surface the edit adds or widens",
+    "sweep": "the record enumerates every site asserting or consuming the claim",
+    "conflicts_checked": "the record examines every rule constraining the same object",
+    "class_sweep": "the record sweeps the defect class, not only the claim",
+    "objects_touched": "the record enumerates the objects the edit touches",
+    "divergence": "the record states whether two implementations could differ",
+    "out_of_scope": "the record names what this fix deliberately did not do",
+    "reason": "each out-of-scope note says why the thing is out of scope",
+    "predicates_note": "a case with no predicate symbol says why",
+    "symbols_note": "a case with no symbol says why",
+    "single_case_justification": "a record with one case says why",
+    "class_sweep_note": "a record with no class sweep says why",
+    "resolution": "each symbol names how it resolves",
+    "resolves_to": "each symbol names what it resolves to",
+    "rule": "each case and each conflict names the rule that applies",
+    "rule_subject": "each qualifier sweep entry names the rule whose qualifiers it checked",
+    "scope": "each case names the qualifiers its rule holds under",
+    "site": "each swept site is located",
+    "status": "each swept site states whether it changed",
+    "surface": "each added surface is named",
+    "sweep_method": "the record states how the candidate sites were derived",
+    "symbol": "each symbol names the thing it resolves",
+    "trigger": "each case names the condition that starts it",
+    "verdict": "each conflict states whether the rules are compatible",
+}
 SYMBOL_KINDS = {"construction", "predicate"}
 SWEEP_STATUS = {"changed", "unchanged", "not-applicable"}
 VERDICTS = {"compatible", "incompatible"}
@@ -179,6 +241,8 @@ def check_record(rec: dict, name: str) -> list[str]:
 
     _check_sweep(rec, where, p)
     _check_divergence(rec, where, p)
+    if kind == "mechanism":
+        _check_out_of_scope(rec, where, p)
 
     return p
 
@@ -208,6 +272,10 @@ def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
             p.append(f"{sw}: must be a mapping")
             continue
         _text(s, "surface", sw, p)
+        # What the surface establishes, as a proposition. A record that names
+        # a surface without saying what it is for cannot be checked by anyone
+        # but its author, and the author is the party with the defect.
+        _text(s, "purpose", sw, p)
         kind = s.get("kind")
         if kind not in SURFACE_KINDS:
             p.append(f"{sw}: 'kind' must be one of {sorted(SURFACE_KINDS)}, got {kind!r}")
@@ -281,6 +349,20 @@ def _check_defect_class(rec: dict, where: str, p: list[str]) -> None:
         _text(site, "site", cw, p)
         _text(site, "method", cw, p)
         _text(site, "finding", cw, p)
+        _text(site, "class", cw, p)
+        # Drift is a falsehood in a document this round does not edit. A
+        # finding in a document the record names among its own is this
+        # record's own defect, and filing it as Drift is a way of parking it.
+        if str(site.get("class", "")).strip().lower() == "drift":
+            path = str(site.get("site", "")).split()[0]
+            docs = rec.get("documents")
+            docs = docs if isinstance(docs, list) else []
+            if path in {str(d).strip() for d in docs}:
+                p.append(
+                    f"{cw}: the finding is filed as Drift, but its document {path!r} is one this "
+                    "record edits. Drift is a falsehood in a document this round does not edit; "
+                    "this one is the record's own defect and cannot be parked."
+                )
 
 
 def _check_cases(rec: dict, where: str, p: list[str]) -> None:
@@ -310,6 +392,10 @@ def _check_cases(rec: dict, where: str, p: list[str]) -> None:
             seen.add(cid)
         _text(case, "trigger", cw, p)
         _text(case, "rule", cw, p)
+        # The qualifiers the rule holds under. A rule stated without its
+        # qualifiers is the defect that recurred twice in one round: a
+        # regime-unconditional refusal beside a per-regime table.
+        _text(case, "scope", cw, p)
         symbol_kinds: set[str] = set()
 
         symbols = case.get("symbols")
@@ -397,6 +483,17 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
         _text(site, "asserts", sw, p)
         _text(site, "method", sw, p)
         _text(site, "object", sw, p)
+        if rec.get("kind") == "mechanism":
+            # What rule this site restates, and whether it carries that
+            # rule's qualifiers. "n/a" is for a site that states no rule with
+            # qualifiers, which is a real answer: most sites assert no rule.
+            _text(site, "rule_subject", sw, p)
+            present = str(site.get("qualifiers_present", "")).strip().lower()
+            if present not in {"yes", "no", "n/a"}:
+                p.append(
+                    f"{sw}: 'qualifiers_present' must be 'yes', 'no' or 'n/a', got {present!r}. "
+                    "Every swept site is asked whether it carries the qualifiers of the rule it states."
+                )
         obj = str(site.get("object", "")).strip()
         if obj:
             swept_objects.add(obj)
@@ -412,6 +509,18 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
                 f"{where}: object {obj!r} is listed in 'objects_touched' but no sweep site names it. "
                 "Find every site that mentions the object, whatever claim it makes."
             )
+
+    # The qualifier question, asked of every swept site. A sweep derived by
+    # searching for the withdrawn wording cannot find a site that states the
+    # rule's subject without the rule's qualifiers, and that is the site the
+    # sweep missed twice: a regime-unconditional refusal, and a table row
+    # disagreeing with its sibling about one mechanism.
+    #
+    # The answer lives on the sweep entry itself. It was a second list first,
+    # and the second list was a defect: the two had to agree on the site
+    # strings, and the rule that made them agree was only checked in one
+    # direction, so an extra entry escaped and a spelling difference made a
+    # legal record fail. One list, one site string, one answer.
 
 
 def _check_conflicts(rec: dict, where: str, p: list[str]) -> None:
@@ -437,6 +546,52 @@ def _check_conflicts(rec: dict, where: str, p: list[str]) -> None:
             # as the incoming one. A verdict needs the counterexample that was
             # tried and why it failed.
             _text(c, "counterexample", cw, p)
+
+
+def _check_out_of_scope(rec: dict, where: str, p: list[str]) -> None:
+    """What the fix deliberately did not do, and what it did do.
+
+    A record that lists a finding as out of scope while the same record
+    sweeps that site as changed is contradictory, and the contradiction is
+    invisible to every other check: the site set, the classes and the gates
+    all pass. It is also how a Substantive defect was parked - RFC-0985
+    §C9.2's regime-unconditional refusal was listed as a Drift on that
+    document and not edited, while the record's own sweep marked the site
+    changed.
+
+    The site must be named precisely enough that the two cannot be the same
+    place. A note that names a section the record also changed, without
+    naming which object in it, is refused too: that is how the §C9.2 note
+    escaped, and how the §Error Handling paragraph note would have escaped.
+    """
+    entries = rec.get("out_of_scope")
+    if not isinstance(entries, list) or not entries:
+        p.append(
+            f"{where}: 'out_of_scope' must be a non-empty list. Name what this fix deliberately did "
+            "not do, so a reader does not take the silence for completeness."
+        )
+        return
+    changed = [
+        str(site.get("site", "")).strip()
+        for site in (rec.get("sweep") or [])
+        if isinstance(site, dict) and str(site.get("status", "")).strip() == "changed"
+    ]
+    for i, entry in enumerate(entries):
+        ow = f"{where} out_of_scope[{i}]"
+        if not isinstance(entry, dict):
+            p.append(f"{ow}: must be a mapping")
+            continue
+        _text(entry, "site", ow, p)
+        _text(entry, "reason", ow, p)
+        site = str(entry.get("site", "")).strip()
+        for other in changed:
+            if other == site or (site and other.startswith(site + " ")):
+                p.append(
+                    f"{ow}: this note names {site!r} as out of scope, but a swept site in the same "
+                    "place is marked changed. The record cannot both decline to edit a place and "
+                    "edit it."
+                )
+                break
 
 
 def _check_divergence(rec: dict, where: str, p: list[str]) -> None:
@@ -938,6 +1093,7 @@ def _good_record() -> dict:
                 "id": "first",
                 "trigger": "no predecessor",
                 "rule": "y = H(D || enc(x))",
+                "scope": "applies to every record that carries no predecessor",
                 "symbols": [
                     {
                         "symbol": "x",
@@ -954,6 +1110,7 @@ def _good_record() -> dict:
                 "id": "later",
                 "trigger": "a predecessor exists",
                 "rule": "y = H(D || enc(prev)) when prev is present",
+                "scope": "applies only when a predecessor is present",
                 "symbols": [
                     {
                         "symbol": "prev",
@@ -981,6 +1138,8 @@ def _good_record() -> dict:
                 "site": "rfcs/draft/x.md §A",
                 "object": "X.y",
                 "asserts": "y is H(D || x)",
+                "rule_subject": "the rule that y is H(D || x)",
+                "qualifiers_present": "yes",
                 "method": "read §A in full",
                 "status": "changed",
                 "note": "",
@@ -992,11 +1151,13 @@ def _good_record() -> dict:
                 "site": "rfcs/draft/x.md §B",
                 "method": "read §B in full looking for noun phrases a verifier must evaluate",
                 "finding": "no other noun phrase names an undefined object",
+                "class": "Substantive",
             }
         ],
         "surface_added": [
             {
                 "surface": "a MUST that a verifier recompute y",
+                "purpose": "the recomputation is the only way to know that y is the same y",
                 "kind": "must",
                 "party": "every conforming verifier",
                 "party_holds": "the presented record and the domain constant",
@@ -1005,6 +1166,7 @@ def _good_record() -> dict:
             },
             {
                 "surface": "a new error variant naming the mismatched field",
+                "purpose": "a caller can tell which field mismatched without re-deriving it",
                 "kind": "error_variant",
                 "bypass_attempted": "tried returning the variant while continuing to accept the record; the caller reads the Result, so no",
             },
@@ -1018,6 +1180,12 @@ def _good_record() -> dict:
             }
         ],
         "divergence": {"answer": "no", "evidence": "every symbol resolves to bytes"},
+        "out_of_scope": [
+            {
+                "site": "rfcs/draft/x.md §Z",
+                "reason": "this fix states no rule about z, and does not change it",
+            }
+        ],
     }
 
 
@@ -1064,6 +1232,88 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a property stated and never tested", lambda r: r.pop("acceptance_test"), "missing required key 'acceptance_test'"),
     ],
     "documents": [("no documents named", lambda r: r.__setitem__("documents", []), "'documents' is empty")],
+    "purpose": [
+        ("an added surface with no proposition stated", lambda r: r["surface_added"][0].pop("purpose"), "missing required key 'purpose'"),
+    ],
+    "scope": [
+        ("a case whose rule states no qualifiers", lambda r: r["cases"][0].pop("scope"), "missing required key 'scope'"),
+    ],
+    "rule_subject": [
+        ("a swept site names no rule to check the qualifiers against", lambda r: r["sweep"][0].pop("rule_subject"), "missing required key 'rule_subject'"),
+    ],
+    "qualifiers_present": [
+        ("a swept site answers neither way", lambda r: r["sweep"][0].__setitem__("qualifiers_present", "maybe"), "'qualifiers_present' must be 'yes', 'no' or 'n/a'"),
+        ("a swept site is never asked", lambda r: r["sweep"][0].pop("qualifiers_present"), "'qualifiers_present' must be 'yes', 'no' or 'n/a'"),
+    ],
+    "cases": [
+        ("the value space is empty", lambda r: r.__setitem__("cases", []), "'cases' must be a non-empty list"),
+    ],
+    "symbols": [
+        ("a case carries no symbol and does not say why", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
+    ],
+    "surface_added": [
+        ("no surface named at all", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list"),
+    ],
+    "sweep": [
+        ("no swept site at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list"),
+    ],
+    "conflicts_checked": [
+        ("no conflict examined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
+    ],
+    "class_sweep": [
+        ("no class swept and no reason given", lambda r: r.__setitem__("class_sweep", []), "'class_sweep' must be a non-empty list"),
+    ],
+    "objects_touched": [
+        ("no object named at all", lambda r: r.__setitem__("objects_touched", []), "'objects_touched' must be a non-empty list"),
+    ],
+    "divergence": [
+        ("the divergence question is not answered", lambda r: r.__setitem__("divergence", {}), "'divergence' must be a mapping"),
+    ],
+    "out_of_scope": [
+        ("what the fix did not do is not stated", lambda r: r.pop("out_of_scope"), "'out_of_scope' must be a non-empty list"),
+        (
+            "the record declines to edit a place it edited",
+            lambda r: r["out_of_scope"].append({"site": "rfcs/draft/x.md §A", "reason": "not this round"}),
+            "cannot both decline to edit a place and edit it",
+        ),
+    ],
+    "reason": [
+        ("an out-of-scope note says no reason", lambda r: r["out_of_scope"][0].pop("reason"), "missing required key 'reason'"),
+    ],
+    "predicates_note": [
+        (
+            "a case with no predicate symbol says nothing about it",
+            lambda r: (
+                r["cases"][1].__setitem__("symbols", [s for s in r["cases"][1]["symbols"] if s["kind"] != "predicate"]),
+                r["cases"][1].pop("predicates_note", None),
+            ),
+            "no symbol of kind 'predicate'",
+        ),
+    ],
+    "symbols_note": [
+        (
+            "a case with no symbol says nothing about it",
+            lambda r: (
+                r["cases"][0].__setitem__("symbols", []),
+                r["cases"][0].pop("symbols_note", None),
+            ),
+            "'symbols' must be a non-empty list",
+        ),
+    ],
+    "single_case_justification": [
+        (
+            "the value space collapsed to one case with no reason",
+            lambda r: r.__setitem__("cases", r["cases"][:1]),
+            "the value space is normally",
+        ),
+    ],
+    "class_sweep_note": [
+        (
+            "no class swept and no reason given",
+            lambda r: r.__setitem__("class_sweep", []),
+            "or state 'class_sweep_note'",
+        ),
+    ],
     "cases": [
         ("the value space collapsed to one case", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally"),
         ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
@@ -1083,6 +1333,17 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "defect_class": [("the defect class not named", lambda r: r.pop("defect_class"), "missing required key 'defect_class'")],
     "class_sweep": [("class sweep never done", lambda r: r.__setitem__("class_sweep", []), "class_sweep")],
+    "class": [
+        ("a class sweep entry states no class", lambda r: r["class_sweep"][0].pop("class"), "missing required key 'class'"),
+        (
+            "a finding parked as Drift in a document this record edits",
+            lambda r: r["class_sweep"][0].__setitem__("class", "Drift"),
+            "cannot be parked",
+        ),
+    ],
+    "note": [
+        ("an unchanged site with no reason", lambda r: r["sweep"][0].update({"status": "unchanged", "note": ""}), "requires a 'note'"),
+    ],
     "site": [
         ("a class sweep site naming nothing", lambda r: r["class_sweep"][0].pop("site"), "missing required key 'site'"),
         ("a sweep site naming nothing", lambda r: r["sweep"][0].pop("site"), "missing required key 'site'"),
@@ -1125,6 +1386,87 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     "divergence": [("two implementations could diverge", lambda r: r["divergence"].__setitem__("answer", "unknown"), "divergence answer is")],
     "evidence": [("divergence asserted with no evidence", lambda r: r["divergence"].__setitem__("evidence", ""), "'evidence' is empty")],
 }
+
+# Passing cases. A rule that can fail is half a gate: the other half is that
+# it does not fail on a legal artifact. Each of these is a record the
+# validator must accept, and each one sits on a boundary a rule is written
+# near - an unchanged site with a reason, a predicate symbol, a second swept
+# site, an editorial record that owes only a sweep and a divergence.
+PASSING_CASES: list[tuple[str, object]] = [
+    (
+        "an unchanged site that says why",
+        lambda r: r["sweep"][0].update({"status": "unchanged", "note": "the sentence still holds"}),
+    ),
+    (
+        "a symbol that is a predicate",
+        lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "predicate"),
+    ),
+    (
+        "a second swept site, with its object declared",
+        lambda r: (
+            r["objects_touched"].append("X.z"),
+            r["sweep"].append(
+                {
+                    "site": "rfcs/draft/x.md §Y",
+                    "object": "X.z",
+                    "asserts": "z is also H(D || x)",
+                    "method": "read §Z in full",
+                    "status": "changed",
+                    "note": "",
+                }
+            ),
+            r["sweep"][1].update(
+                {
+                    "rule_subject": "the rule that z is also H(D || x)",
+                    "qualifiers_present": "yes",
+                }
+            ),
+        ),
+    ),
+]
+
+# An editorial record owes only a sweep and a divergence. The relaxation is a
+# rule too, and no fixture exercised it.
+PASSING_RECORDS: list[tuple[str, dict]] = [
+    (
+        "an editorial record with only a sweep and a divergence",
+        {
+            "kind": "editorial",
+            "object": "a wording that reads correctly",
+            "acceptance": "the wording says the same thing as before",
+            "documents": ["rfcs/draft/x.md"],
+            "sweep_method": "read every site the wording appears at",
+            "objects_touched": ["the wording"],
+            "sweep": [
+                {
+                    "site": "rfcs/draft/x.md §A",
+                    "object": "the wording",
+                    "asserts": "the wording states the rule",
+                    "method": "read §A in full",
+                    "status": "changed",
+                    "note": "",
+                }
+            ],
+            "divergence": {"answer": "no", "evidence": "the wording changed and the rule did not"},
+        },
+    ),
+]
+
+# Known good citations, taken from the tree. These are the corpus-level
+# false-positive guard: a stricter gate must not reject a citation that is
+# sound. The measurement is the point - the protocol asks for the count, not
+# for the luck.
+KNOWN_GOOD_CITATIONS: list[tuple[str, str]] = [
+    ("RFC-0984 §R5", "The floor is over `RetentionStrength`, and only over it."),
+    ("RFC-0984 §R5", "both ids are the chain's, so the comparison is equal and never refuses"),
+    ("RFC-0984 §Phase 2", "The strength floor is enforced under `DocumentNamed` by the registry"),
+    ("RFC-0985 §C10.4", "A scope absent from the mapping resolves to nothing, and the write is refused"),
+    (
+        "RFC-0985 §C7.6",
+        "A chain that moves from `APPEND_ONLY_LEDGER` to `METHOD_SET_ONLY` keeps every record written before the transition",
+    ),
+    ("RFC-0985 §C9.2", "An unreviewed claim cannot raise a floor."),
+]
 
 # Known limits. Each of these is a shape the validator deliberately does NOT
 # reject, named so that the boundary stays written down. A rule that claims to
@@ -1181,7 +1523,31 @@ def _enforced_keys() -> set[str]:
 
 # Requirements the source scan cannot see: the case id's presence and the
 # record kind's relaxation for editorial records.
-_EXTRA_ENFORCED_KEYS = {"id", "kind"}
+_EXTRA_ENFORCED_KEYS = {
+    "id",
+    "kind",
+    "note",
+    "qualifiers_present",
+    "rule_subject",
+    # Rules the source scan cannot see, because they read a value and
+    # compare it without assigning it first.
+    "cases",
+    "symbols",
+    "surface_added",
+    "sweep",
+    "conflicts_checked",
+    "class_sweep",
+    "objects_touched",
+    "divergence",
+    "out_of_scope",
+    "reason",
+    # The alternatives a record may take instead of a symbol, a case or a
+    # class sweep. Each is a rule with a proposition of its own.
+    "predicates_note",
+    "symbols_note",
+    "single_case_justification",
+    "class_sweep_note",
+}
 
 
 # Citation fixtures. Not record mutations - the citation rule reads the corpus,
@@ -1429,6 +1795,46 @@ def cmd_self_test() -> int:
         print(f"FAIL: these requirements have no regression fixture: {uncovered}")
         return 2
 
+    # The gate is over rules, not keys. A key no rule names is a shape, and a
+    # rule no key names is a claim the validator does not make. Both
+    # directions are checked, because either one silently narrows what the
+    # gate can see.
+    unstated = sorted(enforced - set(RULES))
+    if unstated:
+        print(f"FAIL: these requirements state no proposition: {unstated}")
+        return 2
+    unclaimed = sorted(set(RULES) - enforced)
+    if unclaimed:
+        print(f"FAIL: these propositions name no requirement the validator enforces: {unclaimed}")
+        return 2
+
+    # The other half of a gate: it must not fail on a legal artifact.
+    for label, mutate in PASSING_CASES:
+        rec = copy.deepcopy(base)
+        try:
+            mutate(rec)
+        except (KeyError, IndexError, TypeError) as exc:
+            print(f"FAIL: passing case {label!r} is malformed ({exc})")
+            return 2
+        problems = check_record(rec, "self-test")
+        if problems:
+            print(f"FAIL: the validator rejected a legal record - {label}: {problems[0]!r}")
+            return 2
+    for label, rec in PASSING_RECORDS:
+        problems = check_record(copy.deepcopy(rec), "self-test")
+        if problems:
+            print(f"FAIL: the validator rejected a legal record - {label}: {problems[0]!r}")
+            return 2
+
+    # The corpus-level false-positive measurement: citations that are sound
+    # must verify. A stricter gate that rejects sound citations is not
+    # stricter, it is wrong.
+    for authority, quote in KNOWN_GOOD_CITATIONS:
+        verdict, detail = _quote_verdict({"authority": authority, "authority_quote": quote}, REPO)
+        if verdict != "ok":
+            print(f"FAIL: a sound citation did not verify - {authority}: {detail!r}")
+            return 2
+
     citation_failures = [label for label, ok in CITATION_FIXTURES if not ok]
     undetected.extend(f"citation: {label}" for label in citation_failures)
 
@@ -1444,6 +1850,10 @@ def cmd_self_test() -> int:
     print(
         f"self-test ok: {fixture_count} regression fixtures rejected by the rule each asserts, "
         f"covering all {len(enforced | set(base))} requirements"
+    )
+    print(
+        f"self-test ok: {len(PASSING_CASES) + len(PASSING_RECORDS)} legal records still accepted, "
+        f"and all {len(KNOWN_GOOD_CITATIONS)} sound citations still verify"
     )
     print(f"self-test ok: all {len(KNOWN_LIMITS)} documented limits still hold")
     print(f"self-test ok: all {len(CITATION_FIXTURES)} citation fixtures held")

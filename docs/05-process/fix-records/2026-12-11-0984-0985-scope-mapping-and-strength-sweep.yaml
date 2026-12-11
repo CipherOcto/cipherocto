@@ -50,6 +50,7 @@ documents:
 
 cases:
   - id: DocumentNamed
+    scope: "the floor applies: the document names its own policy and the registry holds both ids"
     trigger: the incoming document names a policy of lower canonical strength than the stored document's
     rule: resolve_for_document refuses with RetentionDowngrade
     symbols:
@@ -71,6 +72,7 @@ cases:
           with `RetentionDowngrade`
 
   - id: ChainFixed
+    scope: "the floor is vacuous by construction: both ids are the chain's, so the comparison is equal and no party refuses"
     trigger: the chain amends retention_policy to a policy of lower canonical strength
     rule: >
       no party refuses; the floor's comparison is equal by construction, and
@@ -94,6 +96,7 @@ cases:
           every record written before the transition
 
   - id: ScopeMapped
+    scope: "the floor applies: the document names a scope and the boundary resolves both scopes through one read of the active mapping"
     trigger: >
       the incoming document's scope resolves to a policy of lower canonical
       strength than the stored document's scope resolves to
@@ -132,6 +135,7 @@ cases:
           scope through that one active mapping
 
   - id: ExtensionIdMove
+    scope: "the refusal applies under DocumentNamed and ScopeMapped, and under ChainFixed no party refuses it"
     trigger: a document moves from a canonical policy that declares EnforcementClass::Refuses to an extension id
     rule: >
       refused with RetentionDowngrade under DocumentNamed and under ScopeMapped,
@@ -173,40 +177,49 @@ defect_class: >
 
 class_sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
+    class: Substantive
     method: read the section in full and listed every sentence that states where the floor is enforced
     finding: >
       the two sentences that stated the withdrawn strength, and the paragraph
       naming the unfiled mission as the closure
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    class: Substantive
     method: read the doc comment in full, sentence by sentence, against §R5's per-regime table
     finding: >
       the comment's withdrawal paragraph and the PolicyIdMismatch doc both
       asserted the boundary duty that the same revision had declared
       unsatisfiable
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    class: Substantive
     method: read the refusal table in full and checked each row against §R5's per-regime table
     finding: the downgrade row said "under any regime", which the table does not support
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Motivation
+    class: Substantive
     method: read the regime table in full and checked each row's mitigation claim against §R5
     finding: the governance-mapped scope row asserted a mitigation that did not exist
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Adversary Analysis
+    class: Substantive
     method: read both decisions in full against §R4's inner type and §R5's table
     finding: Decision 2 item 4 asserted the boundary enforcement and cited §R2 for the registry's confinement
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Implementation Phases
+    class: Substantive
     method: read the phase list in full against §R5's table
     finding: Phase 2 item 6 described all three regimes as carrying the strength floor
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C10
+    class: Substantive
     method: read §C10 in full and checked every claim about the mapping's status against the two RFCs
     finding: >
       §C10.3 said the mapping "is specified", which is true of the ScopeKind
       allocation and the scope's subject but not of the mapping table itself -
       the carrier was declared nowhere. §C10.4 now states it
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    class: Substantive
     method: read the struct, the validation table and §C1.3 in full against the new field
     finding: >
       the validation table had no rule for the new map's keys, and §C1.3
       described the absent-scope case only for DocumentNamed
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    class: Substantive
     method: read §C9 in full against §R5's per-regime table
     finding: >
       §C9.2's refusal is regime-unconditional and, under ChainFixed, no party
@@ -220,6 +233,7 @@ class_sweep:
 
 surface_added:
   - surface: ChainParams.retention_scope_policy, a map from an identity's scope to the policy it carries
+    purpose: "the chain's configuration carries the scope-to-policy mapping, so the ScopeMapped floor has something to compare"
     kind: construction
     bypass_attempted: >
       tried to make two readers disagree about a scope's policy - one reading
@@ -230,6 +244,7 @@ surface_added:
       default: the rule refuses the write instead, so there is no default to
       disagree about
   - surface: ParamsViolation::UnallocatedScopeKind, refusing a scope key that is not an IDENTITY scope
+    purpose: "a scope key that is not an identity scope is refused before storage, so no two readers can hold different maps"
     kind: error_variant
     bypass_attempted: >
       tried a scope key of another canonical kind, which the canonical band
@@ -237,6 +252,7 @@ surface_added:
       validation rule refuses it before storage, so no two readers can hold
       different maps
   - surface: the boundary's MUST to resolve both scopes through one active mapping
+    purpose: "the two sides of a comparison cannot come from two different reads of the mapping"
     kind: must
     party: the storage boundary
     party_holds: the chain's active ChainParams, read once at the current epoch
@@ -248,6 +264,7 @@ surface_added:
       the active params for both, and §C3.1.1's fence refuses the lower epoch
       that the rewind needs
   - surface: the MUST refusing a write naming a scope absent from the mapping
+    purpose: "a missing mapping is refused rather than defaulted, because a default is a choice made on a reader's behalf"
     kind: must
     party: the storage boundary
     party_holds: the chain's active ChainParams, whose map either holds the scope or does not
@@ -257,6 +274,7 @@ surface_added:
       which would make the refusal depend on a rewind. The fence refuses the
       rewind, so the write is refused at the epoch it was made
   - surface: the MUST refusing one side of the comparison from resolving at a different epoch or a different mapping
+    purpose: "the comparison is a function of one epoch, so a governance remap cannot land on one side only"
     kind: must
     party: every conforming implementation
     party_holds: the active ChainParams and the epoch index it was resolved at
@@ -268,6 +286,7 @@ surface_added:
       read and the implementation is non-conforming
 
   - surface: RFC-0985 §C9.2's refusal, now scoped to the regimes where a document chooses its own policy
+    purpose: "a move to an extension id is refused in the regimes where a document chooses its own policy, and in no other"
     kind: must
     party: the storage boundary
     party_holds: the two policy ids the write resolves to, and the canonical strength each resolves to
@@ -281,6 +300,7 @@ surface_added:
       no canonical strength, so refusing is the only outcome that does not
       rest on an unreviewed declaration
   - surface: the MUST declining to apply §C9.2's refusal under ChainFixed
+    purpose: "the chain's transition is not a document's downgrade, so no party refuses it"
     kind: must
     party: every conforming implementation
     party_holds: the regime binding, which says which of the three regimes a write is in
@@ -318,6 +338,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the per-regime enforcement table and its two paragraphs
     object: §R5's enforcement point
     asserts: where the floor is enforced and by whom
+    rule_subject: "where the floor is enforced and by whom"
+    qualifiers_present: "yes"
     status: changed
     method: read §R5 in full and carried each regime's violating write through the table
     note: >
@@ -328,18 +350,24 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the ScopeMapped comparator paragraphs
     object: the scope-to-policy mapping
     asserts: what the floor compares under ScopeMapped and where the mapping is refused
+    rule_subject: "what the floor compares under ScopeMapped"
+    qualifiers_present: "yes"
     status: changed
     method: read both paragraphs in full against §C10.4
     note: governance's mapping is now RFC-0985 §C10.4's active mapping; the refusal stays at the write
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4, resolve_for_document doc comment
     object: §R5's enforcement point
     asserts: who enforces the floor and what a successful return does not prove
+    rule_subject: "who enforces the floor and what a successful return does not prove"
+    qualifiers_present: "yes"
     status: changed
     method: read the comment sentence by sentence against §R5's table
     note: the withdrawal paragraph is replaced by the per-regime statement and the boundary duty is scoped to ScopeMapped
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md RetentionSelectionError::RetentionDowngrade
     object: RetentionSelectionError::RetentionDowngrade
     asserts: under which regimes the variant is raised
+    rule_subject: "under which regimes the variant is raised"
+    qualifiers_present: "yes"
     status: changed
     method: read the variant's doc against §R5's table
     note: >-
@@ -347,36 +375,48 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md RetentionSelectionError::PolicyIdMismatch
     object: RetentionSelectionError::PolicyIdMismatch
     asserts: under which regimes the variant is raised
+    rule_subject: "under which regimes the variant is raised"
+    qualifiers_present: "yes"
     status: changed
     method: read the variant's doc against §R4's inner type and §R5's table
     note: the §R2 citation is corrected to §R4 and the boundary's role is scoped to ScopeMapped
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling, the downgrade row
     object: §R5's enforcement point
     asserts: the conditions that refuse
+    rule_subject: "the conditions that refuse"
+    qualifiers_present: "yes"
     status: changed
     method: read the refusal table in full
     note: one "under any regime" row becomes two per-regime rows
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Motivation, the scope rows
     object: the scope-to-policy mapping
     asserts: the mitigation each regime provides
+    rule_subject: "the mitigation each regime provides"
+    qualifiers_present: "yes"
     status: changed
     method: read the regime table in full against §R5
     note: the scope binding and governance-mapped rows name the carrier
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Adversary Analysis, Decision 2 item 4
     object: §R5's enforcement point
     asserts: what defends the regime binding
+    rule_subject: "what defends the regime binding"
+    qualifiers_present: "n/a"
     status: changed
     method: read both decisions in full against §R4's inner type
     note: the §R2 citation is corrected to §R4 and the withdrawn boundary duty is replaced by the carrier
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Implementation Phases, Phase 2 item 6
     object: §R5's enforcement point
     asserts: what Phase 2 implements
+    rule_subject: "what Phase 2 implements"
+    qualifiers_present: "yes"
     status: changed
     method: read the phase list in full against §R5's table
     note: the floor is now described per regime
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Security Considerations, the policy-downgrade paragraph
     object: §R5's enforcement point
     asserts: under which regimes the floor applies
+    rule_subject: "under which regimes the floor applies"
+    qualifiers_present: "yes"
     status: changed
     method: read the paragraph in full against §R5's table
     note: >-
@@ -387,6 +427,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the paragraph on a successful return
     object: §R5's enforcement point
     asserts: what a successful return does not prove
+    rule_subject: "what a successful return does not prove"
+    qualifiers_present: "yes"
     status: changed
     method: read the paragraph in full against §R5's per-regime table
     note: >-
@@ -396,6 +438,8 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9.2 and §C9.2.1
     object: the refusal of a move to an extension id
     asserts: whether a move to an extension id is refused
+    rule_subject: "whether a move to an extension id is refused"
+    qualifiers_present: "yes"
     status: changed
     method: read §C9 in full against §R5's per-regime table
     note: >-
@@ -404,6 +448,8 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling, the downgrade row
     object: the refusal of a move to an extension id
     asserts: the conditions that refuse
+    rule_subject: "the conditions that refuse"
+    qualifiers_present: "yes"
     status: changed
     method: read the refusal table in full against §C9.2 and §R5's per-regime table
     note: >-
@@ -412,6 +458,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Motivation, the Scope binding row
     object: the scope-to-policy mapping
     asserts: the downgrade risk the mechanism carries
+    rule_subject: "the downgrade risk the mechanism carries"
+    qualifiers_present: "yes"
     status: changed
     method: read the option table in full against §R5 and RFC-0985 §C10.4
     note: >-
@@ -422,6 +470,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R3, the strength() doc comment
     object: the refusal of a move to an extension id
     asserts: what happens when a policy moves to an extension id
+    rule_subject: "what happens when a policy moves to an extension id"
+    qualifiers_present: "yes"
     status: changed
     method: read the doc comment in full against RFC-0985 §C9.2 as it now stands
     note: >-
@@ -431,6 +481,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the rules table
     object: the refusal of a move to an extension id
     asserts: what each of RFC-0985 §C9's rules says
+    rule_subject: "what each of RFC-0985 §C9's rules says"
+    qualifiers_present: "yes"
     status: changed
     method: read the table in full against RFC-0985 §C9.2 as it now stands
     note: >-
@@ -439,6 +491,8 @@ sweep:
   - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Open Questions Q3
     object: the refusal of a move to an extension id
     asserts: whether an extension policy may declare strength
+    rule_subject: "whether an extension policy may declare strength"
+    qualifiers_present: "yes"
     status: changed
     method: read the answer in full against RFC-0985 §C9.2 as it now stands
     note: >-
@@ -446,6 +500,8 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Implicit Assumptions Audit, the extension-policy row
     object: the refusal of a move to an extension id
     asserts: what is assumed about an unreviewed strength claim
+    rule_subject: "what is assumed about an unreviewed strength claim"
+    qualifiers_present: "yes"
     status: changed
     method: read the row in full against RFC-0985 §C9.2 as it now stands
     note: >-
@@ -454,6 +510,8 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.2, the validation table, the UnallocatedScopeKind row
     object: ParamsViolation::UnallocatedScopeKind
     asserts: what validate refuses about the scope map's keys
+    rule_subject: "what validate refuses about the scope map's keys"
+    qualifiers_present: "n/a"
     status: changed
     method: read the validation table in full against the new field
     note: >-
@@ -462,30 +520,40 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1, ChainParams
     object: ChainParams.retention_scope_policy
     asserts: the chain's configuration fields
+    rule_subject: "the chain's configuration fields"
+    qualifiers_present: "n/a"
     status: changed
     method: read the struct in full and checked the new field against §C1.3's description of each regime
     note: the map is added as the ScopeMapped counterpart to retention_policy
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.2, the validation table
     object: ChainParams.retention_scope_policy
     asserts: what validate refuses
+    rule_subject: "what validate refuses"
+    qualifiers_present: "n/a"
     status: changed
     method: read the table in full against the new field
     note: a scope key that is not an IDENTITY scope and a mapped id outside its band are refused
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.3
     object: the scope-to-policy mapping
     asserts: how the regime and the policy agree
+    rule_subject: "how the regime and the policy agree"
+    qualifiers_present: "yes"
     status: changed
     method: read §C1.3 in full against the new field
     note: the absent-scope refusal is stated for ScopeMapped as well as DocumentNamed
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C10.4
     object: the scope-to-policy mapping
     asserts: the mapping's carrier, authority and epoch binding
+    rule_subject: "the mapping's carrier, authority and epoch binding"
+    qualifiers_present: "yes"
     status: changed
     method: checked each of the three properties against what the tree already provides
     note: new section; the gap's closure is specified rather than deferred
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C10.3
     object: the scope-to-policy mapping
     asserts: what remains outstanding
+    rule_subject: "what remains outstanding"
+    qualifiers_present: "n/a"
     status: unchanged
     method: read §C10.3 in full against §C10.4
     note: >
@@ -495,11 +563,16 @@ sweep:
   - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
     object: §R5's enforcement point
     asserts: the refusal of a move to an extension id
-    status: unchanged
+    rule_subject: "the refusal of a move to an extension id"
+    qualifiers_present: "yes"
+    status: changed
     method: read §C9 in full against §R5's per-regime table
     note: >
-      §C9.2's refusal is regime-unconditional and no party raises it under
-      ChainFixed. Drift on this RFC's own claim - recorded, not edited here
+      §C9.2's refusal was regime-unconditional and no party raises it under
+      ChainFixed. It was filed as Drift on this RFC's own claim and left
+      unedited, which the fifth lens found to be a Substantive defect parked
+      under a Drift label: this RFC is in this record's own documents list.
+      §C9.2 is now scoped and §C9.2.1 states the ChainFixed case
 
 conflicts_checked:
   - rule: RFC-0985 §C1.1 whole-value replacement of ChainParams
@@ -570,14 +643,19 @@ conflicts_checked:
       for the trait and for RetentionStrength - are left alone.
   - rule: RFC-0985 §C9.2 a move to an extension id is refused
     verdict: compatible
-    note: the refusal now has a party under ScopeMapped, and the ChainFixed case is a Drift recorded on RFC-0985
+    note: >
+      the refusal now has a party under ScopeMapped, and RFC-0985 §C9.2.1
+      states that under ChainFixed no party refuses it
     counterexample: >
-      tried to satisfy C9.2 under ChainFixed by having the boundary compare the
-      chain's canonical policy against an extension id. Both ids are the
+      tried to satisfy C9.2 under ChainFixed by having the boundary compare
+      the chain's canonical policy against an extension id. Both ids are the
       chain's, so the comparison is equal by construction and no party
-      refuses. This is recorded as a Drift on RFC-0985's own claim rather than
-      edited in this round, per the rule that a drift is flagged and not fixed
-      in the round that finds it.
+      refuses. The rule was regime-unconditional, and RFC-0984 §R5's
+      per-regime table says no party refuses under ChainFixed, so §C9.2 was
+      scoped and §C9.2.1 was written in this round. Filing that as a Drift on
+      RFC-0985's own claim would have parked the defect: RFC-0985 is in this
+      record's documents list, and a Drift is a falsehood in a document this
+      round does not edit.
 
 divergence:
   answer: "no"
@@ -594,12 +672,31 @@ divergence:
     the same conclusion.
 
 out_of_scope:
-  - >
-    RFC-0985 §C9.2's regime-unconditional refusal, which no party raises under
-    ChainFixed. Drift on RFC-0985's own claim, flagged and not edited here
-  - a rule refusing a chain-level weakening of retention_policy at amend_params or ChainParams validation, which is RFC-0985's amendment path
-  - RFC-0984 §Error Handling's paragraph omitting ChainFixed from the regimes that reach selection
-  - RFC-0984 §Error Handling's absent PolicyIdMismatch row
-  - RFC-0985's §Performance Targets row for the scope map's read cost
-  - RFC-0983 §Rationale around line 981, the stale present-tense carrier claim
-  - the scope-to-policy mapping's code wiring, which RFC-0985 §C10.3 assigns to the mission that wires ScopeMapped
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1.1
+    reason: >
+      a rule refusing a chain-level weakening of retention_policy belongs at
+      amend_params or at ChainParams validation, which is RFC-0985's
+      amendment path. RFC-0984 §R5's floor is a per-write comparison and
+      cannot refuse a chain's own amendment
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling, the paragraph on the regimes that reach selection
+    reason: >
+      the paragraph omits ChainFixed from the regimes that reach selection.
+      It is a wording site of its own, not the downgrade row this fix
+      changed
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling, the absent PolicyIdMismatch row
+    reason: >
+      the table has no row for PolicyIdMismatch. Adding one is a separate
+      change to the table's shape
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Performance Targets, the scope map's read cost
+    reason: >
+      the row does not carry the cost of reading the scope-to-policy map. The
+      measurement belongs with the read, which no code performs yet
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    reason: >
+      the stale present-tense carrier claim near the start of the section. It
+      is RFC-0983's own document to correct
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C10.3, the wiring
+    reason: >
+      the scope-to-policy mapping's code wiring. §C10.3 assigns it to the
+      mission that wires ScopeMapped, and no code outside tests constructs an
+      identity scope

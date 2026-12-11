@@ -1,0 +1,113 @@
+# Fix record for resolve_for_document's signature (RFC-0984 v0.3.5).
+id: 2026-12-11-0984-resolve-for-document-signature
+kind: mechanism
+
+object: >
+  The signature of EpochRetentionPolicyRegistry::resolve_for_document and what
+  §R5's floor can compare under each BindingRegime.
+
+acceptance: >
+  Under every regime, resolve_for_document receives the two resolved policy ids
+  the floor compares, so §R5's downgrade refusal is reachable and
+  RetentionDowngrade can name both policies.
+
+documents:
+  - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+
+cases:
+  - id: ChainFixed
+    trigger: the chain fixes the regime
+    rule: the caller passes the chain's policy id as incoming_policy_id
+    symbols:
+      - symbol: incoming_policy_id
+        resolves_to: value
+        resolution: the chain's EpochRetentionPolicyId
+        authority: RFC-0984 §Selection, §R4
+
+  - id: DocumentNamed
+    trigger: the document names the policy
+    rule: the caller passes the id the document names
+    symbols:
+      - symbol: incoming_policy_id
+        resolves_to: value
+        resolution: the EpochRetentionPolicyId the incoming document names
+        authority: RFC-0984 §R4
+
+  - id: ScopeMapped
+    trigger: the document names a scope, not a policy
+    rule: >
+      the boundary resolves the scope through governance's mapping before
+      calling, and passes the resulting id; the registry holds no mapping and
+      does not resolve the scope
+    symbols:
+      - symbol: incoming_policy_id
+        resolves_to: source
+        resolution: >
+          the EpochRetentionPolicyId governance's mapping yields for the
+          document's scope, supplied by the caller
+        authority: RFC-0984 §R4 signature; RFC-0985 §C4.1.3 for the regime
+      - symbol: stored_policy_id
+        resolves_to: source
+        resolution: the same resolution applied to the stored document, or None for a first write
+        authority: RFC-0984 §R4 signature
+
+  - id: first write
+    trigger: stored is None
+    rule: stored_policy_id is None and the floor has nothing to compare against
+    symbols:
+      - symbol: stored_policy_id
+        resolves_to: value
+        resolution: None
+        authority: RFC-0984 §R4 signature
+
+sweep:
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4 signature and doc comment
+    asserts: what resolve_for_document takes and who resolves a scope
+    status: changed
+    note: widened with stored_policy_id and incoming_policy_id; the withdrawal of the old signature is recorded in place
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2 registry contents
+    asserts: the registry holds the policy map and nothing else
+    status: unchanged
+    note: unchanged and now the stated reason the registry cannot resolve a scope itself
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5 floor
+    asserts: the floor applies under every regime
+    status: unchanged
+    note: unchanged; the widened signature is what makes it reachable under ScopeMapped
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md RetentionDowngrade variant
+    asserts: the variant carries resolved ids, not scopes
+    status: unchanged
+    note: unchanged; the widened signature is what lets the caller supply them
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C4.1.3
+    asserts: BindingRegime and its three variants
+    status: not-applicable
+    note: names the regimes; states no signature
+  - site: other documents
+    asserts: nothing
+    status: not-applicable
+    note: resolve_for_document appears only at RFC-0984 §R4 across the whole RFC corpus
+
+conflicts_checked:
+  - rule: RFC-0984 §R2 registry holds the policy map and nothing else
+    verdict: compatible
+    note: the mapping stays outside the registry; the caller supplies resolved ids
+  - rule: RFC-0984 §R5 floor applies under every regime
+    verdict: compatible
+    note: the widened signature is what makes the ScopeMapped case reachable
+  - rule: RFC-0984 RetentionDowngrade requires resolved ids
+    verdict: compatible
+    note: the parameters now carry exactly those ids
+  - rule: RFC-0985 §C4.1.3 ScopeMapped deferral to a mission
+    verdict: compatible
+    note: the scope-to-policy mapping type is still deferred to the mission that wires ScopeMapped; this fix does not declare it
+
+divergence:
+  answer: 'no'
+  evidence: >
+    The signature names every input the floor compares, under every regime, and
+    the registry is not required to hold anything §R2 forbids. Two
+    implementations given the same documents and the same resolved ids reach the
+    same decision.
+
+out_of_scope:
+  - the scope-to-policy mapping type, which RFC-0985 defers to a mission
+  - RetentionAnchor, pruning versus truncation, the linkage hash

@@ -106,13 +106,15 @@ conflicts_checked:
       2026-12-11-0985-predecessor-rule.yaml.
 
 divergence:
-  answer: 'yes'
+  answer: 'no'
   evidence: >
-    One ambiguity remains on this field: no RFC owns the identity's canonical
-    wire form, so two implementations may agree on `dcs_string` and still
-    disagree on the bytes of the identity string itself. Backlog item C-2. The
-    predecessor-selection ambiguity recorded here at v0.2.4 is resolved as of
-    v0.2.6.
+    Both ambiguities recorded here at v0.2.4 are resolved as of v0.2.7. The
+    predecessor-selection rule is stated once in §C7.1 and §Determinism 5 (see
+    2026-12-11-0985-predecessor-rule.yaml), and the identity string is
+    attributed to RFC-0009's DID form (see
+    2026-12-11-0985-identity-wire-form.yaml). That second record still exits 1
+    for a reason of its own: RFC-0009's own checklist leaves the canonical wire
+    form's round-trip undefined, which is a gap in a different document.
 
 out_of_scope:
   - RetentionAnchor (head_record_hash description, verification rule, pruning semantics, witness signature)

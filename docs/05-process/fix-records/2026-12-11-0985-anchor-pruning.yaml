@@ -1,0 +1,137 @@
+# Fix record for the anchor verification rule and the pruned state (RFC-0985 v0.2.7).
+id: 2026-12-11-0985-anchor-pruning
+kind: mechanism
+
+object: >
+  What RetentionAnchor's record_count and root commit to, what a verifier
+  accepts or refuses given an anchor and a presented ledger, and which lifecycle
+  state a presented ledger is in.
+
+acceptance: >
+  A verifier holding an anchor and a presented ledger reaches the same accept
+  or refuse decision for every ledger shape, and a legitimately pruned ledger is
+  accepted while a truncated one is refused.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: full ledger
+    trigger: the presented ledger holds every record the anchor commits to
+    rule: >
+      accept when the presented head's §C7.1 link hash equals head_record_hash
+      and its epoch equals head_epoch
+    symbols:
+      - symbol: head_record_hash
+        resolves_to: bytes
+        resolution: the §C7.1 link hash of the record at head_epoch, 32 bytes
+        authority: RFC-0985 §C7.1.1 struct; §C7.1 link construction
+      - symbol: head_epoch
+        resolves_to: value
+        resolution: the highest epoch the anchor commits to, u64
+        authority: RFC-0985 §C7.1.1 struct
+
+  - id: pruned ledger
+    trigger: >
+      the retention policy removed the oldest records, so the presented ledger
+      holds fewer records than record_count and its earliest presented record
+      names an absent predecessor
+    rule: >
+      accept when a §C7.1.2 ConsistencyProof shows a presented record is
+      included in the anchor's root at its original index
+    symbols:
+      - symbol: record_count
+        resolves_to: value
+        resolution: >
+          the number of records the FULL written prefix holds, including pruned
+          records; pruning never changes it
+        authority: RFC-0985 §C7.1.1 struct
+      - symbol: root
+        resolves_to: bytes
+        resolution: >
+          the §C7.1.2 Merkle root over the full written prefix at original
+          indices, 32 bytes
+        authority: RFC-0985 §C7.1.1 struct; §C7.1.2 construction
+      - symbol: ConsistencyProof
+        resolves_to: reference
+        resolution: >
+          leaf, path, position_bits and node_domain proving a presented record
+          is in the anchor's root
+        authority: RFC-0985 §C7.1.2
+
+  - id: truncated ledger
+    trigger: records were removed from the newest end
+    rule: >
+      refuse - the presented head no longer matches head_epoch and
+      head_record_hash
+    symbols:
+      - symbol: refusal
+        resolves_to: decision
+        resolution: the head check fails, which no inclusion proof can repair
+        authority: RFC-0985 §C7.1.1 verification rule
+
+  - id: mid-chain break
+    trigger: >
+      a presented record that is not the earliest presented record names a
+      predecessor the ledger does not hold
+    rule: refuse - an inclusion proof covers only the earliest presented record
+    symbols:
+      - symbol: refusal
+        resolves_to: decision
+        resolution: the second MUST in the verification rule
+        authority: RFC-0985 §C7.1.1 verification rule
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1 struct field docs
+    asserts: what record_count, root and head_record_hash commit to
+    status: changed
+    note: record_count and root are now the full written prefix; head_record_hash is the §C7.1 link hash at head_epoch
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1 verification rule
+    asserts: when a verifier refuses
+    status: changed
+    note: replaced the recomputed-root and record_count-floor rule with the head check plus inclusion proof
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Lifecycle retention-ledger table
+    asserts: which state a presented ledger is in
+    status: changed
+    note: Pruned added as its own state; Truncated narrowed to what the anchor detects
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.5
+    asserts: a whole-chain rewrite changes root and record_count
+    status: unchanged
+    note: still true - a rewrite from genesis changes the full written prefix
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Economic Analysis
+    asserts: the ledger holds one record per epoch it retains
+    status: unchanged
+    note: now consistent with the rule rather than contradicting it
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    asserts: nothing about the anchor
+    status: not-applicable
+    note: no anchor references in RFC-0984
+
+conflicts_checked:
+  - rule: RFC-0985 §C7.5 whole-chain rewrite detection
+    verdict: compatible
+    note: a rewrite changes the full written prefix, so root and record_count still change
+  - rule: RFC-0985 §Economic Analysis one record per retained epoch
+    verdict: compatible
+    note: the presented ledger still holds one record per retained epoch; the anchor commits to more
+  - rule: RFC-0985 §C7.1.2 ConsistencyProof construction
+    verdict: compatible
+    note: the proof's leaf, path, position_bits and node_domain already pin the construction; this fix gives it an anchor-root use
+  - rule: RFC-0984 EvictedEpochReuse gap
+    verdict: compatible
+    note: pruning remains a normal lifecycle exit and the eviction gap is unchanged
+
+divergence:
+  answer: 'no'
+  evidence: >
+    Every ledger shape resolves to one decision: the head check separates
+    truncation from everything else, and the inclusion proof is the only way to
+    accept a short ledger. A verifier cannot satisfy the stated rules by
+    checking predecessor presence alone, because the second MUST requires the
+    proof.
+
+out_of_scope:
+  - the anchor's witness_signature preimage and field-id table, which remain backlog
+  - the anchor's publication cadence, witness set and storage, which the mission lands
+  - the genesis and link sharing one domain
+  - the verifier recompute obligation for previous

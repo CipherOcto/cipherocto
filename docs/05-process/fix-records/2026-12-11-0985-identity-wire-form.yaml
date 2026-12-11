@@ -1,0 +1,96 @@
+# Fix record for the identity's canonical wire form (RFC-0985 v0.2.7).
+id: 2026-12-11-0985-identity-wire-form
+kind: mechanism
+
+object: >
+  What string EpochRetentionRecord.identity and RetentionAnchor.identity carry,
+  and therefore what bytes the §C7.1 genesis preimage hashes.
+
+acceptance: >
+  The identity string is attributed to a named document that specifies its
+  form, so two implementations do not choose different string forms for the same
+  identity and compute different genesis constants.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: identity present
+    trigger: a retention record or an anchor is written for an identity
+    rule: >
+      identity is RFC-0009's DID form - did:octo: followed by multibase(z) of
+      the raw 32 bytes - carried verbatim with no further normalisation
+    symbols:
+      - symbol: identity
+        resolves_to: bytes
+        resolution: >
+          the UTF-8 bytes of the RFC-0009 DID string, hashed through RFC-0126
+          §String with a u32_be byte-length prefix
+        authority: RFC-0009 §DID format; RFC-0126 §String; RFC-0985 §C7.1.2 field-id table field id 1
+
+  - id: identity in the genesis preimage
+    trigger: an identity's first record is written
+    rule: >
+      the genesis constant hashes RETENTION_CHAIN_DOMAIN concatenated with
+      dcs_string of that same string
+    symbols:
+      - symbol: dcs_string(identity)
+        resolves_to: bytes
+        resolution: u32_be(utf8_bytes.len()) then utf8_bytes
+        authority: RFC-0126 §String
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md EpochRetentionRecord.identity field doc
+    asserts: the identity is in canonical wire form
+    status: changed
+    note: now names RFC-0009's DID form and states no further normalisation is applied
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md RetentionAnchor.identity field doc
+    asserts: the identity is in canonical wire form
+    status: changed
+    note: same attribution
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1 genesis construction
+    asserts: the identity is the second preimage component
+    status: changed
+    note: now states the string is RFC-0009's DID form
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies RFC-0009 row
+    asserts: RFC-0009 is the algorithm registry a proof's algorithm dispatches through
+    status: unchanged
+    note: >
+      a second purpose for RFC-0009 is now cited from §C7.1; the Dependencies row
+      was not edited because that is a Meta-class change and out of scope here
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    asserts: nothing about the retention record's identity string
+    status: not-applicable
+    note: no identity wire-form references
+
+conflicts_checked:
+  - rule: RFC-0009 §DID format
+    verdict: compatible
+    note: 'RFC-0009 states did:octo: plus multibase(z) of the raw 32 bytes, which is what §C7.1 now cites'
+  - rule: RFC-0010 canonical DID codec note that RFC-0009 owns the canonical wire form
+    verdict: compatible
+    note: RFC-0010 names RFC-0009 as the owner, consistent with this attribution
+  - rule: RFC-0009's own open checklist item for the canonical wire form round-trip
+    verdict: incompatible
+    note: >
+      RFC-0009:510 carries an UNCHECKED item to define the canonical wire form
+      with to_wire and from_wire round-trip. The owner is named and the format is
+      stated, but the owner's own definition is not finished. NOT fixed here -
+      it belongs to RFC-0009, which this fix does not amend.
+  - rule: RFC-0126 §String encoding of the identity
+    verdict: compatible
+    note: unchanged; the string form and its encoding are separate questions
+
+divergence:
+  answer: 'yes'
+  evidence: >
+    Two implementations can still disagree on the bytes of the identity string,
+    because RFC-0009's own checklist leaves the canonical wire form's
+    to_wire/from_wire round-trip undefined. Naming the owner removes the
+    ambiguity about WHICH document governs; it does not make that document
+    complete. Recorded, not resolved.
+
+out_of_scope:
+  - amending RFC-0009 to finish its canonical wire form definition
+  - the RFC-0985 Dependencies row purpose for RFC-0009
+  - RetentionAnchor, pruning versus truncation, the linkage hash

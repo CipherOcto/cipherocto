@@ -170,6 +170,35 @@ RFCs follow the process defined in `docs/BLUEPRINT.md`. Key stages:
 
 See §RFC Process above for the full lifecycle detail.
 
+## Fix Protocol — enforced when a fix is made, not by a hook
+
+**Any change that alters what an implementer must build, compute, encode, compare or refuse requires a fix record before it is committed.** This is enforced by the agent's own workflow, not by a git hook: the record is created, filled and validated as part of doing the fix.
+
+```bash
+python3 scripts/fix-protocol.py new <date>-<slug>     # scaffold, incomplete by construction
+python3 scripts/fix-protocol.py check                 # must be run before committing
+python3 scripts/fix-protocol.py self-test             # proves the validator can fail
+```
+
+Records live in `docs/05-process/fix-records/` and are committed **in the same commit as the fix**. The validator reads no RFC prose and runs no regex over any corpus — it checks the model of the fix, so it cannot fail the way a phrasing gate does.
+
+A record states, for the mechanism being changed:
+
+| Field               | What it forces                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------- |
+| `acceptance`        | a property of the mechanism, stated **before** editing — not "the finding's site reads correctly"  |
+| `cases`             | the value space: every case the mechanism must handle (first, normal, boundary, absent, refusal)   |
+| `symbols`           | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority  |
+| `sweep`             | every site asserting **or consuming** the claim, each classified with a reason when unchanged      |
+| `conflicts_checked` | every other rule constraining the same object; an `incompatible` verdict fails the record          |
+| `divergence`        | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails |
+
+**`check` exiting 0 is what "the fix is complete" means.** Exit 1 means the fix is committed but **not** complete, and the record names why — report that to the user rather than describing the fix as done. Exit 2 means unverifiable; an unreadable or unparseable record is never a skip.
+
+**`kind: editorial`** needs only `sweep` and `divergence`. A wording or derived-text correction must not pay for mechanism checks; the test is whether the change alters what someone must build or must refuse.
+
+**What this does not do.** It cannot verify that a resolution is correct, only that one was written, and it does not catch a design that is wrong rather than under-specified. Its guarantee is that the enumeration exists and is auditable in a minute — which is the step that was skipped when two CRITICAL findings on the same field were found in consecutive rounds.
+
 ## The Tree Is Pre-Production — No Backwards Compatibility
 
 **There is nothing in production, nothing in a testnet, and no data to be compatible

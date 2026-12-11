@@ -1,0 +1,123 @@
+# Fix record for the retention chain linkage hash (RFC-0985 v0.2.4 and v0.2.5).
+#
+# Written AFTER both commits, as the tool's first real exercise. It is
+# deliberately honest about the backlog ambiguities rather than shaped to pass.
+id: 2026-12-11-0985-retention-chain-linkage
+kind: mechanism
+
+object: EpochRetentionRecord.previous (RFC-0985 §C7, §C7.1, §C7.1.2)
+
+acceptance: >
+  For every EpochRetentionRecord in an identity's chain, `previous` is determined
+  to a single 32-byte sequence that two independent implementations compute
+  identically from the record's own inputs.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: genesis
+    trigger: >
+      The identity has no retained record with a lower epoch, so this record is
+      the first in the chain.
+    rule: >
+      previous = BLAKE3-256(RETENTION_CHAIN_DOMAIN || dcs_string(identity))
+    symbols:
+      - symbol: RETENTION_CHAIN_DOMAIN
+        resolves_to: bytes
+        resolution: 'cipherocto/retention-chain/v1 — 29 bytes, prefix position'
+        authority: RFC-0985 §C7.1.2 domain table
+      - symbol: dcs_string(identity)
+        resolves_to: bytes
+        resolution: u32_be(utf8_bytes.len()) || utf8_bytes, prefix counts bytes not characters
+        authority: RFC-0126 §String; RFC-0985 §C7.1.2 field-id table field id 1
+
+  - id: link
+    trigger: >
+      A retained record with a lower epoch exists for this identity.
+    rule: >
+      previous = BLAKE3-256(RETENTION_CHAIN_DOMAIN || dcs(EpochRetentionRecord_{i-1}))
+    symbols:
+      - symbol: RETENTION_CHAIN_DOMAIN
+        resolves_to: bytes
+        resolution: 'cipherocto/retention-chain/v1 — 29 bytes, prefix position'
+        authority: RFC-0985 §C7.1.2 domain table
+      - symbol: dcs(EpochRetentionRecord_{i-1})
+        resolves_to: bytes
+        resolution: >
+          DCS struct over field ids 1..4 in declared order - identity as STRING,
+          epoch as u64 big-endian 8 bytes with no prefix, previous and body as
+          BYTES with a u32_be length prefix. Never a hash of that encoding, and
+          never the §C7.1.2 leaf.
+        authority: RFC-0985 §C7.1.2 field-id table; RFC-0126 §Struct, §String, §Bytes, §Fixed-Width Unsigned Integers
+      - symbol: EpochRetentionRecord_{i-1}
+        resolves_to: reference
+        resolution: >
+          NOT FULLY RESOLVED. §C7.1 names the ledger index i-1; Determinism 5
+          names "the record at the immediately preceding epoch". These diverge
+          when an identity's retained epochs are non-contiguous, which §C7 and
+          the economic analysis both admit. Backlog item A-2 / C-3.
+        authority: RFC-0985 §C7.1 vs §Determinism 5; ambiguity recorded, not resolved
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+    asserts: both the genesis and the non-genesis construction
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.2 domain table
+    asserts: RETENTION_CHAIN_DOMAIN value and byte length
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md struct field doc comment
+    asserts: the non-genesis construction, pointing at §C7.1 for genesis
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism 5
+    asserts: the non-genesis construction and the genesis pointer
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.2, lifecycle table, adversary analysis
+    asserts: names `previous` and the linkage only; states no construction
+    status: unchanged
+    note: read and classified; a site that states no rule cannot contradict one
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md (4 sites)
+    asserts: names EpochRetentionRecord and defers its shape and chaining to RFC-0985 §C7
+    status: not-applicable
+    note: explicit deferral; no competing construction
+  - site: crates/
+    asserts: nothing
+    status: not-applicable
+    note: no implementation exists; RETENTION_*_DOMAIN and EpochRetentionRecord appear nowhere in crates/
+
+conflicts_checked:
+  - rule: §C7.1.2 Merkle leaf construction
+    verdict: compatible
+    note: leaf uses the 28-byte RETENTION_LEAF_DOMAIN prefix, link uses the 29-byte RETENTION_CHAIN_DOMAIN prefix; fixed-length distinct prefixes, so no leaf/link substitution
+  - rule: §C7.1.2 Merkle node construction
+    verdict: compatible
+    note: node_domain pinned as a prefix with no suffix, length field or separator; the link construction follows the same convention
+  - rule: Determinism 5 predecessor selection
+    verdict: incompatible
+    note: >
+      "the record at the immediately preceding epoch" and the ledger index i-1
+      name different records when retained epochs are non-contiguous. Recorded as
+      backlog A-2 / C-3; not resolved by this fix.
+
+divergence:
+  answer: 'yes'
+  evidence: >
+    Two implementations can still compute different `previous` values. (1) The
+    predecessor-selection rule is ambiguous for non-contiguous retained epochs -
+    §C7.1 says index i-1, Determinism 5 says the immediately preceding epoch, and
+    one reading yields the genesis constant for a mid-chain record. (2) No RFC
+    owns the identity's canonical wire form, so two implementations may agree on
+    dcs_string and still disagree on the bytes of the identity string itself.
+    Both are backlog under the current policy; this record keeps them visible
+    rather than declaring the fix complete.
+
+out_of_scope:
+  - RetentionAnchor (head_record_hash description, verification rule, pruning semantics, witness signature)
+  - pruned-vs-truncated distinguishability in the lifecycle table
+  - the execute signature, its preconditions and the voting window
+  - VerificationMethod field order in RFC-0983
+  - all version-history phrasing, Meta, Sweep and Drift findings

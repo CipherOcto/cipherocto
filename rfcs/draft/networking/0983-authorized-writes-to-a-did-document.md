@@ -1,7 +1,7 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
 status: Draft
-version: 0.2.0
+version: 0.2.1
 created: 2026-12-10
 updated: 2026-12-11
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.2.0.
+Draft (2026-12-11), v0.2.1.
 
 ## Authors
 
@@ -118,8 +118,16 @@ composition.
 
 ### The gap this RFC found while drafting it
 
-**`VerificationMethod` has no field that can carry `key_epoch`.** Its fields are
-`id`, `algorithm_id`, `public_key`, `revoked_at` and `custody`.
+**An earlier revision said `VerificationMethod` has no field that can carry `key_epoch`.**
+That is no longer the tree's state. The type carries
+`derivation: Option<OperationalKeyProvenance>`, and `OperationalKeyProvenance`
+carries `key_epoch: u64` — the field §W6 specifies has landed, alongside `id`,
+`algorithm_id`, `public_key`, `revoked_at` and `custody`.
+
+**What has not landed is the other half.** No path in the tree **produces** a
+method that populates `derivation` (RFC-0979's Q5), and nothing authorizes one
+to be added (RFC-0979's Q7). The gap is a producer and an authorization
+artifact, not a field, and this RFC supplies the authorization artifact.
 
 The obvious workaround does not work, and the reason is worth stating because
 it is easy to assume otherwise. `VerificationMethodId` is a 16-byte UUIDv5
@@ -131,15 +139,18 @@ epoch.
 The consequence is sharper than RFC-0979 records. RFC-0979's R3 says a retired
 epoch is retained as a verification method carrying `revoked_at`, and says
 "MUST NOT reuse a retired epoch" is "checkable against the epochs still
-retained and unverifiable for the ones evicted". That understates it. **Without
-an epoch field the rule is unverifiable even for retained epochs**, because
-nothing in the document says which epoch a method belongs to: a verifier holding
-`{current, retired}` cannot order the two, and cannot tell whether the current
-key is epoch 3 or epoch 9.
+retained and unverifiable for the ones evicted". That understates it. **A method
+whose `derivation` is `None` leaves the rule unverifiable even for retained
+epochs**, because nothing in the document says which epoch that method belongs
+to: a verifier holding `{current, retired}` cannot order the two, and cannot
+tell whether the current key is epoch 3 or epoch 9. That is exactly the state
+`VerificationMethod::signature_validity()` reports as
+`SignatureValidity::Undecidable` rather than guessing.
 
 So publishing a method is not sufficient to make R3 satisfiable. The method has
-to carry its provenance, and this RFC specifies that field (§W6) rather than
-leaving R3 unsatisfiable a second time.
+to carry its provenance — which the type now carries — and this RFC specifies
+what a writer MUST put in it (§W6) rather than leaving R3 unsatisfiable a second
+time.
 
 ### Why this is a new RFC and not an amendment to RFC-0979
 
@@ -520,8 +531,9 @@ else — in particular, MUST NOT rely on `VerificationMethodId` carrying it,
 because the id is a UUIDv5 of a caller-supplied name and the derivation is not
 reversible.
 
-This is the field RFC-0979's R3 needs and does not have (§The gap this RFC
-found while drafting it). It is also adjacent to mission
+This is the field RFC-0979's R3 needs; it has landed on the type (§The gap this
+RFC found while drafting it), and what is missing is a producer that populates
+it and the authorization artifact that admits it. It is also adjacent to mission
 `0010-verification-relationships-and-key-rotation`'s second scope item, which
 proposes a key epoch and successor linkage on the same type — see §Open
 Questions Q2.
@@ -727,9 +739,11 @@ re-deriving that argument.
 **An unpublished key is still unattributable.** This RFC makes a published key
 attributable: a verifier holding a DID and a document can now learn that a key
 speaks for that identity, because the identity's root authorized the document
-that lists it. What it cannot learn is _when_ the key was authorized —
-`revoked_at`'s unit remains undefined, and RFC-0979's Q2 records it. A verifier
-MUST NOT conclude from a document that a signature was valid when it was made.
+that lists it. What it cannot always learn is _when_ the key was authorized —
+`revoked_at` is an epoch index (RFC-0985 §C8), and a method whose `derivation`
+is `None` reports `SignatureValidity::Undecidable` rather than guessing. A verifier
+MUST NOT conclude from a document that a signature was valid when it was made
+unless `signature_validity()` says so.
 
 **A compromised storage backend.** Stated in §W8 and in the audit. The
 dispatcher's admission is conditional on registry integrity, and an
@@ -821,9 +835,9 @@ specifies a clean break and no window:
   parameter. The old signatures are **deleted in the same change**, and every
   implementation — including the in-memory one — moves with it. The shipped
   storage's two independent bodies collapse into one plus a delegation (§W4.1).
-- `VerificationMethod` gains a field. The current shape's borsh encoding
-  changes; the legacy fallback in `decode_verification_methods` is a _separate_
-  shape and is unaffected. No method has ever been written outside
+- `VerificationMethod` already carries `derivation`; this RFC constrains what a
+  writer MUST populate in it (§W6) and adds no field, so the type's borsh
+  encoding does not change here. No method has ever been written outside
   `#[cfg(test)]`, so there is no stored data to migrate.
 - `DidRegistryError` gains two variants.
 - **No compatibility window, no dual-write period, no dated retirement and no
@@ -937,8 +951,10 @@ than no vector.
 - **Retention beyond the bound.** Closing §W7's rule E4 requires keeping evicted
   epochs somewhere, which is mission
   `0010-verification-relationships-and-key-rotation`'s third scope item.
-- **The unit of `revoked_at`.** RFC-0979's Q2. Until an RFC defines it, a
-  document says whether a key is revoked and never when.
+- **The unit of `revoked_at`.** Settled: it is an epoch index, defined by
+  RFC-0985 §C8 and carried by the landed type. What remains is the producer that
+  populates it (RFC-0979's Q5) and the authorization artifact that admits it
+  (RFC-0979's Q7).
 
 ## Rationale
 
@@ -1017,10 +1033,11 @@ asserting a withdrawal whose ground is gone.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2.0   | 2026-12-11 | Round-1 fix for the incomplete enforcement point. Names `DidRegistry::register_in_chain` as the second write method (new fact F7), requires the authorization parameter on both, and adds W4.1: one enforcement body reached through both names, with the delegation direction forced by the trait default. E2 and E3 are chain-scoped. G2's metric and three named tests cover the second door |
-| 0.1.0   | 2026-12-10 | Initial draft. Specifies the proof-carrying document write, the storage boundary as enforcement point, method-set validation on the write path, derivation provenance on a verification method, the enforceable epoch rules, the dispatcher's purpose check, and the amendment RFC-0979's R2 and R7 require                                                                                     |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.1   | 2026-12-11 | **The claim sweep is completed across the corpus.** §The gap this RFC found while drafting it no longer says `VerificationMethod` has no field that can carry `key_epoch`: the type carries `derivation: Option<OperationalKeyProvenance>` with `key_epoch`, so the gap is restated as a missing producer (RFC-0979's Q5) and a missing authorization artifact (Q7), which this RFC supplies. §W6 no longer says the field is one R3 needs and does not have, and the Compatibility section no longer says `VerificationMethod` gains a field — the shape does not change. The two `revoked_at` sites now state the unit is an epoch index (RFC-0985 §C8) and that a method with `derivation: None` reports `SignatureValidity::Undecidable`. |
+| 0.2.0   | 2026-12-11 | Round-1 fix for the incomplete enforcement point. Names `DidRegistry::register_in_chain` as the second write method (new fact F7), requires the authorization parameter on both, and adds W4.1: one enforcement body reached through both names, with the delegation direction forced by the trait default. E2 and E3 are chain-scoped. G2's metric and three named tests cover the second door                                                                                                                                                                                                                                                                                                                                               |
+| 0.1.0   | 2026-12-10 | Initial draft. Specifies the proof-carrying document write, the storage boundary as enforcement point, method-set validation on the write path, derivation provenance on a verification method, the enforceable epoch rules, the dispatcher's purpose check, and the amendment RFC-0979's R2 and R7 require                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Related RFCs
 

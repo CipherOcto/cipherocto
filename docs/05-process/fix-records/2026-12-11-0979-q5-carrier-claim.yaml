@@ -1,0 +1,98 @@
+# Fix record for the RFC-0979 Q5 carrier claim (RFC-0979 v0.19.2).
+#
+# Closes review finding B2. Editorial: it corrects a false statement about the
+# tree's current state and changes no rule.
+id: 2026-12-11-0979-q5-carrier-claim
+kind: editorial
+
+object: >
+  RFC-0979 §Q5's claim about whether an existing field can carry the
+  (purpose, key_epoch) provenance, and the same claim wherever else the corpus
+  asserts it.
+
+acceptance: >
+  Q5's description of the type matches the landed type, what it names as missing
+  is the producer rather than the field, and no other site in the corpus asserts
+  the superseded claim in the present tense.
+
+documents:
+  - rfcs/draft/networking/0979-operational-key-derivation.md
+
+sweep_method: >
+  Derived by claim, not by wording. Searched the whole of rfcs/ for every way the
+  superseded claim can be phrased - "no existing field", "no field that can
+  carry", "no field can carry", "nowhere to put", "has no field" - then read each
+  hit's surrounding paragraph to decide whether it asserts the claim in the
+  present tense, withdraws it, or records it in a version-history row. Then read
+  RFC-0979 §R3, §Q2, §Q5 and §Q6, and RFC-0983 §The gap this RFC found, §W6 and
+  §Rationale, in full, comparing each against the landed type at
+  crates/octo-ident/src/rich_document.rs. The hit that this sweep found and the
+  reviewing lens did not is RFC-0983's §Rationale, which the earlier sweep had
+  recorded as already correct.
+
+sweep:
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Q5
+    asserts: the provenance is the field R3 needs and which no existing field can carry
+    status: changed
+    method: read §Q5 in full against the landed type's field list
+    note: restated as landed on the type with the producer named as what is missing, and the superseded phrasing recorded
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R3
+    asserts: six fields with derivation carrying key_epoch, no path populates it
+    status: unchanged
+    method: read §R3 in full and compared its field list against rich_document.rs
+    note: already correct; Q5 now agrees with it
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Q2
+    asserts: the field has landed
+    status: unchanged
+    method: read §Q2 in full
+    note: already correct
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Q6
+    asserts: no non-test code writes any verification method
+    status: unchanged
+    method: read §Q6 in full and compared it against §Q5's producer claim
+    note: already correct and consistent with Q5 naming the producer as missing
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §The gap this RFC found
+    asserts: VerificationMethod has no field that can carry key_epoch, withdrawn
+    status: unchanged
+    method: read the section in full, including its withdrawal sentence at :121
+    note: already correct; it withdraws the claim explicitly
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    asserts: a verification method has nowhere to put an epoch, and an id is not a place to put one
+    status: unchanged
+    method: read the section in full and checked the tense of the claim against the landed type
+    note: >
+      STALE and not fixed here. The paragraph states in the present tense what
+      this RFC found while drafting, but the field it says is absent is the field
+      this RFC adds. An earlier sweep recorded this site as already correct,
+      which was wrong. RFC-0983 is not in this batch, so the site is recorded
+      rather than edited
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C8.3 and §C8.3.1
+    asserts: the field has landed and the gap is a producer
+    status: unchanged
+    method: read both sections in full
+    note: already correct
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Version History rows 0.19.2 and 0.16.0
+    asserts: the superseded phrasing, retrospectively
+    status: not-applicable
+    method: read each hit's row in full and confirmed it is a history row rather than a live assertion
+    note: history rows record what a revision said; they are not live claims
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Version History rows 0.2.1 and 0.2.2
+    asserts: the superseded phrasing, retrospectively
+    status: not-applicable
+    method: read each hit's row in full and confirmed it is a history row
+    note: history rows, not live claims
+
+divergence:
+  answer: 'no'
+  evidence: >
+    The restatement changes no rule, construction or refusal. It corrects a
+    description of current state and names the producer as the remaining gap,
+    which is what R3, Q2 and RFC-0983 already said. The stale RFC-0983 §Rationale
+    site is a description defect, not a rule, so it does not make two conforming
+    implementations reach different outcomes.
+
+out_of_scope:
+  - >
+    RFC-0983 §Rationale's present-tense claim that a verification method has
+    nowhere to put an epoch. RFC-0983 is not in this batch; the site is recorded
+    here so the next sweep does not record it as already correct again

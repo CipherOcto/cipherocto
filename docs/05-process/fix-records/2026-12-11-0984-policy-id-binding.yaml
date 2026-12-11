@@ -1,0 +1,273 @@
+# Fix record for the enforcement point of §R5's floor (RFC-0984 v0.3.7).
+#
+# Closes review finding C-1 and the pre-commit lens's F1.
+id: 2026-12-11-0984-policy-id-binding
+kind: mechanism
+
+object: >
+  Where §R5's downgrade floor is enforced under each of the three regimes, what
+  resolve_for_document can and cannot verify about the policy ids its caller
+  supplies, and what the boundary must therefore do.
+
+acceptance: >
+  §R5's floor has a named enforcement point in every regime, and no site claims
+  that resolve_for_document enforces it in a regime where it holds nothing to
+  check the supplied ids against.
+
+acceptance_test: >
+  Constructed the bypass the v0.3.5 widening opened and carried it through every
+  regime. Under DocumentNamed the document names the id, so the method can
+  compare and refuse. Under ChainFixed the document carries no id and the
+  registry holds no chain configuration, and under ScopeMapped the document
+  carries a scope and the registry holds no mapping, so the same call - passing
+  the stored id as incoming_policy_id - is indistinguishable from a correct
+  call. The v0.3.6 text claimed the refusal closed it in every regime; this test
+  showed it does not. The test passes now because each regime names who enforces
+  the floor, and the two regimes where the method cannot are stated as boundary
+  duties rather than left implied.
+
+documents:
+  - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+
+cases:
+  - id: ChainFixed
+    trigger: the chain fixes the regime
+    rule: >
+      both ids are the chain's policy id, supplied by the boundary; the method
+      cannot verify them and the boundary MUST enforce the floor
+    symbols:
+      - symbol: the chain's policy id
+        kind: predicate
+        resolves_to: source
+        resolution: >
+          the EpochRetentionPolicyId the chain is configured with, held by the
+          boundary and not by this registry
+        authority: RFC-0984 §R2
+        authority_quote: >
+          EpochRetentionPolicyRegistry holds BTreeMap<EpochRetentionPolicyId,
+          Arc<dyn EpochRetentionPolicy>> and nothing else
+      - symbol: the document carries no policy id
+        kind: predicate
+        resolves_to: decision
+        resolution: the document has no policy-id field in this regime
+        authority: RFC-0984 §R6
+        authority_quote: >
+          Under ChainFixed, no field is added and RFC-0983's body is unchanged
+
+  - id: DocumentNamed
+    trigger: the document names the policy
+    rule: >
+      the incoming id is the id the incoming document names, and the method MUST
+      refuse a supplied id that is not
+    symbols:
+      - symbol: the id the document carries
+        kind: predicate
+        resolves_to: value
+        resolution: the EpochRetentionPolicyId the incoming document names
+        authority: RFC-0984 §R6
+        authority_quote: >
+          Under DocumentNamed and ScopeMapped, the named id or scope is a
+          document field, so it MUST be covered by RFC-0983's document_body
+      - symbol: refusal
+        kind: construction
+        resolves_to: decision
+        resolution: PolicyIdMismatch carrying the supplied id and the document's id
+        authority: RFC-0984 §R4, RetentionSelectionError
+        authority_quote: >
+          This method verifies the binding under DocumentNamed only, and MUST
+          refuse a supplied id that contradicts the document with PolicyIdMismatch
+
+  - id: ScopeMapped
+    trigger: the document names a scope, not a policy
+    rule: >
+      both ids are governance's mapping results, supplied by the boundary; this
+      registry holds no mapping, cannot verify them, and the boundary MUST
+      enforce the floor
+    symbols:
+      - symbol: governance's mapping result
+        kind: predicate
+        resolves_to: source
+        resolution: >
+          the policy id the document's scope maps to, resolved by the boundary
+          through governance's table before calling this method
+        authority: RFC-0984 §R4
+        authority_quote: >
+          under ScopeMapped the boundary resolves the document's scope through
+          governance's mapping before calling this and passes the resulting ids
+          in
+      - symbol: the document carries a scope rather than an id
+        kind: predicate
+        resolves_to: decision
+        resolution: the document field names a scope, so no id is present to compare against
+        authority: RFC-0984 §R6
+        authority_quote: >
+          Under DocumentNamed and ScopeMapped, the named id or scope is a
+          document field
+
+  - id: mismatch
+    trigger: a supplied id contradicts the id the document carries, under DocumentNamed
+    rule: refuse with PolicyIdMismatch
+    symbols:
+      - symbol: a supplied id contradicts the id the document carries
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the supplied incoming_policy_id is not equal to the policy id the
+          incoming document names
+        authority: RFC-0984 §R4, resolve_for_document doc comment
+        authority_quote: >
+          This method verifies the binding under DocumentNamed only, and MUST
+          refuse a supplied id that contradicts the document with PolicyIdMismatch
+      - symbol: PolicyIdMismatch
+        kind: construction
+        resolves_to: decision
+        resolution: a declared RetentionSelectionError variant naming the supplied id and the document's id
+        authority: RFC-0984 RetentionSelectionError
+        authority_quote: >
+          Raised under DocumentNamed only - under ChainFixed and ScopeMapped this
+          registry holds nothing to compare the supplied id against (§R2), so the
+          boundary enforces the floor there instead
+
+sweep_method: >
+  Derived by claim, not by wording. Read the whole of RFC-0984 and collected
+  every site that states, implies or relies on who enforces §R5's floor:
+  searched for the regime names (ChainFixed, DocumentNamed, ScopeMapped), for
+  the floor's own vocabulary (floor, downgrade, RetentionDowngrade, strength),
+  for the method and its parameters (resolve_for_document, stored_policy_id,
+  incoming_policy_id), for the boundary (boundary, caller, supplied), and for
+  every MUST and MUST NOT. Each hit's paragraph was read in full. The sections
+  read end to end were §R1, §R2, §R3, §R4, §Selection, §R5, §R6,
+  §Determinism Requirements, §Error Handling, §Adversary Analysis and
+  §Version History. The v0.3.6 claim this fix withdraws was found by asking
+  which regimes the MUST's subject can evaluate its object in, not by searching
+  for the sentence that stated it.
+
+sweep:
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4, resolve_for_document doc comment
+    asserts: who supplies the ids and what the method refuses
+    status: changed
+    method: read the doc comment in full and, for each regime it names, checked whether the registry holds the value the MUST compares against
+    note: >
+      now states the caller MUST supply the regime-resolved ids, that the method
+      verifies the binding under DocumentNamed only, that it cannot detect the
+      bypass under the other two regimes, and that the boundary MUST enforce the
+      floor there
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md RetentionSelectionError, PolicyIdMismatch doc
+    asserts: when the variant can be raised
+    status: changed
+    method: read the enum's variant docs in full against the regime set
+    note: scoped to DocumentNamed, with the reason the other two regimes cannot raise it
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, per-regime enforcement-point paragraph
+    asserts: who enforces the floor under each regime
+    status: changed
+    method: read §R5 in full and listed, for each regime, the party that holds both sides of the comparison
+    note: >
+      added; names the boundary as the enforcement point under ChainFixed and
+      ScopeMapped, and forbids treating a successful return as evidence the
+      floor was checked
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5, the floor statement itself
+    asserts: a write MUST NOT move a document to a policy of lower declared strength
+    status: unchanged
+    method: read the section's opening and its ScopeMapped comparator paragraphs in full
+    note: unchanged; this fix gives it an enforcement point rather than changing its scope
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    asserts: the registry holds the policy map and nothing else
+    status: unchanged
+    method: read §R2 in full and the retained_epochs paragraph that restates the confinement
+    note: unchanged and is the reason the registry cannot verify a ChainFixed or ScopeMapped id
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    asserts: the named id or scope is in the signed body, and ChainFixed adds no field
+    status: unchanged
+    method: read §R6 in full
+    note: unchanged; it is why under ChainFixed there is no document id to compare a supplied id against
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Adversary Analysis, Decision 2 item 4
+    asserts: the chain root is ChainId and is the registry's row key
+    status: changed
+    method: read both Adversary Analysis decisions in full and compared item 4's claim against §R2's declaration of the registry's inner type
+    note: >
+      the claim that ChainId is "already the registry's row key" is false - the
+      inner map is keyed by EpochRetentionPolicyId. Corrected, with the
+      withdrawal recorded and the boundary named as the holder of the chain's
+      fixed policy
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    asserts: the conditions that refuse, and that selection is reached under DocumentNamed and ScopeMapped
+    status: unchanged
+    method: read the table and both paragraphs beneath it in full
+    note: >
+      no PolicyIdMismatch row was added, and the paragraph stating that selection
+      "is reached on every write under DocumentNamed and ScopeMapped" omits
+      ChainFixed while §R4 states the caller supplies ids under every regime.
+      Both are Sweep-class residues predating this fix; recorded, not edited
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Determinism Requirements
+    asserts: admit is a pure function of its input
+    status: unchanged
+    method: read the section in full for any statement about who resolves the policy ids
+    note: concerns the policy's admit, not the selection binding; no conflict
+
+conflicts_checked:
+  - rule: RFC-0984 §R2 registry holds the policy map and nothing else
+    verdict: compatible
+    note: the fix adds a duty on the boundary rather than state in the registry, which is the only shape §R2 permits
+    counterexample: >
+      Tried to give the registry the chain's fixed policy id or governance's
+      scope mapping so the method could verify the binding in all three regimes.
+      That requires a second field on EpochRetentionPolicyRegistry beyond the
+      BTreeMap, which §R2's "and nothing else" forbids, and §R2's confinement is
+      what §R4's ScopeMapped carve-out and §R5's ScopeMapped comparator both
+      rest on. Moving the duty to the boundary is the resolution that leaves
+      §R2 intact; the alternative would require amending §R2 and re-deriving
+      every site that cites it.
+  - rule: RFC-0984 §R5 floor under every regime
+    verdict: compatible
+    note: the floor's scope is unchanged; this fix names who evaluates it per regime
+    counterexample: >
+      Tried the call the v0.3.5 widening opened: resolve_for_document(Some(D1),
+      D2, Some(APPEND_ONLY_LEDGER), APPEND_ONLY_LEDGER) with D1 naming a
+      stronger scope than D2 under ScopeMapped. Before this fix the method
+      returned Ok and the floor compared Ledgered against Ledgered. After it, the
+      method still returns Ok - it holds no mapping to detect the substitution -
+      but the boundary MUST now refuse the write, and the RFC says so in §R4 and
+      §R5 rather than implying the method checked. The residual is that the
+      enforcement is a duty rather than a mechanism; that is the honest limit of
+      what §R2 permits, and it is stated rather than hidden.
+  - rule: RFC-0984 §R6 named id or scope in the signed body
+    verdict: compatible
+    note: the resolved id is not signed under ScopeMapped, which is why the supplied id must be checked against the document where it can be
+    counterexample: >
+      Tried to make the signed body carry the resolved id under ScopeMapped so
+      the method could verify it. §R6 states the document field carries the
+      scope, not the resolved policy, and §R5 states governance is free to
+      publish a mapping table without the write being refused at the table. A
+      signed resolved id would move the mapping decision into the document,
+      which §R5's "refused at the write, not at the mapping table" paragraph
+      rules out.
+  - rule: RFC-0985 §C8.3.2 "the caller does not supply the epoch"
+    verdict: compatible
+    note: same rule shape for a sibling object; the epoch is not supplied at all, the policy id is supplied and checked where it can be
+    counterexample: >
+      Tried to make the policy id equally unsupplied, so no caller could
+      substitute one. Under ScopeMapped the boundary must resolve the scope
+      before calling, and the resolved id is an input the method needs to compare
+      strengths; removing the parameter returns the signature to the v0.3.4
+      shape that §R5's ScopeMapped paragraph says could not name the resolved
+      ids in RetentionDowngrade. The two objects are not symmetric: an epoch is
+      not an input to the comparison, a policy id is.
+
+divergence:
+  answer: 'no'
+  evidence: >
+    Under DocumentNamed the method verifies the supplied id against the id the
+    document carries and refuses a mismatch with a declared variant. Under
+    ChainFixed and ScopeMapped the method holds nothing to compare against, and
+    the RFC says so and places the duty on the boundary. Two conforming
+    implementations given the same documents, the same supplied ids and the same
+    mapping table reach the same decision in every case: one refuses at the
+    method, the other refuses at the boundary, and a non-conforming boundary is
+    a conformance failure rather than a divergence between two conforming
+    readers.
+
+out_of_scope:
+  - an §Error Handling table row for PolicyIdMismatch
+  - the §Error Handling paragraph's omission of ChainFixed from the regimes that reach selection
+  - the scope-to-policy mapping type, which RFC-0985 §C10.3 defers to a mission
+  - RetentionAnchor, pruning versus truncation, the linkage hash

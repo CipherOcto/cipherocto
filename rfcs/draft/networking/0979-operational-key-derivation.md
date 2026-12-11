@@ -763,9 +763,13 @@ once, in an RFC amendment". A deferral to it reads like a plan and is not one.
 
 **RFC-0983 specifies the publication surface**, and this RFC does not restate
 it. Two of its decisions bear on Q5 directly: a published method carries its
-`(purpose, key_epoch)` provenance, which is the field R3 needs and which no
-existing field can carry; and a write is authorized by the identity's **root**
-key at the storage boundary, not by the operational key it publishes.
+`(purpose, key_epoch)` provenance in `derivation: Option<OperationalKeyProvenance>`,
+which is the field R3 needs and which **has landed on the type** — what is
+missing is the producer that populates it, which is Q5 itself; and a write is
+authorized by the identity's **root** key at the storage boundary, not by the
+operational key it publishes. An earlier revision of this paragraph said the
+provenance is "the field R3 needs and which no existing field can carry", which
+was true before RFC-0983 landed the field and is no longer the tree's state.
 
 **Q6 — `MAX_VERIFICATION_METHODS` is 2, and it is not measured as saturated.**
 An earlier revision of this question recorded the bound as "already saturated,

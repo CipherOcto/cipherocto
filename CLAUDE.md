@@ -184,20 +184,30 @@ Records live in `docs/05-process/fix-records/` and are committed **in the same c
 
 A record states, for the mechanism being changed:
 
-| Field               | What it forces                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------- |
-| `acceptance`        | a property of the mechanism, stated **before** editing — not "the finding's site reads correctly"  |
-| `cases`             | the value space: every case the mechanism must handle (first, normal, boundary, absent, refusal)   |
-| `symbols`           | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority  |
-| `sweep`             | every site asserting **or consuming** the claim, each classified with a reason when unchanged      |
-| `conflicts_checked` | every other rule constraining the same object; an `incompatible` verdict fails the record          |
-| `divergence`        | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails |
+| Field               | What it forces                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `acceptance`        | a property of the mechanism, stated **before** editing — not "the finding's site reads correctly"          |
+| `acceptance_test`   | **how that property was tested**, not restated. A property nobody tested is an assertion                   |
+| `cases`             | the value space: every case the mechanism must handle (first, normal, boundary, absent, refusal)           |
+| `symbols`           | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority          |
+| `sweep_method`      | how the sweep was **derived**. Grepping for the phrasing just written cannot find the claim in other words |
+| `sweep`             | every site asserting **or consuming** the claim, each with its own `method` and a reason when unchanged    |
+| `conflicts_checked` | every other rule constraining the same object; an `incompatible` verdict fails the record                  |
+| `divergence`        | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails         |
 
-**`check` exiting 0 is what "the fix is complete" means.** Exit 1 means the fix is committed but **not** complete, and the record names why — report that to the user rather than describing the fix as done. Exit 2 means unverifiable; an unreadable or unparseable record is never a skip.
+Three rules inside those fields, each one a defect that passed the old validator:
+
+- **`symbols[].kind` is `construction` or `predicate`, and every symbol carries `authority_quote` — a quoted sentence, not a line range.** A line range can be cited without ever being read, and a cited range had contradicted the very claim it was cited for. A predicate is any noun phrase a verifier must evaluate to apply the rule; a condition in a table row is a predicate, not prose. A case with no predicate symbol must say so in `predicates_note`.
+- **`conflicts_checked[].counterexample` is required for a `compatible` verdict** — the bypass that was actually attempted and why it failed. A verdict recorded without attempting the bypass is a guess.
+- **`sweep_method` and `sweep[].method` describe derivation, not search.** The author knows where they wrote; the record must state how the sites were found independently of that.
+
+**`check` exiting 0 means the enumeration was written — not that the fix is correct.** The validator's only power is checking that a value exists; it is a syntactic check over a semantic artifact, and five records that passed it carried defects. Exit 1 means the fix is committed but **not** complete, and the record names why — report that to the user rather than describing the fix as done. Exit 2 means unverifiable; an unreadable or unparseable record is never a skip.
+
+**Run one independent lens over a fix batch before committing it, not after.** Every defect in a record that had passed came from a reader asking a different question than the author; no single question found them all, and the author's own question found none. The lens is a `verifier` with a brief that states a clean result is valid, that manufacturing a finding corrupts the signal, and that lists what is already known and backlogged so it is not re-derived.
 
 **`kind: editorial`** needs only `sweep` and `divergence`. A wording or derived-text correction must not pay for mechanism checks; the test is whether the change alters what someone must build or must refuse.
 
-**What this does not do.** It cannot verify that a resolution is correct, only that one was written, and it does not catch a design that is wrong rather than under-specified. Its guarantee is that the enumeration exists and is auditable in a minute — which is the step that was skipped when two CRITICAL findings on the same field were found in consecutive rounds.
+**What this does not do.** It cannot verify that a resolution is correct, only that one was written, and it does not catch a design that is wrong rather than under-specified. Its guarantee is that the enumeration exists and is auditable in a minute — which is the step that was skipped when two CRITICAL findings on the same field were found in consecutive rounds. The strengthened fields raise the cost of an un-derived enumeration; they do not make the validator a judge of the fix. That is what the pre-commit lens is for.
 
 ## The Tree Is Pre-Production — No Backwards Compatibility
 

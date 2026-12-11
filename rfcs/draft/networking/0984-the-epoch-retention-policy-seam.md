@@ -1,7 +1,7 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
 status: Draft
-version: 0.3.5
+version: 0.3.7
 created: 2026-12-10
 updated: 2026-12-11
 authors:
@@ -518,6 +518,37 @@ impl EpochRetentionPolicyRegistry {
     /// resolved the scope "before calling this". That signature could not carry
     /// the resolved ids, so `RetentionDowngrade` could not name them and §R5's
     /// floor was unreachable under `ScopeMapped`.
+    ///
+    /// **The supplied ids MUST be the ids the regime resolves.** Under
+    /// `ChainFixed` both ids are the chain's; under `DocumentNamed` the
+    /// incoming id is the id the incoming document names; under `ScopeMapped`
+    /// both are governance's mapping results for the documents' scopes.
+    ///
+    /// **This method verifies the binding under `DocumentNamed` only, and MUST
+    /// refuse a supplied id that contradicts the document with
+    /// `PolicyIdMismatch`.** Under `ChainFixed` the document carries no policy
+    /// id — §R6 adds no field in that regime — and under `ScopeMapped` it
+    /// carries a scope rather than an id. This registry holds
+    /// `BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>` and
+    /// nothing else (§R2), so it holds neither the chain's fixed id nor
+    /// governance's scope mapping, and "the id the document carries" is not a
+    /// value it can compute in those two regimes.
+    ///
+    /// An earlier revision of this comment claimed the refusal closed the
+    /// bypass in every regime. **It does not.** Under `ChainFixed` and
+    /// `ScopeMapped` a caller that passes the stored id as `incoming_policy_id`
+    /// still passes §R5's floor here, and this method cannot detect it: the
+    /// floor compares two ids the caller chose, and the method holds nothing to
+    /// check them against.
+    ///
+    /// **The duty falls on the boundary in those two regimes.** A boundary
+    /// calling this method under `ChainFixed` or `ScopeMapped` MUST supply the
+    /// regime-resolved ids and MUST itself refuse a write whose resolved policy
+    /// is weaker than the resolved policy of the document it replaces. §R5's
+    /// floor is enforced by this method under `DocumentNamed` and by the
+    /// boundary under the other two; an implementation MUST NOT treat a
+    /// successful return from this method as evidence that the floor was
+    /// checked.
     pub fn resolve_for_document(
         &self,
         stored: Option<&DidDocument>,
@@ -549,6 +580,15 @@ pub enum RetentionSelectionError {
         to: EpochRetentionPolicyId,
         from_strength: RetentionStrength,
         to_strength: RetentionStrength,
+    },
+    /// §R4: the caller supplied a policy id that is not the id the document
+    /// carries, so §R5's floor would compare a value the write did not
+    /// authorise. Raised under `DocumentNamed` only — under `ChainFixed` and
+    /// `ScopeMapped` this registry holds nothing to compare the supplied id
+    /// against (§R2), so the boundary enforces the floor there instead.
+    PolicyIdMismatch {
+        supplied: EpochRetentionPolicyId,
+        document: EpochRetentionPolicyId,
     },
 }
 ```
@@ -709,6 +749,21 @@ than documented as a residual.
 Without this, a holder could publish under `APPEND_ONLY_LEDGER`, then switch to
 `METHOD_SET_ONLY` and reuse an evicted epoch undetectably — the silent failure
 RFC-0979's R3 names.
+
+**Where the floor is enforced, per regime.** The floor is a rule about a write,
+and the party that can evaluate it differs by regime. Under `DocumentNamed` the
+document names the id, so `resolve_for_document` holds both sides and refuses a
+downgrade itself. Under `ChainFixed` the document names no id, and under
+`ScopeMapped` it names a scope; §R2 confines the registry to the policy map, so
+the registry holds neither the chain's fixed id nor governance's mapping and
+cannot evaluate the floor. In those two regimes the **boundary** MUST evaluate
+it — supplying the regime-resolved ids and refusing a write whose resolved
+policy is weaker than the resolved policy of the document it replaces. An
+implementation MUST NOT treat a successful `resolve_for_document` return as
+evidence that the floor was checked, and MUST NOT leave the floor unenforced in
+any regime on the ground that this RFC's method could not reach it. An earlier
+revision left this unstated, which left §R5's floor with no enforcement point
+in two of three regimes.
 
 **What the floor compares under `ScopeMapped`.** The comparator is
 `RetentionStrength` over **the policy the scope resolves to** — the comparator
@@ -891,8 +946,15 @@ This RFC specifies the policy's contract, not who owns the ledger.
 2. _What does it cost them?_ A governance act on the chain, or nothing at all if
    the root were parametrized.
 3. _What do they gain?_ Two readers of one chain holding different state.
-4. _What is the defense?_ The root is `ChainId`, already the registry's row key.
-   The cost is that a new regime is an RFC amendment.
+4. _What is the defense?_ The root is `ChainId`, and a chain's regime is fixed
+   by governance rather than parametrized per node. **An earlier revision of
+   this item said `ChainId` is "already the registry's row key", which §R2
+   contradicts** — the registry's `inner` is
+   `BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>` and nothing
+   else, so it is keyed by policy id and holds no chain configuration. The
+   chain's fixed policy is the boundary's to supply, which is why §R5's floor is
+   enforced at the boundary under `ChainFixed` and `ScopeMapped`. The cost is
+   that a new regime is an RFC amendment.
 5. _What is the residual?_ A chain that changes regime does not lose history —
    RFC-0985 §C7.6 records the transition as an entry and keeps every earlier
    record. What remains is the case that regime cannot reach: a whole-chain
@@ -1060,6 +1122,8 @@ already applies to policy ids.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.7   | 2026-12-11 | **§R5's floor has an enforcement point in every regime.** The v0.3.6 binding stated that `resolve_for_document` MUST refuse a supplied id contradicting the document, and claimed that closed the bypass in every regime. It does not: under `ChainFixed` the document carries no policy id (§R6 adds no field) and under `ScopeMapped` it carries a scope, while §R2 confines the registry to the policy map, so the registry holds neither the chain's fixed id nor governance's mapping and cannot compute the id the document carries. A caller passing the stored id as `incoming_policy_id` still passes the floor in those two regimes. §R4 now states that the method verifies the binding under `DocumentNamed` only, that `PolicyIdMismatch` is raised there only, and that the boundary MUST supply the regime-resolved ids and MUST itself enforce the floor under the other two regimes. §R5 gains a per-regime enforcement-point paragraph, and an implementation MUST NOT treat a successful `resolve_for_document` return as evidence the floor was checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 0.3.6   | 2026-12-11 | **The supplied policy ids are bound to the documents.** The v0.3.5 widening let the caller pass `stored_policy_id` and `incoming_policy_id` as unbound values, so §R5's floor had no enforcement point: a caller passing the stored id as `incoming_policy_id` passed the floor unconditionally. §R4 now states the caller MUST supply the id the regime resolves and that the method MUST refuse a supplied id contradicting the document, and `RetentionSelectionError` gains `PolicyIdMismatch { supplied, document }` so the refusal is implementable. Under `ScopeMapped` the document names a scope and §R2 confines this registry to the policy map, so it cannot verify the mapping result and relies on the boundary's duty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 0.3.5   | 2026-12-11 | **`resolve_for_document` can now reach §R5's floor under every regime.** The signature took only the two documents while its doc comment said the boundary resolved a scope "before calling this" and the floor then compared the two resolved policies. §R2 constrains the registry to hold the policy map and nothing else, so it holds no scope-to-policy mapping and cannot resolve a scope itself, and the signature carried no channel for the resolved ids — so `RetentionDowngrade` could not name them and §R5's floor was unreachable under `ScopeMapped`. The method now takes `stored_policy_id` and `incoming_policy_id`, supplied by the caller under every regime: the chain's and the document's own ids under `ChainFixed` and `DocumentNamed`, and governance's mapping result under `ScopeMapped`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 0.3.4   | 2026-12-11 | **The regime discriminants are pinned, and the audit row carries the trait-default caveat.** `BindingRegime` is now `#[repr(u8)]` with explicit 1-based discriminants `ChainFixed = 1`, `DocumentNamed = 2`, `ScopeMapped = 3`, matching the DCS enum tags RFC-0985 §C4.1.3 pins inside the amendment-context preimage, so a reader implementing from this RFC alone can encode `ChainParams.retention_regime` without consulting RFC-0985. The §Implicit Assumptions row that read "chain namespacing is already the row key" — the same claim R2-0984-07 flagged at a second site, restated in words the claim-sweep guard did not match — now carries the trait-default caveat: the shipped storage keys rows on `ChainId`, but the trait's default `register_in_chain` ignores its `_chain_id` argument, so chain-keying is an implementation property and not a trait guarantee. The restated phrasing is registered in `scripts/lint-claim-sweeps.py` so the next restatement in those words is caught.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.3.3   | 2026-12-11 | **Six round-2 findings are closed.** `BindingRegime` is now declared in §Selection as the enum RFC-0985 restates, and this RFC's declaration is stated as normative for both documents, so a reader of RFC-0984 alone can tell the regimes are enum variants. §Determinism Requirements names `retained_epochs` as the fourth input and states it is agreed state read from RFC-0985 §C7's chained records, which is what makes the MUST satisfiable for `APPEND_ONLY_LEDGER`. The field's source is named: RFC-0985 §C7's per-identity ledger owns the record and the storage boundary supplies the slice, with the tree's current status — no such record exists in `crates/` — recorded as status alongside the specified solution, and an unreadable ledger refused rather than passed as an empty slice. §R5's floor is widened from `DocumentNamed` to every regime, the comparator under `ScopeMapped` is `RetentionStrength` over the policy the scope resolves to, a mapping that would downgrade is refused at the write rather than at the mapping table, and the options table's "Downgrade risk: none" is corrected. §R3's declared-gaps column is unconditional: `APPEND_ONLY_LEDGER` declares `RecordLoss`, `HolderMisreporting` and `WholeChainRewrite` whatever supplies the ledger, `MARK_AND_REPORT` returns a precomputed union of every canonical medium's gaps rather than a delegated slice plus a conditional append, and `DOCUMENT_HIGH_WATER` declares `WholeChainRewrite` because the mark is in the signed body and a chain rewritten from genesis re-signs it.                                                                                                                                                                                                                                                                                                                                                                         |

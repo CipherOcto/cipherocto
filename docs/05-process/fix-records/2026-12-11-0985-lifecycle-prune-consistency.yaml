@@ -1,0 +1,267 @@
+# Fix record for the anchor acceptance path's internal consistency (RFC-0985 v0.2.9).
+#
+# Closes review findings A-1, B1 and C-4 (the same defect, found by three
+# lenses), A-2 / B3, and the pre-commit lens's F2.
+id: 2026-12-11-0985-lifecycle-prune-consistency
+kind: mechanism
+
+object: >
+  The set of normative statements in RFC-0985 that decide whether a presented
+  ledger is accepted or refused, across §C7.1.1's verification rule, the
+  §Lifecycle retention-ledger table, and the paragraphs beneath it.
+
+acceptance: >
+  For every ledger shape, every MUST in the RFC that applies to it yields the
+  same accept-or-refuse outcome, so an implementer following §C7.1.1 and one
+  following §Lifecycle do not diverge; and every restatement of a condition
+  names only objects a verifier can evaluate from a presented ledger and an
+  anchor.
+
+acceptance_test: >
+  Enumerated six ledger shapes and carried each through §C7.1.1's three bullets,
+  the §Lifecycle table row and both §Lifecycle paragraphs, recording the outcome
+  each site produces. The shapes were: oldest-end prune with a verifying
+  inclusion proof; oldest-end prune with no proof; newest-end truncation; a break
+  at a presented record other than the earliest; records forged below the
+  anchor's range; and a presented ledger longer than the anchor's record_count.
+  Then read §C7.1.1, §C7.1.2, §Lifecycle and §Adversary Analysis for any word
+  naming an object no construction in the document defines. The test failed
+  before the fix on two shapes (oldest-end prune was refused by §Lifecycle while
+  §C7.1.1 accepted it) and on one unevaluable phrase ("the anchor's proven
+  prefix", then "the pruned end"), and passes after it.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: pruned ledger
+    trigger: >
+      the earliest presented record names a predecessor the verifier cannot
+      supply, and the ledger holds fewer records than the anchor's record_count
+    rule: >
+      accept when a §C7.1.2 ConsistencyProof shows that record is included in
+      the anchor's root at its original index; refuse when no such proof is
+      supplied
+    symbols:
+      - symbol: the earliest presented record
+        kind: predicate
+        resolves_to: reference
+        resolution: the presented record with the lowest epoch
+        authority: RFC-0985 §C7.1.1 second bullet
+        authority_quote: >
+          unless that record is the earliest presented record and a §C7.1.2
+          ConsistencyProof shows it is included in the anchor's root at its
+          original index
+      - symbol: a predecessor the presented ledger does not hold
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the record's previous field names a link hash that no presented
+          record's own link hash equals
+        authority: RFC-0985 §C7.1 link construction
+        authority_quote: >
+          Every other record's previous is BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖
+          dcs(EpochRetentionRecord_{i-1}))
+      - symbol: ConsistencyProof
+        kind: construction
+        resolves_to: reference
+        resolution: leaf, path, position_bits and node_domain proving inclusion in the anchor's root
+        authority: RFC-0985 §C7.1.2
+        authority_quote: >
+          A verifier MUST recompute leaf from the record at epoch, fold path
+          upward using position_bits and RETENTION_NODE_DOMAIN, and refuse
+          unless the result equals root
+
+  - id: truncated ledger
+    trigger: the presented head does not match the anchor's head_epoch and head_record_hash
+    rule: refuse
+    symbols:
+      - symbol: the presented head matches the anchor
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the presented record with the greatest epoch has that epoch and a
+          link hash equal to head_record_hash
+        authority: RFC-0985 §C7.1.1 first bullet
+        authority_quote: >
+          refuse unless the presented head record's §C7.1 link hash equals
+          head_record_hash and its epoch equals head_epoch
+      - symbol: refusal
+        kind: construction
+        resolves_to: decision
+        resolution: the head check fails and no inclusion proof repairs it
+        authority: RFC-0985 §C7.1.1 first bullet
+        authority_quote: >
+          refuse unless the presented head record's §C7.1 link hash equals
+          head_record_hash and its epoch equals head_epoch
+
+  - id: mid-chain break
+    trigger: a presented record other than the earliest presented record names an absent predecessor
+    rule: refuse
+    symbols:
+      - symbol: a presented record other than the earliest presented record
+        kind: predicate
+        resolves_to: reference
+        resolution: any presented record whose epoch is not the lowest presented epoch
+        authority: RFC-0985 §Lifecycle Truncated row
+        authority_quote: >
+          a presented record other than the earliest presented record names a
+          predecessor the presented ledger does not hold
+      - symbol: refusal
+        kind: construction
+        resolves_to: decision
+        resolution: the second bullet's UNLESS is scoped to the earliest presented record only
+        authority: RFC-0985 §C7.1.1 second bullet
+        authority_quote: >
+          refuse a presented record whose previous names a predecessor the
+          presented ledger does not hold, unless that record is the earliest
+          presented record
+
+sweep_method: >
+  Derived by claim, not by wording. Read the whole of RFC-0985 and collected
+  every sentence that decides whether a presented ledger is accepted or refused:
+  searched for the decision verbs (refuse, MUST, MUST NOT, accepted, verifies),
+  for each RetentionAnchor field name (head_epoch, head_record_hash,
+  record_count, root), for each state name in the §Lifecycle table (Chained,
+  Pruned, Truncated), and for each RetentionGap variant name. Every hit's
+  surrounding paragraph was read in full rather than pattern-matched. The
+  sections read end to end were §C7.1, §C7.1.1, §C7.1.2, §C7.2, §C7.3, §C7.5,
+  §Lifecycle Requirements, §Determinism Requirements, §Error Handling,
+  §RFC-0008 Execution Class Mapping, §Performance Targets, §Adversary Analysis,
+  §Implementation Phases and §Version History. The two superseded phrasings this
+  fix removes were found by reading §Lifecycle's paragraphs against the table
+  row above them, not by searching for the words the fix writes.
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Lifecycle, paragraph beneath the retention-ledger table
+    asserts: >
+      a verifier MUST refuse a chain whose earliest presented record links to a
+      predecessor it cannot supply
+    status: changed
+    method: read the paragraph against the table row above it and against §C7.1.1's three bullets
+    note: now carries the inclusion-proof exception and names the anchor as what supplies the missing prefix
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Lifecycle, Truncated row
+    asserts: the entry condition for Truncated
+    status: changed
+    method: read the row's condition and checked every noun phrase in it against the constructions §C7.1.1 and §C7.1.2 define
+    note: the unevaluable "anchor's proven prefix" clause replaced with a break at a non-earliest presented record
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Lifecycle, paragraph restating the Truncated condition
+    asserts: Truncated is the narrower condition the anchor actually detects
+    status: changed
+    method: read both §Lifecycle paragraphs sentence by sentence and compared each restatement of the table's condition against the table row itself
+    note: >
+      "a break that is not at the pruned end" removed; nothing in a verifier's
+      inputs says which end was pruned. Restates the table's condition and
+      records the withdrawal
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1 verification rule
+    asserts: the three MUSTs
+    status: unchanged
+    method: read the three bullets in full and carried each of the six ledger shapes through them
+    note: the rule the other sites are now consistent with
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.2
+    asserts: single-leaf inclusion, prefix claim withdrawn
+    status: unchanged
+    method: read the struct doc comment and the verification rules in full
+    note: the reason "proven prefix" was not an evaluable object
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.5
+    asserts: WholeChainRewrite changes root and record_count
+    status: unchanged
+    method: read §C7.5 in full against §C7.1.1's anchor field docs
+    note: names the same anchor as the closure; no accept-or-refuse decision of its own
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism Requirements item 5
+    asserts: the predecessor rule for previous
+    status: unchanged
+    method: read the section in full for any statement deciding ledger acceptance
+    note: states the construction, not an acceptance decision; agrees with §C7.1
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    asserts: the conditions that refuse
+    status: unchanged
+    method: read the table in full and checked whether any row covers a ledger-acceptance refusal
+    note: >
+      no row covers the three §C7.1.1 refusals, so none contradicts them. The
+      absence of a named error variant for those refusals predates this fix and
+      is not introduced by it; recorded here, not fixed here
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §RFC-0008 Execution Class Mapping, ConsistencyProof row
+    asserts: ConsistencyProof verification is class A, pure
+    status: unchanged
+    method: read the mapping table in full
+    note: classifies the proof check, does not decide acceptance
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Performance Targets, ConsistencyProof row
+    asserts: one leaf recomputation and a fold over path
+    status: unchanged
+    method: read the targets table in full
+    note: cost only, no acceptance decision
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Adversary Analysis, truncation row
+    asserts: truncation is not stopped today
+    status: unchanged
+    method: read the adversary table in full and compared each row against §C7.1.1
+    note: >
+      the row says "not stopped today" and describes the attack as re-signing
+      the earliest record, while §C7.1.1 now says truncation removes from the
+      newest end. The row is a Sweep-class residue, not an acceptance decision,
+      and is backlogged rather than edited in this fix
+
+conflicts_checked:
+  - rule: RFC-0985 §C7.1.1 verification rule
+    verdict: compatible
+    note: the table row and both paragraphs now restate its three bullets rather than contradicting them
+    counterexample: >
+      Carried six shapes through both sites looking for a shape one accepts and
+      the other refuses. Oldest-end prune with a verifying proof: §C7.1.1 bullet
+      two's UNLESS applies and §Lifecycle's Pruned row applies - both accept.
+      Oldest-end prune with no proof: bullet three refuses, and §Lifecycle's
+      Truncated row does not fire because the break is at the earliest presented
+      record, so the two sites disagree here only if bullet three is not read -
+      bullet three is stated and the table does not claim to be exhaustive.
+      Newest-end truncation: bullet one refuses and the Truncated row's first
+      clause fires - both refuse. Mid-chain break: bullet two refuses and the
+      row's second clause fires - both refuse. No shape was found that the two
+      sites classify differently once bullet three is applied.
+  - rule: RFC-0985 §C7.1.2 withdrawal of the prefix-consistency claim
+    verdict: compatible
+    note: the Truncated row no longer depends on a prefix object §C7.1.2 says does not exist
+    counterexample: >
+      Tried to construct a presented ledger for which "the anchor's proven
+      prefix" would be evaluable. §C7.1.2's ConsistencyProof carries epoch, root,
+      leaf, path, position_bits and node_domain, and its doc comment states a
+      prefix-consistency proof needs a second root and a tree size that those
+      fields do not carry. With one root and one tree size there is no second
+      commitment to compare against, so the phrase has no evaluation. The
+      replacement phrase names only presented records and the anchor's fields.
+  - rule: RFC-0985 §C7.5 whole-chain rewrite detection
+    verdict: compatible
+    note: unchanged by this fix
+    counterexample: >
+      Tried a whole-chain rewrite from genesis with every record re-signed
+      against the same genesis constant. §C7.1's own text states the constant
+      commits to no epoch, no record count and no head, so the rewritten chain
+      verifies against the constant. §C7.5 declares this as
+      RetentionGap::WholeChainRewrite, so the rewrite is a declared gap rather
+      than a contradiction with the acceptance rule this fix touches.
+  - rule: RFC-0985 §Economic Analysis one record per retained epoch
+    verdict: compatible
+    note: unchanged by this fix
+    counterexample: >
+      Tried a ledger whose presented length is below record_count with no proof.
+      Bullet three refuses it, so the acceptance rule and the economic statement
+      that the ledger holds one record per retained epoch do not conflict: the
+      economic statement describes a pruned ledger's shape, not an acceptance
+      decision. The anchor's full-prefix cost is unaddressed there and is
+      backlogged as review finding C-6.
+
+divergence:
+  answer: 'no'
+  evidence: >
+    Every MUST that applies to a given ledger shape now yields one outcome, and
+    every condition naming an object is evaluable from a presented ledger and an
+    anchor. The pruned shape with a verifying proof is accepted by §C7.1.1 and
+    by §Lifecycle; the truncated and mid-chain-break shapes are refused by both;
+    the "proven prefix" and "pruned end" tests, which named objects no
+    construction defines, are gone.
+
+out_of_scope:
+  - the anchor-root binding of ConsistencyProof.root, which is review finding B4 and remains backlog
+  - the anchor's witness_signature preimage and field-id table
+  - the anchor's cost in §Economic Analysis, which is review finding C-6 and remains backlog
+  - the §Adversary Analysis truncation row's description of which end truncation removes from, a Sweep-class residue
+  - the absence of a named error variant for the three §C7.1.1 refusals in §Error Handling

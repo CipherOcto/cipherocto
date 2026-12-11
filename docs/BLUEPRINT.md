@@ -59,9 +59,15 @@ The contracting rule therefore has an object, and the object is narrow:
 A requirement whose enforcement point does not exist is not a reason to record it
 as an open question and stop. **Record the gap, then close it: write the RFC that
 specifies the missing surface.** The lifecycle transition needs no approval —
-`Planned → Draft → Accepted` is the ordinary path, and the mission rules say it
-directly: `No RFC = Create one first`. A mission is not the only way to spawn
-work, and it is not the first one.
+`Planned → Draft → Accepted` is the ordinary path. A mission is not the only way
+to spawn work, and it is not the first one.
+
+**The mission rule no longer stands in the way, and it never should have.** §What
+requires an RFC, and what does not now splits missions by whether they create
+normative surface. A mission whose deliverable **is** the missing Draft is
+RFC-free by construction — requiring an Accepted RFC for the mission that writes
+the RFC would be circular, which is the shape this section's own correction below
+ran into.
 
 **The transition needs no approval; an agent initiating one does.** §Agent
 Participation Model lists `Initiate RFCs` under what agents cannot do, with the
@@ -75,12 +81,14 @@ constraint gets written down as absent.
 > **A claim this section once made, and why it was wrong.** An earlier version
 > asserted that a Draft cannot spawn the work that closes its own gap. That was
 > inferred from the mission rule `Missions REQUIRE an approved RFC`, and the tree
-> contradicts it: `missions/open/0979-operational-key-derivation.md` is an open
-> mission whose RFC is a Draft. The inference was also beside the point — the
-> action available was to draft the missing RFC, which needs no lifecycle
-> approval. A constraint that sounds structural is worth checking against the
-> tree before it is written down as a rule, **and against the rest of the
-> document that states it**.
+> contradicted it twice over: `missions/open/0979-operational-key-derivation.md`
+> is an open mission whose RFC is a Draft, and 7 open missions name no RFC at
+> all. The inference was also beside the point — the action available was to
+> draft the missing RFC, which needs no lifecycle approval. A constraint that
+> sounds structural is worth checking against the tree before it is written down
+> as a rule, **and against the rest of the document that states it**. The rule
+> itself has since been corrected to match: see §What requires an RFC, and what
+> does not.
 
 **A named carrier is a claim about the tree.** Before deferring work to a mission
 or to another RFC, read that artifact's actual scope and confirm it carries the
@@ -934,6 +942,14 @@ Open | Claimed | In Review | Completed | Blocked
 
 RFC-XXXX (Category): [Title]
 
+_Or, for a mission that creates no normative surface:_
+
+## Scope instead of an RFC
+
+`normative_surface: none`. This mission changes [the guard / the doc / the tool]
+and creates no wire shape, derivation label, boundary type, security requirement
+or RFC amendment. See BLUEPRINT §What requires an RFC, and what does not.
+
 ## Dependencies
 
 Missions that must be completed before this one:
@@ -977,11 +993,71 @@ Implementation notes, blockers, decisions.
 
 **Mission Rules:**
 
-- Missions REQUIRE an approved RFC
-- No RFC = Create one first
 - One mission = One claimable unit
 - Missions are timeboxed
 - Missions MUST declare dependencies on other missions
+- **A mission that creates or changes normative surface REQUIRES an Accepted RFC**
+- **A mission that does not create normative surface does not require an RFC**
+
+#### What requires an RFC, and what does not
+
+The old rule was one line — `Missions REQUIRE an approved RFC`, with `No RFC =
+Create one first` beneath it. It was protecting something real and stating it
+too broadly. A mission that changes a wire shape or a derivation label without a
+spec is a mission that invents normative surface on its own authority, which is
+exactly what an RFC exists to prevent. But a mission that repairs a linter, or
+measures a corpus, or writes the Draft RFC that closes a gap, creates no
+normative surface at all, and requiring an Accepted RFC for it was a rule the
+tree could not follow.
+
+**Measured, before this rule changed.** Of 185 missions in `missions/open/`, 7
+name no RFC anywhere in frontmatter or body — every one of them a guard,
+measurement or process mission. The rule was already false of the tree; this
+section makes the tree and the rule agree rather than loosening a rule that was
+holding.
+
+**Normative surface is what another implementation must match.** A mission
+REQUIRES an Accepted RFC when it creates or changes any of:
+
+| Normative surface                                                                 | Why an RFC is required                                                   |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| a wire shape, payload kind, or canonical encoding                                 | two implementations must agree byte for byte                             |
+| a derivation label, domain separator, or test vector                              | a divergence is silent and permanent                                     |
+| a type whose shape crosses a crate or process boundary                            | another party depends on a shape nobody reviewed                         |
+| a security requirement, admission rule, or refusal an implementation must enforce | a security property with no reviewed enforcement point is not a property |
+| an amendment to an Accepted RFC                                                   | an Accepted RFC's normative surface is not edited by a mission           |
+
+**A mission does not require an RFC when it creates none of the above.** These
+are RFC-free by default:
+
+| RFC-free mission                                  | Example                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| a guard, linter, script, or measurement tool      | repairing an extractor that cannot see a corpus              |
+| documentation, process text, and review artifacts | recording a Drift finding as a note                          |
+| research, surveys, and precedent analysis         | the genesis-configuration survey                             |
+| a mission whose deliverable **is** a Draft RFC    | the `specification` type — requiring an RFC here is circular |
+| test-only code, benchmarks, and CI wiring         | a nightly job that cannot run its own documented command     |
+
+**An RFC-free mission carries obligations instead of an RFC.** It MUST:
+
+1. declare `normative_surface: none` in its frontmatter, so the exemption is a
+   stated claim and not an omission;
+2. name what it changes — the guard, the doc, the tool — where an RFC mission
+   names its RFC;
+3. **not** be named by any RFC as the carrier of a requirement that RFC is
+   waiting on. A mission that carries no normative surface cannot close a gap in
+   a normative surface, and naming one as the carrier is the deferral §When a
+   requirement has no carrier already calls invisible;
+4. stop and write the RFC if the work turns out to need normative surface. A
+   mission is not a substitute for a spec, and discovering mid-claim that the
+   work needs a wire change is the normal way this rule is reached.
+
+**Enforcement is not wired, and this section does not claim it is.** No lint
+checks `normative_surface`, so a mission that declares `none` and then changes a
+wire shape is caught by review and not by a gate. A gate that cannot fail is not
+a gate, and a declared field nothing reads is a comment. Wiring it is a separate
+mission; until then the field is a claim a reviewer is expected to check, and the
+obligation is stated here so the check has a rule behind it.
 
 **Multi-Mission Decomposition:**
 
@@ -1299,6 +1375,7 @@ The guide bridges spec→code. Missions point to it instead of duplicating imple
 ```mermaid
 graph TD
     A[RFC Accepted] --> B[Mission Created<br/>missions/open/]
+    N[No normative surface<br/>normative_surface: none] --> B
     B --> C[Claimed<br/>missions/claimed/]
     C --> D[PR Submitted<br/>missions/with-pr/]
     D -->|Accept| E[Archive<br/>missions/archived/completed/]
@@ -1310,17 +1387,27 @@ graph TD
     B -.->|Upstream blocker| H[Deferred<br/>missions/deferred/]
     C -.->|Upstream blocker| H
     H -.->|Blocker resolved| B
+    C -.->|needs normative surface| I[Stop: write the RFC first]
 ```
 
-| State                         | Location                        | Trigger                                                                                 |
-| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------- |
-| Open                          | `missions/open/`                | RFC Accepted, no claimant                                                               |
-| Claimed                       | `missions/claimed/`             | `git claim`                                                                             |
-| With PR                       | `missions/with-pr/`             | PR opened                                                                               |
-| Deferred                      | `missions/deferred/`            | Upstream blocker (RFC pending, external dep, governance decision) — see procedure below |
-| Archived (completed)          | `missions/archived/completed/`  | PR Accepted                                                                             |
-| Archived (superseded)         | `missions/archived/superseded/` | Accepted RFC with `Supersedes:` line pointing at the mission path                       |
-| Archived (rejected/abandoned) | `missions/archived/rejected/`   | Rejection or abandonment                                                                |
+| State                         | Location                        | Trigger                                                                                                               |
+| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Open                          | `missions/open/`                | An Accepted RFC covers the normative surface, **or** the mission declares `normative_surface: none` — and no claimant |
+| Claimed                       | `missions/claimed/`             | `git claim`                                                                                                           |
+| With PR                       | `missions/with-pr/`             | PR opened                                                                                                             |
+| Deferred                      | `missions/deferred/`            | Upstream blocker (RFC pending, external dep, governance decision) — see procedure below                               |
+| Archived (completed)          | `missions/archived/completed/`  | PR Accepted                                                                                                           |
+| Archived (superseded)         | `missions/archived/superseded/` | Accepted RFC with `Supersedes:` line pointing at the mission path                                                     |
+| Archived (rejected/abandoned) | `missions/archived/rejected/`   | Rejection or abandonment                                                                                              |
+
+**A mission has two ways into `missions/open/`, and they are not equivalent.**
+The RFC path carries a reviewed specification for its normative surface. The
+`normative_surface: none` path carries a claim that there is no normative
+surface, which a reviewer checks against §What requires an RFC, and what does
+not. The second path is not a shortcut around the first: a mission that needs an
+RFC and declares `none` is a mission that has misdescribed itself, and the
+diagram's last edge is what happens when a claimant discovers that mid-claim —
+the work stops and the RFC is written.
 
 **Timeouts:**
 
@@ -1348,6 +1435,17 @@ Both legacy and superseded missions remain greppable for history, but cannot be 
 The 2-Cycle Atomic Promotion gate applies to:
 
 - RFC-0205 / RFC-0206 (storage substrate redesign cascade — applies to both v3.0 and v3.3 drafts per research §20 decision #9 Tier 3 promotion sequence)
+
+**The gate's own mission is RFC-free, and has to be.** Item 2 requires a mission
+that owns both promotions while both RFCs are still `Draft` — so under the old
+rule `Missions REQUIRE an approved RFC` that mission could not exist, and the
+gate could never be satisfied. The two RFCs in a 2-cycle are by definition not
+yet Accepted. Under §What requires an RFC, and what does not, a promotion
+mission creates no normative surface: it moves two documents between lifecycle
+states and does not change a wire shape, a label, a boundary type or a security
+requirement. It therefore declares `normative_surface: none` and needs no RFC.
+This is the clearest case of the old rule blocking work it was never meant to
+block.
 
 Prerequisite amendments for gate enablement (research §20 decisions #3 + #4):
 
@@ -1433,11 +1531,22 @@ cipherocto/
 
 **Mission Creator Flow:**
 
-1. Ensure RFC exists and is accepted
-2. Create mission file in `missions/open/`
-3. Define acceptance criteria
-4. Link to RFC
-5. Mark as ready to claim
+1. Decide whether the mission creates normative surface — §What requires an RFC,
+   and what does not is the test, and "it feels small" is not
+2. **If it does:** ensure the RFC exists and is accepted, then create the mission
+   in `missions/open/`, define acceptance criteria, and link to the RFC
+3. **If it does not:** create the mission in `missions/open/` with
+   `normative_surface: none`, name what it changes, and define acceptance
+   criteria. No RFC is required, and no RFC should be invented to satisfy a rule
+   that does not apply
+4. Mark as ready to claim
+
+**The two paths are not a quality ranking.** A guard-repair mission is not a
+lesser mission than a substrate mission; it is a mission whose work needs no
+reviewed specification because it creates nothing another implementation must
+match. What makes a mission poor is the same in both cases: vague acceptance
+criteria, an undeclared dependency, or a scope that turns out to be larger than
+the file says.
 
 **RFC Author Flow:**
 

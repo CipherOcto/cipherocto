@@ -49,7 +49,7 @@ docs/07-developers/zk-capability-circuit-guide.md	17: #ac-traceability	fragment 
 docs/ARCHITECTURE.md	430: ../use-cases/hybrid-ai-blockchain-runtime.md	target does not exist
 docs/ARCHITECTURE.md	431: ../use-cases/verifiable-ai-agents-defi.md	target does not exist
 docs/ARCHITECTURE.md	432: ../use-cases/node-operations.md	target does not exist
-docs/BLUEPRINT.md	276: ../rfcs/planned/0008-deterministic-ai-execution-boundary.md	target does not exist
+docs/BLUEPRINT.md	284: ../rfcs/planned/0008-deterministic-ai-execution-boundary.md	target does not exist
 docs/ROLES.md	126: 01-foundation/litepaper.md#for-organizations	fragment names no heading in the linked document
 docs/audits/2026-08-22-phase-5-r4-vh-heading-variant-actionable-cite.md	69: ../...	target does not exist
 docs/audits/stoolap-fork-stability-2026-08-16.md	401: ../../memory/cipherocto-design-principles.md	target does not exist

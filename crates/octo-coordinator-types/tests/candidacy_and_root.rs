@@ -87,16 +87,32 @@ fn the_zero_work_proof_is_refused() {
 }
 
 /// A reserved scope kind is a kind nobody specified, so nothing binds to it.
+///
+/// The reserved range starts at `0x0005`, because RFC-0985 §C10 allocated
+/// `0x0004` as `ScopeKind::IDENTITY`. An earlier version of this test used
+/// `0x0004` and would now be asserting that an agreed canonical kind is refused.
 #[test]
 fn a_reserved_scope_kind_is_refused() {
-    let reserved = ScopeId::new(ScopeKind(0x0004), [0x33; 32]);
+    let reserved = ScopeId::new(ScopeKind(0x0005), [0x33; 32]);
     let mut set = CandidateSet::new();
 
     assert_eq!(
         set.bind(record(0xAA, reserved, 100))
             .expect_err("a reserved kind is refused"),
-        CandidacyError::ReservedScopeKind { kind: 0x0004 }
+        CandidacyError::ReservedScopeKind { kind: 0x0005 }
     );
+}
+
+/// An identity scope is canonical and agreed, so it binds without registration.
+/// This is the counterpart to the test above: the two together pin which side of
+/// the canonical band's edge `0x0004` falls on.
+#[test]
+fn an_identity_scope_kind_binds() {
+    let identity = ScopeId::new(ScopeKind::IDENTITY, [0x55; 32]);
+    let mut set = CandidateSet::new();
+
+    set.bind(record(0xAA, identity, 100))
+        .expect("a canonical identity scope binds without registration");
 }
 
 /// An extension kind must be registered before it is used.

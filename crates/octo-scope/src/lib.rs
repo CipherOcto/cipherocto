@@ -52,14 +52,24 @@ impl ScopeKind {
     pub const DOMAIN: ScopeKind = ScopeKind(0x0002);
     /// A replicated shard's writer scope.
     pub const SHARD: ScopeKind = ScopeKind(0x0003);
+    /// An identity's scope, for a policy that maps per identity rather than
+    /// per mission, domain or shard (RFC-0985 §C10).
+    ///
+    /// A DID identity is none of the three older kinds, so an identity-scoped
+    /// mapping needed a kind of its own. It is **canonical** rather than
+    /// extension-range: RFC-0984 §R4 holds that a behaviour which can refuse an
+    /// agreed write must be evaluable from agreed state alone, and an
+    /// extension-range kind is not agreed state. The subject is the identity's
+    /// canonical hash, so two readers derive the same scope from one identity.
+    pub const IDENTITY: ScopeKind = ScopeKind(0x0004);
     /// First allocated extension slot. `0x0100..=0xFFFF` is the extension
-    /// namespace; a value in `0x0004..=0x00FF` is reserved.
+    /// namespace; a value in `0x0005..=0x00FF` is reserved.
     pub const FIRST_EXTENSION: u16 = 0x0100;
 
-    /// Whether this is one of the three canonical kinds.
+    /// Whether this is one of the four canonical kinds.
     #[must_use]
     pub const fn is_canonical(self) -> bool {
-        self.0 >= 0x0001 && self.0 <= 0x0003
+        self.0 >= 0x0001 && self.0 <= 0x0004
     }
 
     /// Whether this is in the extension namespace.
@@ -148,9 +158,40 @@ mod tests {
         assert!(!ScopeKind::MISSION.is_reserved());
     }
 
+    /// RFC-0985 §C10 allocates `IDENTITY` in the canonical band, so the band's
+    /// upper bound moved from `0x0003` to `0x0004`. The reserved range starts
+    /// where it says it does; a reader that still believed `0x0004` was reserved
+    /// would treat an identity scope as neither agreed nor extensible.
+    #[test]
+    fn identity_is_canonical_and_the_reserved_range_starts_at_0x0005() {
+        assert_eq!(ScopeKind::IDENTITY.0, 0x0004);
+        assert!(ScopeKind::IDENTITY.is_canonical());
+        assert!(!ScopeKind::IDENTITY.is_extension());
+        assert!(!ScopeKind::IDENTITY.is_reserved());
+
+        // The boundary is exact on both sides.
+        assert!(!ScopeKind(0x0005).is_canonical());
+        assert!(ScopeKind(0x0005).is_reserved());
+        assert!(!ScopeKind(0x00FF).is_canonical());
+        assert!(ScopeKind(0x00FF).is_reserved());
+        assert!(ScopeKind(0x0100).is_extension());
+    }
+
+    /// An identity scope and a shard scope over the same 32 bytes are different
+    /// seats. `election_id` covers the kind, so the allocation cannot collapse
+    /// an identity scope onto an existing one.
+    #[test]
+    fn an_identity_scope_does_not_collide_with_an_older_kind() {
+        let identity = ScopeId::new(ScopeKind::IDENTITY, [0xAB; 32]);
+        let shard = ScopeId::new(ScopeKind::SHARD, [0xAB; 32]);
+        let mission = ScopeId::new(ScopeKind::MISSION, [0xAB; 32]);
+        assert_ne!(identity.election_id(1, 0), shard.election_id(1, 0));
+        assert_ne!(identity.election_id(1, 0), mission.election_id(1, 0));
+    }
+
     #[test]
     fn a_reserved_kind_is_neither_canonical_nor_extension() {
-        let reserved = ScopeKind(0x0004);
+        let reserved = ScopeKind(0x0005);
         assert!(!reserved.is_canonical());
         assert!(!reserved.is_extension());
         assert!(reserved.is_reserved());

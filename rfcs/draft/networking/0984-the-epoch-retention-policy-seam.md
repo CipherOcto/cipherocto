@@ -1,7 +1,7 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
 status: Draft
-version: 0.3.7
+version: 0.3.8
 created: 2026-12-10
 updated: 2026-12-11
 authors:
@@ -506,7 +506,7 @@ impl EpochRetentionPolicyRegistry {
     ///
     /// **The caller supplies the resolved policy ids under every regime.** This
     /// registry holds `BTreeMap<EpochRetentionPolicyId, Arc<dyn
-    /// EpochRetentionPolicy>>` and nothing else (§R2), so it holds no
+    /// EpochRetentionPolicy>>` and nothing else (§R4), so it holds no
     /// scope-to-policy mapping and cannot resolve a scope itself. Under
     /// `ChainFixed` and `DocumentNamed` the ids are the chain's and the
     /// document's own; under `ScopeMapped` the boundary resolves the document's
@@ -530,7 +530,7 @@ impl EpochRetentionPolicyRegistry {
     /// id — §R6 adds no field in that regime — and under `ScopeMapped` it
     /// carries a scope rather than an id. This registry holds
     /// `BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>` and
-    /// nothing else (§R2), so it holds neither the chain's fixed id nor
+    /// nothing else (§R4), so it holds neither the chain's fixed id nor
     /// governance's scope mapping, and "the id the document carries" is not a
     /// value it can compute in those two regimes.
     ///
@@ -541,13 +541,25 @@ impl EpochRetentionPolicyRegistry {
     /// floor compares two ids the caller chose, and the method holds nothing to
     /// check them against.
     ///
-    /// **The duty falls on the boundary in those two regimes.** A boundary
-    /// calling this method under `ChainFixed` or `ScopeMapped` MUST supply the
-    /// regime-resolved ids and MUST itself refuse a write whose resolved policy
-    /// is weaker than the resolved policy of the document it replaces. §R5's
-    /// floor is enforced by this method under `DocumentNamed` and by the
-    /// boundary under the other two; an implementation MUST NOT treat a
-    /// successful return from this method as evidence that the floor was
+    /// **What that leaves, stated rather than papered over.** Under
+    /// `DocumentNamed` §R5's floor is enforced here, and only here. Under
+    /// `ChainFixed` it is **vacuous by construction**: both ids are the chain's,
+    /// so the comparison is equal and can never refuse. A boundary cannot repair
+    /// that, because RFC-0985 §C3.1.1 makes `active` a function of the highest
+    /// epoch at which it was resolved and requires a reader resolving a lower
+    /// epoch to refuse rather than rewind — so the stored side cannot be
+    /// resolved against the params in force at its own write. Under
+    /// `ScopeMapped` the floor applies but **nothing enforces it today**: the
+    /// mapping this method is told to trust has no carrier, because RFC-0985's
+    /// `ChainParams` carries no scope-to-policy field and §C10.3 defers the
+    /// wiring to a mission that is not filed.
+    ///
+    /// An earlier revision of this comment said a boundary MUST enforce the
+    /// floor in those two regimes. **That duty is unsatisfiable as written and
+    /// this revision withdraws it.** A boundary under `ScopeMapped` holds no
+    /// mapping to resolve against, and a boundary under `ChainFixed` holds two
+    /// ids the text says are equal. An implementation MUST NOT treat a
+    /// successful return from this method as evidence that §R5's floor was
     /// checked.
     pub fn resolve_for_document(
         &self,
@@ -660,8 +672,11 @@ Nothing below the chain can change what the chain says, so the regress stops.
 
 **The chain is the agreed namespace; it is not yet a configuration root.** An
 earlier revision left that sentence standing alone, and it read as a readiness
-claim: it is true that `ChainId` keys the registry's rows, and it is false that
-anything binds a regime to a chain today. `RFC_CHAIN_NAMESPACES` holds one
+claim: it is true that `ChainId` keys `octo-ident`'s document rows, and it is
+false that anything binds a regime to a chain today. An earlier revision said
+"the registry's rows" without saying which registry — this RFC's
+`EpochRetentionPolicyRegistry` is keyed by `EpochRetentionPolicyId` (§R4) and
+holds no chain configuration at all. `RFC_CHAIN_NAMESPACES` holds one
 namespace and carries no configuration. What binds a regime to a chain is
 RFC-0985's `ChainGenesis`, which this RFC depends on and does not itself specify.
 Without it, this section's selection is a rule with no input.
@@ -743,27 +758,51 @@ declared strength than the one it replaces. An earlier revision scoped this to
 under `DocumentNamed` a document names a policy and the floor refuses a move to a
 weaker one, so under `ScopeMapped` a document could reach the same weaker policy
 by naming a **scope** that governance maps to it, and no floor applied. The
-mapping is the downgrade channel, so the floor is widened to every regime rather
-than documented as a residual.
+mapping is the downgrade channel, so the rule is widened to every regime. **The
+rule's scope and its enforcement are different questions**, and the paragraph
+below states where the two part company.
 
 Without this, a holder could publish under `APPEND_ONLY_LEDGER`, then switch to
 `METHOD_SET_ONLY` and reuse an evicted epoch undetectably — the silent failure
 RFC-0979's R3 names.
 
-**Where the floor is enforced, per regime.** The floor is a rule about a write,
-and the party that can evaluate it differs by regime. Under `DocumentNamed` the
-document names the id, so `resolve_for_document` holds both sides and refuses a
-downgrade itself. Under `ChainFixed` the document names no id, and under
-`ScopeMapped` it names a scope; §R2 confines the registry to the policy map, so
-the registry holds neither the chain's fixed id nor governance's mapping and
-cannot evaluate the floor. In those two regimes the **boundary** MUST evaluate
-it — supplying the regime-resolved ids and refusing a write whose resolved
-policy is weaker than the resolved policy of the document it replaces. An
-implementation MUST NOT treat a successful `resolve_for_document` return as
-evidence that the floor was checked, and MUST NOT leave the floor unenforced in
-any regime on the ground that this RFC's method could not reach it. An earlier
-revision left this unstated, which left §R5's floor with no enforcement point
-in two of three regimes.
+**Where the floor is enforced, per regime — and where it is not.** An earlier
+revision said the floor was enforced in every regime, and a later one said a
+boundary MUST enforce it wherever `resolve_for_document` cannot. **Both are
+withdrawn.** The floor is enforced under `DocumentNamed` only:
+
+| Regime          | The floor                                                                                                                     | What protects a document instead                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DocumentNamed` | enforced here — `resolve_for_document` holds both sides and refuses with `RetentionDowngrade`                                 | the floor itself                                                                                                                                     |
+| `ChainFixed`    | **vacuous by construction** — both ids are the chain's, so the comparison is equal and never refuses                          | §C7.6: every record written before a transition is kept, and a chained record stays verifiable regardless of the policy in force when it was written |
+| `ScopeMapped`   | **applies and is unenforced** — the mapping it depends on has no carrier, and §C10.3 defers it to a mission that is not filed | nothing today; named below as a residual                                                                                                             |
+
+**`ChainFixed` is vacuous, and that is not the defect it looks like.** Under
+`ChainFixed` the policy is the chain's and not the document's choice, so the
+holder cannot weaken it — the weakening is a governance act, proposed publicly
+and delayed by `amendment_delay_epochs`. RFC-0985 §C7.6 sanctions exactly that
+transition and states what protects the records written before it. The silent
+failure this section defends against — a holder switching its own policy to
+reuse an evicted epoch — does not arise when the holder does not choose the
+policy. A boundary cannot make the comparison non-vacuous either: §C3.1.1 makes
+`active` a function of the highest epoch at which it was resolved and requires a
+reader resolving a lower epoch to refuse rather than rewind, so the stored side
+cannot be resolved against the params in force at its own write. **If a
+chain-level weakening should ever be refused, the rule belongs at
+`amend_params` or `ChainParams` validation in RFC-0985, not at a per-write
+comparison here.**
+
+**`ScopeMapped` is a real residual, and it is declared.** The floor applies and
+nothing evaluates it. The carrier is missing — RFC-0985's `ChainParams` carries
+no scope-to-policy field, §R4 confines this registry to the policy map, and
+§C10.3 defers the identity-to-policy wiring to the mission that wires
+`ScopeMapped`, which is not filed. Until that mission lands, an implementation
+MUST NOT claim §R5's floor is enforced under `ScopeMapped`, and a write whose
+resolved policy is weaker than the resolved policy of the document it replaces
+is a gap this RFC declares rather than one it closes.
+
+An implementation MUST NOT treat a successful `resolve_for_document` return as
+evidence that the floor was checked in any regime but `DocumentNamed`.
 
 **What the floor compares under `ScopeMapped`.** The comparator is
 `RetentionStrength` over **the policy the scope resolves to** — the comparator
@@ -877,14 +916,14 @@ construction rather than handled.
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                          | Where Relied Upon | Blast Radius if False                                                                    | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every node in a chain resolves the same regime                      | §Selection        | two readers hold different state; RFC-0978 classes it HIGH                               | **Not enforced by this RFC, and not enforced by the substrate today.** `ChainId` keys the registry's _rows_; nothing binds a _regime_ to a chain. The binding is RFC-0985's `ChainGenesis`, which this RFC depends on and does not specify, so until it lands §Selection is a rule with no input. When it lands, the property is a consequence of genesis being agreed, not of `ChainId` existing. A node that cannot resolve the regime refuses                                                                                        |
-| Every node knows every canonical policy                             | §R4               | a canonical id unknown to one reader refuses a write another admits                      | **Structural**: canonical ids are RFC-allocated, so a reader that does not implement one is not conformant. Not detectable at runtime, and stated rather than hidden                                                                                                                                                                                                                                                                                                                                                                    |
-| A third party's extension policy declares its gaps honestly         | §R2, §R5          | a policy claims strength it does not deliver                                             | **Partly mitigated**: `does_not_protect_against` is required, and a `Refuses` claim in the extension range is refused at registration. An honest-looking declaration is still a declaration. ACCEPTED RISK: the registry checks the declaration, not the behaviour                                                                                                                                                                                                                                                                      |
-| The stored document a policy reads is the document that was written | §R2               | a backend that rewrites history defeats every policy at once                             | **Not mitigated, and stated.** This is RFC-0983 §W8's storage-integrity assumption, inherited                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `ChainId` is a stable, agreed namespace                             | §Selection        | the fixed root moves, and every regime binding with it                                   | **Existing substrate for rows, not for regimes.** `octo-ident`'s chain namespacing keys the shipped storage's document rows, which is what makes a chain a usable root — but that is an implementation property, not a trait guarantee: the trait's **default** `register_in_chain` ignores its `_chain_id` argument and forwards to `register`, so a registry that does not override it is not chain-keyed at all. That a regime is _bound_ to a chain is RFC-0985's `ChainGenesis`, and this RFC adds no namespace concept of its own |
-| A chain's regime does not change silently                           | §Selection        | a history-bearing regime is replaced by one that forgets, and reuse becomes undetectable | **Answered by RFC-0985 §C7.6, and this RFC relies on it rather than specifying it.** A transition is a governance act recorded as an entry in the same chain; every record written before it is kept; what changes is what new writes must do. A chained record stays verifiable regardless of the policy in force when it was written                                                                                                                                                                                                  |
+| Assumption                                                          | Where Relied Upon | Blast Radius if False                                                                    | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every node in a chain resolves the same regime                      | §Selection        | two readers hold different state; RFC-0978 classes it HIGH                               | **Not enforced by this RFC, and not enforced by the substrate today.** `ChainId` keys `octo-ident`'s document _rows_, not this RFC's policy registry, whose map is keyed by `EpochRetentionPolicyId` (§R4); nothing binds a _regime_ to a chain. The binding is RFC-0985's `ChainGenesis`, which this RFC depends on and does not specify, so until it lands §Selection is a rule with no input. When it lands, the property is a consequence of genesis being agreed, not of `ChainId` existing. A node that cannot resolve the regime refuses |
+| Every node knows every canonical policy                             | §R4               | a canonical id unknown to one reader refuses a write another admits                      | **Structural**: canonical ids are RFC-allocated, so a reader that does not implement one is not conformant. Not detectable at runtime, and stated rather than hidden                                                                                                                                                                                                                                                                                                                                                                            |
+| A third party's extension policy declares its gaps honestly         | §R2, §R5          | a policy claims strength it does not deliver                                             | **Partly mitigated**: `does_not_protect_against` is required, and a `Refuses` claim in the extension range is refused at registration. An honest-looking declaration is still a declaration. ACCEPTED RISK: the registry checks the declaration, not the behaviour                                                                                                                                                                                                                                                                              |
+| The stored document a policy reads is the document that was written | §R2               | a backend that rewrites history defeats every policy at once                             | **Not mitigated, and stated.** This is RFC-0983 §W8's storage-integrity assumption, inherited                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ChainId` is a stable, agreed namespace                             | §Selection        | the fixed root moves, and every regime binding with it                                   | **Existing substrate for rows, not for regimes.** `octo-ident`'s chain namespacing keys the shipped storage's document rows, which is what makes a chain a usable root — but that is an implementation property, not a trait guarantee: the trait's **default** `register_in_chain` ignores its `_chain_id` argument and forwards to `register`, so a registry that does not override it is not chain-keyed at all. That a regime is _bound_ to a chain is RFC-0985's `ChainGenesis`, and this RFC adds no namespace concept of its own         |
+| A chain's regime does not change silently                           | §Selection        | a history-bearing regime is replaced by one that forgets, and reuse becomes undetectable | **Answered by RFC-0985 §C7.6, and this RFC relies on it rather than specifying it.** A transition is a governance act recorded as an entry in the same chain; every record written before it is kept; what changes is what new writes must do. A chained record stays verifiable regardless of the policy in force when it was written                                                                                                                                                                                                          |
 
 **Categories considered.** Operator trust — the policy author's declarations,
 above. Platform trust — the storage backend, above. Time source — **none**; a
@@ -1122,6 +1161,7 @@ already applies to policy ids.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.8   | 2026-12-11 | **§R5's floor is enforced under `DocumentNamed` only, and the overclaim is withdrawn.** The v0.3.7 text said a boundary MUST enforce the floor under `ChainFixed` and `ScopeMapped`. That duty is unsatisfiable as written. Under `ChainFixed` both ids are the chain's, so the comparison is equal and can never refuse, and a boundary cannot repair it because §C3.1.1 makes `active` a function of the highest epoch at which it was resolved and requires a reader resolving a lower epoch to refuse rather than rewind - so the stored side cannot be resolved against the params in force at its own write. Under `ScopeMapped` the mapping the duty names has no carrier: RFC-0985's `ChainParams` carries no scope-to-policy field, §R4 confines this registry to the policy map, and §C10.3 defers the wiring to a mission that is not filed. §R5 now carries a per-regime table stating where the floor holds, where it is vacuous by construction, and where it applies and is unenforced. `ChainFixed`'s vacuity is not a defect: the policy is the chain's and not the document's choice, so the holder cannot weaken it, and §C7.6 keeps every record written before a transition. A rule refusing a chain-level weakening belongs at `amend_params` or `ChainParams` validation in RFC-0985, not at a per-write comparison here. `ScopeMapped` is declared as a residual with its specified solution named. An implementation MUST NOT treat a successful `resolve_for_document` return as evidence the floor was checked outside `DocumentNamed`. The registry confinement citation is corrected from §R2 to §R4, and two sites that said `ChainId` keys "the registry's rows" without naming which registry are qualified to `octo-ident`'s document rows.                                                                                                                                                                                        |
 | 0.3.7   | 2026-12-11 | **§R5's floor has an enforcement point in every regime.** The v0.3.6 binding stated that `resolve_for_document` MUST refuse a supplied id contradicting the document, and claimed that closed the bypass in every regime. It does not: under `ChainFixed` the document carries no policy id (§R6 adds no field) and under `ScopeMapped` it carries a scope, while §R2 confines the registry to the policy map, so the registry holds neither the chain's fixed id nor governance's mapping and cannot compute the id the document carries. A caller passing the stored id as `incoming_policy_id` still passes the floor in those two regimes. §R4 now states that the method verifies the binding under `DocumentNamed` only, that `PolicyIdMismatch` is raised there only, and that the boundary MUST supply the regime-resolved ids and MUST itself enforce the floor under the other two regimes. §R5 gains a per-regime enforcement-point paragraph, and an implementation MUST NOT treat a successful `resolve_for_document` return as evidence the floor was checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 0.3.6   | 2026-12-11 | **The supplied policy ids are bound to the documents.** The v0.3.5 widening let the caller pass `stored_policy_id` and `incoming_policy_id` as unbound values, so §R5's floor had no enforcement point: a caller passing the stored id as `incoming_policy_id` passed the floor unconditionally. §R4 now states the caller MUST supply the id the regime resolves and that the method MUST refuse a supplied id contradicting the document, and `RetentionSelectionError` gains `PolicyIdMismatch { supplied, document }` so the refusal is implementable. Under `ScopeMapped` the document names a scope and §R2 confines this registry to the policy map, so it cannot verify the mapping result and relies on the boundary's duty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 0.3.5   | 2026-12-11 | **`resolve_for_document` can now reach §R5's floor under every regime.** The signature took only the two documents while its doc comment said the boundary resolved a scope "before calling this" and the floor then compared the two resolved policies. §R2 constrains the registry to hold the policy map and nothing else, so it holds no scope-to-policy mapping and cannot resolve a scope itself, and the signature carried no channel for the resolved ids — so `RetentionDowngrade` could not name them and §R5's floor was unreachable under `ScopeMapped`. The method now takes `stored_policy_id` and `incoming_policy_id`, supplied by the caller under every regime: the chain's and the document's own ids under `ChainFixed` and `DocumentNamed`, and governance's mapping result under `ScopeMapped`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
